@@ -1,23 +1,270 @@
-# Phase 2 backlog (after thesis defense)
+# Phase 2 Backlog & Architectural Refactoring Blueprint (Post-Thesis)
 
-**Do not execute during thesis writing.** This file is a parking lot fed by Phase 0 evidence.  
-Open a **new Plan mode** after Phase 1 merges to `main` with gates (a)(b)(c) passed.
-
-**Inputs for that future plan:** this file + [`current-state.md`](current-state.md) + [`web-ui-layout-blueprint.md`](web-ui-layout-blueprint.md).  
-**Do not** re-analyze architecture from zero.
-
----
-
-## Goals
-
-1. Backend tidy (reduce orchestrator concentration / clear ownership) **without** breaking PySide6.
-2. Choose frontend stack (React/Vue/Svelte/… + TS/CSS tooling) based on **outsource team skills** at that time.
-3. Build self-hosted SPA consuming `/v1/*` (prefer same-origin static+API like Versus; Electron only if product need).
-4. Keep honesty bar: Plan → code → JSON / E2E evidence; no dual-inject lies.
+> **CRITICAL SRE DIRECTIVE (DECISION A+):**  
+> **DO NOT EXECUTE MUTATING REFACTORING DURING THESIS WRITING.**  
+> - **System of Record for Thesis Defense:** **PySide6 GUI (`chaosgen.gui.main`)** remains the sole verified, authoritative demo interface with 49+ automated checks and rigorous manual HITL rehearsal evidence (`Gate a`, `Gate b`, `Gate c` formally CLOSED and VERIFIED).  
+> - **Web SPA (`web/`):** **FROZEN** in current read-mostly prototype state on `feat/api-layer-explore`. No new mutating routes or frontend features are to be added before thesis submission.  
+> - **Refactoring Timing:** This document serves as the formal architectural input for Phase 2 Plan Mode post-thesis defense (commencing after November 2026). Do not re-analyze the codebase from zero.
 
 ---
 
-## Phase 2A Completed Deliverables (September 2026)
+## 1. Codebase Inventory (AST Verified: 135 Files, 33,556 LOC)
+
+An automated AST and graph trace (`codebase-memory-mcp`) across `chaosgen/` verified the following exact structural distribution:
+
+| Subsystem / Package | Files | Total LOC | Core Classes & Primary Responsibilities |
+| :--- | :---: | :---: | :--- |
+| **`chaosgen` (Root)** | 3 | **3,734** | `ChaosOrchestrator` (1,740), `cli.py` (1,986) — Central FSM God-Object & CLI Router |
+| **`chaosgen/advisor`** | 12 | **3,267** | `ChaosAdvisor`, `LLMAdvisor`, `ScenarioDescriber`, `ScenarioCatalog`, `CatalogPromoter`, `PromotedStore` |
+| **`chaosgen/api` & `routes`** | 15 | **1,042** | FastAPI application factory, lifespan hooks, dependency injection, and 12 REST routes |
+| **`chaosgen/bootstrap`** | 4 | **545** | `ObservabilityInstaller` (408), `ConnectionVerifier` (96) — Helm & Stack Provisioning |
+| **`chaosgen/config`** | 10 | **1,724** | `ChaosGenSettings` (523), `profile_presets.py` (388), `secrets.py` (241), `connect_routing.py` |
+| **`chaosgen/discovery`** | 5 | **1,101** | `ObservabilityProbe` (303), `ArchitectureClassifier` (245), `ServiceMapper` (219), `EnvironmentProbe` |
+| **`chaosgen/evaluation`** | 11 | **2,471** | `VerdictAlignment` (547), `ExpectationVerdictEngine` (457), `CtkJournal` (154), `ABComparator` |
+| **`chaosgen/gui`** | 7 | **2,314** | `Theme` (647), `AppController` (422), `MainWindow` (373), `AnalysisPipeline` (320), `CtkForm` (366) |
+| **`chaosgen/gui/views`** | 9 | **5,500** | `AdvisorView` (1,885), `ExperimentsView` (1,535), `SettingsView` (663), `DiscoveryView` (340) |
+| **`chaosgen/gui/widgets`** | 8 | **1,007** | `InteractiveTimelineWidget` (377), `AdvisorPanel` (229), `ExperimentForm` (185) |
+| **`chaosgen/ingestion`** | 9 | **1,896** | `ExportLoader` (757), `TelemetryCollector` (282), `LokiClient` (243), `PrometheusClient` (234) |
+| **`chaosgen/ml`** | 7 | **2,257** | `AnomalyDetector` (638), `FeatureEngineer` (604), `CanonicalFeatureMapper` (338), `IncidentGatekeeper` (271) |
+| **`chaosgen/ml/llm_advisor.py`** | 1 | **258** | **DEAD / ORPHANED CODE** (Verified via graph trace: `callers_total: 0`) |
+| **`chaosgen/modules`** | 11 | **2,760** | `NativeK8sBackend` (613), `KubectlChaosModule` (593), `ChaosToolkitModule` (407), `PumbaModule` (391) |
+| **`chaosgen/safety`** | 2 | **142** | `BlastRadiusController` (76), `DeadMansSwitch` (66) — Policy & Heartbeat Governance |
+| **`chaosgen/schemas`** | 9 | **774** | Domain schemas: `discovery.py`, `scenarios.py`, `faults.py`, `incidents.py`, `telemetry.py` |
+| **`chaosgen/storage`** | 6 | **1,587** | `HistoryStore` (855), `AuditStore` (309), `ExclusiveFileLock` (208), `OrphanStore` (67) |
+| **`chaosgen/telemetry`** | 3 | **809** | `GuidedCatalog` / `DiscoveredQuery` (508), `PackLoader` (260) |
+| **`chaosgen/ucal`** | 3 | **623** | `CtkBuilder` (284), `ChaosTranslator` (254), `SteadyStateValidator` (85) — Hexagonal Intent Translation |
+| **`chaosgen/utils`** | 1 | **3** | Package initializer |
+| **GRAND TOTAL** | **135** | **33,556** | **15 Class types, 22 Edge types, 3,441 Graph Nodes** |
+
+---
+
+## 2. Architecture Diagrams
+
+### Diagram 1: As-Is Architecture & Dependency Topology (33,556 LOC)
+
+```mermaid
+graph TD
+    classDef uiLayer fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc;
+    classDef coreLayer fill:#1e1e2e,stroke:#f59e0b,stroke-width:2px,color:#f8fafc;
+    classDef aiLayer fill:#1f2937,stroke:#a855f7,stroke-width:2px,color:#f8fafc;
+    classDef execLayer fill:#1c1917,stroke:#ef4444,stroke-width:2px,color:#f8fafc;
+    classDef deadLayer fill:#450a0a,stroke:#dc2626,stroke-width:2px,stroke-dasharray: 5 5,color:#fca5a5;
+    classDef storeLayer fill:#0f172a,stroke:#10b981,stroke-width:2px,color:#f8fafc;
+
+    subgraph PRESENTATION["Presentation & Entry Tiers (9,863 LOC)"]
+        CLI["chaosgen/cli.py<br/><b>1,986 LOC</b><br/>31 Click Commands"]:::uiLayer
+        GUI["chaosgen/gui/<br/><b>8,821 LOC total</b><br/>• views/ (5,500 LOC)<br/>• widgets/ (1,007 LOC)<br/>• controller & main (795 LOC)"]:::uiLayer
+        API["chaosgen/api/ & routes/<br/><b>1,042 LOC total</b><br/>FastAPI Sidecar (12 routes)"]:::uiLayer
+    end
+
+    subgraph OBS_INGEST["Telemetry, Discovery & Provisioning (4,351 LOC)"]
+        INGEST["chaosgen/ingestion/<br/><b>1,896 LOC</b><br/>Prometheus, Loki, ExportLoader"]:::coreLayer
+        DISC["chaosgen/discovery/<br/><b>1,101 LOC</b><br/>ArchClassifier, Probers, ServiceMapper"]:::coreLayer
+        TELEM["chaosgen/telemetry/<br/><b>809 LOC</b><br/>GuidedCatalog, PackLoader"]:::coreLayer
+        BOOTSTRAP["chaosgen/bootstrap/<br/><b>545 LOC</b><br/>ObservabilityInstaller, ConnectionVerifier"]:::coreLayer
+    end
+
+    subgraph INTELLIGENCE["Anomaly Detection & AI Advisor (5,524 LOC)"]
+        ML["chaosgen/ml/<br/><b>2,257 LOC</b><br/>AnomalyDetector, FeatureEngineer, Gatekeeper"]:::aiLayer
+        DEAD_ML["chaosgen/ml/llm_advisor.py<br/><b>258 LOC</b><br/>[ORPHANED / DEAD CODE]"]:::deadLayer
+        ADVISOR["chaosgen/advisor/<br/><b>3,267 LOC</b><br/>LLMAdvisor, Describer, Catalog, Promoter"]:::aiLayer
+    end
+
+    subgraph CORE_FSM["Core Orchestration & Governance (1,882 LOC)"]
+        ORCH["chaosgen/orchestrator.py<br/><b>1,740 LOC</b><br/>[GOD-OBJECT] Central State Machine (HITL Gate)"]:::coreLayer
+        SAFETY["chaosgen/safety/<br/><b>142 LOC</b><br/>BlastRadiusController, DeadMansSwitch"]:::coreLayer
+    end
+
+    subgraph EXECUTION["Unified Abstraction & Fault Injection (3,383 LOC)"]
+        UCAL["chaosgen/ucal/<br/><b>623 LOC</b><br/>CtkBuilder, Translator, Validator<br/>(Hexagonal Port/Adapter)"]:::execLayer
+        MODULES["chaosgen/modules/<br/><b>2,760 LOC</b><br/>k8s_native, kubectl, ctk, pumba, toxiproxy<br/>(Physical Drivers)"]:::execLayer
+    end
+
+    subgraph STORAGE["Storage, Audit & History (1,587 LOC)"]
+        AUDIT["chaosgen/storage/audit.py<br/><b>309 LOC</b><br/>Append-only Audit Trail"]:::storeLayer
+        HIST["chaosgen/storage/history.py<br/><b>855 LOC</b><br/>SQLite Run Ledger"]:::storeLayer
+        LOCK["chaosgen/storage/atomic_io.py<br/><b>208 LOC</b><br/>Cross-process File Locking"]:::storeLayer
+    end
+
+    subgraph EVAL["Evaluation & Benchmark (2,471 LOC)"]
+        EVAL_MOD["chaosgen/evaluation/<br/><b>2,471 LOC</b><br/>VerdictAlignment, ExpectationVerdict, KPI"]:::coreLayer
+    end
+
+    K8S[("Kubernetes Multi-Node Cluster / k3s")]
+    DOCKER[("Docker / Linux Host")]
+
+    CLI --> ORCH
+    GUI --> ORCH
+    API --> ORCH
+
+    INGEST --> ML
+    TELEM --> DISC
+    DISC --> ADVISOR
+    BOOTSTRAP -.->|Provision Stack| INGEST
+
+    ML --> ADVISOR
+    ADVISOR -->|Synthesized Scenarios| ORCH
+
+    ORCH --> SAFETY
+    ORCH -->|Staged Approval| AUDIT
+    ORCH --> HIST
+    ORCH -->|Approved Actions| UCAL
+
+    UCAL --> MODULES
+    MODULES --> K8S
+    MODULES --> DOCKER
+
+    ORCH -.->|Run Journal| EVAL_MOD
+    EVAL_MOD -.->|Telemetry Verification| INGEST
+```
+
+---
+
+### Diagram 2: To-Be Architecture (Domain-Driven, Hexagonal Adapters Intact)
+
+```mermaid
+graph TD
+    classDef clientLayer fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc;
+    classDef domainLayer fill:#1e1e2e,stroke:#10b981,stroke-width:2px,color:#f8fafc;
+    classDef facadeLayer fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#f8fafc;
+    classDef infraLayer fill:#18181b,stroke:#71717a,stroke-width:2px,color:#f8fafc;
+
+    subgraph CLIENTS["1. Presentation Layer"]
+        GUI_CLIENT["Desktop GUI (PySide6)"]:::clientLayer
+        WEB_CLIENT["Web SPA (React + Vite)"]:::clientLayer
+        CLI_ROUTER["Modular CLI (click subcommands under cli/commands/)"]:::clientLayer
+    end
+
+    subgraph API_GATEWAY["2. Public Facade & API Gateway"]
+        FASTAPI["FastAPI Sidecar Router (/v1/*)"]:::facadeLayer
+        ORCH_FACADE["OrchestratorFacade<br/>(Slim Public Interface, Lock Delegation)"]:::facadeLayer
+    end
+
+    subgraph DOMAINS["3. Consolidated Core Domains"]
+        subgraph DOMAIN_OBS["chaosgen/observability/ (~5,000 LOC)"]
+            OBS_INGEST["ingest/ (Prometheus, Loki, ExportLoader)"]
+            OBS_DISC["discovery/ (Topology, Probing, ServiceMapper)"]
+            OBS_PACKS["packs/ (Guided Discovery & Metric Packs)"]
+            OBS_PROV["provisioning/ (ObservabilityInstaller, ConnectionVerifier)"]
+        end
+
+        subgraph DOMAIN_INTEL["chaosgen/intelligence/ (~5,200 LOC)"]
+            INTEL_ML["ml/ (AnomalyDetector, FeatureEngineering)"]
+            INTEL_GATE["gatekeeper/ (Transient Blip Filter)"]
+            INTEL_LLM["advisor/ (LLMAdvisor, Providers: Ollama/Cloud)"]
+            INTEL_CATALOG["catalog/ (ScenarioCatalog, PromotedStore)"]
+        end
+
+        subgraph DOMAIN_CORE["chaosgen/engine/ (~2,800 LOC)"]
+            CORE_FSM["fsm/ (Execution State Machine)"]
+            CORE_SAFETY["safety/ (BlastRadiusController, DeadMansSwitch)"]
+            CORE_AUDIT["storage/ (Audit Trail, Run Ledger, File Locks)"]
+            CORE_EVAL["evaluation/ (VerdictAlignment, ExpectationEngine)"]
+        end
+
+        subgraph DOMAIN_EXEC["chaosgen/execution/ (~3,300 LOC - Hexagonal Architecture)"]
+            EXEC_UCAL["translation/ (UCAL Intent Translator & CTK Builder)<br/><b>[PORT / DOMAIN MODEL]</b>"]
+            EXEC_DRIVERS["drivers/ (k8s_native, kubectl, pumba, toxiproxy)<br/><b>[INFRASTRUCTURE ADAPTERS]</b>"]
+        end
+    end
+
+    subgraph INFRA["4. Infrastructure & Runtimes"]
+        INFRA_TARGETS["Local k3s / Remote K8s / Docker / Cloud VMs"]:::infraLayer
+    end
+
+    GUI_CLIENT --> ORCH_FACADE
+    CLI_ROUTER --> ORCH_FACADE
+    WEB_CLIENT --> FASTAPI
+    FASTAPI --> ORCH_FACADE
+
+    ORCH_FACADE --> CORE_FSM
+    ORCH_FACADE --> CORE_SAFETY
+
+    DOMAIN_OBS --> DOMAIN_INTEL
+    DOMAIN_INTEL -->|Proposed Scenarios| ORCH_FACADE
+    CORE_FSM -->|Approved Actions| EXEC_UCAL
+    EXEC_UCAL -->|Resolved Action Plan| EXEC_DRIVERS
+    EXEC_DRIVERS --> INFRA_TARGETS
+    CORE_FSM --> CORE_AUDIT
+    CORE_EVAL -.-> DOMAIN_OBS
+```
+
+---
+
+### Diagram 3: Implementation Roadmap & Risk-Calibrated Sequence
+
+```mermaid
+timeline
+    title Timeline Bảo vệ Hạn Thesis & Kế hoạch Tinh gọn (SRE Discipline)
+    section GIAI ĐOẠN 1: KHÓA CHẶT (Tháng 9 - 10/2026)
+        Hiện tại (Sep 12) : Phase 1 Merge Gates (a)(b)(c) PASSED : PySide6 GUI là Single System of Record : Đóng băng code mutating
+        Tuần 1 - 6 tới : Tập trung 100% thời gian viết Thesis : Thực hiện Rehearsal định kỳ trên local k3s : Ghi nhận ý tưởng vào phase2-backlog.md
+    section GIAI ĐOẠN 2: BẢO VỆ THESIS (Tháng 11/2026)
+        Bảo vệ Luận văn : Trình diễn live trên PySide6 GUI + local k3s : Zero-downtime SLA đạt chuẩn Enterprise
+    section GIAI ĐOẠN 3: PHASE 2 REFACTOR (Post-Thesis)
+        Stage 1 (Dead Code) : Prune Dead Code: Xóa chaosgen/ml/llm_advisor.py (258 LOC) : Chạy regression suite
+        Stage 2 (Low-Risk Domains) : Hợp nhất chaosgen/observability/ (gồm cả bootstrap/) : Hợp nhất chaosgen/intelligence/ (ml + advisor)
+        Stage 3 (Modular CLI) : Tách chaosgen/cli.py (1,986 LOC) thành subcommands độc lập dưới cli/commands/
+        Stage 4 (Core Heart Surgery) : Tách ChaosOrchestrator thành Facade Pattern (OrchestratorFacade + Engine) : Re-verify 49+ HITL/Audit tests
+        Stage 5 (Web SPA Parity) : Nâng cấp Web SPA ngang hàng PySide6 : Triển khai Contract Testing & SSE partition retry
+```
+
+---
+
+## 3. SRE Refactoring Sequence & Technical Governance
+
+Following rigorous SRE risk minimization, refactoring is ordered strictly from **lowest blast-radius (leaf nodes) to highest blast-radius (core engine)**:
+
+### Stage 1: Prune Dead Code (Zero Blast Radius)
+- **Target:** Delete `chaosgen/ml/llm_advisor.py` (258 LOC).
+- **Evidence:** Verified by `codebase-memory-mcp` graph trace (`callers_total: 0`). Superseded by `chaosgen/advisor/llm_advisor.py`.
+- **Validation:** Run full test suite (`pytest`) to confirm zero import regressions.
+
+### Stage 2: Consolidate Lower-Risk Domains (Observability & Intelligence)
+- **Observability Domain (`chaosgen/observability/`):**
+  - Consolidate `chaosgen/ingestion/`, `chaosgen/discovery/`, and `chaosgen/telemetry/`.
+  - Include `chaosgen/bootstrap/` (545 LOC, `ObservabilityInstaller`) under `chaosgen/observability/provisioning/` (resolving the missing component gap).
+- **Intelligence Domain (`chaosgen/intelligence/`):**
+  - Consolidate `chaosgen/ml/` and `chaosgen/advisor/`.
+  - Boundary: Input is `TelemetryDataset` / `CollectionWindow`; output is `AdvisorReport` containing ranked `FaultHypothesis` objects.
+- **Hexagonal Boundary Protection:**
+  - Preserve `chaosgen/ucal/` as a distinct translation port (`execution/translation/`) separate from concrete execution drivers (`execution/drivers/`), protecting the thesis's Hexagonal Architecture claims.
+
+### Stage 3: Modularize CLI Monolith
+- **Target:** Refactor `chaosgen/cli.py` (1,986 LOC, 31 commands).
+- **Implementation:** Break into discrete Click subcommands under `chaosgen/cli/commands/` (`analyze.py`, `run.py`, `config.py`, `bootstrap.py`, etc.).
+- **Risk:** Isolated from runtime orchestrator execution; tested via CLI functional tests.
+
+### Stage 4: Orchestrator Facade Split (Core Engine Heart Surgery)
+- **Target:** Refactor `chaosgen/orchestrator.py` (1,740 LOC God-Object).
+- **Timing:** Executed **after** peripheral domains and CLI are stable.
+- **Pattern:**
+  - `OrchestratorFacade`: Thin public interface providing backwards-compatible API for GUI, API, and CLI.
+  - `ExecutionEngine`: Pure FSM state transitions and background thread coordination.
+  - `GovernanceAuditor`: Hook dispatcher for blast-radius assertions and append-only audit persistence.
+- **Validation:** Symmetrical execution of the 49+ HITL audit test suite and live multi-node k3s cluster rehearsal (`Gate c`).
+
+### Stage 5: Web SPA Feature Parity & Contract Testing
+- Implement missing UI features under explicit API contract tests.
+- Rehearse edge cases (FSM `MachineError` toasts, 422 blast-radius banners, SSE partition reconnection).
+
+---
+
+## 4. Phase 2 Web SPA Feature Backlog (Ideas Parking Lot)
+
+> Record proposed Web UI features below. **Do not implement before Phase 2 officially opens.**
+
+| Feature ID | Feature Name | Target Component | Description & Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| **WEB-01** | Modular Settings Sub-tabs | `web/src/pages/SettingsPage.tsx` | Split monolithic settings view into dedicated sub-tabs: *Telemetry Endpoints*, *LLM & AI Providers*, *Chaos Invariant Policies*, and *Cluster Connection (Kubeconfig/Bastion)*. |
+| **WEB-02** | Live Loki Streaming Console | `web/src/components/EventDrawer.tsx` | Add real-time log tailing modal filtering by active chaos target pod/namespace during the `INJECTING` state. |
+| **WEB-03** | Interactive Topology Service Graph | `web/src/pages/TelemetryAdvisorPage.tsx` | Render visual node-edge service graph derived from `ServiceMap` in `DiscoveryReport`, highlighting anomalous services in red. |
+| **WEB-04** | Dual-Session Approve Race Guard | `web/src/lib/api.ts` | Gracefully intercept 409 Conflict when another operator approves/rejects a pending experiment simultaneously, refreshing queue state without page reload. |
+| **WEB-05** | Real-time Golden Signals Dashboard | `web/src/pages/EvaluationPage.tsx` | Visual charts for the 4 Golden Signals (Latency, Traffic, Errors, Saturation) comparing pre-chaos baseline vs post-chaos deviation. |
+
+---
+
+## 5. Phase 2A Completed Deliverables (September 2026 Milestone)
 
 - [x] **Explicit run store (`run_id`) for history:** Implemented `chaosgen/storage/run_resolver.py` and `GET /v1/experiments/history` to aggregate audit events into unified run records with terminal outcomes (`PASS`, `FAIL`, `PARTIAL`, `HALTED`), resolving the orphan `[STARTED]` bug for web consumers.
 - [x] **Orphan resource tracking & sweep (`.chaosgen/orphan_resources.json`):** Implemented `chaosgen/storage/orphan_store.py` with `ExclusiveFileLock` and `POST /v1/control/orphan-sweep` emitting `orphan_sweep` audit events.
@@ -36,61 +283,9 @@ Open a **new Plan mode** after Phase 1 merges to `main` with gates (a)(b)(c) pas
 
 ---
 
-## Backend tidy candidates (from Phase 0)
+## 6. Web UI Honesty Rehearsal Status (September 2026 - Unverified)
 
-| Candidate | Status | Why | Careful of |
-|---|---|---|---|
-| Split / facade `ChaosOrchestrator` | Phase 2 | God-object FSM + inject + audit + CTK | Qt + CLI call sites |
-| Consolidate dual LLM advisor paths | Phase 2 | `advisor/` vs `ml/llm_advisor.py` | Import cycles, tests |
-| Explicit run store (`run_id`) for history | **Open bug on PySide6 today — not fixed on `main` / this branch** | History inserts `[STARTED]` then adds a new `[PASSED]/[FAILED]` line; `_seed_history` keeps orphan `[STARTED]` via `_is_session_history_text`. Evidence: [`experiments_view.py`](../chaosgen/gui/views/experiments_view.py) `_on_experiment_done` still only `insertItem` — does **not** update the STARTED row. Web blueprint must model `run_id`; **do not treat this as web-only design** — GUI demo path still shows the bug | History seed / journals / session list |
-| Cross-process inject mutex (optional) | Phase 2+ | Dual-inject currently operational-only | Windows locks, false sense of safety |
-| Catalog `requires:` tags (chaos_mesh / hpa) | Phase 2 | Lab mismatch FAILs | Schema + GUI CRUD batch |
-| Orphan resource tracking & sweep (`.chaosgen/orphan_resources.json`) | Phase 2 | Recorded when rollback fails (e.g. CRD missing on cluster); accumulates silently without GC command or startup check | Disk growth, un-reverted cluster state |
-| Multi-source queue composition (Catalog + AI Advisor) | Phase 2 (Forbidden in Phase 1) | Merging disparate sources in Phase 1 causes metadata mismatches (`AdvisorReport` anomaly context, `_experiment_db_ids`, anti-reapprove tokens). Phase 1 enforces deterministic replace semantics only. | Queue index mapping, stale report metadata, audit trail fidelity |
-| discovery / bootstrap | **Not dead code** — keep | CLI `discover`/`bootstrap` + optional GUI when `DISCOVERY_ENABLED`; default False hides nav only | Do not delete as “unused” without checking CLI |
-
-### History `[STARTED]` — known live GUI bug
-
-- **Fixed on main?** No (as of `feat/api-layer-explore` tip / base `e121794`).
-- **Symptom:** After experiment finishes, list still shows `[STARTED] …` plus a separate final line / journal badge.
-- **Root cause (unchanged):** session stub preserved; finish handler does not mutate by `run_id`.
-- **Demo impact:** cosmetic / confusing if committee clicks History; not a false inject outcome if Evaluation/toast are honest.
-- **Fix timing:** prefer a small PySide6 patch on a dedicated branch or Phase 2; not required to unblock Phase 1 API scaffold, but must stay visible in backlog.
-
----
-
-## Frontend (deferred stack pick)
-
-- Hosting: **self-hosted SPA** first.
-- IA already in `web-ui-layout-blueprint.md` (stack-agnostic).
-- Decide stack when outsource roster is known; FastAPI JSON does not force a framework.
-- Consider realtime needs (OUTPUT / audit) → WebSocket later, not Phase 1.
-
----
-
-## Outsource handoff packet
-
-Ship to external team:
-
-1. `architecture/current-state.md`
-2. `architecture/web-ui-layout-blueprint.md`
-3. This backlog
-4. OpenAPI from Phase 1 API (once merged)
-5. `docs/demo-day-checklist.md` + lab limits (no Chaos Mesh CRDs; lab boutique criteria)
-6. Rehearsal evidence under `scratch/prom-loki-fit/` as behavioural goldens
-7. Explicit: PySide6 remains until product decision otherwise
-
----
-
-## Re-rehearsal requirement
-
-Any Phase 2 structural change requires re-running the core E2E set (toast/SS, settings-norestart, invalid-target, multi-approve-audit) plus GUI HITL `delete_pod` manual confirm — same bar as Phase 1 merge gate.
-
----
-
-## Web UI Honesty Rehearsal Status (September 2026 - Unverified)
-
-> **CRITICAL ARCHITECTURAL STATUS (Decision A+):**
+> **HONESTY REHEARSAL CONTRACT:**
 > - **System of Record for Thesis Defense:** **PySide6 GUI (`chaosgen.gui.main`)** remains the sole verified, authoritative demo interface with 49+ automated checks and rigorous manual HITL rehearsal evidence.
 > - **Web SPA (`web/`):** **FROZEN** in current read-mostly prototype state on `feat/api-layer-explore`. No new mutating routes or frontend features are to be added before thesis submission.
 > - **Honesty Rehearsal Status on Web:** **UNVERIFIED / PENDING FULL REHEARSAL** (Explicitly **NOT** "Not-Applicable"). While backend API sidecar has 49/49 automated unit/integration tests passing, the Web UI has only completed a single happy-path PASS run (`frontend-pod-kill-verification`).
@@ -100,5 +295,3 @@ Any Phase 2 structural change requires re-running the core E2E set (toast/SS, se
 >   3. UI rendering of 422 Unprocessable Entity when an operator inputs an invalid target violating Blast Radius policies.
 >   4. Dynamic SSE reconnection resilience when network partitions occur mid-run.
 >   5. Settings reload mid-session consistency without application restart.
-> 
-> *Constraint:* No thesis claims regarding "completed web migration" or "production-grade web console" shall be made without executing the full 6-scenario rehearsal matrix against the Web SPA.

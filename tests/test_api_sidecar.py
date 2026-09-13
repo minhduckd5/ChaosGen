@@ -70,6 +70,73 @@ class TestApiHealthAndAuth:
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok"}
 
+    def test_status_idle_has_null_active_run(self, client: TestClient):
+        resp = client.get("/v1/status")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["state"] == "idle"
+        assert data.get("active_run") is None
+        assert data.get("pending_count") == 0
+
+    def test_status_active_run_cleared_when_returning_to_idle(
+        self, client: TestClient, orch: ChaosOrchestrator
+    ):
+        """Stale clock must not leak into active_run after idle (Claude 2c review)."""
+        exp = _make_experiment("dash-stale")
+        orch.current_experiment = exp
+        orch.state = "injecting"
+        orch._run_id = "run-stale"
+        orch._active_run_started_at = __import__("time").time() - 47
+        assert client.get("/v1/status").json()["active_run"]["elapsed_seconds"] >= 40
+
+        orch.halt_active_experiment()
+        assert orch._active_run_started_at is None
+        # After HALT FSM is typically rollback (still active-display), but clock cleared
+        mid = client.get("/v1/status").json()
+        if mid["state"] in ("injecting", "verifying", "rollback", "steady_state_check"):
+            assert mid["active_run"] is not None
+            assert mid["active_run"]["elapsed_seconds"] is None
+
+        orch.state = "idle"
+        idle = client.get("/v1/status").json()
+        assert idle["state"] == "idle"
+        assert idle["active_run"] is None
+
+    def test_status_rollback_keeps_target_clears_elapsed(
+        self, client: TestClient, orch: ChaosOrchestrator
+    ):
+        """Claude backlog: rollback after HALT must keep target/faults, elapsed=None."""
+        exp = _make_experiment("dash-rollback")
+        orch.current_experiment = exp
+        orch.state = "rollback"
+        orch._run_id = "run-rb-1"
+        orch._active_run_started_at = None  # post-HALT clock clear
+        data = client.get("/v1/status").json()
+        assert data["state"] == "rollback"
+        ar = data["active_run"]
+        assert ar is not None
+        assert ar["name"] == "dash-rollback"
+        assert ar["target"] == "test-svc"
+        assert "process_kill" in ar["fault_types"]
+        assert ar["elapsed_seconds"] is None
+
+    def test_status_active_run_metadata(self, client: TestClient, orch: ChaosOrchestrator):
+        exp = _make_experiment("dash-active")
+        orch.current_experiment = exp
+        orch.state = "injecting"
+        orch._run_id = "run-dash-1"
+        orch._active_run_started_at = __import__("time").time() - 12
+        resp = client.get("/v1/status")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["state"] == "injecting"
+        ar = data["active_run"]
+        assert ar["name"] == "dash-active"
+        assert ar["target"] == "test-svc"
+        assert "process_kill" in ar["fault_types"]
+        assert ar["elapsed_seconds"] >= 10
+        assert ar["run_id"] == "run-dash-1"
+
     def test_spa_static_serving(self, client: TestClient):
         resp = client.get("/")
         assert resp.status_code == 200
@@ -83,7 +150,7 @@ class TestApiHealthAndAuth:
             "/v1/catalog/dns-resolution-failure/queue",
             "/v1/experiments/run",
             "/v1/settings",
-            "/v1/control/orphan-sweep",
+            "/v1/orphan-sweep",
             "/v1/telemetry/analyze",
         ):
             resp = client.post(path) if path != "/v1/settings" else client.put(path, json={})
@@ -239,7 +306,53 @@ class TestApiRejectHalt:
             headers={"X-Operator-Name": "api-tester"},
         )
         assert resp.status_code == 200
-        assert "ctk_aborted" in resp.json()
+        body = resp.json()
+        assert "ctk_aborted" in body
+        assert body.get("path_used") == "api_halt"
+        assert body.get("target_scope") == "global"
+
+    def test_halt_target_scope_query(self, client: TestClient):
+        resp = client.post(
+            "/v1/halt?target_scope=k8s-prod",
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body.get("path_used") == "api_halt"
+        assert body.get("target_scope") == "k8s-prod"
+
+    def test_gateway_secret_optional_when_unset(self, client: TestClient, monkeypatch):
+        monkeypatch.delenv("CHAOSGEN_GATEWAY_SECRET", raising=False)
+        resp = client.post(
+            "/v1/halt",
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert resp.status_code == 200
+
+    def test_gateway_secret_required_when_configured(self, client: TestClient, monkeypatch):
+        monkeypatch.setenv("CHAOSGEN_GATEWAY_SECRET", "stage2a-secret")
+        denied = client.post(
+            "/v1/halt",
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert denied.status_code == 401
+        wrong = client.post(
+            "/v1/halt",
+            headers={
+                "X-Operator-Name": "api-tester",
+                "X-Gateway-Secret": "wrong",
+            },
+        )
+        assert wrong.status_code == 401
+        ok = client.post(
+            "/v1/halt",
+            headers={
+                "X-Operator-Name": "api-tester",
+                "X-Gateway-Secret": "stage2a-secret",
+            },
+        )
+        assert ok.status_code == 200
+        assert ok.json().get("path_used") == "api_halt"
 
 
 class TestApiAuditVerdict:
@@ -436,7 +549,7 @@ class TestApiSettingsRoutes:
 class TestApiControlOrphanSweep:
     def test_orphan_sweep(self, client: TestClient, orch: ChaosOrchestrator):
         resp = client.post(
-            "/v1/control/orphan-sweep?older_than_seconds=0",
+            "/v1/orphan-sweep?older_than_seconds=0",
             headers={"X-Operator-Name": "api-tester"},
         )
         assert resp.status_code == 200

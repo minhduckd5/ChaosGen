@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from chaosgen.api.deps import MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.schemas.scenarios import ChaosExperiment
 from chaosgen.storage.run_resolver import resolve_run_history
 
@@ -46,6 +46,7 @@ def run_direct_experiment(
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     # 409 guard: only allow run from idle
     if orch.state != "idle":

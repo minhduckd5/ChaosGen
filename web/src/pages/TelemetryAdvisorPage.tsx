@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { PendingExperiment } from '../types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
 export const TelemetryAdvisorPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -24,6 +25,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   } | null>(null);
   const [armConfirmed, setArmConfirmed] = useState(false);
   const [armError, setArmError] = useState<string | null>(null);
+  const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
   // Analysis Configuration
   const [lookbackHours, setLookbackHours] = useState(24);
@@ -72,6 +74,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const rejectAllMutation = useMutation({
     mutationFn: () => api.rejectAllPending(),
     onSuccess: () => {
+      setRejectAllOpen(false);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
     },
@@ -213,11 +216,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
           {experiments.length > 0 && (
             <button
-              onClick={() => {
-                if (confirm('Reject and clear all pending experiments in queue?')) {
-                  rejectAllMutation.mutate();
-                }
-              }}
+              onClick={() => setRejectAllOpen(true)}
               disabled={rejectAllMutation.isPending}
               className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-rose-950 text-zinc-400 hover:text-rose-300 border border-industrial-700 hover:border-rose-800 rounded text-xs font-mono transition"
             >
@@ -226,6 +225,19 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </button>
           )}
         </div>
+
+        <ConfirmDialog
+          open={rejectAllOpen}
+          mode="danger"
+          title="Reject All Pending"
+          description={`Clear ${experiments.length} unapproved scenario(s) from the HITL queue.`}
+          confirmLabel="REJECT ALL"
+          requireArm
+          armLabel="I confirm clearing the entire pending approval queue."
+          confirmDisabled={rejectAllMutation.isPending}
+          onCancel={() => setRejectAllOpen(false)}
+          onConfirm={() => rejectAllMutation.mutate()}
+        />
 
         {/* Table Content */}
         {pendingLoading ? (
@@ -420,8 +432,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
               </span>
             </label>
 
+            {/* MODIFIED: Stage 4 — 409 conflict honesty surface */}
             {armError && (
-              <div className="p-2.5 rounded bg-rose-950 border border-rose-800 text-rose-300 text-xs">
+              <div
+                data-testid="error-banner"
+                className="p-2.5 rounded bg-rose-950 border border-rose-800 text-rose-300 text-xs"
+              >
                 {armError}
               </div>
             )}
