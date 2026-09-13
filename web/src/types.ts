@@ -102,8 +102,20 @@ export interface TelemetryCheckResponse {
   };
 }
 
+export interface ActiveRunInfo {
+  run_id?: string | null;
+  name?: string | null;
+  target?: string | null;
+  namespace?: string | null;
+  fault_types?: string[];
+  elapsed_seconds?: number | null;
+}
+
 export interface StatusResponse {
   state: FsmState;
   active_experiment?: string | null;
   current_phase?: string | null;
+  pending_count?: number;
+  active_run?: ActiveRunInfo | null;
+  modules?: Record<string, unknown>;
 }

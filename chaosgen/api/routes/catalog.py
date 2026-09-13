@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel
 
 from chaosgen.advisor.scenario_catalog import ScenarioCatalog
-from chaosgen.api.deps import MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.schemas.faults import TargetSpec, TargetType
 from chaosgen.schemas.scenarios import AdvisorReport
 
@@ -62,6 +62,7 @@ def queue_catalog_scenario(
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     catalog = ScenarioCatalog()
     def _matches(e, target_name: str) -> bool:

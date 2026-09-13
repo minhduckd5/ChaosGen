@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from chaosgen.api.deps import MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.config.settings import ChaosGenSettings, load_settings, save_settings
 
 router = APIRouter(prefix="/v1", tags=["settings"])
@@ -58,6 +58,7 @@ def update_settings(
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     # 409 Guard: Cannot update settings while experiment is active
     if orch.state in ACTIVE_EXPERIMENT_STATES:

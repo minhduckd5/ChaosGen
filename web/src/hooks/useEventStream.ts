@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FsmState } from '../types';
+import { BoundedSSEClient } from '../lib/sseClient';
 
 export interface StreamItem {
   id: string;
@@ -12,23 +13,36 @@ export interface StreamItem {
   raw?: unknown;
 }
 
+const MAX_BUFFER_LINES = 50;
+
+/** Stage 4 honesty: LIVE | RECONNECTING (auto-retry) | DISCONNECTED */
+export type SseConnectionStatus = 'LIVE' | 'RECONNECTING' | 'DISCONNECTED';
+
 export function useEventStream() {
   const [connected, setConnected] = useState(false);
+  const [sseStatus, setSseStatus] = useState<SseConnectionStatus>('RECONNECTING');
   const [events, setEvents] = useState<StreamItem[]>([]);
   const queryClient = useQueryClient();
-  const esRef = useRef<EventSource | null>(null);
+  const clientRef = useRef<BoundedSSEClient | null>(null);
 
   useEffect(() => {
-    const es = new EventSource('/v1/events/stream');
-    esRef.current = es;
-
-    es.onopen = () => {
-      setConnected(true);
-    };
-
-    es.onmessage = (msg) => {
-      try {
-        const data = JSON.parse(msg.data);
+    const client = new BoundedSSEClient({
+      url: '/v1/events/stream',
+      maxBufferLines: MAX_BUFFER_LINES,
+      maxByteLength: 1024 * 1024,
+      heartbeatTimeoutMs: 25000,
+      // MODIFIED: Stage 4 — expose reconnecting for honesty rehearsal
+      onConnectionChange: (isConnected) => {
+        setConnected(isConnected);
+        setSseStatus(isConnected ? 'LIVE' : 'RECONNECTING');
+      },
+      onEvent: (envelope) => {
+        const data = envelope.data as {
+          type?: string;
+          state?: FsmState;
+          run_id?: string;
+          outcome?: string;
+        };
         if (data.type === 'ping') return;
 
         const item: StreamItem = {
@@ -41,31 +55,47 @@ export function useEventStream() {
           raw: data,
         };
 
-        setEvents((prev) => [item, ...prev.slice(0, 49)]);
+        setEvents((prev) => [item, ...prev.slice(0, MAX_BUFFER_LINES - 1)]);
 
-        // Invalidate relevant queries when state changes
         if (data.type === 'state_change' || data.type === 'connected') {
           queryClient.invalidateQueries({ queryKey: ['status'] });
           queryClient.invalidateQueries({ queryKey: ['pending'] });
           queryClient.invalidateQueries({ queryKey: ['history'] });
           queryClient.invalidateQueries({ queryKey: ['audit'] });
         }
-      } catch (err) {
-        console.warn('Failed to parse SSE payload', err);
-      }
-    };
+      },
+      onError: () => {
+        setConnected(false);
+        setSseStatus('RECONNECTING');
+      },
+    });
 
-    es.onerror = () => {
+    clientRef.current = client;
+    client.connect();
+
+    // MODIFIED: Stage 4 — browser offline/online must surface RECONNECTING (setOffline path)
+    const onOffline = () => {
       setConnected(false);
+      setSseStatus('RECONNECTING');
+      client.cleanup();
     };
+    const onOnline = () => {
+      setSseStatus('RECONNECTING');
+      client.connect();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
 
     return () => {
-      es.close();
-      esRef.current = null;
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      client.destroy();
+      clientRef.current = null;
+      setSseStatus('DISCONNECTED');
     };
   }, [queryClient]);
 
   const clearEvents = () => setEvents([]);
 
-  return { connected, events, clearEvents };
+  return { connected, sseStatus, events, clearEvents };
 }

@@ -13,11 +13,15 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { ExperimentRun } from '../types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useInfraContext } from '../context/InfraContext';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
   const [showDirectHatch, setShowDirectHatch] = useState(false);
+  const [haltDialogOpen, setHaltDialogOpen] = useState(false);
   const [directHatchJson, setDirectHatchJson] = useState(`{
   "name": "manual-pod-kill",
   "target": {
@@ -51,13 +55,17 @@ export const ExperimentsPage: React.FC = () => {
 
   const runs: ExperimentRun[] = historyData?.runs || [];
 
-  // HALT mutation
+  // HALT mutation — Stage 2a: scoped + ConfirmDialog
   const haltMutation = useMutation({
-    mutationFn: () => api.halt(),
+    mutationFn: (targetScope: string) => api.halt(targetScope),
     onSuccess: (res) => {
-      alert(`HALT triggered successfully. State: ${res.state || 'idle'}`);
+      setHaltDialogOpen(false);
+      alert(
+        `HALT triggered. path_used=${res.path_used || 'api_halt'} scope=${res.target_scope || 'global'} state=${res.state || 'idle'}`
+      );
       queryClient.invalidateQueries({ queryKey: ['status'] });
       queryClient.invalidateQueries({ queryKey: ['history'] });
+      queryClient.invalidateQueries({ queryKey: ['audit'] });
     },
     onError: (err: any) => {
       alert(`HALT failed: ${err.message}`);
@@ -145,11 +153,7 @@ export const ExperimentsPage: React.FC = () => {
           </button>
 
           <button
-            onClick={() => {
-              if (confirm('EMERGENCY HALT: Immediately abort active injection and trigger rollback?')) {
-                haltMutation.mutate();
-              }
-            }}
+            onClick={() => setHaltDialogOpen(true)}
             disabled={haltMutation.isPending}
             className="flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded shadow-lg shadow-rose-900/40 transition active:scale-95"
           >
@@ -158,6 +162,28 @@ export const ExperimentsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={haltDialogOpen}
+        mode="danger"
+        title="Emergency HALT"
+        description="Abort active injection and trigger rollback. Audit path_used=api_halt."
+        confirmLabel="EXECUTE HALT"
+        cancelLabel="Abort / Cancel"
+        requireArm
+        armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
+        scopeOptions={[
+          { value: 'global', label: 'All infrastructures (global)' },
+          {
+            value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
+            label: `Active target only (${activeTarget.label})`,
+          },
+        ]}
+        defaultScope="global"
+        confirmDisabled={haltMutation.isPending}
+        onCancel={() => setHaltDialogOpen(false)}
+        onConfirm={(scope) => haltMutation.mutate(scope || 'global')}
+      />
 
       {/* Operator Direct Hatch Modal / Drawer */}
       {showDirectHatch && (
@@ -188,11 +214,19 @@ export const ExperimentsPage: React.FC = () => {
             rows={8}
             value={directHatchJson}
             onChange={(e) => setDirectHatchJson(e.target.value)}
+            placeholder='{"name":"ucal-direct",...}'
+            data-testid="direct-hatch-json"
             className="w-full bg-industrial-900 border border-industrial-800 rounded p-3 text-xs text-zinc-200 font-mono focus:outline-none focus:border-cyan-500"
           />
 
+          {/* MODIFIED: Stage 4 — honesty error surfaces (409 FSM / 422 blast) */}
           {hatchError && (
-            <div className="p-2.5 bg-rose-950 border border-rose-800 text-rose-300 text-xs rounded">
+            <div
+              data-testid={
+                /blast radius/i.test(hatchError) ? 'blast-radius-alert' : 'error-banner'
+              }
+              className="p-2.5 bg-rose-950 border border-rose-800 text-rose-300 text-xs rounded"
+            >
               {hatchError}
             </div>
           )}
@@ -201,6 +235,7 @@ export const ExperimentsPage: React.FC = () => {
             <button
               type="submit"
               disabled={directRunMutation.isPending}
+              data-testid="direct-hatch-execute"
               className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded text-xs transition flex items-center gap-2"
             >
               {directRunMutation.isPending ? (
@@ -290,7 +325,9 @@ export const ExperimentsPage: React.FC = () => {
                             className={
                               run.path_used === 'operator_direct'
                                 ? 'text-amber-400 font-semibold'
-                                : 'text-cyan-400'
+                                : run.path_used === 'api_halt'
+                                  ? 'text-rose-400 font-semibold'
+                                  : 'text-cyan-400'
                             }
                           >
                             {run.path_used}

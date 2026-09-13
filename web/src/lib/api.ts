@@ -9,6 +9,7 @@ import {
 } from '../types';
 
 const OPERATOR_STORAGE_KEY = 'chaosgen_operator_name';
+const GATEWAY_SECRET_STORAGE_KEY = 'chaosgen_gateway_secret';
 
 export function getStoredOperator(): string {
   return localStorage.getItem(OPERATOR_STORAGE_KEY) || 'operator';
@@ -19,14 +20,35 @@ export function setStoredOperator(name: string): void {
   localStorage.setItem(OPERATOR_STORAGE_KEY, clean);
 }
 
+/** Session-scoped gateway secret (cleared when browser tab closes). */
+export function getStoredGatewaySecret(): string {
+  return sessionStorage.getItem(GATEWAY_SECRET_STORAGE_KEY) || '';
+}
+
+export function setStoredGatewaySecret(secret: string): void {
+  const clean = secret.trim();
+  if (!clean) {
+    sessionStorage.removeItem(GATEWAY_SECRET_STORAGE_KEY);
+    return;
+  }
+  sessionStorage.setItem(GATEWAY_SECRET_STORAGE_KEY, clean);
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();
 
-  // Attach operator header for mutating operations
+  // Attach operator + optional gateway secret for mutating operations
   if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
     if (!headers.has('X-Operator-Name')) {
       headers.set('X-Operator-Name', getStoredOperator());
+    }
+    // MODIFIED: Stage 2a — attach X-Gateway-Secret when session has one
+    if (!headers.has('X-Gateway-Secret')) {
+      const secret = getStoredGatewaySecret();
+      if (secret) {
+        headers.set('X-Gateway-Secret', secret);
+      }
     }
   }
 
@@ -97,13 +119,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(experiment),
     }),
-  halt: () =>
-    request<{ ctk_aborted?: boolean; state?: string }>('/v1/halt', {
+  halt: (targetScope: string = 'global') => {
+    const q = encodeURIComponent(targetScope || 'global');
+    return request<{
+      ctk_aborted?: boolean;
+      state?: string;
+      path_used?: string;
+      target_scope?: string;
+    }>(`/v1/halt?target_scope=${q}`, {
       method: 'POST',
-    }),
+    });
+  },
   sweepOrphans: (olderThanSeconds = 3600) =>
     request<{ swept: boolean; removed_count: number; removed: unknown[] }>(
-      `/v1/control/orphan-sweep?older_than_seconds=${olderThanSeconds}`,
+      `/v1/orphan-sweep?older_than_seconds=${olderThanSeconds}`,
       { method: 'POST' }
     ),
 
@@ -153,4 +182,57 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),
+
+  // --- START MODIFICATION ---
+  // Stage 2b: suggestion-only chat + human-gated HITL staging
+  chat: (body: {
+    messages: { role: string; content: string }[];
+    target_context?: string;
+    provider?: string;
+  }) =>
+    request<{
+      message: { role: string; content: string };
+      action_cards: Array<{
+        card_id: string;
+        title: string;
+        fault_type: string;
+        target: string;
+        duration: string;
+        parameters: Record<string, unknown>;
+        rationale: string;
+        confidence: number;
+        raw_ucal_yaml: string;
+        namespace?: string | null;
+      }>;
+      stubbed?: boolean;
+    }>('/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  queueChatAction: (
+    card: {
+      card_id: string;
+      title: string;
+      fault_type: string;
+      target: string;
+      duration: string;
+      parameters: Record<string, unknown>;
+      rationale: string;
+      confidence: number;
+      raw_ucal_yaml: string;
+      namespace?: string | null;
+    },
+    force = false
+  ) =>
+    request<{
+      queued: boolean;
+      injected: boolean;
+      name: string;
+      state: string;
+      replaced_unapproved_count: number;
+    }>(`/v1/chat/queue-action?force=${force}`, {
+      method: 'POST',
+      body: JSON.stringify(card),
+    }),
+  // --- END MODIFICATION ---
 };

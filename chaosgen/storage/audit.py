@@ -44,6 +44,7 @@ EventType = Literal[
 PathUsed = Literal[
     "ai_hitl",
     "api_hitl",
+    "api_halt",
     "api_config",
     "operator_direct",
     "skip_gatekeeper",

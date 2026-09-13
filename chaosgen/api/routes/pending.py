@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Path
 
-from chaosgen.api.deps import MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 
 router = APIRouter(prefix="/v1", tags=["pending"])
 
@@ -78,6 +78,7 @@ def approve_pending(
     orch: OrchestratorDep,
     lock: MutatingLockDep,
     operator: OperatorDep,
+    _: GatewaySecretDep,
     index: int = Path(..., ge=0),
 ) -> dict[str, Any]:
     # --- START MODIFICATION ---
@@ -96,6 +97,7 @@ def reject_all_pending(
     orch: OrchestratorDep,
     lock: MutatingLockDep,
     operator: OperatorDep,
+    _: GatewaySecretDep,
 ) -> dict[str, Any]:
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
@@ -115,6 +117,7 @@ def reject_single_pending(
     orch: OrchestratorDep,
     lock: MutatingLockDep,
     operator: OperatorDep,
+    _: GatewaySecretDep,
     index: int = Path(..., ge=0),
 ) -> dict[str, Any]:
     with lock:

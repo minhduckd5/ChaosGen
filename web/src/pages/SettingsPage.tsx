@@ -7,8 +7,16 @@ import {
   AlertTriangle,
   RotateCcw,
   Trash2,
+  KeyRound,
 } from 'lucide-react';
-import { api } from '../lib/api';
+import {
+  api,
+  getStoredGatewaySecret,
+  getStoredOperator,
+  setStoredGatewaySecret,
+  setStoredOperator,
+} from '../lib/api';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -18,6 +26,12 @@ export const SettingsPage: React.FC = () => {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const [sweepResult, setSweepResult] = useState<string | null>(null);
+  const [sweepDialogOpen, setSweepDialogOpen] = useState(false);
+
+  // MODIFIED: Stage 2a — browser-local identity + gateway secret
+  const [operatorName, setOperatorName] = useState(getStoredOperator);
+  const [gatewaySecret, setGatewaySecret] = useState(getStoredGatewaySecret);
+  const [localCredsSaved, setLocalCredsSaved] = useState(false);
 
   const { data: settingsData, isLoading } = useQuery({
     queryKey: ['settings'],
@@ -46,6 +60,7 @@ export const SettingsPage: React.FC = () => {
   const sweepMutation = useMutation({
     mutationFn: () => api.sweepOrphans(3600),
     onSuccess: (res) => {
+      setSweepDialogOpen(false);
       setSweepResult(`Successfully swept ${res.removed_count} orphaned resource(s).`);
       queryClient.invalidateQueries({ queryKey: ['audit'] });
       setTimeout(() => setSweepResult(null), 5000);
@@ -58,6 +73,13 @@ export const SettingsPage: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     updateMutation.mutate(formSettings);
+  };
+
+  const handleSaveLocalCreds = () => {
+    setStoredOperator(operatorName);
+    setStoredGatewaySecret(gatewaySecret);
+    setLocalCredsSaved(true);
+    setTimeout(() => setLocalCredsSaved(false), 3000);
   };
 
   return (
@@ -98,6 +120,59 @@ export const SettingsPage: React.FC = () => {
           <span>{sweepResult}</span>
         </div>
       )}
+
+      {localCredsSaved && (
+        <div className="p-3 bg-emerald-950/80 border border-emerald-700 text-emerald-300 rounded flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>Browser credentials saved (operator → localStorage; gateway secret → sessionStorage).</span>
+        </div>
+      )}
+
+      {/* Stage 2a: Gateway Secret (browser session only) */}
+      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
+        <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2 flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-amber-400" />
+          <span>0. Browser Session Credentials</span>
+        </h2>
+        <p className="text-[11px] text-zinc-500">
+          When the API process has <code className="text-zinc-400">CHAOSGEN_GATEWAY_SECRET</code> set,
+          mutating calls require matching <code className="text-zinc-400">X-Gateway-Secret</code>.
+          The secret is stored in sessionStorage only (cleared when the tab closes).
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-zinc-400 block mb-1">Operator Name (X-Operator-Name)</label>
+            <input
+              type="text"
+              value={operatorName}
+              onChange={(e) => setOperatorName(e.target.value)}
+              data-testid="operator-name-input"
+              className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
+              placeholder="Operator name"
+            />
+          </div>
+          <div>
+            <label className="text-zinc-400 block mb-1">Gateway Secret (X-Gateway-Secret)</label>
+            <input
+              type="password"
+              value={gatewaySecret}
+              onChange={(e) => setGatewaySecret(e.target.value)}
+              autoComplete="off"
+              className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
+              placeholder="optional unless server enforces"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={handleSaveLocalCreds}
+            className="px-4 py-2 bg-industrial-850 hover:bg-industrial-800 text-zinc-200 border border-industrial-700 rounded transition"
+          >
+            Save Browser Credentials
+          </button>
+        </div>
+      </div>
 
       {isLoading ? (
         <div className="p-12 text-center text-zinc-500">Loading settings...</div>
@@ -244,7 +319,7 @@ export const SettingsPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => sweepMutation.mutate()}
+                onClick={() => setSweepDialogOpen(true)}
                 disabled={sweepMutation.isPending}
                 className="px-3.5 py-1.5 bg-industrial-850 hover:bg-industrial-800 text-zinc-300 border border-industrial-700 rounded transition flex items-center gap-1.5"
               >
@@ -271,6 +346,19 @@ export const SettingsPage: React.FC = () => {
           </div>
         </form>
       )}
+
+      <ConfirmDialog
+        open={sweepDialogOpen}
+        mode="danger"
+        title="Orphan Resource Sweep"
+        description="Remove expired tracked chaos resources and emit an audit event."
+        confirmLabel="RUN SWEEP"
+        requireArm
+        armLabel="I confirm orphan sweep is intentional for this environment."
+        confirmDisabled={sweepMutation.isPending}
+        onCancel={() => setSweepDialogOpen(false)}
+        onConfirm={() => sweepMutation.mutate()}
+      />
     </div>
   );
 };

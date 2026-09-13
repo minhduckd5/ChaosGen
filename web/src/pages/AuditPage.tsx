@@ -1,17 +1,82 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  ScrollText,
-  FileText,
-  X,
-  ChevronRight,
-} from 'lucide-react';
+import { ScrollText, Download, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
 import { AuditEvent } from '../types';
+import { PeekPanel } from '../components/PeekPanel';
+import { NarrativeVsFactsDiff } from '../components/NarrativeVsFactsDiff';
+import {
+  EVENT_TYPE_VALUES,
+  PATH_USED_FILTER_GROUPS,
+  PATH_USED_VALUES,
+  pathUsedInGroup,
+} from '../lib/auditEnums';
+import { KNOWN_INFRA_TARGETS } from '../context/InfraContext';
+
+function infraHint(ev: AuditEvent): string {
+  const ctx = ev.target_cluster_context as Record<string, unknown> | null | undefined;
+  if (!ctx) return 'unknown';
+  const env = String(ctx.environment_hint || ctx.cluster_type || '').toLowerCase();
+  if (env.includes('k8s') || env.includes('kube')) return 'kubernetes';
+  if (env.includes('docker')) return 'docker';
+  if (env.includes('cloud') || env.includes('lambda') || env.includes('faas')) return 'cloud';
+  return 'unknown';
+}
+
+function actorChannel(ev: AuditEvent): string {
+  const path = ev.path_used || '';
+  if (path.startsWith('cli_') || path === 'cli_approve_all_force') return 'cli';
+  if (path.startsWith('api_') || path === 'ai_hitl' || path === 'operator_direct') return 'web_spa';
+  if (path === 'module_direct' || path === 'skip_gatekeeper') return 'pipeline';
+  return 'other';
+}
+
+function exportFiltered(events: AuditEvent[], format: 'jsonl' | 'csv') {
+  // Gate 4: export ONLY the filtered set currently in view
+  let blob: Blob;
+  let filename: string;
+  if (format === 'jsonl') {
+    const body = events.map((e) => JSON.stringify(e)).join('\n');
+    blob = new Blob([body ? body + '\n' : ''], { type: 'application/x-ndjson' });
+    filename = `audit-filtered-${events.length}.jsonl`;
+  } else {
+    const headers = [
+      'timestamp',
+      'event_type',
+      'actor',
+      'path_used',
+      'run_id',
+      'experiment_name',
+      'outcome',
+      'notes',
+    ];
+    const rows = events.map((e) =>
+      headers
+        .map((h) => {
+          const row = e as unknown as Record<string, unknown>;
+          const v = row[h];
+          const s = v == null ? '' : String(v);
+          return `"${s.replace(/"/g, '""')}"`;
+        })
+        .join(',')
+    );
+    blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv' });
+    filename = `audit-filtered-${events.length}.csv`;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export const AuditPage: React.FC = () => {
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
-  const [activeFilter, setActiveFilter] = useState<string>('all');
+  const [infraFilter, setInfraFilter] = useState<string>('all');
+  const [channelFilter, setChannelFilter] = useState<string>('all');
+  const [pathFilter, setPathFilter] = useState<string>('all');
+  const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
 
   const { data: summaryData } = useQuery({
     queryKey: ['audit-summary'],
@@ -21,8 +86,20 @@ export const AuditPage: React.FC = () => {
 
   const { data: auditData, isLoading } = useQuery({
     queryKey: ['audit-recent'],
-    queryFn: () => api.getAuditRecent(100),
+    queryFn: () => api.getAuditRecent(200),
     refetchInterval: 5000,
+  });
+
+  const { data: historyData } = useQuery({
+    queryKey: ['history'],
+    queryFn: api.getHistory,
+    refetchInterval: 10000,
+  });
+
+  const { data: verdict } = useQuery({
+    queryKey: ['last-verdict'],
+    queryFn: api.getLastVerdict,
+    retry: false,
   });
 
   const events: AuditEvent[] = auditData?.events || [];
@@ -36,17 +113,57 @@ export const AuditPage: React.FC = () => {
     inconclusive: 0,
   };
 
-  const filteredEvents = events.filter((ev) => {
-    if (activeFilter === 'all') return true;
-    const outcome = (ev.outcome || '').toLowerCase();
-    const notes = (ev.notes || '').toLowerCase();
-    if (activeFilter === 'pass') return outcome === 'success' || notes.includes('pass');
-    if (activeFilter === 'fail') return outcome === 'failure' || notes.includes('fail');
-    if (activeFilter === 'partial') return outcome === 'partial' || outcome === 'aborted' || notes.includes('partial');
-    if (activeFilter === 'no_target') return notes.includes('no_target');
-    if (activeFilter === 'inconclusive') return notes.includes('inconclusive');
-    return true;
-  });
+  const filteredEvents = useMemo(() => {
+    return events.filter((ev) => {
+      if (infraFilter !== 'all') {
+        const hint = infraHint(ev);
+        if (infraFilter === 'unknown') {
+          if (hint !== 'unknown') return false;
+        } else if (hint !== infraFilter) {
+          return false;
+        }
+      }
+      if (channelFilter !== 'all' && actorChannel(ev) !== channelFilter) return false;
+      if (!pathUsedInGroup(ev.path_used, pathFilter)) return false;
+      if (eventTypeFilter !== 'all' && ev.event_type !== eventTypeFilter) return false;
+      return true;
+    });
+  }, [events, infraFilter, channelFilter, pathFilter, eventTypeFilter]);
+
+  // Gate 3: pair ground truth by run_id only
+  const pairedFacts = useMemo(() => {
+    if (!selectedEvent?.run_id) return null;
+    const rid = selectedEvent.run_id;
+    const run = (historyData?.runs || []).find((r) => r.run_id === rid);
+    if (run) {
+      return {
+        verdict: (run.outcome || run.status || '').toString(),
+        duration_actual:
+          run.duration_seconds != null ? `${run.duration_seconds}s` : null,
+        steady_state_recovered: undefined,
+        sli_status: 'UNKNOWN' as const,
+        source: 'experiments/history',
+        measured_latency_p99: null,
+        error_rate_percentage: null,
+      };
+    }
+    const v = verdict as Record<string, unknown> | undefined;
+    if (v && (v.run_id === rid || String(v.run_id || '') === rid)) {
+      return {
+        verdict: String(v.verdict || v.outcome || 'UNKNOWN'),
+        duration_actual: v.duration != null ? String(v.duration) : null,
+        steady_state_recovered:
+          typeof v.steady_state_recovered === 'boolean'
+            ? v.steady_state_recovered
+            : null,
+        sli_status: 'UNKNOWN' as const,
+        source: 'verdict/last',
+        measured_latency_p99: v.latency_p99 != null ? String(v.latency_p99) : null,
+        error_rate_percentage: v.error_rate != null ? String(v.error_rate) : null,
+      };
+    }
+    return null;
+  }, [selectedEvent, historyData, verdict]);
 
   const getEventTypeColor = (type: string) => {
     switch (type) {
@@ -72,75 +189,131 @@ export const AuditPage: React.FC = () => {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto font-mono">
-      {/* Header */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div className="mx-auto max-w-7xl space-y-6 p-6 font-mono">
+      <div className="flex flex-col gap-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <ScrollText className="w-5 h-5 text-emerald-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
+            <ScrollText className="h-5 w-5 text-emerald-400" />
+            <h1 className="text-lg font-bold tracking-tight text-zinc-100">
               AUDIT TRAIL & INCIDENT TIMELINE
             </h1>
           </div>
-          <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Append-only JSONL tamper-evident audit log. Tracks all operator approvals, AI generation paths,
-            direct operator hatches, and blast radius compliance.
+          <p className="mt-1 max-w-2xl text-xs text-zinc-400">
+            Append-only JSONL audit. Filters use live PathUsed enum (
+            {PATH_USED_VALUES.length} values). Export respects the active filter set.
           </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => exportFiltered(filteredEvents, 'jsonl')}
+            className="inline-flex items-center gap-1.5 rounded border border-industrial-700 bg-industrial-850 px-3 py-1.5 text-xs text-zinc-300 hover:bg-industrial-800"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export JSONL ({filteredEvents.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => exportFiltered(filteredEvents, 'csv')}
+            className="inline-flex items-center gap-1.5 rounded border border-industrial-700 bg-industrial-850 px-3 py-1.5 text-xs text-zinc-300 hover:bg-industrial-800"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV ({filteredEvents.length})
+          </button>
         </div>
       </div>
 
-      {/* Counted Filter Tabs */}
-      <div className="flex flex-wrap gap-2 text-xs">
-        {[
-          { id: 'all', label: 'All Events', count: summary.all || summary.total || events.length },
-          { id: 'pass', label: 'PASS', count: summary.pass },
-          { id: 'fail', label: 'FAIL', count: summary.fail },
-          { id: 'partial', label: 'PARTIAL', count: summary.partial },
-          { id: 'no_target', label: 'NO_TARGET', count: summary.no_target },
-          { id: 'inconclusive', label: 'INCONCLUSIVE', count: summary.inconclusive },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveFilter(tab.id)}
-            className={`px-3 py-1.5 rounded transition flex items-center gap-1.5 text-xs font-semibold ${
-              activeFilter === tab.id
-                ? 'bg-industrial-800 text-zinc-100 border border-zinc-700'
-                : 'text-zinc-500 hover:text-zinc-300 hover:bg-industrial-900 border border-transparent'
-            }`}
-          >
-            <span>{tab.label}</span>
-            <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                activeFilter === tab.id ? 'bg-industrial-950 text-cyan-400' : 'bg-industrial-900 text-zinc-600'
-              }`}
-            >
-              {tab.count}
-            </span>
-          </button>
-        ))}
+      {/* Summary chips (outcome — orthogonal to path filters) */}
+      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+        Summary — total {summary.total || summary.all || events.length} · pass {summary.pass} · fail{' '}
+        {summary.fail} · partial {summary.partial}
       </div>
 
-      {/* Events Timeline / Table */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
+      {/* 3-axis filters */}
+      <div className="grid gap-3 rounded-lg border border-industrial-800 bg-industrial-900 p-4 md:grid-cols-2 lg:grid-cols-4">
+        <label className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
+          Infra
+          <select
+            value={infraFilter}
+            onChange={(e) => setInfraFilter(e.target.value)}
+            className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-xs normal-case text-zinc-200"
+          >
+            <option value="all">All infrastructures</option>
+            {KNOWN_INFRA_TARGETS.filter((t) => t.id !== 'all').map((t) => (
+              <option key={t.id} value={t.type}>
+                {t.label}
+              </option>
+            ))}
+            <option value="unknown">Unscoped / unknown</option>
+          </select>
+        </label>
+
+        <label className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
+          Actor channel
+          <select
+            value={channelFilter}
+            onChange={(e) => setChannelFilter(e.target.value)}
+            className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-xs normal-case text-zinc-200"
+          >
+            <option value="all">All channels</option>
+            <option value="web_spa">Web SPA / API</option>
+            <option value="cli">CLI Operator</option>
+            <option value="pipeline">Automated / module</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+
+        <label className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
+          Path used (enum)
+          <select
+            value={pathFilter}
+            onChange={(e) => setPathFilter(e.target.value)}
+            className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-xs normal-case text-zinc-200"
+          >
+            {PATH_USED_FILTER_GROUPS.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+                {g.id !== 'all' ? ` (${g.values.join(', ')})` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
+          Event type
+          <select
+            value={eventTypeFilter}
+            onChange={(e) => setEventTypeFilter(e.target.value)}
+            className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-xs normal-case text-zinc-200"
+          >
+            <option value="all">All event types</option>
+            {EVENT_TYPE_VALUES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">
         {isLoading ? (
-          <div className="p-12 text-center text-xs text-zinc-500">
-            Loading audit timeline...
-          </div>
+          <div className="p-12 text-center text-xs text-zinc-500">Loading audit timeline...</div>
         ) : filteredEvents.length === 0 ? (
-          <div className="p-12 text-center text-zinc-500 text-xs">
-            No audit records matching filter '{activeFilter.toUpperCase()}'.
+          <div className="p-12 text-center text-xs text-zinc-500">
+            No audit records matching current filters ({filteredEvents.length} of {events.length}).
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-industrial-800 bg-industrial-950 text-zinc-400 text-[11px] uppercase tracking-wider">
-                  <th className="py-3 px-4 font-medium">Timestamp</th>
-                  <th className="py-3 px-4 font-medium">Event Type</th>
-                  <th className="py-3 px-4 font-medium">Actor & Path</th>
-                  <th className="py-3 px-4 font-medium">Experiment</th>
-                  <th className="py-3 px-4 font-medium">Outcome</th>
-                  <th className="py-3 px-4 font-medium text-right">Details</th>
+                <tr className="border-b border-industrial-800 bg-industrial-950 text-[11px] uppercase tracking-wider text-zinc-400">
+                  <th className="px-4 py-3 font-medium">Timestamp</th>
+                  <th className="px-4 py-3 font-medium">Event Type</th>
+                  <th className="px-4 py-3 font-medium">Actor & Path</th>
+                  <th className="px-4 py-3 font-medium">Experiment</th>
+                  <th className="px-4 py-3 font-medium">Outcome</th>
+                  <th className="px-4 py-3 text-right font-medium">Peek</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-industrial-800">
@@ -148,61 +321,40 @@ export const AuditPage: React.FC = () => {
                   <tr
                     key={ev.event_id}
                     onClick={() => setSelectedEvent(ev)}
-                    className="hover:bg-industrial-850/50 transition cursor-pointer"
+                    className="cursor-pointer transition hover:bg-industrial-850/50"
                   >
-                    {/* Timestamp */}
-                    <td className="py-3 px-4 text-zinc-400 whitespace-nowrap text-[11px]">
+                    <td className="whitespace-nowrap px-4 py-3 text-[11px] text-zinc-400">
                       {new Date(ev.timestamp).toLocaleString()}
                     </td>
-
-                    {/* Event Type */}
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="whitespace-nowrap px-4 py-3">
                       <span
-                        className={`px-2 py-0.5 rounded border text-[10px] uppercase font-mono ${getEventTypeColor(
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${getEventTypeColor(
                           ev.event_type
                         )}`}
                       >
                         {ev.event_type.replace(/_/g, ' ')}
                       </span>
                     </td>
-
-                    {/* Actor & Path */}
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="text-zinc-200 font-medium">{ev.actor}</div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5">
-                        {ev.path_used}
-                      </div>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="font-medium text-zinc-200">{ev.actor}</div>
+                      <div className="mt-0.5 text-[10px] text-purple-400">{ev.path_used}</div>
                     </td>
-
-                    {/* Experiment */}
-                    <td className="py-3 px-4 text-zinc-300">
-                      {ev.experiment_name || (ev.notes && (ev.path_used === 'module_direct' || ev.event_type.startsWith('inject_') || ev.event_type === 'hatch_used') ? ev.notes : null) || <span className="text-zinc-600 italic">—</span>}
+                    <td className="px-4 py-3 text-zinc-300">
+                      {ev.experiment_name || <span className="italic text-zinc-600">—</span>}
                     </td>
-
-                    {/* Outcome */}
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="whitespace-nowrap px-4 py-3">
                       {ev.outcome ? (
-                        <span
-                          className={`font-semibold text-[11px] ${
-                            ev.outcome.toLowerCase() === 'success' || ev.outcome.toUpperCase() === 'PASS'
-                              ? 'text-emerald-400'
-                              : ev.outcome.toLowerCase() === 'failure' || ev.outcome.toUpperCase() === 'FAIL'
-                              ? 'text-rose-400'
-                              : 'text-amber-400'
-                          }`}
-                        >
+                        <span className="text-[11px] font-semibold text-zinc-300">
                           {ev.outcome.toUpperCase()}
                         </span>
                       ) : (
-                        <span className="text-zinc-600 italic">—</span>
+                        <span className="italic text-zinc-600">—</span>
                       )}
                     </td>
-
-                    {/* Action */}
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-zinc-500 hover:text-cyan-400 inline-flex items-center gap-1 text-[11px]">
-                        <span>View</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
+                    <td className="px-4 py-3 text-right">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-cyan-400">
+                        View
+                        <ChevronRight className="h-3.5 w-3.5" />
                       </span>
                     </td>
                   </tr>
@@ -213,132 +365,79 @@ export const AuditPage: React.FC = () => {
         )}
       </div>
 
-      {/* 2-Column Detail Modal: Narrative vs Facts */}
-      {selectedEvent && (
-        <div className="fixed inset-0 bg-industrial-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl font-mono">
-            {/* Modal Header */}
-            <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-cyan-400" />
-                <h3 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">
-                  Audit Incident Record — {selectedEvent.event_type.toUpperCase()}
-                </h3>
+      <PeekPanel
+        isOpen={!!selectedEvent}
+        onClose={() => setSelectedEvent(null)}
+        title={
+          selectedEvent
+            ? `Audit — ${selectedEvent.event_type}`
+            : 'Audit detail'
+        }
+        badge={
+          selectedEvent
+            ? {
+                text: selectedEvent.path_used,
+                variant:
+                  selectedEvent.path_used === 'api_halt'
+                    ? 'danger'
+                    : selectedEvent.outcome === 'success'
+                      ? 'success'
+                      : 'neutral',
+              }
+            : undefined
+        }
+        width="xl"
+      >
+        {selectedEvent && (
+          <div className="space-y-4 font-mono text-xs">
+            <NarrativeVsFactsDiff
+              joinKey="run_id"
+              runId={selectedEvent.run_id}
+              hypothesis={{
+                rationale: selectedEvent.notes || '',
+                notes: selectedEvent.notes,
+                experiment_name: selectedEvent.experiment_name,
+                path_used: selectedEvent.path_used,
+                outcome: selectedEvent.outcome,
+              }}
+              telemetryFacts={pairedFacts}
+              unpairedReason={
+                !selectedEvent.run_id
+                  ? 'Event has no run_id — cannot join to history/verdict.'
+                  : undefined
+              }
+            />
+
+            <div className="space-y-2 rounded border border-industrial-800 bg-industrial-950 p-3 text-[11px]">
+              <div className="font-semibold uppercase tracking-wider text-zinc-400">
+                Provenance
               </div>
-              <button
-                onClick={() => setSelectedEvent(null)}
-                className="p-1 text-zinc-400 hover:text-zinc-200 rounded"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 2-Column Body */}
-            <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-y-auto text-xs">
-              {/* Column 1: Narrative & Notes */}
-              <div className="space-y-4">
-                <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider border-b border-industrial-800 pb-1">
-                  1. Incident Narrative & Notes
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <span className="text-zinc-500">Experiment Name:</span>
-                    <div className="text-zinc-100 font-semibold text-sm mt-0.5">
-                      {selectedEvent.experiment_name || 'N/A'}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-zinc-500">Outcome Evaluation:</span>
-                    <div className="mt-0.5 font-bold text-sm text-cyan-300">
-                      {selectedEvent.outcome || 'N/A'}
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="text-zinc-500">Execution Notes:</span>
-                    <div className="p-3 bg-industrial-950 border border-industrial-800 rounded text-zinc-300 leading-relaxed text-[11px] mt-1 whitespace-pre-wrap">
-                      {selectedEvent.notes || 'No detailed narrative recorded.'}
-                    </div>
-                  </div>
-                </div>
+              <div className="flex justify-between border-b border-industrial-850 py-1">
+                <span className="text-zinc-500">Event ID</span>
+                <span className="select-all text-zinc-300">{selectedEvent.event_id}</span>
               </div>
-
-              {/* Column 2: Hard Facts Metadata */}
-              <div className="space-y-4">
-                <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider border-b border-industrial-800 pb-1">
-                  2. Provenance & Hard Facts
-                </div>
-
-                <div className="space-y-2 text-[11px]">
-                  <div className="flex justify-between py-1 border-b border-industrial-850">
-                    <span className="text-zinc-500">Event ID</span>
-                    <span className="text-zinc-300 select-all">{selectedEvent.event_id}</span>
-                  </div>
-
-                  <div className="flex justify-between py-1 border-b border-industrial-850">
-                    <span className="text-zinc-500">Run ID</span>
-                    <span className="text-zinc-300 select-all">{selectedEvent.run_id || '—'}</span>
-                  </div>
-
-                  <div className="flex justify-between py-1 border-b border-industrial-850">
-                    <span className="text-zinc-500">Timestamp</span>
-                    <span className="text-zinc-300">{selectedEvent.timestamp}</span>
-                  </div>
-
-                  <div className="flex justify-between py-1 border-b border-industrial-850">
-                    <span className="text-zinc-500">Actor Identity</span>
-                    <span className="text-cyan-400 font-semibold">{selectedEvent.actor}</span>
-                  </div>
-
-                  <div className="flex justify-between py-1 border-b border-industrial-850">
-                    <span className="text-zinc-500">Execution Path</span>
-                    <span className="text-purple-400">{selectedEvent.path_used}</span>
-                  </div>
-
-                  {selectedEvent.blast_radius_ref && (
-                    <div className="pt-2">
-                      <span className="text-zinc-500 font-semibold">Blast Radius Ref:</span>
-                      <pre className="mt-1 p-2 bg-industrial-950 border border-industrial-800 rounded text-[10px] text-zinc-400 overflow-x-auto">
-                        {JSON.stringify(selectedEvent.blast_radius_ref, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-
-                  {selectedEvent.criteria_ref && (
-                    <div className="pt-2">
-                      <span className="text-zinc-500 font-semibold">Criteria Ref:</span>
-                      <pre className="mt-1 p-2 bg-industrial-950 border border-industrial-800 rounded text-[10px] text-zinc-400 overflow-x-auto">
-                        {JSON.stringify(selectedEvent.criteria_ref, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-
-                  {selectedEvent.target_cluster_context && (
-                    <div className="pt-2">
-                      <span className="text-zinc-500 font-semibold">Target Cluster Context:</span>
-                      <pre className="mt-1 p-2 bg-industrial-950 border border-industrial-800 rounded text-[10px] text-zinc-400 overflow-x-auto">
-                        {JSON.stringify(selectedEvent.target_cluster_context, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                </div>
+              <div className="flex justify-between border-b border-industrial-850 py-1">
+                <span className="text-zinc-500">Timestamp</span>
+                <span className="text-zinc-300">{selectedEvent.timestamp}</span>
               </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 border-t border-industrial-800 bg-industrial-950 flex justify-end">
-              <button
-                onClick={() => setSelectedEvent(null)}
-                className="px-4 py-1.5 bg-industrial-800 hover:bg-industrial-700 text-zinc-300 rounded text-xs transition"
-              >
-                Close
-              </button>
+              <div className="flex justify-between border-b border-industrial-850 py-1">
+                <span className="text-zinc-500">Actor</span>
+                <span className="font-semibold text-cyan-400">{selectedEvent.actor}</span>
+              </div>
+              {selectedEvent.blast_radius_ref && (
+                <pre className="mt-2 overflow-x-auto rounded border border-industrial-800 p-2 text-[10px] text-zinc-400">
+                  {JSON.stringify(selectedEvent.blast_radius_ref, null, 2)}
+                </pre>
+              )}
+              {selectedEvent.target_cluster_context && (
+                <pre className="mt-2 overflow-x-auto rounded border border-industrial-800 p-2 text-[10px] text-zinc-400">
+                  {JSON.stringify(selectedEvent.target_cluster_context, null, 2)}
+                </pre>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </PeekPanel>
     </div>
   );
 };

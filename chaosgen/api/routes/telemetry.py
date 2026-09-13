@@ -7,7 +7,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from chaosgen.api.deps import MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.config.settings import load_settings
 from chaosgen.config.telemetry_endpoints import (
     resolve_loki_url,
@@ -104,6 +104,7 @@ def telemetry_analyze(
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     with lock:
         # Symmetrical 409 Guard: Do not silently overwrite unapproved pending queue

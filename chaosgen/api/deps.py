@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Annotated, Optional
 
@@ -10,6 +11,8 @@ from fastapi import Depends, Header, HTTPException, Request
 from chaosgen.orchestrator import ChaosOrchestrator
 
 OPERATOR_HEADER = "X-Operator-Name"
+GATEWAY_SECRET_HEADER = "X-Gateway-Secret"
+GATEWAY_SECRET_ENV = "CHAOSGEN_GATEWAY_SECRET"
 
 
 def get_orchestrator(request: Request) -> ChaosOrchestrator:
@@ -38,9 +41,27 @@ def require_operator_name(
     return actor
 
 
+def require_gateway_secret_if_configured(
+    x_gateway_secret: Annotated[
+        Optional[str], Header(alias=GATEWAY_SECRET_HEADER)
+    ] = None,
+) -> None:
+    """When CHAOSGEN_GATEWAY_SECRET is set, mutating callers must send matching header."""
+    expected = (os.environ.get(GATEWAY_SECRET_ENV) or "").strip()
+    if not expected:
+        return
+    provided = (x_gateway_secret or "").strip()
+    if provided != expected:
+        raise HTTPException(
+            status_code=401,
+            detail=f"missing or invalid {GATEWAY_SECRET_HEADER} header",
+        )
+
+
 OrchestratorDep = Annotated[ChaosOrchestrator, Depends(get_orchestrator)]
 MutatingLockDep = Annotated[threading.Lock, Depends(get_mutating_lock)]
 OperatorDep = Annotated[str, Depends(require_operator_name)]
+GatewaySecretDep = Annotated[None, Depends(require_gateway_secret_if_configured)]
 
 
 class MutatingContext:
@@ -74,6 +95,7 @@ def get_mutating_context(
     orch: OrchestratorDep,
     lock: MutatingLockDep,
     operator: OperatorDep,
+    _: GatewaySecretDep,
 ) -> MutatingContext:
     return MutatingContext(orch, lock, operator)
 

@@ -5,24 +5,34 @@ import {
   Radio,
   UserCheck,
   Terminal,
+  MessageSquare,
 } from 'lucide-react';
 import { api, getStoredOperator, setStoredOperator } from '../lib/api';
 import { FsmState } from '../types';
+import { KNOWN_INFRA_TARGETS, useInfraContext } from '../context/InfraContext';
 
 interface TopBarProps {
   onToggleDrawer: () => void;
+  onToggleChat: () => void;
   streamConnected: boolean;
+  /** Stage 4 — LIVE / RECONNECTING / DISCONNECTED */
+  sseStatus?: 'LIVE' | 'RECONNECTING' | 'DISCONNECTED';
   drawerOpen: boolean;
+  chatOpen: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   onToggleDrawer,
+  onToggleChat,
   streamConnected,
+  sseStatus = 'DISCONNECTED',
   drawerOpen,
+  chatOpen,
 }) => {
   const [operator, setOperator] = useState(getStoredOperator());
   const [editingOperator, setEditingOperator] = useState(false);
   const [tempOperator, setTempOperator] = useState(operator);
+  const { activeTarget, setActiveTarget } = useInfraContext();
 
   const { data: status } = useQuery({
     queryKey: ['status'],
@@ -172,8 +182,28 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Operator Identity & Stream Drawer Toggle */}
+      {/* Infra Context Switcher + Operator Identity & Stream Drawer Toggle */}
       <div className="flex items-center gap-3">
+        {/* MODIFIED: Federated infrastructure context rail (Stage 1) */}
+        <label className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-500">
+          <span className="uppercase tracking-wider">Target</span>
+          <select
+            value={activeTarget.id}
+            onChange={(e) => {
+              const next = KNOWN_INFRA_TARGETS.find((t) => t.id === e.target.value);
+              if (next) setActiveTarget(next);
+            }}
+            className="max-w-[220px] bg-industrial-950 border border-industrial-700 text-zinc-200 text-[11px] px-2 py-1 rounded font-mono focus:outline-none focus:border-cyan-600"
+            title={activeTarget.endpoint}
+          >
+            {KNOWN_INFRA_TARGETS.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         {/* Operator Badge */}
         {editingOperator ? (
           <form onSubmit={handleSaveOperator} className="flex items-center gap-1">
@@ -214,9 +244,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {/* Live SSE Drawer Toggle */}
+        {/* Stage 2b: AI Chat Copilot */}
+        <button
+          onClick={onToggleChat}
+          data-testid="copilot-toggle"
+          className={`flex items-center gap-2 px-3 py-1 rounded border text-xs font-mono transition ${
+            chatOpen
+              ? 'bg-emerald-950 border-emerald-600 text-emerald-300'
+              : 'bg-industrial-850 border-industrial-700 text-zinc-300 hover:bg-industrial-800'
+          }`}
+          title="AI Chaos Copilot (suggestion-only)"
+        >
+          <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+          <span>COPILOT</span>
+        </button>
+
+        {/* Live SSE Drawer Toggle — Stage 4 honesty indicator */}
         <button
           onClick={onToggleDrawer}
+          data-testid="sse-status-indicator"
           className={`flex items-center gap-2 px-3 py-1 rounded border text-xs font-mono transition ${
             drawerOpen
               ? 'bg-cyan-950 border-cyan-600 text-cyan-300'
@@ -225,11 +271,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Radio
             className={`w-3.5 h-3.5 ${
-              streamConnected ? 'text-emerald-400 animate-pulse' : 'text-zinc-500'
+              streamConnected ? 'text-emerald-400 animate-pulse' : 'text-amber-400'
             }`}
           />
           <Terminal className="w-3.5 h-3.5" />
-          <span>EVENTS</span>
+          <span>{sseStatus}</span>
         </button>
       </div>
     </header>

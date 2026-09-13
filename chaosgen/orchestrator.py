@@ -54,6 +54,8 @@ class ChaosOrchestrator:
         # MODIFIED: remember settings path so SS/reload do not silently use APPDATA
         self._settings_path = config_path
         self._run_id: Optional[str] = None
+        # MODIFIED: Stage 2c — wall clock for Dashboard active_run.elapsed_seconds
+        self._active_run_started_at: Optional[float] = None
         self.active_manifests: List[Dict[str, Any]] = []
         self.suite_manifests: List[Dict[str, Any]] = []
         self.active_plans = []
@@ -482,6 +484,7 @@ class ChaosOrchestrator:
         )
         self._audit_path = "operator_direct"
         self._run_id = str(uuid.uuid4())
+        self._active_run_started_at = time.time()
         self._audit_emit(
             "hatch_used", path_used="operator_direct", experiment_name=title
         )
@@ -602,6 +605,8 @@ class ChaosOrchestrator:
                 self.logger.warning("HALT: CTK subprocess abort requested")
 
         self.last_outcome = "ABORTED"
+        # MODIFIED: Stage 2c — clear Dashboard elapsed clock on HALT (do not wait for next run_id)
+        self._active_run_started_at = None
         try:
             self.trigger_rollback()
         except Exception as exc:
@@ -787,6 +792,7 @@ class ChaosOrchestrator:
             self.active_manifests = []
             self.suite_manifests = []
             self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
             self.last_rollback_status = None
             self.last_outcome = None
         else:
@@ -794,6 +800,7 @@ class ChaosOrchestrator:
             self.last_outcome = None
         if not self._run_id:
             self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
         self.logger.info("Starting experiment: %s (run_id=%s)", experiment.name, self._run_id)
         # A2: direct run is an intentional operator hatch (no AI HITL gate).
         self._audit_path = "operator_direct"
@@ -834,6 +841,7 @@ class ChaosOrchestrator:
         self.suite_results = []
         self.active_manifests = []
         self._run_id = str(uuid.uuid4())
+        self._active_run_started_at = time.time()
         self.last_rollback_status = None
         self.last_outcome = None
 
@@ -1056,6 +1064,8 @@ class ChaosOrchestrator:
         Without this, a second Approve raises MachineError:
         can't trigger event approve_experiment from state idle.
         """
+        # MODIFIED: Stage 2c — idle entry clears Dashboard elapsed clock
+        self._active_run_started_at = None
         # --- START MODIFICATION ---
         if self.pending_experiments and self.state == "idle":
             remaining = len(self.pending_experiments)
@@ -1081,6 +1091,8 @@ class ChaosOrchestrator:
 
     def _cleanup_and_requeue_pending(self) -> None:
         self._cleanup_safety()
+        # MODIFIED: Stage 2c — clear elapsed clock when run fully ends (idle path)
+        self._active_run_started_at = None
         self._requeue_pending_after_run()
 
     def _execute_injection(self):
@@ -1579,6 +1591,7 @@ class ChaosOrchestrator:
         self._audit_path = "ai_hitl"
         # Fresh run_id per Approve so multi-scenario HITL does not share one id.
         self._run_id = str(uuid.uuid4())
+        self._active_run_started_at = time.time()
         self._audit_emit("approved")
         self.approve_experiment()
         return {
@@ -1643,6 +1656,8 @@ class ChaosOrchestrator:
         self._experiment_db_ids = {}
         # MODIFIED: reject/clear queue also resets anti-reapprove tokens
         self._consumed_approvals = set()
+        # MODIFIED: Stage 2c — reject→idle clears Dashboard elapsed clock
+        self._active_run_started_at = None
 
     def get_pending_experiments(self) -> List[ChaosExperiment]:
         """Return the list of experiments awaiting approval."""
