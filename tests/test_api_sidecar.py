@@ -65,6 +65,11 @@ def client(orch: ChaosOrchestrator) -> TestClient:
 
 
 class TestApiHealthAndAuth:
+    def test_module_exports_asgi_app_for_uvicorn(self):
+        import chaosgen.api.app as api_app
+
+        assert getattr(api_app, "app", None) is not None
+
     def test_health_ok(self, client: TestClient):
         resp = client.get("/health")
         assert resp.status_code == 200

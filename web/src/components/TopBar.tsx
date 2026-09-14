@@ -217,7 +217,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             />
             <button
               type="submit"
-              className="px-2 py-1 bg-cyan-600 text-zinc-100 text-xs rounded hover:bg-cyan-500 font-mono"
+              className="px-2 py-1 bg-cyan-600 text-white text-xs rounded hover:bg-cyan-500 font-mono"
             >
               Save
             </button>

@@ -4,23 +4,22 @@
 
 @layer base {
   body {
-    background-color: #090a0f;
-    color: #f4f4f5;
+    background-color: rgb(var(--c-industrial-950));
+    color: rgb(var(--c-zinc-100));
   }
 }
 
-/* Custom industrial scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0e1117;
+  background: rgb(var(--c-scroll-track));
 }
 ::-webkit-scrollbar-thumb {
-  background: #283046;
+  background: rgb(var(--c-scroll-thumb));
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3c4764;
+  background: rgb(var(--c-scroll-thumb-hover));
 }

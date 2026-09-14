@@ -115,3 +115,7 @@ def create_app(
             return FileResponse(index_html)
 
     return app
+
+
+# MODIFIED: uvicorn target chaosgen.api.app:app requires a module-level ASGI instance
+app = create_app()
