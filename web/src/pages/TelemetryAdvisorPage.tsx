@@ -185,7 +185,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </button>
             <button
               onClick={() => analyzeMutation.mutate(true)}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-industrial-950 font-bold rounded"
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-ink font-bold rounded"
             >
               Force Replace Queue (?force=true)
             </button>
@@ -377,7 +377,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
       {/* Arm Injection Confirmation Modal */}
       {selectedExperiment && (
-        <div className="fixed inset-0 bg-industrial-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
             <div className="flex items-center gap-3 text-amber-400">
               <ShieldAlert className="w-8 h-8 shrink-0" />

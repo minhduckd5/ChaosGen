@@ -49,7 +49,7 @@ export const Sidebar: React.FC = () => {
                 <span>Telemetry & Advisor</span>
               </div>
               {pendingCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-industrial-950">
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-ink">
                   {pendingCount}
                 </span>
               )}

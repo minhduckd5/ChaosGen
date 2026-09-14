@@ -17,6 +17,7 @@ import {
   setStoredOperator,
 } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ThemePicker } from '../components/ThemePicker';
 
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -127,6 +128,11 @@ export const SettingsPage: React.FC = () => {
           <span>Browser credentials saved (operator → localStorage; gateway secret → sessionStorage).</span>
         </div>
       )}
+
+      {/* MODIFIED: browser-local Claude / Industrial appearance */}
+      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5">
+        <ThemePicker />
+      </div>
 
       {/* Stage 2a: Gateway Secret (browser session only) */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">

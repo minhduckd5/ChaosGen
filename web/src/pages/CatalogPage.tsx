@@ -244,7 +244,7 @@ export const CatalogPage: React.FC = () => {
 
       {/* 409 Conflict Replacement Modal */}
       {pendingReplace && (
-        <div className="fixed inset-0 bg-industrial-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3 text-amber-400">
               <AlertTriangle className="w-6 h-6 shrink-0" />
@@ -282,7 +282,7 @@ export const CatalogPage: React.FC = () => {
                     override: pendingReplace.override,
                   })
                 }
-                className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 text-industrial-950 font-bold rounded text-xs transition flex items-center gap-1.5"
+                className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 text-ink font-bold rounded text-xs transition flex items-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Replace Queue (?force=true)</span>
