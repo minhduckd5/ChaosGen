@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import { api, getStoredOperator, setStoredOperator } from '../lib/api';
 import { FsmState } from '../types';
-import { KNOWN_INFRA_TARGETS, useInfraContext } from '../context/InfraContext';
 
 interface TopBarProps {
   onToggleDrawer: () => void;
@@ -32,7 +31,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [operator, setOperator] = useState(getStoredOperator());
   const [editingOperator, setEditingOperator] = useState(false);
   const [tempOperator, setTempOperator] = useState(operator);
-  const { activeTarget, setActiveTarget } = useInfraContext();
 
   const { data: status } = useQuery({
     queryKey: ['status'],
@@ -182,28 +180,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Infra Context Switcher + Operator Identity & Stream Drawer Toggle */}
+      {/* Operator Identity & Stream Drawer Toggle — MS-D1: infra target removed from TopBar */}
       <div className="flex items-center gap-3">
-        {/* MODIFIED: Federated infrastructure context rail (Stage 1) */}
-        <label className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-500">
-          <span className="uppercase tracking-wider">Target</span>
-          <select
-            value={activeTarget.id}
-            onChange={(e) => {
-              const next = KNOWN_INFRA_TARGETS.find((t) => t.id === e.target.value);
-              if (next) setActiveTarget(next);
-            }}
-            className="max-w-[220px] bg-industrial-950 border border-industrial-700 text-zinc-200 text-[11px] px-2 py-1 rounded font-mono focus:outline-none focus:border-cyan-600"
-            title={activeTarget.endpoint}
-          >
-            {KNOWN_INFRA_TARGETS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
         {/* Operator Badge */}
         {editingOperator ? (
           <form onSubmit={handleSaveOperator} className="flex items-center gap-1">

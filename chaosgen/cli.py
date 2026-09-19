@@ -703,17 +703,25 @@ def _generate_from_analysis(
         click.secho("  WARNING: --skip-gatekeeper enabled (debug only)", fg="yellow")
 
     report_path = save_report_path or str(default_report_path())
-    report = run_advisor_pipeline(
-        clusters,
-        summaries,
-        settings=settings,
-        lookback_hours=lookback_hours,
-        context=ctx,
-        skip_gatekeeper=skip_gatekeeper,
-        generate_chaos=True,
-        report_path=report_path,
-        confidence_threshold=confidence_threshold,
-    )
+    # --- START MODIFICATION ---
+    # MS-LLM-SOT: missing cloud key → clear ClickException (not traceback / silent Ollama)
+    from chaosgen.config.secrets import MissingAPIKeyError
+
+    try:
+        report = run_advisor_pipeline(
+            clusters,
+            summaries,
+            settings=settings,
+            lookback_hours=lookback_hours,
+            context=ctx,
+            skip_gatekeeper=skip_gatekeeper,
+            generate_chaos=True,
+            report_path=report_path,
+            confidence_threshold=confidence_threshold,
+        )
+    except MissingAPIKeyError as exc:
+        raise click.ClickException(str(exc)) from exc
+    # --- END MODIFICATION ---
     _print_gatekeeper_table(report, show_transient=show_transient)
 
     written = save_report(report, save_report_path)
@@ -944,16 +952,24 @@ def generate(
             click.secho("No anomalies detected.", fg="yellow")
             return
 
-        advisor_report = run_advisor_pipeline(
-            clusters,
-            anomaly_summaries,
-            settings=settings,
-            lookback_hours=float(window.lookback_hours),
-            context=ctx,
-            skip_gatekeeper=skip_gatekeeper,
-            generate_chaos=True,
-            confidence_threshold=confidence_threshold,
-        )
+        # --- START MODIFICATION ---
+        # MS-LLM-SOT: missing cloud key → clear ClickException
+        from chaosgen.config.secrets import MissingAPIKeyError
+
+        try:
+            advisor_report = run_advisor_pipeline(
+                clusters,
+                anomaly_summaries,
+                settings=settings,
+                lookback_hours=float(window.lookback_hours),
+                context=ctx,
+                skip_gatekeeper=skip_gatekeeper,
+                generate_chaos=True,
+                confidence_threshold=confidence_threshold,
+            )
+        except MissingAPIKeyError as exc:
+            raise click.ClickException(str(exc)) from exc
+        # --- END MODIFICATION ---
         _print_gatekeeper_table(advisor_report, show_transient=show_transient)
         written = save_report(advisor_report, save_report_path)
         click.echo(f"\n  Report saved to {written if save_report_path else default_report_path()}")

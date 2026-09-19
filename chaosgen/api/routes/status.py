@@ -21,6 +21,19 @@ def _active_run_payload(orch) -> Optional[dict[str, Any]]:
     if orch.state not in _ACTIVE_RUN_STATES:
         return None
     exp = getattr(orch, "current_experiment", None)
+    infra_id = None
+    try:
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        # --- START MODIFICATION ---
+        # MS-Q0/Q2: prefer pin on current experiment over live Active.
+        pinned = getattr(exp, "pinned_infra_id", None) if exp is not None else None
+        infra_id = pinned or resolve_infra_id_from_settings(
+            getattr(orch, "_cg_settings", None)
+        )
+        # --- END MODIFICATION ---
+    except Exception:
+        infra_id = None
     if exp is None:
         return {
             "run_id": getattr(orch, "_run_id", None),
@@ -29,6 +42,7 @@ def _active_run_payload(orch) -> Optional[dict[str, Any]]:
             "namespace": None,
             "fault_types": [],
             "elapsed_seconds": None,
+            "infra_id": infra_id,
         }
     target = getattr(exp, "target", None)
     faults = []
@@ -46,6 +60,7 @@ def _active_run_payload(orch) -> Optional[dict[str, Any]]:
         "namespace": getattr(target, "namespace", None) if target else None,
         "fault_types": faults,
         "elapsed_seconds": elapsed,
+        "infra_id": infra_id,
     }
 
 

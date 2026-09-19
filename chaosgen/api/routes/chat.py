@@ -155,10 +155,17 @@ def _messages_to_prompts(req: ChatRequest) -> tuple[str, str]:
 
 def _complete_chat_text(provider_name: str, system_prompt: str, user_prompt: str) -> str:
     """Free-text chat completion. Prefer Ollama /api/chat; fall back to stub on failure."""
+    from chaosgen.config.secrets import MissingAPIKeyError
+
     if _chat_stub_enabled():
         return _STUB_REPLY
 
-    name = (provider_name or "ollama").lower()
+    # --- START MODIFICATION ---
+    # MS-LLM-SOT: provider already resolved by route; do not hardcode ollama
+    name = (provider_name or "").strip().lower()
+    if not name:
+        raise ValueError("chat provider_name is empty after resolve")
+    # --- END MODIFICATION ---
     try:
         if name == "ollama":
             from chaosgen.advisor.llm_advisor import OllamaProvider
@@ -191,9 +198,24 @@ def _complete_chat_text(provider_name: str, system_prompt: str, user_prompt: str
                 return json.dumps(raw)
             return str(raw)
         raise RuntimeError(f"provider {name} has no free-text chat path")
+    except MissingAPIKeyError:
+        # Do not stub as success — routes map this to HTTP 4xx
+        raise
     except Exception as exc:
         logger.warning("Chat LLM failed (%s); returning stub reply: %s", name, exc)
         return _STUB_REPLY
+
+
+def _resolve_chat_provider(req: ChatRequest) -> tuple[str, str]:
+    """Cascade request → settings → raise HTTP 422."""
+    from chaosgen.config.llm_resolve import LLMProviderUnresolved, resolve_llm_provider
+    from chaosgen.config.settings import load_settings
+
+    settings = load_settings()
+    try:
+        return resolve_llm_provider(req.provider, settings=settings)
+    except LLMProviderUnresolved as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _card_to_experiment(card: ActionCardPayload) -> ChaosExperiment:
@@ -252,12 +274,20 @@ async def chat_completion(req: ChatRequest) -> ChatResponse:
 
     ZERO DIRECT EXECUTION: this handler never touches the orchestrator.
     """
+    from chaosgen.config.secrets import MissingAPIKeyError
+
     system_prompt, user_prompt = _messages_to_prompts(req)
-    provider_name = req.provider or "ollama"
+    # --- START MODIFICATION ---
+    # MS-LLM-SOT: cascade; MissingAPIKey → 4xx (never stub-as-success)
+    provider_name, _source = _resolve_chat_provider(req)
     stubbed = _chat_stub_enabled()
-    reply_text = await asyncio.to_thread(
-        _complete_chat_text, provider_name, system_prompt, user_prompt
-    )
+    try:
+        reply_text = await asyncio.to_thread(
+            _complete_chat_text, provider_name, system_prompt, user_prompt
+        )
+    except MissingAPIKeyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # --- END MODIFICATION ---
     if reply_text == _STUB_REPLY:
         stubbed = True
     action_cards = _extract_action_cards(reply_text)
@@ -276,8 +306,17 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
 
     ZERO DIRECT EXECUTION: never touches the orchestrator.
     """
+    from chaosgen.config.secrets import MissingAPIKeyError, provider_credential_status
+
     system_prompt, user_prompt = _messages_to_prompts(req)
-    provider_name = req.provider or "ollama"
+    # --- START MODIFICATION ---
+    # MS-LLM-SOT: resolve before SSE so missing key is HTTP 4xx (not mid-stream error)
+    provider_name, _source = _resolve_chat_provider(req)
+    if not _chat_stub_enabled():
+        ready, cred_msg = provider_credential_status(provider_name)
+        if not ready:
+            raise HTTPException(status_code=422, detail=cred_msg)
+    # --- END MODIFICATION ---
 
     async def token_generator() -> AsyncGenerator[str, None]:
         try:
@@ -296,6 +335,9 @@ async def chat_stream(req: ChatRequest) -> StreamingResponse:
                 yield f"event: action_card\ndata: {card_chunk}\n\n"
 
             yield "event: done\ndata: {}\n\n"
+        except MissingAPIKeyError as exc:
+            err_chunk = json.dumps({"error": str(exc)})
+            yield f"event: error\ndata: {err_chunk}\n\n"
         except Exception as exc:
             logger.error("Chat stream error: %s", exc)
             err_chunk = json.dumps({"error": str(exc)})

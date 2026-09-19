@@ -1,63 +1,68 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
-
-export type InfraTargetType = 'all' | 'kubernetes' | 'docker' | 'cloud';
-
-export interface InfraTargetContext {
-  id: string;
-  type: InfraTargetType;
-  label: string;
-  endpoint: string;
-  environment: 'production' | 'staging' | 'development';
-}
-
-export const KNOWN_INFRA_TARGETS: InfraTargetContext[] = [
-  {
-    id: 'all',
-    type: 'all',
-    label: 'All Infrastructures',
-    endpoint: '*',
-    environment: 'production',
-  },
-  {
-    id: 'k8s-prod',
-    type: 'kubernetes',
-    label: 'k8s://prod-cluster/default',
-    endpoint: 'kubeconfig:prod',
-    environment: 'production',
-  },
-  {
-    id: 'docker-local',
-    type: 'docker',
-    label: 'docker://unix-socket',
-    endpoint: 'unix:///var/run/docker.sock',
-    environment: 'staging',
-  },
-  {
-    id: 'aws-lambda',
-    type: 'cloud',
-    label: 'cloud://aws-ap-se-1/faas',
-    endpoint: 'arn:aws:lambda',
-    environment: 'development',
-  },
-];
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  ReactNode,
+} from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../lib/api';
+import {
+  ALL_CONNECTED,
+  InfraTargetContext,
+  buildConnectedEnvironments,
+} from '../lib/connectedEnvironments';
 
 interface InfraContextValue {
+  /** Connect-backed list (always includes All). */
+  connectedTargets: InfraTargetContext[];
   activeTarget: InfraTargetContext;
   setActiveTarget: (target: InfraTargetContext) => void;
-  isProdTarget: boolean;
+  settingsLoading: boolean;
 }
 
 const InfraContext = createContext<InfraContextValue | undefined>(undefined);
 
+const SESSION_KEY = 'chaosgen.activeConnectedEnvId';
+
 export const InfraProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [activeTarget, setActiveTarget] = useState<InfraTargetContext>(KNOWN_INFRA_TARGETS[0]);
+  const { data, isLoading } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+    refetchInterval: 30000,
+  });
+
+  const connectedTargets = useMemo(
+    () => buildConnectedEnvironments(data?.settings as Record<string, any>),
+    [data?.settings],
+  );
+
+  const [activeTarget, setActiveTargetState] = useState<InfraTargetContext>(ALL_CONNECTED);
+
+  useEffect(() => {
+    const savedId =
+      typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_KEY) : null;
+    const match = connectedTargets.find((t) => t.id === savedId) || connectedTargets[0];
+    setActiveTargetState(match || ALL_CONNECTED);
+  }, [connectedTargets]);
+
+  const setActiveTarget = (target: InfraTargetContext) => {
+    setActiveTargetState(target);
+    try {
+      sessionStorage.setItem(SESSION_KEY, target.id);
+    } catch {
+      /* ignore */
+    }
+  };
 
   return (
     <InfraContext.Provider
       value={{
+        connectedTargets,
         activeTarget,
         setActiveTarget,
-        isProdTarget: activeTarget.environment === 'production',
+        settingsLoading: isLoading,
       }}
     >
       {children}

@@ -79,6 +79,16 @@ def _parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def read_secrets_file() -> dict[str, str]:
+    """
+    Parse the on-disk .env only — no os.environ merge and no code defaults.
+
+    Used by ``GET /v1/secrets`` so ``OLLAMA_URL`` is_set is false when absent
+    from the file even though ``load_secrets()`` would inject localhost.
+    """
+    return _parse_env_file(_ENV_FILE)
+
+
 def load_secrets() -> dict[str, str | None]:
     """
     Load secrets from the XDG config .env file.

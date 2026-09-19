@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Sparkles,
@@ -14,9 +15,12 @@ import {
 import { api } from '../lib/api';
 import { PendingExperiment } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useInfraContext } from '../context/InfraContext';
+import { labelForInfraId } from '../lib/connectedEnvironments';
 
 export const TelemetryAdvisorPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { connectedTargets } = useInfraContext();
 
   // HITL Queue State
   const [selectedExperiment, setSelectedExperiment] = useState<{
@@ -29,9 +33,18 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
   // Analysis Configuration
   const [lookbackHours, setLookbackHours] = useState(24);
-  const [llmProvider, setLlmProvider] = useState('ollama');
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [replaceConfirmNeeded, setReplaceConfirmNeeded] = useState(false);
+
+  const { data: settingsData } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+  });
+  const activeProvider = String(settingsData?.settings?.llm_provider || 'ollama');
+  const activeModel =
+    settingsData?.settings?.llm_model != null
+      ? String(settingsData.settings.llm_model)
+      : '';
 
   // Pending queue query
   const { data: pendingData, isLoading: pendingLoading } = useQuery({
@@ -41,6 +54,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
   });
 
   const experiments = pendingData?.pending || [];
+  const activeInfraId = pendingData?.active_infra_id ?? null;
+  const mismatched = experiments.filter(
+    (e) => e.infra_id && activeInfraId && e.infra_id !== activeInfraId
+  );
 
   // Approve mutation
   const approveMutation = useMutation({
@@ -57,6 +74,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
       }
     },
     onError: (err: any) => {
+      // MODIFIED: MS-Q1 — surface 409 pin mismatch in the arm dialog
       setArmError(err.message || 'Approval failed');
     },
   });
@@ -80,13 +98,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
     },
   });
 
-  // Analyze mutation
+  // Analyze mutation — provider comes from Settings cascade (Slice 1 SOT)
   const analyzeMutation = useMutation({
     mutationFn: (force: boolean) =>
       api.analyzeTelemetry({
         lookback_hours: lookbackHours,
         force,
-        llm_provider: llmProvider,
       }),
     onSuccess: () => {
       setAnalysisError(null);
@@ -135,18 +152,18 @@ export const TelemetryAdvisorPage: React.FC = () => {
             <span className="text-zinc-500">hrs</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5" data-testid="telemetry-active-llm">
             <span className="text-zinc-400">LLM:</span>
-            <select
-              value={llmProvider}
-              onChange={(e) => setLlmProvider(e.target.value)}
-              className="bg-industrial-900 border border-industrial-700 px-2 py-1 rounded text-zinc-200 focus:border-cyan-500 focus:outline-none"
+            <span className="rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200">
+              {activeProvider}
+              {activeModel ? ` / ${activeModel}` : ''}
+            </span>
+            <Link
+              to="/settings"
+              className="text-cyan-400 hover:text-cyan-300 underline-offset-2 hover:underline"
             >
-              <option value="ollama">Ollama (Local)</option>
-              <option value="deepseek">DeepSeek</option>
-              <option value="openai">OpenAI</option>
-              <option value="claude">Claude</option>
-            </select>
+              Settings → AI
+            </Link>
           </div>
 
           <button
@@ -226,6 +243,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
           )}
         </div>
 
+        {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
+        {mismatched.length > 0 && (
+          <div
+            className="px-4 py-3 bg-amber-950/50 border-b border-amber-800 text-xs font-mono text-amber-100"
+            data-testid="queue-pin-mismatch-banner"
+          >
+            <span className="font-semibold text-amber-300">{mismatched.length}</span> queued
+            item(s) pinned to a different Connect profile than Settings Active (
+            <span className="text-zinc-200">
+              {labelForInfraId(connectedTargets, activeInfraId)}
+            </span>
+            ). Approve will return 409 until you switch Active back in Settings — no silent
+            retarget (MS-Q0/Q1).
+          </div>
+        )}
+
         <ConfirmDialog
           open={rejectAllOpen}
           mode="danger"
@@ -258,6 +291,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-industrial-800 bg-industrial-950/60 text-zinc-400 text-[11px] uppercase tracking-wider">
                   <th className="py-3 px-4 font-medium">Scenario / Hypothesis</th>
+                  <th className="py-3 px-4 font-medium">Pinned profile</th>
                   <th className="py-3 px-4 font-medium">Target</th>
                   <th className="py-3 px-4 font-medium">Faults</th>
                   <th className="py-3 px-4 font-medium">Origin & Confidence</th>
@@ -285,6 +319,23 @@ export const TelemetryAdvisorPage: React.FC = () => {
                           {exp.hypothesis}
                         </div>
                       )}
+                    </td>
+
+                    {/* MODIFIED: MS-Q1 — pinned infra_id / profile */}
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <div
+                        className={`text-[11px] ${
+                          exp.infra_id && activeInfraId && exp.infra_id !== activeInfraId
+                            ? 'text-amber-300'
+                            : 'text-cyan-300'
+                        }`}
+                        data-testid={`queue-pin-${idx}`}
+                      >
+                        {labelForInfraId(connectedTargets, exp.infra_id)}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">
+                        {exp.infra_id || '—'}
+                      </div>
                     </td>
 
                     {/* Column 2: Target & Namespace */}
@@ -409,6 +460,23 @@ export const TelemetryAdvisorPage: React.FC = () => {
                   {selectedExperiment.exp.fault_types.join(', ')}
                 </span>
               </div>
+              <div>
+                <span className="text-zinc-400">Pinned Connect:</span>{' '}
+                <span className="text-cyan-300">
+                  {labelForInfraId(connectedTargets, selectedExperiment.exp.infra_id)}
+                </span>
+                <div className="text-[10px] text-zinc-500 mt-0.5">
+                  {selectedExperiment.exp.infra_id || 'unpinned'}
+                </div>
+              </div>
+              {selectedExperiment.exp.infra_id &&
+                activeInfraId &&
+                selectedExperiment.exp.infra_id !== activeInfraId && (
+                  <div className="text-amber-300 text-[11px]">
+                    Settings Active is {labelForInfraId(connectedTargets, activeInfraId)} —
+                    approve will be blocked (409) until Active matches pin.
+                  </div>
+                )}
               {selectedExperiment.exp.hypothesis && (
                 <div>
                   <span className="text-zinc-400">Resilience Hypothesis:</span>

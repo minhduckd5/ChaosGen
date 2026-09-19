@@ -40,6 +40,10 @@ EventType = Literal[
     "rollback",
     "hatch_used",
     "orphan_sweep",
+    # MODIFIED: MS-LLM-SOT — record executed LLM provider after successful resolve/build
+    "llm_resolve",
+    # MODIFIED: MS-SSH Phase A — host SSH action / privilege / halt
+    "ssh_host_action",
 ]
 PathUsed = Literal[
     "ai_hitl",
@@ -82,6 +86,8 @@ class TargetClusterContext(BaseModel):
     kube_namespace: Optional[str] = None
     docker_host: Optional[str] = None
     environment_hint: Optional[str] = None
+    # MODIFIED: MS-D2 — display tag aligned with web connectedEnvironments ids (G2=A unchanged)
+    infra_id: Optional[str] = None
 
     def is_resolvable(self) -> bool:
         return any(

@@ -19,12 +19,16 @@ export interface PendingExperiment {
   hypothesis?: string | null;
   sci_score?: number | null;
   consumed: boolean;
+  // MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
+  infra_id?: string | null;
 }
 
 export interface PendingResponse {
   state: FsmState;
   count: number;
   pending: PendingExperiment[];
+  // MODIFIED: MS-Q1 — Settings Active inject infra_id (mismatch vs per-item pin)
+  active_infra_id?: string | null;
 }
 
 export interface CatalogScenario {
@@ -45,9 +49,12 @@ export interface ExperimentRun {
   started_at: string;
   finished_at?: string | null;
   outcome?: Outcome | string | null;
-  status: 'RUNNING' | 'COMPLETED' | 'HALTED';
+  status: 'RUNNING' | 'COMPLETED' | 'HALTED' | string;
   duration_seconds?: number | null;
   notes?: string | null;
+  // MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
+  infra_id?: string | null;
+  halted?: boolean;
 }
 
 export interface AuditEvent {
@@ -109,6 +116,8 @@ export interface ActiveRunInfo {
   namespace?: string | null;
   fault_types?: string[];
   elapsed_seconds?: number | null;
+  // MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
+  infra_id?: string | null;
 }
 
 export interface StatusResponse {

@@ -1,0 +1,343 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SettingsPage } from './SettingsPage';
+
+vi.mock('../lib/api', () => ({
+  api: {
+    getSettings: vi.fn(),
+    updateSettings: vi.fn(),
+    getSecrets: vi.fn(),
+    putSecrets: vi.fn(),
+    checkAi: vi.fn(),
+    checkTelemetry: vi.fn(),
+    sweepOrphans: vi.fn(),
+    testConnectKubernetes: vi.fn(),
+    testConnectDocker: vi.fn(),
+    testConnectBroker: vi.fn(),
+    testConnectToxiproxy: vi.fn(),
+  },
+  getStoredOperator: () => 'operator',
+  getStoredGatewaySecret: () => '',
+  setStoredOperator: vi.fn(),
+  setStoredGatewaySecret: vi.fn(),
+}));
+
+import { api } from '../lib/api';
+
+const prior = {
+  operator_name: 'lead-sre',
+  developer_mode: false,
+  llm_provider: 'ollama',
+  llm_model: 'qwen',
+  safety: { max_services_per_suite: 3, max_affected_nodes: 3, blocked_namespaces: ['kube-system'] },
+  ingest: { telemetry_profile: 'boutique', extra_packs: [], scope_namespace: 'default' },
+  hints: { architecture: 'microservices', environment: 'kubernetes', observability: [] },
+};
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <SettingsPage />
+    </QueryClientProvider>
+  );
+}
+
+describe('SettingsPage MS-A PUT regression', () => {
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: prior });
+    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: prior });
+    vi.mocked(api.getSecrets).mockResolvedValue({
+      secrets: [
+        { key: 'OLLAMA_URL', is_set: false },
+        { key: 'OPENAI_API_KEY', is_set: false },
+        { key: 'OPENAI_BASE_URL', is_set: false },
+        { key: 'ANTHROPIC_API_KEY', is_set: false },
+        { key: 'GROQ_API_KEY', is_set: false },
+      ],
+    });
+  });
+
+  it('Save still PUTs pre-rebuild fields and sweep control remains', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'policy' }));
+    const nodes = await screen.findByLabelText(/Max Affected Nodes/i);
+    fireEvent.change(nodes, { target: { value: '4' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    expect(payload.operator_name).toBe('lead-sre');
+    expect(payload.llm_provider).toBe('ollama');
+    expect(payload.llm_model).toBe('qwen');
+    expect(payload.developer_mode).toBe(false);
+    expect(payload.safety.max_services_per_suite).toBe(3);
+    expect(payload.safety.max_affected_nodes).toBe(4);
+    expect(payload.safety.blocked_namespaces).toEqual(['kube-system']);
+
+    await user.click(screen.getByRole('button', { name: 'maintenance' }));
+    expect(screen.getByRole('button', { name: /Trigger Sweep/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'notifications' }));
+    expect(screen.getByTestId('notifications-placeholder')).toHaveTextContent('Coming soon');
+    expect(screen.getByTestId('notifications-placeholder').querySelector('input')).toBeNull();
+  });
+
+  it('Connect test probes last saved config and does not save', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.testConnectDocker).mockResolvedValue({
+      ok: false,
+      target: 'saved-docker-host',
+      message: 'unreachable',
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    expect(screen.getByTestId('connect-forms')).toHaveTextContent(/named profiles/i);
+    expect(screen.getByTestId('connect-forms')).toHaveTextContent(/G2=A/i);
+    expect(screen.queryByLabelText(/bastion/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /Test Kubernetes/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Test Docker/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Test Broker' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Test Toxiproxy' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: /Test Docker/i }));
+    expect(api.testConnectDocker).toHaveBeenCalledTimes(1);
+    expect(api.updateSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsPage MS-G4 serverless honesty', () => {
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: prior });
+    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: prior });
+    vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
+  });
+
+  it('Profile Environment options exclude serverless (Case E)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const envSelect = await screen.findByLabelText(/^Environment$/i);
+    const values = Array.from(envSelect.querySelectorAll('option')).map((o) => o.value);
+    expect(values).not.toContain('serverless');
+  });
+
+  it('Profile Architecture options exclude serverless (Case F)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const archSelect = await screen.findByLabelText(/^Architecture$/i);
+    const values = Array.from(archSelect.querySelectorAll('option')).map((o) => o.value);
+    expect(values).not.toContain('serverless');
+  });
+
+  it('Architecture change never writes serverless environment (Case G)', async () => {
+    const user = userEvent.setup();
+    const blankEnv = {
+      ...prior,
+      hints: { architecture: 'microservices', environment: null, observability: [] },
+    };
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: blankEnv });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const archSelect = await screen.findByLabelText(/^Architecture$/i);
+    const archValues = Array.from(archSelect.querySelectorAll('option')).map((o) => o.value);
+    for (const arch of archValues) {
+      fireEvent.change(archSelect, { target: { value: arch } });
+      await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+      const calls = vi.mocked(api.updateSettings).mock.calls;
+      const payload = calls[calls.length - 1][0] as Record<string, any>;
+      expect(payload.hints?.environment).not.toBe('serverless');
+      expect(payload.hints?.architecture).not.toBe('serverless');
+    }
+  });
+});
+
+describe('SettingsPage MS-LLM AI rail', () => {
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({
+      settings: { ...prior, llm_provider: 'openai', llm_model: 'gpt-4o' },
+    });
+    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: prior });
+    vi.mocked(api.getSecrets).mockResolvedValue({
+      secrets: [
+        { key: 'OLLAMA_URL', is_set: true, value: 'http://127.0.0.1:11434' },
+        { key: 'OPENAI_API_KEY', is_set: true },
+        { key: 'OPENAI_BASE_URL', is_set: false },
+        { key: 'ANTHROPIC_API_KEY', is_set: false },
+        { key: 'GROQ_API_KEY', is_set: false },
+      ],
+    });
+  });
+
+  it('shows three AI sections and no DeepSeek option', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'ai' }));
+    expect(await screen.findByTestId('settings-ai-rail')).toBeInTheDocument();
+    expect(screen.getByText(/Local Ollama/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cloud LLM Providers/i)).toBeInTheDocument();
+    expect(screen.getByText(/Active AI Advisor/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test connection/i })).toBeInTheDocument();
+    const select = screen.getByLabelText(/LLM Provider/i) as HTMLSelectElement;
+    const opts = Array.from(select.options).map((o) => o.value);
+    expect(opts).toEqual(['ollama', 'openai', 'anthropic', 'groq']);
+    expect(opts).not.toContain('deepseek');
+    expect(screen.queryByText(/DeepSeek/i)).toBeNull();
+  });
+
+  it('changing provider does not clear typed model — only placeholder hint changes', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'ai' }));
+    const model = (await screen.findByLabelText(/Model Slug/i)) as HTMLInputElement;
+    fireEvent.change(model, { target: { value: 'my-custom-claude-model' } });
+    expect(model.value).toBe('my-custom-claude-model');
+
+    const provider = screen.getByLabelText(/LLM Provider/i) as HTMLSelectElement;
+    await user.selectOptions(provider, 'groq');
+    expect(model.value).toBe('my-custom-claude-model');
+    expect(model.placeholder.toLowerCase()).toMatch(/llama3-8b|groq/i);
+
+    await user.selectOptions(provider, 'anthropic');
+    expect(model.value).toBe('my-custom-claude-model');
+    expect(model.placeholder.toLowerCase()).toMatch(/claude|haiku/i);
+  });
+});
+
+describe('SettingsPage MS-Lab-Profile telemetry SOT', () => {
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({
+      settings: {
+        ...prior,
+        hints: {
+          architecture: 'microservices',
+          environment: 'kubernetes',
+          observability: [{ tool: 'prometheus', url: 'http://prom:9090', auth: { auth_type: 'none' } }],
+        },
+      },
+    });
+    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: prior });
+    vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
+    vi.mocked(api.checkTelemetry).mockResolvedValue({
+      prometheus: { connected: true },
+      loki: { connected: false },
+    } as any);
+  });
+
+  it('Lab profile heading replaces Architecture profile', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    expect(await screen.findByTestId('settings-lab-profile')).toBeInTheDocument();
+    expect(screen.getByText(/Lab profile/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Architecture profile/i)).toBeNull();
+  });
+
+  it('PROFILE can edit Prometheus URL and Save includes hints.observability', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const prom = (await screen.findByLabelText(/Prometheus URL/i)) as HTMLInputElement;
+    fireEvent.change(prom, { target: { value: 'http://lab-prom:9090' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    const obs = payload.hints?.observability || [];
+    const hit = obs.find((h: any) => String(h?.tool || '').toLowerCase() === 'prometheus');
+    expect(hit?.url).toBe('http://lab-prom:9090');
+  });
+
+  it('TELEMETRY rail has no editable Prom/Loki inputs', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'telemetry' }));
+    const rail = await screen.findByTestId('settings-telemetry-rail');
+    expect(rail.querySelector('input')).toBeNull();
+    expect(rail.querySelector('select')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Test telemetry/i })).toBeNull();
+  });
+
+  it('TELEMETRY Edit in Profile switches rail to profile', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'telemetry' }));
+    await user.click(await screen.findByRole('button', { name: /Edit in Profile/i }));
+    expect(await screen.findByTestId('settings-lab-profile')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Prometheus URL/i)).toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage MS-Lab-Profile active Connect', () => {
+  const twoK8s = {
+    ...prior,
+    connect: {
+      kubernetes_profiles: [
+        {
+          profile_id: 'boutique',
+          name: 'kube boutique',
+          is_legacy_singleton: true,
+          kubeconfig: 'C:/k/b',
+          context: 'boutique',
+          default_namespace: 'default',
+        },
+        {
+          profile_id: 'hotel',
+          name: 'kube hotel',
+          is_legacy_singleton: false,
+          kubeconfig: 'C:/k/h',
+          context: 'hotel',
+          default_namespace: 'hotel',
+        },
+      ],
+      active_kubernetes_profile_id: 'boutique',
+      kubernetes: {
+        kubeconfig: 'C:/k/b',
+        context: 'boutique',
+        default_namespace: 'default',
+      },
+    },
+  };
+
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: twoK8s });
+    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: twoK8s });
+    vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
+  });
+
+  it('PROFILE Active kubernetes selector updates active_kubernetes_profile_id on Save', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const active = (await screen.findByLabelText(/Active Kubernetes/i)) as HTMLSelectElement;
+    expect(active.value).toBe('boutique');
+    await user.selectOptions(active, 'hotel');
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    expect(payload.connect?.active_kubernetes_profile_id).toBe('hotel');
+  });
+
+  it('PROFILE does not render kubeconfig inputs', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    const lab = await screen.findByTestId('settings-lab-profile');
+    expect(lab.querySelector('input[value="C:/k/b"]')).toBeNull();
+    expect(screen.queryByLabelText(/^Kubeconfig$/i)).toBeNull();
+  });
+
+  it('Manage Connect profiles switches to CONNECT with full editors', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    await user.click(await screen.findByRole('button', { name: /Manage Connect profiles/i }));
+    expect(await screen.findByTestId('connect-forms')).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/^Kubeconfig$/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole('button', { name: /Add profile/i }).length).toBeGreaterThanOrEqual(1);
+  });
+});

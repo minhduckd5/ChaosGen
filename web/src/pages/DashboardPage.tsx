@@ -8,11 +8,15 @@ import {
   Activity,
   FlaskConical,
   Radio,
+  Waypoints,
+  Scale,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
-import { ExperimentRun, FsmState } from '../types';
+import { matchesInfraFilter } from '../lib/connectedEnvironments';
+import { ExperimentRun, FsmState, PendingExperiment } from '../types';
 
 const ACTIVE_DETAIL_STATES: FsmState[] = [
   'injecting',
@@ -21,6 +25,12 @@ const ACTIVE_DETAIL_STATES: FsmState[] = [
   'steady_state_check',
 ];
 
+type SettingsDoc = {
+  hints?: {
+    observability?: Array<{ tool?: string; url?: string }>;
+  };
+};
+
 function formatElapsed(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return '—';
   const m = Math.floor(seconds / 60);
@@ -28,9 +38,25 @@ function formatElapsed(seconds: number | null | undefined): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function obsUrl(settings: SettingsDoc | undefined, tool: string): string {
+  const obs = settings?.hints?.observability;
+  if (!Array.isArray(obs)) return '';
+  const hit = obs.find((h) => String(h?.tool || '').toLowerCase() === tool);
+  return hit?.url ? String(hit.url) : '';
+}
+
+/** MS-D2/D3a: display filter only — does not reopen G2 (serial FSM). */
+function outcomeTone(outcome: string | null | undefined): string {
+  const o = (outcome || '').toUpperCase();
+  if (o === 'PASS' || o === 'PASSED' || o === 'SUCCESS') return 'bg-emerald-500';
+  if (o === 'FAIL' || o === 'FAILED' || o === 'FAILURE') return 'bg-rose-500';
+  if (o === 'PARTIAL') return 'bg-amber-500';
+  return 'bg-zinc-600';
+}
+
 export const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const { activeTarget } = useInfraContext();
+  const { activeTarget, setActiveTarget, connectedTargets, settingsLoading } = useInfraContext();
   const [haltOpen, setHaltOpen] = useState(false);
 
   const { data: status } = useQuery({
@@ -63,12 +89,28 @@ export const DashboardPage: React.FC = () => {
     refetchInterval: 5000,
   });
 
+  // --- START MODIFICATION ---
+  // MS-D2: Evaluation one-liner + outbound Prom/Loki URLs from settings
+  const { data: verdictData } = useQuery({
+    queryKey: ['last-verdict'],
+    queryFn: api.getLastVerdict,
+    retry: false,
+    refetchInterval: 15000,
+  });
+
+  const { data: settingsWrap } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+    refetchInterval: 30000,
+  });
+  // --- END MODIFICATION ---
+
   const haltMutation = useMutation({
     mutationFn: (targetScope: string) => api.halt(targetScope),
     onSuccess: (res) => {
       setHaltOpen(false);
       alert(
-        `HALT path_used=${res.path_used || 'api_halt'} scope=${res.target_scope || 'global'}`
+        `HALT path_used=${res.path_used || 'api_halt'} scope=${res.target_scope || 'global'} (audit intent; FSM aborts the single active run)`
       );
       queryClient.invalidateQueries({ queryKey: ['status'] });
       queryClient.invalidateQueries({ queryKey: ['history'] });
@@ -80,10 +122,50 @@ export const DashboardPage: React.FC = () => {
   const state: FsmState = status?.state || 'idle';
   const showActive = ACTIVE_DETAIL_STATES.includes(state);
   const active = status?.active_run;
-  const pending = pendingData?.pending || [];
-  const pendingCount = pendingData?.count ?? status?.pending_count ?? pending.length;
-  const recent: ExperimentRun[] = (historyData?.runs || []).slice(0, 8);
+  const filterId = activeTarget.id;
+  const settingsDoc = (settingsWrap?.settings || {}) as SettingsDoc;
+  const promExternal = obsUrl(settingsDoc, 'prometheus');
+  const lokiExternal = obsUrl(settingsDoc, 'loki');
+
+  // --- START MODIFICATION ---
+  // MS-D2/D3a: filter by infra_id + legacy bare alias (G2=A unchanged)
+  const allRuns: ExperimentRun[] = historyData?.runs || [];
+  const filteredRuns = allRuns.filter((r) => matchesInfraFilter(r.infra_id, activeTarget));
+  const recent = filteredRuns.slice(0, 8);
+
+  const allPending: PendingExperiment[] = pendingData?.pending || [];
+  const pending = allPending.filter((p) => matchesInfraFilter(p.infra_id, activeTarget));
+  const pendingCount = pending.length;
+
+  const passCount = filteredRuns.filter((r) => {
+    const o = String(r.outcome || r.status || '').toUpperCase();
+    return o === 'PASS' || o === 'PASSED' || o === 'SUCCESS';
+  }).length;
+  const failCount = filteredRuns.filter((r) => {
+    const o = String(r.outcome || r.status || '').toUpperCase();
+    return o === 'FAIL' || o === 'FAILED' || o === 'FAILURE' || o === 'ROLLBACK';
+  }).length;
+  const haltCount = filteredRuns.filter((r) => r.halted || String(r.status).toUpperCase() === 'ROLLBACK').length;
+  const sparkSource = filteredRuns.slice(0, 12).reverse();
+  const aliasedBareCount =
+    activeTarget.isLegacySingleton && activeTarget.bareInfraId
+      ? filteredRuns.filter((r) => (r.infra_id || '') === activeTarget.bareInfraId).length
+      : 0;
+
+  const activeMatches =
+    !active || filterId === 'all' || matchesInfraFilter(active.infra_id, activeTarget);
+  const showActiveDetail = showActive && activeMatches;
+
+  const verdict = verdictData as Record<string, unknown> | undefined;
+  const verdictLabel = verdict
+    ? String(verdict.verdict || verdict.outcome || 'recorded')
+    : null;
+  const verdictRunId = verdict?.run_id != null ? String(verdict.run_id) : null;
+  // --- END MODIFICATION ---
+
   const isActiveNonIdle = state !== 'idle' && state !== 'pending_approval';
+  const configuredOnly = connectedTargets.filter((t) => t.id !== 'all');
+  const scopeLabel = filterId === 'all' ? 'all connected' : activeTarget.label;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6 font-mono text-xs">
@@ -103,7 +185,8 @@ export const DashboardPage: React.FC = () => {
           </div>
           <p className="mt-1 max-w-2xl text-zinc-400">
             Overview of FSM health, HITL backlog, recent outcomes, and emergency abort.
-            Topology map is out of scope — Honesty Pill remains in TopBar.
+            Connected environments come from Settings → Connect (not TopBar). Filter is
+            display-only — G2=A serial FSM unchanged.
           </p>
         </div>
         <button
@@ -117,6 +200,127 @@ export const DashboardPage: React.FC = () => {
         </button>
       </div>
 
+      {/* MS-D1: Connected environments on Dashboard (honesty) */}
+      <section
+        data-testid="connected-environments"
+        className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
+      >
+        <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
+          <Waypoints className="h-3.5 w-3.5 text-cyan-400" />
+          Connected environments
+        </div>
+        <p className="text-[11px] text-zinc-500">
+          Selection scopes Dashboard ops KPIs / recent / pending (infra_id filter, including
+          pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
+          inject unless that profile is also set active in Settings → Connect. Selection does
+          not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
+        </p>
+        {aliasedBareCount > 0 && activeTarget.bareInfraId ? (
+          <p className="text-[11px] text-amber-200/90" data-testid="legacy-infra-alias-note">
+            Includes pre-D3a runs tagged `{activeTarget.bareInfraId}` ({aliasedBareCount} in
+            scope).
+          </p>
+        ) : null}
+        <label className="block text-zinc-400">
+          Active selection
+          <select
+            data-testid="connected-env-select"
+            value={activeTarget.id}
+            disabled={settingsLoading}
+            onChange={(e) => {
+              const next = connectedTargets.find((t) => t.id === e.target.value);
+              if (next) setActiveTarget(next);
+            }}
+            className="mt-1 w-full max-w-md rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+          >
+            {connectedTargets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+                {t.id !== 'all' && t.configured ? ' (saved config)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {configuredOnly.length === 0 ? (
+          <div className="text-[11px] text-amber-300/90">
+            No Connect drivers have saved fields yet.{' '}
+            <Link to="/settings" className="text-cyan-400 hover:text-cyan-300">
+              Open Settings → Connect
+            </Link>
+          </div>
+        ) : (
+          <ul className="flex flex-wrap gap-2 text-[10px]">
+            {configuredOnly.map((t) => (
+              <li
+                key={t.id}
+                className={`rounded border px-2 py-1 ${
+                  t.id === activeTarget.id
+                    ? 'border-cyan-600 bg-cyan-950/40 text-cyan-200'
+                    : 'border-industrial-700 text-zinc-400'
+                }`}
+              >
+                {t.type}: configured
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* --- START MODIFICATION --- MS-D2 ops KPIs (Option C; no idle KPI) */}
+      <section
+        data-testid="ops-kpis"
+        className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
+      >
+        <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+          Ops KPIs · scope: {scopeLabel}
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div>
+            <div className="text-[10px] text-zinc-500">PASS</div>
+            <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
+              {passCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-zinc-500">FAIL</div>
+            <div className="text-xl font-bold text-rose-400" data-testid="kpi-fail">
+              {failCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-zinc-500">HALT / rollback</div>
+            <div className="text-xl font-bold text-amber-300" data-testid="kpi-halt">
+              {haltCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-zinc-500">Pending HITL</div>
+            <div className="text-xl font-bold text-amber-300" data-testid="kpi-pending">
+              {pendingCount}
+            </div>
+          </div>
+        </div>
+        <div data-testid="ops-sparkline">
+          {sparkSource.length === 0 ? (
+            <div className="text-[11px] italic text-zinc-600">
+              No run history in this scope — sparkline omitted (honest empty).
+            </div>
+          ) : (
+            <div className="flex h-8 items-end gap-0.5" title="Last outcomes in scope (oldest→newest)">
+              {sparkSource.map((r) => (
+                <div
+                  key={r.run_id}
+                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(String(r.outcome || r.status))}`}
+                  style={{ height: `${28 + ((r.run_id.length * 7) % 20)}%` }}
+                  title={`${r.name}: ${r.outcome || r.status}`}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+      {/* --- END MODIFICATION --- */}
+
       {/* FSM & health strip */}
       <section className="grid gap-3 md:grid-cols-3">
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
@@ -127,7 +331,7 @@ export const DashboardPage: React.FC = () => {
           <div className="text-base font-bold uppercase text-zinc-100">
             {state.replace(/_/g, ' ')}
           </div>
-          {showActive && (
+          {showActiveDetail && (
             <div className="mt-2 space-y-1 rounded border border-rose-900/60 bg-rose-950/40 p-2.5 text-[11px] text-rose-100">
               <div className="font-semibold text-rose-300">Active run (HALT context)</div>
               <div>
@@ -150,6 +354,9 @@ export const DashboardPage: React.FC = () => {
                 <span className="text-zinc-500">Elapsed:</span>{' '}
                 {formatElapsed(active?.elapsed_seconds)}
               </div>
+              {active?.infra_id && (
+                <div className="text-[10px] text-zinc-500">infra_id: {active.infra_id}</div>
+              )}
               {active?.run_id && (
                 <div className="truncate text-[10px] text-zinc-500">
                   run_id: {active.run_id}
@@ -157,15 +364,21 @@ export const DashboardPage: React.FC = () => {
               )}
             </div>
           )}
+          {showActive && !activeMatches && (
+            <div className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 p-2 text-[11px] text-amber-200/90">
+              Active run tagged {active?.infra_id || 'untagged'} — outside current selection.
+              HALT still aborts the single FSM run (G2=A).
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
             <Radio className="h-3.5 w-3.5 text-emerald-400" />
-            Sidecar & telemetry
+            API sidecar & telemetry cfg
           </div>
           <div>
-            Health:{' '}
+            API sidecar:{' '}
             <span
               className={
                 health?.status === 'ok' ? 'font-semibold text-emerald-400' : 'text-rose-400'
@@ -173,6 +386,7 @@ export const DashboardPage: React.FC = () => {
             >
               {health?.status || '…'}
             </span>
+            <span className="ml-1 text-[10px] text-zinc-600">(process liveness, not infra)</span>
           </div>
           <div className="flex gap-3">
             <span>
@@ -195,8 +409,39 @@ export const DashboardPage: React.FC = () => {
             </span>
           </div>
           <div className="text-[10px] text-zinc-600">
-            Target context: {activeTarget.label}
+            Context for Copilot/HALT labels: {activeTarget.label}
           </div>
+          {/* --- START MODIFICATION --- MS-D2 outbound links (Option C; no embed) */}
+          <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1" data-testid="outbound-obs-links">
+            <Link to="/telemetry" className="text-[11px] text-cyan-400 hover:text-cyan-300">
+              Telemetry & Advisor →
+            </Link>
+            {promExternal ? (
+              <a
+                href={promExternal}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 text-[11px] text-cyan-400 hover:text-cyan-300"
+              >
+                Prom <ExternalLink className="h-3 w-3" />
+              </a>
+            ) : (
+              <span className="text-[11px] text-zinc-600">Prom URL unset</span>
+            )}
+            {lokiExternal ? (
+              <a
+                href={lokiExternal}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 text-[11px] text-cyan-400 hover:text-cyan-300"
+              >
+                Loki <ExternalLink className="h-3 w-3" />
+              </a>
+            ) : (
+              <span className="text-[11px] text-zinc-600">Loki URL unset</span>
+            )}
+          </div>
+          {/* --- END MODIFICATION --- */}
         </div>
 
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
@@ -212,7 +457,7 @@ export const DashboardPage: React.FC = () => {
               </li>
             ))}
             {pendingCount === 0 && (
-              <li className="italic text-zinc-600">Queue empty — system clear</li>
+              <li className="italic text-zinc-600">Queue empty in this scope</li>
             )}
           </ul>
           <Link
@@ -224,19 +469,48 @@ export const DashboardPage: React.FC = () => {
         </div>
       </section>
 
+      {/* --- START MODIFICATION --- MS-D2 Evaluation one-liner */}
+      <section
+        data-testid="evaluation-oneliner"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-industrial-800 bg-industrial-900 px-4 py-3"
+      >
+        <div className="flex items-center gap-2 text-[11px] text-zinc-300">
+          <Scale className="h-3.5 w-3.5 text-blue-400" />
+          {verdictLabel ? (
+            <span>
+              Last verdict: <span className="font-semibold text-emerald-400">{verdictLabel}</span>
+              {verdictRunId ? (
+                <span className="text-zinc-500"> · run_id {verdictRunId}</span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="text-zinc-500">No expectation verdict recorded yet.</span>
+          )}
+        </div>
+        <Link to="/evaluation" className="text-[11px] text-cyan-400 hover:text-cyan-300">
+          Evaluation →
+        </Link>
+      </section>
+      {/* --- END MODIFICATION --- */}
+
       {/* Recent runs */}
       <section className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">
         <div className="flex items-center justify-between border-b border-industrial-800 bg-industrial-950/80 px-4 py-3">
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             <FlaskConical className="h-3.5 w-3.5 text-rose-400" />
             Recent runs
+            <span className="font-normal normal-case text-zinc-600">
+              (filtered by {scopeLabel})
+            </span>
           </div>
           <Link to="/experiments" className="text-[11px] text-cyan-400 hover:text-cyan-300">
             Experiments console →
           </Link>
         </div>
         {recent.length === 0 ? (
-          <div className="p-8 text-center text-zinc-600">No runs recorded yet.</div>
+          <div className="p-8 text-center text-zinc-600">
+            No runs recorded in this scope yet.
+          </div>
         ) : (
           <table className="w-full text-left text-[11px]">
             <thead className="border-b border-industrial-800 text-zinc-500">
@@ -271,18 +545,22 @@ export const DashboardPage: React.FC = () => {
         mode="danger"
         title="Emergency HALT"
         description={
-          showActive && active?.target
-            ? `Abort active run against ${active.target} (${(active.fault_types || []).join(', ') || 'fault'}). Audit path_used=api_halt.`
-            : 'Abort active injection and trigger rollback. Audit path_used=api_halt.'
+          (showActive && active?.target
+            ? `Abort the single active run against ${active.target} (${(active.fault_types || []).join(', ') || 'fault'}). `
+            : 'Abort the single active injection and trigger rollback. ') +
+          'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of selection. path_used=api_halt.'
         }
         confirmLabel="EXECUTE HALT"
         requireArm
         armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
         scopeOptions={[
-          { value: 'global', label: 'All infrastructures (global)' },
+          {
+            value: 'global',
+            label: 'All connected (audit label — still one FSM halt)',
+          },
           {
             value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Active target only (${activeTarget.label})`,
+            label: `Selected env label: ${activeTarget.label} (audit intent)`,
           },
         ]}
         defaultScope="global"

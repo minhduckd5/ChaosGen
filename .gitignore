@@ -72,6 +72,13 @@ instance/
 docs/*
 !docs/assets/
 
+# Architecture brainstorms / stage evidence (local operator notes — not published)
+architecture/
+
+# Web Playwright artifacts
+web/playwright-report/
+web/test-results/
+
 # PyBuilder
 .pybuilder/
 target/

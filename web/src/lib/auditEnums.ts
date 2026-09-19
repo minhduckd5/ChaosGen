@@ -25,6 +25,10 @@ export const EVENT_TYPE_VALUES = [
   'rollback',
   'hatch_used',
   'orphan_sweep',
+  // MODIFIED: MS-LLM-SOT
+  'llm_resolve',
+  // MODIFIED: MS-SSH Phase A
+  'ssh_host_action',
 ] as const;
 
 export type AuditEventTypeValue = (typeof EVENT_TYPE_VALUES)[number];

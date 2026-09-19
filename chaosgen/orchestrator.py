@@ -66,6 +66,10 @@ class ChaosOrchestrator:
         self.suite_results: List[Dict[str, Any]] = []
         # --- START MODIFICATION ---
         self._ctk_run_active: bool = False
+        # --- START MODIFICATION ---
+        # MS-Q2: last CTK stdio/journal for active-run log pane (G2=A single run).
+        self._last_run_verbose: Optional[Dict[str, Any]] = None
+        # --- END MODIFICATION ---
         # --- END MODIFICATION ---
 
         from chaosgen.config.settings import load_settings
@@ -506,6 +510,11 @@ class ChaosOrchestrator:
             self._ctk_run_active = False
             self._injecting = False
 
+        # --- START MODIFICATION ---
+        # MS-Q2: capture CTK verbose for /v1/runs/active/log
+        self._record_run_verbose(result if isinstance(result, dict) else {})
+        # --- END MODIFICATION ---
+
         self._audit_emit(
             "inject_finished",
             path_used="operator_direct",
@@ -692,6 +701,7 @@ class ChaosOrchestrator:
 
     def _audit_target_context(self):
         """Resolve where an inject is aimed — evidence for A5."""
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
         from chaosgen.storage.audit import TargetClusterContext
 
         inject = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
@@ -716,6 +726,7 @@ class ChaosOrchestrator:
             kube_namespace=namespace,
             docker_host=docker_host,
             environment_hint=environment_hint,
+            infra_id=resolve_infra_id_from_settings(self._cg_settings),
         )
 
     def _audit_blast_radius_ref(self, *, validation_ok: bool):
@@ -1052,6 +1063,17 @@ class ChaosOrchestrator:
         self.dead_mans_switch.start()
         # --- END MODIFICATION ---
 
+    def _record_run_verbose(self, result: Dict[str, Any]) -> None:
+        """MS-Q2: stash CTK stdio/journal for the active-run log pane."""
+        if not isinstance(result, dict):
+            return
+        self._last_run_verbose = {
+            "run_id": self._run_id,
+            "journal_path": result.get("journal_path"),
+            "stdout": (result.get("stdout") or "")[-12000:],
+            "stderr": (result.get("stderr") or "")[-8000:],
+        }
+
     def _cleanup_safety(self):
         if self.dead_mans_switch:
             self.dead_mans_switch.stop()
@@ -1231,6 +1253,11 @@ class ChaosOrchestrator:
 
                 self.logger.info("Executing: %s -> %s", plan.tool_name, plan.action)
                 result = self.execute_action(plan.tool_name, plan.action, params)
+                # --- START MODIFICATION ---
+                # MS-Q2: keep CTK verbose when inject path uses chaos-toolkit.
+                if plan.tool_name == "chaos-toolkit" and isinstance(result, dict):
+                    self._record_run_verbose(result)
+                # --- END MODIFICATION ---
                 if not result.get("success", False):
                     self.logger.error("Injection failed: %s", result)
                     # --- START MODIFICATION ---
@@ -1512,7 +1539,23 @@ class ChaosOrchestrator:
             return
 
         self.pending_report = report
-        self.pending_experiments = list(report.generated_experiments)
+        # --- START MODIFICATION ---
+        # MS-Q0: pin Active Connect infra_id at enqueue (not at list/approve time).
+        pinned = None
+        try:
+            from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+            pinned = resolve_infra_id_from_settings(self._cg_settings)
+        except Exception:
+            pinned = None
+        stamped: List[ChaosExperiment] = []
+        for exp in report.generated_experiments:
+            if getattr(exp, "pinned_infra_id", None):
+                stamped.append(exp)
+            else:
+                stamped.append(exp.model_copy(update={"pinned_infra_id": pinned}))
+        self.pending_experiments = stamped
+        # --- END MODIFICATION ---
         self._experiment_db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
         # MODIFIED: new AI queue resets anti-reapprove tokens
         self._consumed_approvals = set()
@@ -1565,6 +1608,27 @@ class ChaosOrchestrator:
                 "outcome": None,
                 "reason": f"invalid state {self.state}",
             }
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # MS-Q0: block if Active Connect infra_id ≠ pin stamped at stage.
+        candidate = self.pending_experiments[experiment_index]
+        pinned = getattr(candidate, "pinned_infra_id", None)
+        if pinned:
+            try:
+                from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+                active = resolve_infra_id_from_settings(self._cg_settings)
+            except Exception:
+                active = None
+            if active != pinned:
+                reason = (
+                    f"infra_id pin mismatch: experiment pinned to {pinned!r} but "
+                    f"Active Connect is {active!r}. Switch Active back to the pinned "
+                    f"profile in Settings before approve (MS-Q0 block-only)."
+                )
+                self.logger.warning(reason)
+                return {"ran": False, "outcome": None, "reason": reason}
         # --- END MODIFICATION ---
 
         # Clear stale PASS from a previous run before this approve cycle.
@@ -1745,6 +1809,12 @@ class ChaosOrchestrator:
             refined = refined_experiments[0]
             # Preserve the original name to make HITL review traceable
             refined.name = f"{original.name} (refined)"
+            # --- START MODIFICATION ---
+            # MS-Q0: refinement must not drop the stage-time Connect pin.
+            pin = getattr(original, "pinned_infra_id", None)
+            if pin and not getattr(refined, "pinned_infra_id", None):
+                refined = refined.model_copy(update={"pinned_infra_id": pin})
+            # --- END MODIFICATION ---
 
             self.pending_experiments[experiment_index] = refined
             self.logger.info("Refinement complete: '%s'", refined.name)

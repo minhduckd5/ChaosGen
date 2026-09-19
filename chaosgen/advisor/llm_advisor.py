@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from chaosgen.advisor.context_builder import ScenarioContext
-from chaosgen.config.secrets import MissingAPIKeyError, get_key, load_secrets
+from chaosgen.config.secrets import get_key, load_secrets
 from chaosgen.schemas.discovery import ArchitectureType
 from chaosgen.schemas.faults import FaultType
 from chaosgen.schemas.scenarios import AnomalySummary, FaultHypothesis, UnknownScenarioDescription
@@ -449,6 +449,9 @@ class GroqProvider(LLMProvider):
 _PROVIDER_NAMES = ("ollama", "openai", "anthropic", "groq")
 
 
+# --- START MODIFICATION ---
+# MS-LLM-SOT: MissingAPIKeyError propagates — no silent Ollama fallback.
+# --- END MODIFICATION ---
 def build_provider(
     provider: str = "ollama",
     model: str | None = None,
@@ -456,24 +459,21 @@ def build_provider(
 ) -> LLMProvider:
     """
     Instantiate the requested provider.
-    Falls back to OllamaProvider on MissingAPIKeyError for cloud providers.
+
+    Raises :class:`~chaosgen.config.secrets.MissingAPIKeyError` when a cloud
+    provider key is absent. Callers must surface a clear error (HTTP 4xx /
+    ClickException) — never substitute another provider under a false name.
     """
     provider = provider.lower()
-    try:
-        if provider == "ollama":
-            return OllamaProvider(model=model or "llama3.2:3b", **kwargs)
-        if provider == "openai":
-            return OpenAIProvider(model=model or "gpt-4o", **kwargs)
-        if provider == "anthropic":
-            return AnthropicProvider(model=model or "claude-haiku-4-5", **kwargs)
-        if provider == "groq":
-            return GroqProvider(model=model or "llama3-8b-8192", **kwargs)
-        raise ValueError(f"Unknown provider '{provider}'. Choose from: {_PROVIDER_NAMES}")
-    except MissingAPIKeyError:
-        logger.warning(
-            "API key missing for provider '%s'. Falling back to OllamaProvider.", provider
-        )
-        return OllamaProvider(model=model or "llama3.2:3b")
+    if provider == "ollama":
+        return OllamaProvider(model=model or "llama3.2:3b", **kwargs)
+    if provider == "openai":
+        return OpenAIProvider(model=model or "gpt-4o", **kwargs)
+    if provider == "anthropic":
+        return AnthropicProvider(model=model or "claude-haiku-4-5", **kwargs)
+    if provider == "groq":
+        return GroqProvider(model=model or "llama3-8b-8192", **kwargs)
+    raise ValueError(f"Unknown provider '{provider}'. Choose from: {_PROVIDER_NAMES}")
 
 
 # ---------------------------------------------------------------------------
