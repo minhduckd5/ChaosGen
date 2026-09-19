@@ -46,6 +46,20 @@ export const ExperimentsPage: React.FC = () => {
     refetchInterval: 2000,
   });
 
+  // --- START MODIFICATION ---
+  // MS-Q2: verbose log for the single active run
+  const isActiveRun =
+    !!status?.state &&
+    status.state !== 'idle' &&
+    status.state !== 'pending_approval';
+  const { data: activeLog } = useQuery({
+    queryKey: ['active-run-log', status?.active_run?.run_id, status?.state],
+    queryFn: api.getActiveRunLog,
+    refetchInterval: isActiveRun ? 2000 : false,
+    enabled: true,
+  });
+  // --- END MODIFICATION ---
+
   // History query
   const { data: historyData, isLoading } = useQuery({
     queryKey: ['history'],
@@ -167,16 +181,19 @@ export const ExperimentsPage: React.FC = () => {
         open={haltDialogOpen}
         mode="danger"
         title="Emergency HALT"
-        description="Abort active injection and trigger rollback. Audit path_used=api_halt."
+        description="Abort the single active injection and trigger rollback. Scope choices are audit intent labels only — FSM is serial (G2=A). path_used=api_halt."
         confirmLabel="EXECUTE HALT"
         cancelLabel="Abort / Cancel"
         requireArm
         armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
         scopeOptions={[
-          { value: 'global', label: 'All infrastructures (global)' },
+          {
+            value: 'global',
+            label: 'All connected (audit label — still one FSM halt)',
+          },
           {
             value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Active target only (${activeTarget.label})`,
+            label: `Selected env label: ${activeTarget.label} (audit intent)`,
           },
         ]}
         defaultScope="global"
@@ -184,6 +201,62 @@ export const ExperimentsPage: React.FC = () => {
         onCancel={() => setHaltDialogOpen(false)}
         onConfirm={(scope) => haltMutation.mutate(scope || 'global')}
       />
+
+      {/* MODIFIED: MS-Q2 — per-run detail (FSM + verbose); G2=A one run */}
+      <div
+        className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden"
+        data-testid="active-run-detail"
+      >
+        <div className="p-4 border-b border-industrial-800 bg-industrial-950 flex flex-wrap gap-4 justify-between items-start">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider">
+              Active run detail
+            </h2>
+            <p className="text-[11px] text-zinc-500 mt-1">
+              FSM step + journal/CTK/audit verbose for the single live run (G2=A). SSE is
+              state-only — logs come from /v1/runs/active/log.
+            </p>
+          </div>
+          <div className="text-xs font-mono space-y-1 text-right">
+            <div>
+              <span className="text-zinc-500">state </span>
+              <span className="text-amber-300" data-testid="active-run-fsm">
+                {status?.state || 'unknown'}
+              </span>
+            </div>
+            <div>
+              <span className="text-zinc-500">run_id </span>
+              <span className="text-zinc-300">
+                {status?.active_run?.run_id || activeLog?.run_id || '—'}
+              </span>
+            </div>
+            <div>
+              <span className="text-zinc-500">infra </span>
+              <span className="text-cyan-300">
+                {status?.active_run?.infra_id || activeLog?.infra_id || '—'}
+              </span>
+            </div>
+            <div>
+              <span className="text-zinc-500">elapsed </span>
+              <span className="text-zinc-300">
+                {status?.active_run?.elapsed_seconds != null
+                  ? `${status.active_run.elapsed_seconds}s`
+                  : '—'}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="p-3 border-b border-industrial-800 text-xs font-mono text-zinc-400 flex flex-wrap gap-3">
+          <span>experiment: {status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
+          <span>sources: {(activeLog?.sources || []).join(', ') || '—'}</span>
+        </div>
+        <pre
+          className="p-4 max-h-64 overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
+          data-testid="active-run-log"
+        >
+          {(activeLog?.lines || ['(no verbose lines yet)']).join('\n')}
+        </pre>
+      </div>
 
       {/* Operator Direct Hatch Modal / Drawer */}
       {showDirectHatch && (

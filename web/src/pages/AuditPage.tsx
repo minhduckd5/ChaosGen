@@ -11,7 +11,7 @@ import {
   PATH_USED_VALUES,
   pathUsedInGroup,
 } from '../lib/auditEnums';
-import { KNOWN_INFRA_TARGETS } from '../context/InfraContext';
+import { useInfraContext } from '../context/InfraContext';
 
 function infraHint(ev: AuditEvent): string {
   const ctx = ev.target_cluster_context as Record<string, unknown> | null | undefined;
@@ -19,7 +19,8 @@ function infraHint(ev: AuditEvent): string {
   const env = String(ctx.environment_hint || ctx.cluster_type || '').toLowerCase();
   if (env.includes('k8s') || env.includes('kube')) return 'kubernetes';
   if (env.includes('docker')) return 'docker';
-  if (env.includes('cloud') || env.includes('lambda') || env.includes('faas')) return 'cloud';
+  if (env.includes('broker') || env.includes('kafka')) return 'broker';
+  if (env.includes('toxi')) return 'toxiproxy';
   return 'unknown';
 }
 
@@ -72,6 +73,7 @@ function exportFiltered(events: AuditEvent[], format: 'jsonl' | 'csv') {
 }
 
 export const AuditPage: React.FC = () => {
+  const { connectedTargets } = useInfraContext();
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
   const [infraFilter, setInfraFilter] = useState<string>('all');
   const [channelFilter, setChannelFilter] = useState<string>('all');
@@ -238,12 +240,14 @@ export const AuditPage: React.FC = () => {
             onChange={(e) => setInfraFilter(e.target.value)}
             className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-xs normal-case text-zinc-200"
           >
-            <option value="all">All infrastructures</option>
-            {KNOWN_INFRA_TARGETS.filter((t) => t.id !== 'all').map((t) => (
-              <option key={t.id} value={t.type}>
-                {t.label}
-              </option>
-            ))}
+            <option value="all">All connected / unscoped</option>
+            {connectedTargets
+              .filter((t) => t.id !== 'all')
+              .map((t) => (
+                <option key={t.id} value={t.type}>
+                  {t.label}
+                </option>
+              ))}
             <option value="unknown">Unscoped / unknown</option>
           </select>
         </label>

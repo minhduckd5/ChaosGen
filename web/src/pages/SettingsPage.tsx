@@ -1,13 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Settings as SettingsIcon,
-  Save,
-  CheckCircle2,
   AlertTriangle,
-  RotateCcw,
-  Trash2,
+  Bell,
+  CheckCircle2,
   KeyRound,
+  Radio,
+  RotateCcw,
+  Save,
+  Settings as SettingsIcon,
+  Shield,
+  Trash2,
+  Waypoints,
 } from 'lucide-react';
 import {
   api,
@@ -19,31 +23,360 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
 
+type SettingsDoc = Record<string, any>;
+
+const RAILS = [
+  'session',
+  'profile',
+  'telemetry',
+  'ai',
+  'policy',
+  'maintenance',
+  'connect',
+  'notifications',
+] as const;
+
+type RailId = (typeof RAILS)[number];
+
+// MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
+const ARCHITECTURES = [
+  'monolith',
+  'modular_monolith',
+  'microservices',
+  'event_driven',
+  'client_server',
+] as const;
+
+const ENVIRONMENTS = [
+  'kubernetes',
+  'docker_compose',
+  'bare_metal',
+  'cloud_vm',
+] as const;
+
+/** Matches chaosgen.config.profile_presets.default_environment_for for the GUI arches. */
+const DEFAULT_ENV: Record<string, string> = {
+  monolith: 'docker_compose',
+  modular_monolith: 'docker_compose',
+  microservices: 'kubernetes',
+  event_driven: 'docker_compose',
+  client_server: 'docker_compose',
+};
+
+const P0 = new Set(['microservices', 'modular_monolith']);
+
+function obsUrl(settings: SettingsDoc, tool: string): string {
+  const obs = settings.hints?.observability;
+  if (!Array.isArray(obs)) return '';
+  const hit = obs.find((h) => String(h?.tool || '').toLowerCase() === tool);
+  return hit?.url ? String(hit.url) : '';
+}
+
+function withObsUrl(settings: SettingsDoc, tool: string, url: string): SettingsDoc {
+  const hints = { ...(settings.hints || {}) };
+  const obs = Array.isArray(hints.observability) ? [...hints.observability] : [];
+  const idx = obs.findIndex((h) => String(h?.tool || '').toLowerCase() === tool);
+  const trimmed = url.trim();
+  if (!trimmed) {
+    if (idx >= 0) obs.splice(idx, 1);
+  } else if (idx >= 0) {
+    obs[idx] = { ...obs[idx], tool, url: trimmed };
+  } else {
+    obs.push({ tool, url: trimmed, auth: { auth_type: 'none' } });
+  }
+  return { ...settings, hints: { ...hints, observability: obs } };
+}
+
+function packKeyOf(settings: SettingsDoc): string {
+  const extra: string[] = settings.ingest?.extra_packs || [];
+  if (extra.includes('cadvisor') && extra.includes('loki_system')) return 'boutique+cadvisor+loki';
+  if (extra.includes('cadvisor')) return 'boutique+cadvisor';
+  return 'boutique';
+}
+
+function withPack(settings: SettingsDoc, packKey: string): SettingsDoc {
+  const ingest = { ...(settings.ingest || {}) };
+  ingest.telemetry_profile = 'boutique';
+  if (packKey === 'boutique+cadvisor+loki') ingest.extra_packs = ['cadvisor', 'loki_system'];
+  else if (packKey === 'boutique+cadvisor') ingest.extra_packs = ['cadvisor'];
+  else ingest.extra_packs = [];
+  return { ...settings, ingest };
+}
+
+function tierOf(arch: string): 'P0' | 'P1' {
+  return P0.has(arch) ? 'P0' : 'P1';
+}
+
+function connectField(settings: SettingsDoc, driver: string, key: string): string {
+  const value = settings.connect?.[driver]?.[key];
+  return value == null ? '' : String(value);
+}
+
+function patchConnect(settings: SettingsDoc, driver: string, patch: Record<string, string>): SettingsDoc {
+  const connect = { ...(settings.connect || {}) };
+  connect[driver] = { ...(connect[driver] || {}), ...patch };
+  return { ...settings, connect };
+}
+
+function newProfileId(): string {
+  return Math.random().toString(16).slice(2, 14).padEnd(12, '0');
+}
+
+/** MS-D3a: ensure kubernetes_profiles exists (migrate singleton client-side for form edit). */
+function ensureDriverProfiles(
+  settings: SettingsDoc,
+  driver: 'kubernetes' | 'docker',
+  singletonKeys: string[],
+  defaultName: string
+): SettingsDoc {
+  const connect = { ...(settings.connect || {}) };
+  const key = `${driver}_profiles`;
+  const activeKey = `active_${driver}_profile_id`;
+  let profiles = Array.isArray(connect[key]) ? [...connect[key]] : [];
+  if (profiles.length === 0) {
+    const sing = connect[driver] || {};
+    const has = singletonKeys.some((k) => sing[k]);
+    if (has) {
+      const id = newProfileId();
+      const row: Record<string, unknown> = {
+        profile_id: id,
+        name: (driver === 'kubernetes' && sing.context) || defaultName,
+        is_legacy_singleton: true,
+      };
+      for (const k of singletonKeys) row[k] = sing[k] ?? (k === 'default_namespace' ? 'default' : '');
+      if (driver === 'kubernetes') row.default_namespace = sing.default_namespace || 'default';
+      profiles = [row];
+      connect[activeKey] = id;
+    }
+  }
+  connect[key] = profiles;
+  return { ...settings, connect };
+}
+
+function patchDriverProfile(
+  settings: SettingsDoc,
+  driver: 'kubernetes' | 'docker',
+  profileId: string,
+  patch: Record<string, string | boolean>
+): SettingsDoc {
+  let next = ensureDriverProfiles(
+    settings,
+    driver,
+    driver === 'kubernetes'
+      ? ['kubeconfig', 'context', 'default_namespace']
+      : ['host', 'compose_file', 'project_name'],
+    driver === 'kubernetes' ? 'Default kubernetes' : 'Default docker'
+  );
+  const connect = { ...(next.connect || {}) };
+  const key = `${driver}_profiles`;
+  const profiles = (connect[key] || []).map((p: Record<string, unknown>) =>
+    p.profile_id === profileId ? { ...p, ...patch } : p
+  );
+  connect[key] = profiles;
+  const activeId = connect[`active_${driver}_profile_id`];
+  const active = profiles.find((p: Record<string, unknown>) => p.profile_id === activeId) || profiles[0];
+  if (active) {
+    connect[`active_${driver}_profile_id`] = active.profile_id;
+    if (driver === 'kubernetes') {
+      connect.kubernetes = {
+        kubeconfig: active.kubeconfig || '',
+        context: active.context || '',
+        default_namespace: active.default_namespace || 'default',
+      };
+    } else {
+      connect.docker = {
+        host: active.host || '',
+        compose_file: active.compose_file || '',
+        project_name: active.project_name || '',
+      };
+    }
+  }
+  return { ...next, connect };
+}
+
+function addDriverProfile(settings: SettingsDoc, driver: 'kubernetes' | 'docker'): SettingsDoc {
+  let next = ensureDriverProfiles(
+    settings,
+    driver,
+    driver === 'kubernetes'
+      ? ['kubeconfig', 'context', 'default_namespace']
+      : ['host', 'compose_file', 'project_name'],
+    driver === 'kubernetes' ? 'Default kubernetes' : 'Default docker'
+  );
+  const connect = { ...(next.connect || {}) };
+  const key = `${driver}_profiles`;
+  const profiles = [...(connect[key] || [])];
+  const id = newProfileId();
+  const n = profiles.length + 1;
+  if (driver === 'kubernetes') {
+    profiles.push({
+      profile_id: id,
+      name: `kube profile ${n}`,
+      is_legacy_singleton: profiles.length === 0,
+      kubeconfig: '',
+      context: '',
+      default_namespace: 'default',
+    });
+  } else {
+    profiles.push({
+      profile_id: id,
+      name: `docker profile ${n}`,
+      is_legacy_singleton: profiles.length === 0,
+      host: '',
+      compose_file: '',
+      project_name: '',
+    });
+  }
+  // Preserve legacy flag on existing first if any
+  if (profiles.length > 1) {
+    const hasLegacy = profiles.some((p) => p.is_legacy_singleton);
+    if (!hasLegacy) profiles[0].is_legacy_singleton = true;
+    profiles[profiles.length - 1].is_legacy_singleton = false;
+  }
+  connect[key] = profiles;
+  if (!connect[`active_${driver}_profile_id`]) connect[`active_${driver}_profile_id`] = id;
+  return { ...next, connect };
+}
+
+function removeDriverProfile(
+  settings: SettingsDoc,
+  driver: 'kubernetes' | 'docker',
+  profileId: string
+): SettingsDoc {
+  const connect = { ...(settings.connect || {}) };
+  const key = `${driver}_profiles`;
+  let profiles = [...(connect[key] || [])].filter(
+    (p: Record<string, unknown>) => p.profile_id !== profileId
+  );
+  if (profiles.length === 1) profiles[0] = { ...profiles[0], is_legacy_singleton: true };
+  connect[key] = profiles;
+  const activeKey = `active_${driver}_profile_id`;
+  if (connect[activeKey] === profileId) {
+    connect[activeKey] = profiles[0]?.profile_id || null;
+  }
+  return patchDriverProfile(
+    { ...settings, connect },
+    driver,
+    connect[activeKey] || profiles[0]?.profile_id || '',
+    {}
+  );
+}
+
+function setActiveDriverProfile(
+  settings: SettingsDoc,
+  driver: 'kubernetes' | 'docker',
+  profileId: string
+): SettingsDoc {
+  const connect = { ...(settings.connect || {}) };
+  connect[`active_${driver}_profile_id`] = profileId;
+  return patchDriverProfile({ ...settings, connect }, driver, profileId, {});
+}
+
+/** Same coupling as chaosgen.config.connect_routing.sync_inject_from_connect. */
+function mirrorInjectFromConnect(settings: SettingsDoc): SettingsDoc {
+  const k = settings.connect?.kubernetes || {};
+  if (!k.kubeconfig && !k.context && !k.default_namespace) return settings;
+  const inject = { ...(settings.inject || {}) };
+  if (k.kubeconfig) inject.kubeconfig = k.kubeconfig;
+  if (k.context) inject.context = k.context;
+  if (k.default_namespace) inject.default_namespace = k.default_namespace;
+  if (k.kubeconfig || k.context) inject.enabled = true;
+  return { ...settings, inject };
+}
+
+function ConnectField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block text-zinc-400">
+      {label}
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+      />
+    </label>
+  );
+}
+
+function ProbeButton({
+  label,
+  pending,
+  onClick,
+}: {
+  label: string;
+  pending: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={onClick}
+      className="rounded border border-industrial-700 bg-industrial-850 px-3 py-1.5 text-zinc-300"
+    >
+      {label}
+    </button>
+  );
+}
+
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
-
-  const [formSettings, setFormSettings] = useState<Record<string, any>>({});
+  const [rail, setRail] = useState<RailId>('session');
+  const [formSettings, setFormSettings] = useState<SettingsDoc>({});
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-
+  const [checkMsg, setCheckMsg] = useState<string | null>(null);
   const [sweepResult, setSweepResult] = useState<string | null>(null);
   const [sweepDialogOpen, setSweepDialogOpen] = useState(false);
-
-  // MODIFIED: Stage 2a — browser-local identity + gateway secret
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [operatorName, setOperatorName] = useState(getStoredOperator);
   const [gatewaySecret, setGatewaySecret] = useState(getStoredGatewaySecret);
   const [localCredsSaved, setLocalCredsSaved] = useState(false);
+  const [connectProbe, setConnectProbe] = useState<string | null>(null);
+  const [brokerUse, setBrokerUse] = useState<'bootstrap' | 'admin'>('bootstrap');
+  // --- START MODIFICATION ---
+  // MS-LLM Settings UI: secrets drafts + AI probe
+  const [ollamaUrlDraft, setOllamaUrlDraft] = useState('');
+  const [openaiBaseDraft, setOpenaiBaseDraft] = useState('');
+  const [openaiKeyDraft, setOpenaiKeyDraft] = useState('');
+  const [anthropicKeyDraft, setAnthropicKeyDraft] = useState('');
+  const [groqKeyDraft, setGroqKeyDraft] = useState('');
+  const [secretsMsg, setSecretsMsg] = useState<string | null>(null);
+  const [aiCheckMsg, setAiCheckMsg] = useState<string | null>(null);
+  // --- END MODIFICATION ---
 
   const { data: settingsData, isLoading } = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
   });
 
+  const { data: secretsData } = useQuery({
+    queryKey: ['secrets'],
+    queryFn: api.getSecrets,
+    enabled: rail === 'ai',
+  });
+
   useEffect(() => {
-    if (settingsData?.settings) {
-      setFormSettings(settingsData.settings);
-    }
+    if (settingsData?.settings) setFormSettings(settingsData.settings);
   }, [settingsData]);
+
+  useEffect(() => {
+    if (!secretsData?.secrets) return;
+    const byKey = Object.fromEntries(secretsData.secrets.map((s) => [s.key, s]));
+    setOllamaUrlDraft(byKey.OLLAMA_URL?.value || '');
+    setOpenaiBaseDraft(byKey.OPENAI_BASE_URL?.value || '');
+    setOpenaiKeyDraft('');
+    setAnthropicKeyDraft('');
+    setGroqKeyDraft('');
+  }, [secretsData]);
 
   const updateMutation = useMutation({
     mutationFn: (updated: Record<string, unknown>) => api.updateSettings(updated),
@@ -53,9 +386,41 @@ export const SettingsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       setTimeout(() => setSaveSuccess(false), 4000);
     },
-    onError: (err: any) => {
-      setSaveError(err.message || 'Failed to save settings');
+    onError: (err: Error) => setSaveError(err.message || 'Failed to save settings'),
+  });
+
+  const secretsMutation = useMutation({
+    mutationFn: (body: Record<string, string>) => api.putSecrets(body),
+    onSuccess: () => {
+      setSecretsMsg('Secrets saved.');
+      queryClient.invalidateQueries({ queryKey: ['secrets'] });
+      setTimeout(() => setSecretsMsg(null), 4000);
     },
+    onError: (err: Error) => setSecretsMsg(err.message || 'Failed to save secrets'),
+  });
+
+  const aiCheckMutation = useMutation({
+    mutationFn: () => api.checkAi(),
+    onSuccess: (res) => {
+      setAiCheckMsg(
+        `${res.ok ? 'ok' : 'fail'} provider=${res.provider}` +
+          (res.model ? ` model=${res.model}` : '') +
+          (res.base_url ? ` base_url=${res.base_url}` : '') +
+          ` — ${res.message}`
+      );
+    },
+    onError: (err: Error) => setAiCheckMsg(err.message || 'AI check failed'),
+  });
+
+  const probeMutation = useMutation({
+    mutationFn: (req: { driver: 'kubernetes' | 'docker' | 'broker' | 'toxiproxy'; use?: 'bootstrap' | 'admin' }) => {
+      if (req.driver === 'kubernetes') return api.testConnectKubernetes();
+      if (req.driver === 'docker') return api.testConnectDocker();
+      if (req.driver === 'broker') return api.testConnectBroker(req.use || 'bootstrap');
+      return api.testConnectToxiproxy();
+    },
+    onSuccess: (res) => setConnectProbe(`${res.ok ? 'ok' : 'fail'} ${res.target}: ${res.message}`),
+    onError: (err: Error) => setConnectProbe(err.message || 'probe failed'),
   });
 
   const sweepMutation = useMutation({
@@ -66,14 +431,16 @@ export const SettingsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['audit'] });
       setTimeout(() => setSweepResult(null), 5000);
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       alert(`Orphan sweep failed: ${err.message}`);
     },
   });
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    updateMutation.mutate(formSettings);
+    const next = mirrorInjectFromConnect(formSettings);
+    setFormSettings(next);
+    updateMutation.mutate(next);
   };
 
   const handleSaveLocalCreds = () => {
@@ -83,275 +450,913 @@ export const SettingsPage: React.FC = () => {
     setTimeout(() => setLocalCredsSaved(false), 3000);
   };
 
+  const arch = String(formSettings.hints?.architecture || 'microservices');
+  const env = formSettings.hints?.environment ? String(formSettings.hints.environment) : '';
+  const prom = obsUrl(formSettings, 'prometheus');
+  const loki = obsUrl(formSettings, 'loki');
+  const stale = /localhost|127\.0\.0\.1/i.test(`${prom} ${loki}`);
+
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto font-mono text-xs">
-      {/* Header */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <SettingsIcon className="w-5 h-5 text-zinc-300" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
-              CONFIGURATION & GOVERNANCE SETTINGS
-            </h1>
-          </div>
-          <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Manage LLM provider endpoints, telemetry collector parameters, and blast radius constraints.
-            Secrets and API keys are masked for zero-leak compliance.
-          </p>
+    <div className="mx-auto max-w-6xl space-y-4 p-6 font-mono text-xs">
+      <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+        <div className="flex items-center gap-2">
+          <SettingsIcon className="h-5 w-5 text-zinc-300" />
+          <h1 className="text-lg font-bold tracking-tight text-zinc-100">
+            CONFIGURATION & GOVERNANCE SETTINGS
+          </h1>
         </div>
+        <p className="mt-1 max-w-2xl text-xs text-zinc-400">
+          Lab console settings. One Save writes the full document via PUT /v1/settings. Session
+          credentials are not server settings.
+        </p>
       </div>
 
       {saveSuccess && (
-        <div className="p-3 bg-emerald-950/80 border border-emerald-700 text-emerald-300 rounded flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+          <CheckCircle2 className="h-4 w-4" />
           <span>Configuration saved and orchestrator reloaded successfully.</span>
         </div>
       )}
-
       {saveError && (
-        <div className="p-3 bg-rose-950/80 border border-rose-700 text-rose-300 rounded flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-rose-400" />
+        <div className="flex items-center gap-2 rounded border border-rose-700 bg-rose-950/80 p-3 text-rose-300">
+          <AlertTriangle className="h-4 w-4" />
           <span>{saveError}</span>
         </div>
       )}
-
       {sweepResult && (
-        <div className="p-3 bg-blue-950/80 border border-blue-700 text-blue-300 rounded flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-blue-400" />
+        <div className="flex items-center gap-2 rounded border border-blue-700 bg-blue-950/80 p-3 text-blue-300">
+          <CheckCircle2 className="h-4 w-4" />
           <span>{sweepResult}</span>
         </div>
       )}
-
       {localCredsSaved && (
-        <div className="p-3 bg-emerald-950/80 border border-emerald-700 text-emerald-300 rounded flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+          <CheckCircle2 className="h-4 w-4" />
           <span>Browser credentials saved (operator → localStorage; gateway secret → sessionStorage).</span>
         </div>
       )}
 
-      {/* MODIFIED: browser-local Claude / Industrial appearance */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5">
-        <ThemePicker />
-      </div>
+      <div className="grid gap-4 md:grid-cols-[200px_1fr]">
+        <nav className="space-y-1 rounded-lg border border-industrial-800 bg-industrial-900 p-2" aria-label="Settings sections">
+          {RAILS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setRail(id)}
+              className={`w-full rounded px-3 py-2 text-left text-[11px] uppercase tracking-wider ${
+                rail === id ? 'bg-industrial-800 text-zinc-100' : 'text-zinc-500 hover:bg-industrial-850 hover:text-zinc-300'
+              }`}
+            >
+              {id}
+            </button>
+          ))}
+        </nav>
 
-      {/* Stage 2a: Gateway Secret (browser session only) */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2 flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-amber-400" />
-          <span>0. Browser Session Credentials</span>
-        </h2>
-        <p className="text-[11px] text-zinc-500">
-          When the API process has <code className="text-zinc-400">CHAOSGEN_GATEWAY_SECRET</code> set,
-          mutating calls require matching <code className="text-zinc-400">X-Gateway-Secret</code>.
-          The secret is stored in sessionStorage only (cleared when the tab closes).
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="text-zinc-400 block mb-1">Operator Name (X-Operator-Name)</label>
-            <input
-              type="text"
-              value={operatorName}
-              onChange={(e) => setOperatorName(e.target.value)}
-              data-testid="operator-name-input"
-              className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-              placeholder="Operator name"
-            />
-          </div>
-          <div>
-            <label className="text-zinc-400 block mb-1">Gateway Secret (X-Gateway-Secret)</label>
-            <input
-              type="password"
-              value={gatewaySecret}
-              onChange={(e) => setGatewaySecret(e.target.value)}
-              autoComplete="off"
-              className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-              placeholder="optional unless server enforces"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={handleSaveLocalCreds}
-            className="px-4 py-2 bg-industrial-850 hover:bg-industrial-800 text-zinc-200 border border-industrial-700 rounded transition"
-          >
-            Save Browser Credentials
-          </button>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="p-12 text-center text-zinc-500">Loading settings...</div>
-      ) : (
-        <form onSubmit={handleSave} className="space-y-6">
-          {/* Section 1: General & Identity */}
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2">
-              1. Identity & Execution Mode
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-zinc-400 block mb-1">Default Operator Name (Audit Actor)</label>
-                <input
-                  type="text"
-                  value={formSettings.operator_name || ''}
-                  onChange={(e) =>
-                    setFormSettings({ ...formSettings, operator_name: e.target.value })
-                  }
-                  className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-                  placeholder="e.g. lead-sre"
-                />
-              </div>
-
-              <div>
-                <label className="text-zinc-400 block mb-1">Developer Mode</label>
-                <label className="flex items-center gap-2 mt-2 cursor-pointer">
+        <div className="space-y-4">
+          {rail === 'session' && (
+            <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+              <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                <KeyRound className="h-4 w-4 text-amber-400" />
+                Session — browser only
+              </h2>
+              <p className="text-[11px] text-zinc-500">
+                These values are not written by Save configuration and are not returned by GET /v1/settings.
+                Operator name stays in localStorage. Gateway secret stays in sessionStorage and clears when the tab closes.
+              </p>
+              <ThemePicker />
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="block text-zinc-400">
+                  Operator Name (X-Operator-Name)
                   <input
-                    type="checkbox"
-                    checked={Boolean(formSettings.developer_mode)}
-                    onChange={(e) =>
-                      setFormSettings({ ...formSettings, developer_mode: e.target.checked })
-                    }
-                    className="w-4 h-4 rounded bg-industrial-950 border-industrial-700 text-cyan-600 focus:ring-0"
+                    type="text"
+                    value={operatorName}
+                    onChange={(e) => setOperatorName(e.target.value)}
+                    data-testid="operator-name-input"
+                    className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                    placeholder="Operator name"
                   />
-                  <span className="text-zinc-300">Enable advanced tuning & verbose debug logs</span>
+                </label>
+                <label className="block text-zinc-400">
+                  Gateway Secret (X-Gateway-Secret)
+                  <input
+                    type="password"
+                    value={gatewaySecret}
+                    onChange={(e) => setGatewaySecret(e.target.value)}
+                    autoComplete="off"
+                    className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                    placeholder="optional unless server enforces"
+                  />
                 </label>
               </div>
-            </div>
-          </div>
-
-          {/* Section 2: LLM Advisor Configuration */}
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2">
-              2. AI Advisor & LLM Provider
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-zinc-400 block mb-1">LLM Provider</label>
-                <select
-                  value={formSettings.llm_provider || 'ollama'}
-                  onChange={(e) =>
-                    setFormSettings({ ...formSettings, llm_provider: e.target.value })
-                  }
-                  className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleSaveLocalCreds}
+                  className="rounded border border-industrial-700 bg-industrial-850 px-4 py-2 text-zinc-200"
                 >
-                  <option value="ollama">Ollama (Local)</option>
-                  <option value="deepseek">DeepSeek</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="claude">Anthropic Claude</option>
-                </select>
+                  Save Browser Credentials
+                </button>
               </div>
+            </section>
+          )}
 
-              <div>
-                <label className="text-zinc-400 block mb-1">Model Slug / Identifier</label>
-                <input
-                  type="text"
-                  value={formSettings.llm_model || ''}
-                  onChange={(e) =>
-                    setFormSettings({ ...formSettings, llm_model: e.target.value })
-                  }
-                  placeholder="e.g. deepseek-r1:8b or gpt-4o"
-                  className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-            </div>
-          </div>
+          {isLoading ? (
+            <div className="p-12 text-center text-zinc-500">Loading settings...</div>
+          ) : (
+            <form onSubmit={handleSave} className="space-y-4">
+              {rail === 'profile' && (
+                <section
+                  className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5"
+                  data-testid="settings-lab-profile"
+                >
+                  {/* --- START MODIFICATION --- */}
+                  {/* MS-Lab-Profile Slice 1: Lab profile = hints + global Telemetry (T1) write surface */}
+                  {/* --- END MODIFICATION --- */}
+                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    Lab profile
+                  </h2>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="block text-zinc-400">
+                      Architecture
+                      <select
+                        value={arch}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          const hints = { ...(formSettings.hints || {}), architecture: next };
+                          if (!formSettings.hints?.environment && DEFAULT_ENV[next]) {
+                            hints.environment = DEFAULT_ENV[next];
+                          }
+                          setFormSettings({ ...formSettings, hints });
+                        }}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      >
+                        {ARCHITECTURES.map((a) => (
+                          <option key={a} value={a}>
+                            {a.replace(/_/g, ' ')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-zinc-400">
+                      Environment
+                      <select
+                        value={env}
+                        onChange={(e) =>
+                          setFormSettings({
+                            ...formSettings,
+                            hints: {
+                              ...(formSettings.hints || {}),
+                              environment: e.target.value || null,
+                            },
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      >
+                        <option value="">(preset default)</option>
+                        {ENVIRONMENTS.map((v) => (
+                          <option key={v} value={v}>
+                            {v.replace(/_/g, ' ')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="text-[11px] text-zinc-400">
+                    Tier:{' '}
+                    <span className={tierOf(arch) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
+                      {tierOf(arch) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
+                    </span>
+                  </div>
 
-          {/* Section 3: Safety & Blast Radius */}
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2">
-              3. Safety Policy & Blast Radius Limits
-            </h2>
+                  {/* --- START MODIFICATION --- */}
+                  {/* MS-Lab-Profile Slice 2: Active Connect selectors only — no driver form clone */}
+                  {/* --- END MODIFICATION --- */}
+                  <div className="space-y-3 border-t border-industrial-800 pt-4" data-testid="lab-active-connect">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                      <Waypoints className="h-4 w-4" />
+                      Active Connect
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      Selects which named Connect profile is Active for inject/probe (MS-Q0 pin at stage). Dashboard
+                      Connected-environments filter is session-only and does not change Active. Edit kubeconfig/Docker
+                      fields on Settings → Connect; run Test probes there.
+                    </p>
+                    {(() => {
+                      const k8sDoc = ensureDriverProfiles(
+                        formSettings,
+                        'kubernetes',
+                        ['kubeconfig', 'context', 'default_namespace'],
+                        'Default kubernetes'
+                      );
+                      const k8sProfiles = k8sDoc.connect?.kubernetes_profiles || [];
+                      if (k8sProfiles.length === 0) {
+                        return (
+                          <p className="text-[11px] text-zinc-500">No Kubernetes profiles yet — add them under Connect.</p>
+                        );
+                      }
+                      return (
+                        <label className="block text-zinc-400">
+                          Active Kubernetes
+                          <select
+                            value={String(
+                              formSettings.connect?.active_kubernetes_profile_id ||
+                                k8sProfiles[0]?.profile_id ||
+                                ''
+                            )}
+                            onChange={(e) =>
+                              setFormSettings(setActiveDriverProfile(formSettings, 'kubernetes', e.target.value))
+                            }
+                            className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                          >
+                            {k8sProfiles.map((p: Record<string, any>) => (
+                              <option key={p.profile_id} value={p.profile_id}>
+                                {String(p.name || p.profile_id)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })()}
+                    {(() => {
+                      const dockerDoc = ensureDriverProfiles(
+                        formSettings,
+                        'docker',
+                        ['host', 'compose_file', 'project_name'],
+                        'Default docker'
+                      );
+                      const dockerProfiles = dockerDoc.connect?.docker_profiles || [];
+                      if (dockerProfiles.length === 0) return null;
+                      return (
+                        <label className="block text-zinc-400">
+                          Active Docker
+                          <select
+                            value={String(
+                              formSettings.connect?.active_docker_profile_id ||
+                                dockerProfiles[0]?.profile_id ||
+                                ''
+                            )}
+                            onChange={(e) =>
+                              setFormSettings(setActiveDriverProfile(formSettings, 'docker', e.target.value))
+                            }
+                            className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                          >
+                            {dockerProfiles.map((p: Record<string, any>) => (
+                              <option key={p.profile_id} value={p.profile_id}>
+                                {String(p.name || p.profile_id)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => setRail('connect')}
+                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
+                    >
+                      Manage Connect profiles
+                    </button>
+                  </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-zinc-400 block mb-1">Max Services Per Suite</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={formSettings.safety?.max_services_per_suite || 3}
-                  onChange={(e) =>
-                    setFormSettings({
-                      ...formSettings,
-                      safety: {
-                        ...formSettings.safety,
-                        max_services_per_suite: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-zinc-400 block mb-1">Max Affected Nodes</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={formSettings.safety?.max_affected_nodes || 3}
-                  onChange={(e) =>
-                    setFormSettings({
-                      ...formSettings,
-                      safety: {
-                        ...formSettings.safety,
-                        max_affected_nodes: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="w-full bg-industrial-950 border border-industrial-800 px-3 py-1.5 rounded text-zinc-200 focus:outline-none focus:border-cyan-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Maintenance & Orphan Sweep */}
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider border-b border-industrial-800 pb-2 flex items-center justify-between">
-              <span>4. Maintenance & Resource Garbage Collection</span>
-              <span className="text-[10px] text-zinc-500 font-normal">Phase 2 Store</span>
-            </h2>
-
-            <div className="flex items-center justify-between p-3.5 bg-industrial-950 border border-industrial-800 rounded">
-              <div>
-                <div className="font-semibold text-zinc-200">Sweep Orphaned Chaos Resources</div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">
-                  Removes expired tracked resources from <code className="text-zinc-400">.chaosgen/orphan_resources.json</code> and logs an audit event.
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSweepDialogOpen(true)}
-                disabled={sweepMutation.isPending}
-                className="px-3.5 py-1.5 bg-industrial-850 hover:bg-industrial-800 text-zinc-300 border border-industrial-700 rounded transition flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Trigger Sweep</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Save Action */}
-          <div className="flex justify-end items-center gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={updateMutation.isPending}
-              className="px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded transition flex items-center gap-2 shadow-lg"
-            >
-              {updateMutation.isPending ? (
-                <RotateCcw className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
+                  <div className="space-y-3 border-t border-industrial-800 pt-4">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                      <Radio className="h-4 w-4 text-cyan-400" />
+                      Telemetry (global)
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">
+                      Shared Prom/Loki for all Connect profiles (T1). Edit only here — Settings→Telemetry is
+                      read-only. Token material uses secrets routes, not this form. Test uses POST /v1/telemetry/check.
+                    </p>
+                    {stale && (
+                      <div className="rounded border border-amber-800 bg-amber-950/40 p-2 text-amber-200">
+                        Prometheus or Loki URL points at localhost. Confirm this is the lab you intend.
+                      </div>
+                    )}
+                    <label className="block text-zinc-400">
+                      Prometheus URL
+                      <input
+                        value={prom}
+                        onChange={(e) => setFormSettings(withObsUrl(formSettings, 'prometheus', e.target.value))}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <label className="block text-zinc-400">
+                      Loki URL
+                      <input
+                        value={loki}
+                        onChange={(e) => setFormSettings(withObsUrl(formSettings, 'loki', e.target.value))}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="block text-zinc-400">
+                        Telemetry pack
+                        <select
+                          value={packKeyOf(formSettings)}
+                          onChange={(e) => setFormSettings(withPack(formSettings, e.target.value))}
+                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                        >
+                          <option value="boutique">boutique</option>
+                          <option value="boutique+cadvisor">boutique + cadvisor</option>
+                          <option value="boutique+cadvisor+loki">boutique + cadvisor + loki</option>
+                        </select>
+                      </label>
+                      <label className="block text-zinc-400">
+                        Pack namespace
+                        <input
+                          value={formSettings.ingest?.scope_namespace || 'default'}
+                          onChange={(e) =>
+                            setFormSettings({
+                              ...formSettings,
+                              ingest: { ...(formSettings.ingest || {}), scope_namespace: e.target.value },
+                            })
+                          }
+                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void api
+                          .checkTelemetry({ prom_url: prom || undefined, loki_url: loki || undefined })
+                          .then((res) => {
+                            setCheckMsg(
+                              `prom=${res.prometheus.connected ? 'ok' : 'fail'} loki=${res.loki.connected ? 'ok' : 'fail'}`
+                            );
+                          })
+                          .catch((err: Error) => setCheckMsg(err.message));
+                      }}
+                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
+                    >
+                      Test telemetry
+                    </button>
+                    {checkMsg && <p className="text-[11px] text-zinc-400">{checkMsg}</p>}
+                  </div>
+                </section>
               )}
-              <span>SAVE CONFIGURATION</span>
-            </button>
-          </div>
-        </form>
-      )}
+
+              {rail === 'telemetry' && (
+                <section
+                  className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5"
+                  data-testid="settings-telemetry-rail"
+                >
+                  {/* --- START MODIFICATION --- */}
+                  {/* MS-Lab-Profile Slice 1: TELEMETRY rail read-only → PROFILE (singleton write honesty) */}
+                  {/* --- END MODIFICATION --- */}
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <Radio className="h-4 w-4 text-cyan-400" />
+                    Telemetry
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">
+                    Read-only summary. Prom/Loki and pack are edited only under Settings → Profile (Lab profile). Same
+                    honesty pattern as Telemetry Analyze → Settings → AI.
+                  </p>
+                  <dl className="grid gap-2 text-[12px] text-zinc-300">
+                    <div>
+                      <dt className="text-zinc-500">Prometheus</dt>
+                      <dd data-testid="telemetry-ro-prom">{prom || '(not set)'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-zinc-500">Loki</dt>
+                      <dd data-testid="telemetry-ro-loki">{loki || '(not set)'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-zinc-500">Pack</dt>
+                      <dd data-testid="telemetry-ro-pack">{packKeyOf(formSettings)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-zinc-500">Pack namespace</dt>
+                      <dd data-testid="telemetry-ro-ns">{formSettings.ingest?.scope_namespace || 'default'}</dd>
+                    </div>
+                  </dl>
+                  <button
+                    type="button"
+                    onClick={() => setRail('profile')}
+                    className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
+                  >
+                    Edit in Profile
+                  </button>
+                </section>
+              )}
+
+              {rail === 'ai' && (
+                <div className="space-y-4" data-testid="settings-ai-rail">
+                  <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                      Local Ollama
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                      URL persists via PUT /v1/secrets (OLLAMA_URL), not settings.yaml.
+                    </p>
+                    <label className="block text-zinc-400">
+                      Ollama URL
+                      <input
+                        value={ollamaUrlDraft}
+                        onChange={(e) => setOllamaUrlDraft(e.target.value)}
+                        placeholder="http://localhost:11434"
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                  </section>
+
+                  <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                      Cloud LLM Providers
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                      Keys show as set/unset from the secrets file. Leave blank to keep the
+                      existing key; paste a new value to replace.
+                    </p>
+                    <label className="block text-zinc-400">
+                      OpenAI API Key
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={openaiKeyDraft}
+                        onChange={(e) => setOpenaiKeyDraft(e.target.value)}
+                        placeholder={
+                          secretsData?.secrets?.find((s) => s.key === 'OPENAI_API_KEY')?.is_set
+                            ? '•••••••• (set — paste to replace)'
+                            : 'Not set'
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <label className="block text-zinc-400">
+                      OpenAI Base URL
+                      <input
+                        value={openaiBaseDraft}
+                        onChange={(e) => setOpenaiBaseDraft(e.target.value)}
+                        placeholder="https://api.openai.com/v1 (optional)"
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <label className="block text-zinc-400">
+                      Anthropic API Key
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={anthropicKeyDraft}
+                        onChange={(e) => setAnthropicKeyDraft(e.target.value)}
+                        placeholder={
+                          secretsData?.secrets?.find((s) => s.key === 'ANTHROPIC_API_KEY')?.is_set
+                            ? '•••••••• (set — paste to replace)'
+                            : 'Not set'
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <label className="block text-zinc-400">
+                      Groq API Key
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={groqKeyDraft}
+                        onChange={(e) => setGroqKeyDraft(e.target.value)}
+                        placeholder={
+                          secretsData?.secrets?.find((s) => s.key === 'GROQ_API_KEY')?.is_set
+                            ? '•••••••• (set — paste to replace)'
+                            : 'Not set'
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={secretsMutation.isPending}
+                      onClick={() => {
+                        const body: Record<string, string> = {
+                          OLLAMA_URL: ollamaUrlDraft,
+                          OPENAI_BASE_URL: openaiBaseDraft,
+                          OPENAI_API_KEY: openaiKeyDraft,
+                          ANTHROPIC_API_KEY: anthropicKeyDraft,
+                          GROQ_API_KEY: groqKeyDraft,
+                        };
+                        secretsMutation.mutate(body);
+                      }}
+                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
+                    >
+                      Save secrets
+                    </button>
+                    {secretsMsg && <p className="text-[11px] text-zinc-400">{secretsMsg}</p>}
+                  </section>
+
+                  <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                      Active AI Advisor
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                      Provider and model persist on Save configuration (PUT /v1/settings). Changing
+                      provider does not auto-overwrite the model field.
+                    </p>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="block text-zinc-400">
+                        LLM Provider
+                        <select
+                          value={
+                            ['ollama', 'openai', 'anthropic', 'groq'].includes(
+                              String(formSettings.llm_provider || '')
+                            )
+                              ? formSettings.llm_provider
+                              : formSettings.llm_provider === 'claude'
+                                ? 'anthropic'
+                                : 'ollama'
+                          }
+                          onChange={(e) =>
+                            setFormSettings({ ...formSettings, llm_provider: e.target.value })
+                          }
+                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                        >
+                          <option value="ollama">Ollama (Local)</option>
+                          <option value="openai">OpenAI</option>
+                          <option value="anthropic">Anthropic</option>
+                          <option value="groq">Groq</option>
+                        </select>
+                      </label>
+                      <label className="block text-zinc-400">
+                        Model Slug / Identifier
+                        <input
+                          value={formSettings.llm_model || ''}
+                          onChange={(e) =>
+                            setFormSettings({ ...formSettings, llm_model: e.target.value })
+                          }
+                          placeholder={
+                            ({
+                              ollama: 'e.g. llama3.2:3b',
+                              openai: 'e.g. gpt-4o',
+                              anthropic: 'e.g. claude-haiku-4-5',
+                              groq: 'e.g. llama3-8b-8192',
+                            } as Record<string, string>)[
+                              String(formSettings.llm_provider || 'ollama') === 'claude'
+                                ? 'anthropic'
+                                : String(formSettings.llm_provider || 'ollama')
+                            ] || 'model id'
+                          }
+                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={aiCheckMutation.isPending}
+                      onClick={() => aiCheckMutation.mutate()}
+                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
+                    >
+                      Test connection
+                    </button>
+                    {aiCheckMsg && (
+                      <p className="text-[11px] text-zinc-400" data-testid="ai-check-result">
+                        {aiCheckMsg}
+                      </p>
+                    )}
+                    <label className="flex items-center gap-2 text-zinc-400">
+                      <input
+                        type="checkbox"
+                        checked={showAdvanced}
+                        onChange={(e) => setShowAdvanced(e.target.checked)}
+                      />
+                      Show advanced settings (developer mode)
+                    </label>
+                    {showAdvanced && (
+                      <label className="flex items-center gap-2 text-zinc-300">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(formSettings.developer_mode)}
+                          onChange={(e) =>
+                            setFormSettings({ ...formSettings, developer_mode: e.target.checked })
+                          }
+                        />
+                        Enable advanced tuning & verbose debug logs
+                      </label>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {rail === 'policy' && (
+                <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <Shield className="h-4 w-4 text-rose-400" />
+                    Safety Policy & Blast Radius Limits
+                  </h2>
+                  <label className="block text-zinc-400">
+                    Default Operator Name (Audit Actor)
+                    <input
+                      value={formSettings.operator_name || ''}
+                      onChange={(e) => setFormSettings({ ...formSettings, operator_name: e.target.value })}
+                      className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      placeholder="e.g. lead-sre"
+                    />
+                  </label>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <label className="block text-zinc-400">
+                      Max Services Per Suite
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={formSettings.safety?.max_services_per_suite || 3}
+                        onChange={(e) =>
+                          setFormSettings({
+                            ...formSettings,
+                            safety: {
+                              ...formSettings.safety,
+                              max_services_per_suite: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                    <label className="block text-zinc-400">
+                      Max Affected Nodes
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={formSettings.safety?.max_affected_nodes || 3}
+                        onChange={(e) =>
+                          setFormSettings({
+                            ...formSettings,
+                            safety: {
+                              ...formSettings.safety,
+                              max_affected_nodes: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      />
+                    </label>
+                  </div>
+                </section>
+              )}
+
+              {rail === 'maintenance' && (
+                <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    Maintenance & Resource Garbage Collection
+                  </h2>
+                  <div className="flex items-center justify-between rounded border border-industrial-800 bg-industrial-950 p-3.5">
+                    <div>
+                      <div className="font-semibold text-zinc-200">Sweep Orphaned Chaos Resources</div>
+                      <div className="mt-0.5 text-[11px] text-zinc-500">
+                        Existing POST /v1/orphan-sweep. Not part of Save configuration.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSweepDialogOpen(true)}
+                      disabled={sweepMutation.isPending}
+                      className="flex items-center gap-1.5 rounded border border-industrial-700 bg-industrial-850 px-3.5 py-1.5 text-zinc-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Trigger Sweep
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {rail === 'connect' && (
+                <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="connect-forms">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <Waypoints className="h-4 w-4" />
+                    Connect
+                  </h2>
+                  <p className="text-[11px] text-zinc-500">
+                    MS-D3a: save multiple named profiles of the same driver (e.g. kube boutique +
+                    kube hotel). Active profile mirrors inject/probes. Dashboard lists each profile
+                    for display filter only — G2=A serial FSM unchanged. Test uses last saved
+                    active profile.
+                  </p>
+                  {connectProbe && <p className="text-zinc-300" data-testid="connect-probe-result">{connectProbe}</p>}
+
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="kubernetes-profiles">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-zinc-200">Kubernetes profiles</div>
+                      <button
+                        type="button"
+                        className="rounded border border-cyan-800 px-2 py-1 text-[11px] text-cyan-300"
+                        onClick={() => setFormSettings(addDriverProfile(formSettings, 'kubernetes'))}
+                      >
+                        Add profile
+                      </button>
+                    </div>
+                    {(ensureDriverProfiles(formSettings, 'kubernetes', ['kubeconfig', 'context', 'default_namespace'], 'Default kubernetes')
+                      .connect?.kubernetes_profiles || []).map((p: Record<string, any>) => (
+                      <div key={p.profile_id} className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`k8s-profile-${p.profile_id}`}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ConnectField
+                            label="Profile name"
+                            value={String(p.name || '')}
+                            onChange={(v) =>
+                              setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { name: v }))
+                            }
+                          />
+                          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                            <input
+                              type="radio"
+                              name="active-k8s-profile"
+                              checked={formSettings.connect?.active_kubernetes_profile_id === p.profile_id}
+                              onChange={() => setFormSettings(setActiveDriverProfile(formSettings, 'kubernetes', p.profile_id))}
+                            />
+                            Active (inject/probe)
+                          </label>
+                          {p.is_legacy_singleton ? (
+                            <span className="text-[10px] text-amber-300/90">legacy singleton (bare-id alias)</span>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="ml-auto text-[11px] text-rose-400"
+                            disabled={(formSettings.connect?.kubernetes_profiles || []).length <= 1}
+                            onClick={() => setFormSettings(removeDriverProfile(formSettings, 'kubernetes', p.profile_id))}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <ConnectField
+                          label="Kubeconfig"
+                          value={String(p.kubeconfig || '')}
+                          onChange={(v) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { kubeconfig: v }))
+                          }
+                        />
+                        <ConnectField
+                          label="Context"
+                          value={String(p.context || '')}
+                          onChange={(v) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { context: v }))
+                          }
+                        />
+                        <ConnectField
+                          label="Default namespace"
+                          value={String(p.default_namespace || 'default')}
+                          onChange={(v) =>
+                            setFormSettings(
+                              patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { default_namespace: v })
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                    <ProbeButton
+                      label="Test Kubernetes (active)"
+                      pending={probeMutation.isPending}
+                      onClick={() => probeMutation.mutate({ driver: 'kubernetes' })}
+                    />
+                  </div>
+
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="docker-profiles">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-zinc-200">Docker / Compose profiles</div>
+                      <button
+                        type="button"
+                        className="rounded border border-cyan-800 px-2 py-1 text-[11px] text-cyan-300"
+                        onClick={() => setFormSettings(addDriverProfile(formSettings, 'docker'))}
+                      >
+                        Add profile
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-zinc-500">
+                      Network probe uses active connect.docker.host. Saved compose_file is a local existence check.
+                    </p>
+                    {(ensureDriverProfiles(formSettings, 'docker', ['host', 'compose_file', 'project_name'], 'Default docker')
+                      .connect?.docker_profiles || []).map((p: Record<string, any>) => (
+                      <div key={p.profile_id} className="space-y-2 rounded border border-industrial-800 p-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ConnectField
+                            label="Profile name"
+                            value={String(p.name || '')}
+                            onChange={(v) =>
+                              setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { name: v }))
+                            }
+                          />
+                          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                            <input
+                              type="radio"
+                              name="active-docker-profile"
+                              checked={formSettings.connect?.active_docker_profile_id === p.profile_id}
+                              onChange={() => setFormSettings(setActiveDriverProfile(formSettings, 'docker', p.profile_id))}
+                            />
+                            Active
+                          </label>
+                          <button
+                            type="button"
+                            className="ml-auto text-[11px] text-rose-400"
+                            disabled={(formSettings.connect?.docker_profiles || []).length <= 1}
+                            onClick={() => setFormSettings(removeDriverProfile(formSettings, 'docker', p.profile_id))}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <ConnectField
+                          label="Docker host"
+                          value={String(p.host || '')}
+                          onChange={(v) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { host: v }))
+                          }
+                        />
+                        <ConnectField
+                          label="Compose file"
+                          value={String(p.compose_file || '')}
+                          onChange={(v) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { compose_file: v }))
+                          }
+                        />
+                        <ConnectField
+                          label="Project name"
+                          value={String(p.project_name || '')}
+                          onChange={(v) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { project_name: v }))
+                          }
+                        />
+                      </div>
+                    ))}
+                    <ProbeButton
+                      label="Test Docker (active)"
+                      pending={probeMutation.isPending}
+                      onClick={() => probeMutation.mutate({ driver: 'docker' })}
+                    />
+                  </div>
+
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3">
+                    <div className="font-semibold text-zinc-200">Broker</div>
+                    <label className="block text-zinc-400">
+                      Type
+                      <select
+                        value={connectField(formSettings, 'broker', 'type')}
+                        onChange={(e) => setFormSettings(patchConnect(formSettings, 'broker', { type: e.target.value }))}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      >
+                        <option value="">unset</option>
+                        <option value="kafka">kafka</option>
+                        <option value="redpanda">redpanda</option>
+                        <option value="rabbitmq">rabbitmq</option>
+                        <option value="nats">nats</option>
+                      </select>
+                    </label>
+                    <ConnectField label="Bootstrap" value={connectField(formSettings, 'broker', 'bootstrap')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { bootstrap: v }))} />
+                    <ConnectField label="Admin API URL" value={connectField(formSettings, 'broker', 'admin_api_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { admin_api_url: v }))} />
+                    <ConnectField label="Schema registry URL" value={connectField(formSettings, 'broker', 'schema_registry_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { schema_registry_url: v }))} />
+                    <label className="block text-zinc-400">
+                      Probe saved field
+                      <select
+                        value={brokerUse}
+                        onChange={(e) => setBrokerUse(e.target.value as 'bootstrap' | 'admin')}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      >
+                        <option value="bootstrap">bootstrap</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </label>
+                    <ProbeButton
+                      label="Test Broker"
+                      pending={probeMutation.isPending}
+                      onClick={() => probeMutation.mutate({ driver: 'broker', use: brokerUse })}
+                    />
+                  </div>
+
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3">
+                    <div className="font-semibold text-zinc-200">Toxiproxy</div>
+                    <ConnectField label="API URL" value={connectField(formSettings, 'toxiproxy', 'api_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'toxiproxy', { api_url: v }))} />
+                    <ProbeButton
+                      label="Test Toxiproxy"
+                      pending={probeMutation.isPending}
+                      onClick={() => probeMutation.mutate({ driver: 'toxiproxy' })}
+                    />
+                  </div>
+                </section>
+              )}
+
+              {rail === 'notifications' && (
+                <section className="space-y-2 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="notifications-placeholder">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <Bell className="h-4 w-4" />
+                    Notifications
+                  </h2>
+                  <p className="text-zinc-500">Coming soon</p>
+                  <button type="button" disabled className="cursor-not-allowed rounded border border-industrial-800 px-3 py-1.5 text-zinc-600">
+                    Coming soon
+                  </button>
+                </section>
+              )}
+
+              {rail !== 'session' && rail !== 'notifications' && (
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={updateMutation.isPending}
+                    className="flex items-center gap-2 rounded bg-cyan-600 px-5 py-2.5 font-bold text-white"
+                  >
+                    {updateMutation.isPending ? <RotateCcw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    SAVE CONFIGURATION
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
+        </div>
+      </div>
 
       <ConfirmDialog
         open={sweepDialogOpen}

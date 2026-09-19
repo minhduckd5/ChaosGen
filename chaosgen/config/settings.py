@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from typing import Any, Literal
 
 import yaml
@@ -346,7 +347,27 @@ class InjectSettings(BaseModel):
 
 # ---------------------------------------------------------------------------
 # Connect settings (WS-1 stub — WS-2 wires GUI / validation)
+# MS-D3a: named multi-instance profiles per driver (+ singleton mirror for runtime)
 # ---------------------------------------------------------------------------
+
+_PROFILE_NAME_RE = re.compile(r"^[\w .\-]{1,64}$", re.UNICODE)
+
+
+def _new_profile_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _validate_profile_name(name: str) -> str:
+    trimmed = (name or "").strip()
+    if not trimmed:
+        raise ValueError("Connect profile name is required")
+    if len(trimmed) > 64:
+        raise ValueError("Connect profile name must be 1–64 characters")
+    if not _PROFILE_NAME_RE.fullmatch(trimmed):
+        raise ValueError(
+            "Connect profile name may only contain letters, digits, space, '-', '_', '.'"
+        )
+    return trimmed
 
 
 class DockerConnectSettings(BaseModel):
@@ -374,13 +395,228 @@ class KubernetesConnectSettings(BaseModel):
     ssh_bastion: SshBastionSettings = Field(default_factory=SshBastionSettings)
 
 
+class KubernetesConnectProfile(KubernetesConnectSettings):
+    """MS-D3a named kubernetes instance (e.g. kube boutique / kube hotel)."""
+
+    profile_id: str = Field(default_factory=_new_profile_id)
+    name: str = "Default kubernetes"
+    is_legacy_singleton: bool = False
+
+    @model_validator(mode="after")
+    def _name_ok(self) -> KubernetesConnectProfile:
+        object.__setattr__(self, "name", _validate_profile_name(self.name))
+        return self
+
+
+class DockerConnectProfile(DockerConnectSettings):
+    profile_id: str = Field(default_factory=_new_profile_id)
+    name: str = "Default docker"
+    is_legacy_singleton: bool = False
+
+    @model_validator(mode="after")
+    def _name_ok(self) -> DockerConnectProfile:
+        object.__setattr__(self, "name", _validate_profile_name(self.name))
+        return self
+
+
+class BrokerConnectProfile(BrokerConnectSettings):
+    profile_id: str = Field(default_factory=_new_profile_id)
+    name: str = "Default broker"
+    is_legacy_singleton: bool = False
+
+    @model_validator(mode="after")
+    def _name_ok(self) -> BrokerConnectProfile:
+        object.__setattr__(self, "name", _validate_profile_name(self.name))
+        return self
+
+
+class ToxiproxyConnectProfile(ToxiproxyConnectSettings):
+    profile_id: str = Field(default_factory=_new_profile_id)
+    name: str = "Default toxiproxy"
+    is_legacy_singleton: bool = False
+
+    @model_validator(mode="after")
+    def _name_ok(self) -> ToxiproxyConnectProfile:
+        object.__setattr__(self, "name", _validate_profile_name(self.name))
+        return self
+
+
+def _singleton_configured_k8s(k: KubernetesConnectSettings) -> bool:
+    return bool((k.kubeconfig or "").strip() or (k.context or "").strip())
+
+
+def _singleton_configured_docker(d: DockerConnectSettings) -> bool:
+    return bool((d.host or "").strip() or (d.compose_file or "").strip())
+
+
+def _singleton_configured_broker(b: BrokerConnectSettings) -> bool:
+    return bool((b.bootstrap or "").strip() or (b.admin_api_url or "").strip())
+
+
+def _singleton_configured_toxi(t: ToxiproxyConnectSettings) -> bool:
+    return bool((t.api_url or "").strip())
+
+
+def _unique_names(profiles: list[Any], driver: str) -> None:
+    seen: set[str] = set()
+    for p in profiles:
+        key = str(getattr(p, "name", "")).strip().casefold()
+        if key in seen:
+            raise ValueError(f"Duplicate connect profile name under {driver}: {p.name!r}")
+        seen.add(key)
+
+
+def _pick_active(profiles: list[Any], active_id: str | None) -> Any | None:
+    if not profiles:
+        return None
+    if active_id:
+        for p in profiles:
+            if p.profile_id == active_id:
+                return p
+    for p in profiles:
+        if getattr(p, "is_legacy_singleton", False):
+            return p
+    return profiles[0]
+
+
 class ConnectSettings(BaseModel):
-    """Runtime connect profiles (form-first; parsed from settings.yaml)."""
+    """
+    Runtime connect (form-first).
+
+    MS-D3a: ``*_profiles`` are first-class named instances. Singleton fields
+    (``kubernetes``, ``docker``, …) remain the **active runtime mirror** used by
+    probes / inject / routing — kept in sync from the active profile.
+    """
 
     kubernetes: KubernetesConnectSettings = Field(default_factory=KubernetesConnectSettings)
     docker: DockerConnectSettings = Field(default_factory=DockerConnectSettings)
     broker: BrokerConnectSettings = Field(default_factory=BrokerConnectSettings)
     toxiproxy: ToxiproxyConnectSettings = Field(default_factory=ToxiproxyConnectSettings)
+
+    # MODIFIED: MS-D3a named multi-instance profiles
+    kubernetes_profiles: list[KubernetesConnectProfile] = Field(default_factory=list)
+    docker_profiles: list[DockerConnectProfile] = Field(default_factory=list)
+    broker_profiles: list[BrokerConnectProfile] = Field(default_factory=list)
+    toxiproxy_profiles: list[ToxiproxyConnectProfile] = Field(default_factory=list)
+    active_kubernetes_profile_id: str | None = None
+    active_docker_profile_id: str | None = None
+    active_broker_profile_id: str | None = None
+    active_toxiproxy_profile_id: str | None = None
+
+    @model_validator(mode="after")
+    def _migrate_and_sync_profiles(self) -> ConnectSettings:
+        # --- kubernetes ---
+        if not self.kubernetes_profiles and _singleton_configured_k8s(self.kubernetes):
+            self.kubernetes_profiles = [
+                KubernetesConnectProfile(
+                    profile_id=_new_profile_id(),
+                    name=(self.kubernetes.context or "Default kubernetes").strip()
+                    or "Default kubernetes",
+                    is_legacy_singleton=True,
+                    kubeconfig=self.kubernetes.kubeconfig,
+                    context=self.kubernetes.context,
+                    default_namespace=self.kubernetes.default_namespace,
+                    ssh_bastion=self.kubernetes.ssh_bastion,
+                )
+            ]
+            self.active_kubernetes_profile_id = self.kubernetes_profiles[0].profile_id
+        _unique_names(self.kubernetes_profiles, "kubernetes")
+        if self.kubernetes_profiles and not any(
+            p.is_legacy_singleton for p in self.kubernetes_profiles
+        ):
+            # First profile keeps bare-id alias ownership when upgrading N=1→N≥2
+            # only if none flagged yet — prefer earliest by list order if sole pre-existed.
+            if len(self.kubernetes_profiles) == 1:
+                self.kubernetes_profiles[0].is_legacy_singleton = True
+        active_k = _pick_active(self.kubernetes_profiles, self.active_kubernetes_profile_id)
+        if active_k is not None:
+            self.active_kubernetes_profile_id = active_k.profile_id
+            self.kubernetes = KubernetesConnectSettings(
+                kubeconfig=active_k.kubeconfig,
+                context=active_k.context,
+                default_namespace=active_k.default_namespace,
+                ssh_bastion=active_k.ssh_bastion,
+            )
+
+        # --- docker ---
+        if not self.docker_profiles and _singleton_configured_docker(self.docker):
+            self.docker_profiles = [
+                DockerConnectProfile(
+                    profile_id=_new_profile_id(),
+                    name="Default docker",
+                    is_legacy_singleton=True,
+                    host=self.docker.host,
+                    compose_file=self.docker.compose_file,
+                    project_name=self.docker.project_name,
+                )
+            ]
+            self.active_docker_profile_id = self.docker_profiles[0].profile_id
+        _unique_names(self.docker_profiles, "docker")
+        if self.docker_profiles and not any(p.is_legacy_singleton for p in self.docker_profiles):
+            if len(self.docker_profiles) == 1:
+                self.docker_profiles[0].is_legacy_singleton = True
+        active_d = _pick_active(self.docker_profiles, self.active_docker_profile_id)
+        if active_d is not None:
+            self.active_docker_profile_id = active_d.profile_id
+            self.docker = DockerConnectSettings(
+                host=active_d.host,
+                compose_file=active_d.compose_file,
+                project_name=active_d.project_name,
+            )
+
+        # --- broker ---
+        if not self.broker_profiles and _singleton_configured_broker(self.broker):
+            self.broker_profiles = [
+                BrokerConnectProfile(
+                    profile_id=_new_profile_id(),
+                    name="Default broker",
+                    is_legacy_singleton=True,
+                    type=self.broker.type,
+                    bootstrap=self.broker.bootstrap,
+                    admin_api_url=self.broker.admin_api_url,
+                    schema_registry_url=self.broker.schema_registry_url,
+                    auth_token_ref=self.broker.auth_token_ref,
+                )
+            ]
+            self.active_broker_profile_id = self.broker_profiles[0].profile_id
+        _unique_names(self.broker_profiles, "broker")
+        if self.broker_profiles and not any(p.is_legacy_singleton for p in self.broker_profiles):
+            if len(self.broker_profiles) == 1:
+                self.broker_profiles[0].is_legacy_singleton = True
+        active_b = _pick_active(self.broker_profiles, self.active_broker_profile_id)
+        if active_b is not None:
+            self.active_broker_profile_id = active_b.profile_id
+            self.broker = BrokerConnectSettings(
+                type=active_b.type,
+                bootstrap=active_b.bootstrap,
+                admin_api_url=active_b.admin_api_url,
+                schema_registry_url=active_b.schema_registry_url,
+                auth_token_ref=active_b.auth_token_ref,
+            )
+
+        # --- toxiproxy ---
+        if not self.toxiproxy_profiles and _singleton_configured_toxi(self.toxiproxy):
+            self.toxiproxy_profiles = [
+                ToxiproxyConnectProfile(
+                    profile_id=_new_profile_id(),
+                    name="Default toxiproxy",
+                    is_legacy_singleton=True,
+                    api_url=self.toxiproxy.api_url,
+                )
+            ]
+            self.active_toxiproxy_profile_id = self.toxiproxy_profiles[0].profile_id
+        _unique_names(self.toxiproxy_profiles, "toxiproxy")
+        if self.toxiproxy_profiles and not any(
+            p.is_legacy_singleton for p in self.toxiproxy_profiles
+        ):
+            if len(self.toxiproxy_profiles) == 1:
+                self.toxiproxy_profiles[0].is_legacy_singleton = True
+        active_t = _pick_active(self.toxiproxy_profiles, self.active_toxiproxy_profile_id)
+        if active_t is not None:
+            self.active_toxiproxy_profile_id = active_t.profile_id
+            self.toxiproxy = ToxiproxyConnectSettings(api_url=active_t.api_url)
+
+        return self
 
 
 # ---------------------------------------------------------------------------

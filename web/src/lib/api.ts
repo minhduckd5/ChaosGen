@@ -90,6 +90,20 @@ export const api = {
     request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve`, {
       method: 'POST',
     }),
+  // --- START MODIFICATION ---
+  // MS-Q2: active-run verbose (journal / CTK / audit)
+  getActiveRunLog: () =>
+    request<{
+      run_id?: string | null;
+      state: string;
+      active: boolean;
+      infra_id?: string | null;
+      experiment_name?: string | null;
+      journal_path?: string | null;
+      sources: string[];
+      lines: string[];
+    }>('/v1/runs/active/log'),
+  // --- END MODIFICATION ---
   rejectPending: (index: number) =>
     request<{ ok: boolean; remaining: number; state: string }>(`/v1/pending/${index}/reject`, {
       method: 'POST',
@@ -184,6 +198,37 @@ export const api = {
     }),
 
   // --- START MODIFICATION ---
+  // MS-LLM-Secrets / Settings UI: allowlisted secrets + AI probe
+  getSecrets: () => {
+    const headers: Record<string, string> = {
+      'X-Operator-Name': getStoredOperator(),
+    };
+    const secret = getStoredGatewaySecret();
+    if (secret) headers['X-Gateway-Secret'] = secret;
+    return request<{
+      secrets: Array<{ key: string; is_set: boolean; value?: string | null }>;
+    }>('/v1/secrets', { headers });
+  },
+  putSecrets: (body: Record<string, string>) =>
+    request<{
+      saved: boolean;
+      updated_keys: string[];
+      secrets: Array<{ key: string; is_set: boolean; value?: string | null }>;
+    }>('/v1/secrets', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  checkAi: () =>
+    request<{
+      ok: boolean;
+      provider: string;
+      model?: string | null;
+      base_url?: string | null;
+      message: string;
+    }>('/v1/ai/check', { method: 'POST', body: '{}' }),
+  // --- END MODIFICATION ---
+
+  // --- START MODIFICATION ---
   // Stage 2b: suggestion-only chat + human-gated HITL staging
   chat: (body: {
     messages: { role: string; content: string }[];
@@ -233,6 +278,30 @@ export const api = {
     }>(`/v1/chat/queue-action?force=${force}`, {
       method: 'POST',
       body: JSON.stringify(card),
+    }),
+  // --- END MODIFICATION ---
+
+  // --- START MODIFICATION ---
+  // MS-B: probes of last-saved connect config. Bodies never carry host, url, or path overrides.
+  testConnectKubernetes: (body?: { context?: string }) =>
+    request<{ ok: boolean; target: string; message: string }>('/v1/connect/kubernetes/test', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
+  testConnectDocker: () =>
+    request<{ ok: boolean; target: string; message: string }>('/v1/connect/docker/test', {
+      method: 'POST',
+      body: '{}',
+    }),
+  testConnectBroker: (use: 'bootstrap' | 'admin' = 'bootstrap') =>
+    request<{ ok: boolean; target: string; message: string }>('/v1/connect/broker/test', {
+      method: 'POST',
+      body: JSON.stringify({ use }),
+    }),
+  testConnectToxiproxy: () =>
+    request<{ ok: boolean; target: string; message: string }>('/v1/connect/toxiproxy/test', {
+      method: 'POST',
+      body: '{}',
     }),
   // --- END MODIFICATION ---
 };

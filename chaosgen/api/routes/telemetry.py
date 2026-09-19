@@ -8,6 +8,12 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.config.llm_resolve import (
+    LLMProviderUnresolved,
+    resolve_llm_model,
+    resolve_llm_provider,
+)
+from chaosgen.config.secrets import MissingAPIKeyError
 from chaosgen.config.settings import load_settings
 from chaosgen.config.telemetry_endpoints import (
     resolve_loki_url,
@@ -121,6 +127,18 @@ def telemetry_analyze(
         dropped_count = len(orch.pending_experiments) if orch.pending_experiments else 0
         orch.set_audit_context(actor=operator, path_used="api_hitl")
 
+        settings = load_settings()
+        # --- START MODIFICATION ---
+        # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
+        try:
+            llm_provider, llm_provider_source = resolve_llm_provider(
+                payload.llm_provider, settings=settings
+            )
+        except LLMProviderUnresolved as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        llm_model = resolve_llm_model(payload.llm_model, settings=settings)
+        # --- END MODIFICATION ---
+
         prom_url = resolve_prometheus_url() or ""
         loki_url = resolve_loki_url() or ""
 
@@ -132,19 +150,34 @@ def telemetry_analyze(
             export_path=payload.export_path,
             clustering_mode=payload.clustering_mode,
             n_clusters=payload.n_clusters,
-            llm_provider=payload.llm_provider or "ollama",
-            llm_model=payload.llm_model,
+            llm_provider=llm_provider,
+            llm_model=llm_model,
             skip_gatekeeper=payload.skip_gatekeeper,
             generate_scenarios=True,
         )
 
         try:
             result = run_gui_analysis_pipeline(req)
+        except MissingAPIKeyError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+            ) from exc
         except Exception as exc:
             raise HTTPException(
                 status_code=500,
                 detail=f"Telemetry analysis pipeline failed: {exc}",
-            )
+            ) from exc
+
+        # Honesty: audit executed provider only after successful pipeline build.
+        orch._audit_emit(
+            "llm_resolve",
+            notes=(
+                f"llm_provider={llm_provider};"
+                f"llm_provider_source={llm_provider_source}"
+            ),
+            outcome="success",
+        )
 
         if result.report and result.report.generated_experiments:
             orch.run_ai_experiment(result.report)
@@ -156,4 +189,6 @@ def telemetry_analyze(
             "anomalies_found": len(result.clusters),
             "generated_experiments_count": len(result.report.generated_experiments) if result.report else 0,
             "replaced_unapproved_count": dropped_count,
+            "llm_provider": llm_provider,
+            "llm_provider_source": llm_provider_source,
         }

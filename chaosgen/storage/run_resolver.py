@@ -11,6 +11,12 @@ from chaosgen.storage.audit import AuditEvent, AuditStore
 logger = logging.getLogger(__name__)
 
 
+def _infra_id_from_event(ev: AuditEvent) -> str | None:
+    from chaosgen.config.infra_id import infer_infra_id_from_cluster_context
+
+    return infer_infra_id_from_cluster_context(ev.target_cluster_context)
+
+
 def resolve_run_history(
     audit_store: Optional[AuditStore] = None,
     limit: int = 100,
@@ -57,6 +63,9 @@ def resolve_run_history(
                 "notes": ev.notes,
                 "duration_seconds": None,
                 "events_count": 0,
+                # MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
+                "infra_id": _infra_id_from_event(ev),
+                "halted": False,
             }
 
         rec = runs_by_id[run_id]
@@ -72,9 +81,13 @@ def resolve_run_history(
                 rec["target_namespace"] = getattr(ev.target_cluster_context, "kube_namespace", None) or getattr(ev.target_cluster_context, "namespace", None)
             if not rec.get("target_service"):
                 rec["target_service"] = getattr(ev.target_cluster_context, "service_target", None)
+            if not rec.get("infra_id"):
+                rec["infra_id"] = _infra_id_from_event(ev)
 
         # Process terminal / lifecycle events
         ev_type = ev.event_type
+        if ev.path_used == "api_halt":
+            rec["halted"] = True
         if ev_type in ("inject_started", "hatch_used", "started"):
             if not rec.get("started_at") or ev_type in ("inject_started", "hatch_used"):
                 rec["started_at"] = ev.timestamp
@@ -105,6 +118,7 @@ def resolve_run_history(
                 rec["finished_at"] = ev.timestamp
                 rec["status"] = "ROLLBACK"
                 rec["outcome"] = "FAIL"
+            rec["halted"] = True
 
         elif ev_type == "rejected":
             rec["finished_at"] = ev.timestamp

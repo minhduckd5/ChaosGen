@@ -12,14 +12,18 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from chaosgen.api.routes import (
+    ai,
     audit,
     catalog,
     chat,
+    connect,
     control,
     events,
     experiments,
     health,
     pending,
+    runs,
+    secrets,
     settings,
     status,
     telemetry,
@@ -95,9 +99,13 @@ def create_app(
     app.include_router(telemetry.router)
     app.include_router(catalog.router)
     app.include_router(experiments.router)
+    app.include_router(runs.router)
     app.include_router(settings.router)
+    app.include_router(secrets.router)
+    app.include_router(ai.router)
     app.include_router(events.router)
     app.include_router(chat.router)
+    app.include_router(connect.router)
 
     # Mount SPA static files if built
     web_dist = Path(__file__).resolve().parent.parent.parent / "web" / "dist"

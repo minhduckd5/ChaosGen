@@ -8,6 +8,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.config.connect_routing import (
+    is_unsupported_execution_environment,
+    sync_inject_from_connect,
+    UNSUPPORTED_EXECUTION_ENVIRONMENT,
+)
 from chaosgen.config.settings import ChaosGenSettings, load_settings, save_settings
 
 router = APIRouter(prefix="/v1", tags=["settings"])
@@ -77,11 +82,22 @@ def update_settings(
         merged = copy.deepcopy(current)
         merged.update(new_settings)
         parsed = ChaosGenSettings.model_validate(merged)
+        # MODIFIED: MS-B — same mirror the GUI save performs. One kubeconfig, not two.
+        sync_inject_from_connect(parsed)
     except Exception as exc:
         raise HTTPException(
             status_code=422,
             detail=f"Invalid settings payload: {exc}",
         )
+
+    # --- START MODIFICATION ---
+    # MS-G4: reject effective serverless before persist/reload (honesty gate).
+    if is_unsupported_execution_environment(parsed):
+        raise HTTPException(
+            status_code=422,
+            detail=UNSUPPORTED_EXECUTION_ENVIRONMENT,
+        )
+    # --- END MODIFICATION ---
 
     with lock:
         # --- START MODIFICATION ---

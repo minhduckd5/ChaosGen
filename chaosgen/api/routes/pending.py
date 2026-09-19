@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, HTTPException, Path
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 
@@ -32,6 +32,11 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         is_catalog = (anomalies_found == 0 and not name.startswith("ai-"))
         origin = "catalog" if is_catalog else "ai_advisor"
 
+        # --- START MODIFICATION ---
+        # MS-Q0: per-item pin from stage — never overwrite with live Active.
+        infra_id = getattr(exp, "pinned_infra_id", None)
+        # --- END MODIFICATION ---
+
         rows.append(
             {
                 "index": index,
@@ -45,6 +50,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "hypothesis": getattr(hyp, "rationale", None) if hyp else getattr(exp, "description", None),
                 "sci_score": getattr(sci, "weighted_score", None) if sci else None,
                 "consumed": name in consumed_approvals,
+                "infra_id": infra_id,
             }
         )
     return rows
@@ -53,10 +59,21 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
 @router.get("/pending")
 def list_pending(orch: OrchestratorDep) -> dict[str, Any]:
     rows = _pending_summary(orch)
+    # --- START MODIFICATION ---
+    # MS-Q1: expose Settings Active inject infra_id for mismatch banner (≠ Dashboard filter).
+    active_infra_id = None
+    try:
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        active_infra_id = resolve_infra_id_from_settings(getattr(orch, "_cg_settings", None))
+    except Exception:
+        active_infra_id = None
+    # --- END MODIFICATION ---
     return {
         "state": orch.state,
         "count": len(rows),
         "pending": rows,
+        "active_infra_id": active_infra_id,
     }
 
 
@@ -83,9 +100,18 @@ def approve_pending(
 ) -> dict[str, Any]:
     # --- START MODIFICATION ---
     # Critical section: bind audit actor then approve — no gap between steps.
+    # MS-Q0: pin≠Active → 409 (block-only; no silent retarget).
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
-        return orch.approve_and_run(index)
+        result = orch.approve_and_run(index)
+        reason = (result.get("reason") or "") if isinstance(result, dict) else ""
+        if (
+            isinstance(result, dict)
+            and result.get("ran") is False
+            and "mismatch" in reason.lower()
+        ):
+            raise HTTPException(status_code=409, detail=reason)
+        return result
     # --- END MODIFICATION ---
 
 

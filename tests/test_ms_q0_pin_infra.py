@@ -1,0 +1,218 @@
+"""MS-Q0: pin infra_id at stage; block approve when Active mismatches (G2=A)."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from chaosgen.api.app import create_app
+from chaosgen.config.infra_id import profile_infra_id, resolve_infra_id_from_settings
+from chaosgen.config.settings import (
+    ChaosGenSettings,
+    ConnectSettings,
+    KubernetesConnectProfile,
+    UserHints,
+)
+from chaosgen.orchestrator import ChaosOrchestrator
+from chaosgen.schemas.discovery import EnvironmentType
+from chaosgen.schemas.faults import (
+    ChaosExperiment,
+    FaultType,
+    ProcessFaultSpec,
+    TargetSpec,
+    TargetType,
+)
+from chaosgen.schemas.scenarios import AdvisorReport
+
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+BOUTIQUE_ID = "boutiqueaaaa"
+HOTEL_ID = "hotelbbbbbbbb"
+
+
+def _two_profile_settings(*, active_profile_id: str) -> ChaosGenSettings:
+    boutique = KubernetesConnectProfile(
+        profile_id=BOUTIQUE_ID,
+        name="kube boutique",
+        kubeconfig="C:/kube/boutique",
+        context="boutique",
+        is_legacy_singleton=True,
+    )
+    hotel = KubernetesConnectProfile(
+        profile_id=HOTEL_ID,
+        name="kube hotel",
+        kubeconfig="C:/kube/hotel",
+        context="hotel",
+        is_legacy_singleton=False,
+    )
+    return ChaosGenSettings(
+        hints=UserHints(environment=EnvironmentType.KUBERNETES),
+        connect=ConnectSettings(
+            kubernetes_profiles=[boutique, hotel],
+            active_kubernetes_profile_id=active_profile_id,
+        ),
+    )
+
+
+def _make_report(n: int = 2) -> AdvisorReport:
+    experiments = [
+        ChaosExperiment(
+            name=f"ai-pin-{i}",
+            target=TargetSpec(type=TargetType.SERVICE, name="frontend", namespace="default"),
+            faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")],
+        )
+        for i in range(n)
+    ]
+    return AdvisorReport(anomalies_found=n, generated_experiments=experiments)
+
+
+def _stub_approve_no_inject(orch: ChaosOrchestrator) -> None:
+    """Approve path reaches FSM without real cluster inject."""
+    orch.validator.validate = lambda _c: True
+    orch._start_dead_mans_switch = lambda: None
+
+    def _fast():
+        orch.last_outcome = "PASS"
+        orch.injection_complete()
+
+    orch._execute_injection = _fast
+    orch._run_verification = lambda: orch.verification_complete()
+    orch._execute_steady_state_check = lambda: orch.check_passed()
+
+
+class TestPinAtStage:
+    def test_run_ai_experiment_stamps_active_infra_id(self) -> None:
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        expected = profile_infra_id("kubernetes", BOUTIQUE_ID)
+        assert resolve_infra_id_from_settings(orch._cg_settings) == expected
+
+        orch.run_ai_experiment(_make_report(2))
+        assert len(orch.pending_experiments) == 2
+        for exp in orch.pending_experiments:
+            assert getattr(exp, "pinned_infra_id", None) == expected
+
+    def test_pending_list_keeps_pin_after_active_switch(self) -> None:
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        boutique = profile_infra_id("kubernetes", BOUTIQUE_ID)
+        hotel = profile_infra_id("kubernetes", HOTEL_ID)
+        orch.run_ai_experiment(_make_report(1))
+
+        orch._cg_settings = _two_profile_settings(active_profile_id=HOTEL_ID)
+        assert resolve_infra_id_from_settings(orch._cg_settings) == hotel
+
+        app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+        with TestClient(app) as client:
+            body = client.get("/v1/pending").json()
+            assert body["count"] == 1
+            assert body["pending"][0]["infra_id"] == boutique
+            assert body["pending"][0]["infra_id"] != hotel
+
+
+class TestApproveMismatchBlock:
+    def test_approve_and_run_blocks_when_active_differs(self) -> None:
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        orch.run_ai_experiment(_make_report(1))
+        orch._cg_settings = _two_profile_settings(active_profile_id=HOTEL_ID)
+
+        result = orch.approve_and_run(0)
+        assert result["ran"] is False
+        assert "infra_id" in (result.get("reason") or "").lower() or "pin" in (
+            result.get("reason") or ""
+        ).lower() or "mismatch" in (result.get("reason") or "").lower()
+        assert orch.state == "pending_approval"
+        assert orch.current_experiment is None or orch.current_experiment.name != "ai-pin-0" or not result["ran"]
+
+    def test_approve_api_returns_409_on_mismatch(self) -> None:
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        orch.run_ai_experiment(_make_report(1))
+        orch._cg_settings = _two_profile_settings(active_profile_id=HOTEL_ID)
+
+        app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+        with TestClient(app) as client:
+            resp = client.post(
+                "/v1/pending/0/approve",
+                headers={"X-Operator-Name": "ms-q0-tester"},
+            )
+            assert resp.status_code == 409
+            detail = resp.json().get("detail") or resp.json()
+            text = detail if isinstance(detail, str) else str(detail)
+            assert "mismatch" in text.lower() or "infra_id" in text.lower() or "pin" in text.lower()
+
+    def test_approve_succeeds_when_active_matches_pin(self) -> None:
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        _stub_approve_no_inject(orch)
+        orch.run_ai_experiment(_make_report(1))
+
+        result = orch.approve_and_run(0)
+        assert result["ran"] is True
+        assert result.get("reason") is None or result["ran"]
+
+
+class TestRefinePreservesPin:
+    def test_refine_scenario_keeps_stage_pin_not_live_active(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Creep-lock: refine must not drop/retarget pinned_infra_id."""
+        orch = ChaosOrchestrator()
+        orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
+        boutique = profile_infra_id("kubernetes", BOUTIQUE_ID)
+        hotel = profile_infra_id("kubernetes", HOTEL_ID)
+        orch.run_ai_experiment(_make_report(1))
+        assert orch.pending_experiments[0].pinned_infra_id == boutique
+
+        # Active flips mid-queue — refine must still keep boutique pin
+        orch._cg_settings = _two_profile_settings(active_profile_id=HOTEL_ID)
+        assert resolve_infra_id_from_settings(orch._cg_settings) == hotel
+
+        bare_refined = ChaosExperiment(
+            name="ai-pin-0-new",
+            target=TargetSpec(
+                type=TargetType.SERVICE, name="cart", namespace="default"
+            ),
+            faults=[
+                ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")
+            ],
+        )
+        assert bare_refined.pinned_infra_id is None
+
+        class _FakeAnomalySummary:
+            def __init__(self, **kwargs):
+                pass
+
+        class _FakeAdvisor:
+            def interpret_anomalies(self, summaries, context=None):
+                return [object()]
+
+        class _FakeGenerator:
+            def generate(self, hypotheses):
+                return [bare_refined]
+
+        # refine_scenario builds AnomalySummary with legacy kwargs; stub for pin path only.
+        monkeypatch.setattr(
+            "chaosgen.schemas.scenarios.AnomalySummary", _FakeAnomalySummary
+        )
+        monkeypatch.setattr(
+            "chaosgen.advisor.llm_advisor.LLMAdvisor", lambda *a, **k: _FakeAdvisor()
+        )
+        monkeypatch.setattr(
+            "chaosgen.advisor.scenario_generator.ScenarioGenerator",
+            lambda *a, **k: _FakeGenerator(),
+        )
+
+        out = orch.refine_scenario(0, "target cart only")
+        assert out is not None
+        assert out.pinned_infra_id == boutique
+        assert orch.pending_experiments[0].pinned_infra_id == boutique
+
+        # Approve still blocked against hotel Active
+        result = orch.approve_and_run(0)
+        assert result["ran"] is False
+        assert "mismatch" in (result.get("reason") or "").lower()

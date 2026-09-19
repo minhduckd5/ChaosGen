@@ -56,6 +56,13 @@ class ChaosExperiment(BaseModel):
     faults: List[FaultSpec]
     steady_state_check: Optional[Dict[str, Any]] = Field(None, description="Steady state hypothesis definition")
     rollback: bool = Field(True, description="Whether to rollback automatically")
+    # --- START MODIFICATION ---
+    # MS-Q0: Connect profile pin at stage time (G2=A honesty).
+    pinned_infra_id: Optional[str] = Field(
+        None,
+        description="infra_id of Active Connect profile when queued; approve must match",
+    )
+    # --- END MODIFICATION ---
 
 
 
