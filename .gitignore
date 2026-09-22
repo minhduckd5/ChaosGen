@@ -201,6 +201,10 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 .cursor/
+#  Keep the committed Cloud Agent environment definition tracked.
+!.cursor/
+!.cursor/environment.json
+!.cursor/install.sh
 
 # Marimo
 marimo/_static/

@@ -1,0 +1,5 @@
+{
+  "name": "ChaosGen",
+  "user": "ubuntu",
+  "install": "./.cursor/install.sh"
+}
