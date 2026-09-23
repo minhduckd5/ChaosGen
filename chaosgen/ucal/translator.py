@@ -215,6 +215,22 @@ class ChaosTranslator:
                 },
             )
 
+        # --- START MODIFICATION ---
+        # PR5: RESOURCE_EXHAUSTION → Chaos Mesh StressChaos via apply_manifest.
+        if fault.fault_type == FaultType.RESOURCE_EXHAUSTION:
+            return ActionPlan(
+                tool_name="kubectl-chaos",
+                action="apply_manifest",
+                params={
+                    "namespace": ns,
+                    "label_selector": selector,
+                    "fault_type": fault.fault_type.value,
+                    "fault_index": fault_index,
+                    "render": "chaosmesh",
+                },
+            )
+        # --- END MODIFICATION ---
+
         raise ValueError(f"Unsupported K8s fault type: {fault.fault_type}")
 
     def _map_docker_fault(

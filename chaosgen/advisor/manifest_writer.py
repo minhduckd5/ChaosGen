@@ -12,6 +12,8 @@ from chaosgen.schemas.faults import (
     FaultType,
     NetworkFaultSpec,
     ProcessFaultSpec,
+    ResourceFaultSpec,
+    TargetType,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,10 @@ CHAOSMESH_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "chaosmesh_pod_kill.yaml.j2",
     FaultType.NETWORK_LATENCY: "chaosmesh_network.yaml.j2",
     FaultType.PACKET_LOSS: "chaosmesh_network.yaml.j2",
+    # --- START MODIFICATION ---
+    # PR5: RESOURCE_EXHAUSTION → StressChaos
+    FaultType.RESOURCE_EXHAUSTION: "chaosmesh_stress.yaml.j2",
+    # --- END MODIFICATION ---
 }
 
 CHAOSMESH_KIND: Dict[FaultType, str] = {
@@ -40,6 +46,9 @@ CHAOSMESH_KIND: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "podchaos",
     FaultType.NETWORK_LATENCY: "networkchaos",
     FaultType.PACKET_LOSS: "networkchaos",
+    # --- START MODIFICATION ---
+    FaultType.RESOURCE_EXHAUSTION: "stresschaos",
+    # --- END MODIFICATION ---
 }
 
 
@@ -185,6 +194,45 @@ class ManifestWriter:
                 "force": "true" if fault.signal == "SIGKILL" else "false",
                 "grace_period": fault.grace_period,
             })
+        # --- START MODIFICATION ---
+        # PR5: map ResourceFaultSpec → StressChaos stressors.
+        elif isinstance(fault, ResourceFaultSpec):
+            cpu = fault.cpu_percent
+            if cpu is not None:
+                ctx["stress_cpu_workers"] = 1
+                ctx["stress_cpu_load"] = int(cpu)
+            mem_size = (fault.memory_bytes or "").strip() or None
+            if mem_size is None and fault.memory_percent is not None:
+                # Chaos Mesh accepts percentage-of-container for memory.size.
+                mem_size = f"{int(fault.memory_percent)}%"
+            if mem_size:
+                ctx["stress_memory_workers"] = 1
+                ctx["stress_memory_size"] = mem_size
+            if "stress_cpu_workers" not in ctx and "stress_memory_size" not in ctx:
+                # Default CPU stress so emit never produces empty stressors.
+                ctx["stress_cpu_workers"] = 1
+                ctx["stress_cpu_load"] = 80
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # PR4: pin NetworkChaos to a specific pod via selector.pods + mode=all.
+        # Prefer explicit selector keys so SERVICE/deploy targets stay resolvable
+        # for Arm readiness while inject still uses the pinned pod.
+        # PR5: same pin path for StressChaos.
+        sel = experiment.target.selector or {}
+        pinned_name = (
+            sel.get("pinned_pod")
+            or sel.get("pod_name")
+            or (experiment.target.name if experiment.target.type == TargetType.POD else None)
+        )
+        if pinned_name:
+            ctx["pinned_pod_name"] = pinned_name
+            ctx["pinned_pod_uid"] = sel.get("pod_uid") or sel.get("uid")
+            ctx["pinned_pod_ip"] = sel.get("pod_ip") or sel.get("ip")
+            ctx["mode"] = "all"
+            if isinstance(fault, NetworkFaultSpec):
+                ctx["direction"] = "to"
+        # --- END MODIFICATION ---
 
         return ctx
 

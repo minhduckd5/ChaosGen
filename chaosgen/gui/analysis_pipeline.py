@@ -167,9 +167,13 @@ def run_gui_analysis_pipeline(
         )
     # --- END MODIFICATION ---
 
-    if request.source == "export" and request.export_path:
+    def _progress(message: str) -> None:
+        # MODIFIED: phase breadcrumbs for web OUTPUT / GUI progress strip
         if progress_cb:
-            progress_cb(f"Loading telemetry export: {request.export_path}...")
+            progress_cb(message)
+
+    if request.source == "export" and request.export_path:
+        _progress(f"Loading telemetry export: {request.export_path}...")
         loader = ExportLoader.resolve_bundle(request.export_path)
         dataset = loader.load()
         source_label = f"export:{loader.export_root.name}"
@@ -191,11 +195,10 @@ def run_gui_analysis_pipeline(
                 f"packs={settings.ingest.telemetry_profile}"
                 f"+{settings.ingest.extra_packs} ns={settings.ingest.scope_namespace}"
             )
-        if progress_cb:
-            progress_cb(
-                f"Collecting live telemetry ({window.start.isoformat()} → "
-                f"{window.end.isoformat()}, {window.lookback_hours:.1f}h; {pack_note})..."
-            )
+        _progress(
+            f"Collecting live telemetry ({window.start.isoformat()} → "
+            f"{window.end.isoformat()}, {window.lookback_hours:.1f}h; {pack_note})..."
+        )
         collector = build_telemetry_collector(
             settings=settings,
             loki_url=request.loki_url,
@@ -210,6 +213,11 @@ def run_gui_analysis_pipeline(
         )
         source_label = f"live ({window.lookback_hours:.1f}h)"
 
+    _progress(
+        f"Telemetry collected: metrics={len(dataset.metrics)} samples={dataset.total_samples} "
+        f"logs={len(dataset.logs)}"
+    )
+    _progress("Engineering features…")
     fe = FeatureEngineer(settings=settings.features)
     features = fe.transform(dataset)
     features = apply_canonical_features(features, settings.features)
@@ -226,6 +234,7 @@ def run_gui_analysis_pipeline(
     timeline_df = None
 
     if not features.empty:
+        _progress(f"Features ready: rows={len(features)} — anomaly detection…")
         # MODIFIED: pass AnomalySettings so GUI auto/fixed mode actually applies
         detector = AnomalyDetector(settings=settings.anomaly)
         model_path = request.model_path or settings.anomaly.default_model_path
@@ -234,19 +243,20 @@ def run_gui_analysis_pipeline(
             # --- START MODIFICATION ---
             # Legacy wide-layout models are rejected rather than zero-aligned;
             # the GUI reports it on the progress strip and refits in place.
+            _progress(f"Loading ML model: {model_path}")
             try:
                 detector.load_model(model_path, expected_layout=settings.features.layout)
                 label_store = ClusterLabelStore.sidecar_for_model(model_path)
                 if label_store.path.exists():
                     label_store.load()
             except FeatureLayoutMismatchError as exc:
-                if progress_cb:
-                    progress_cb(f"{exc}")
+                _progress(f"{exc}")
                 detector = AnomalyDetector(settings=settings.anomaly)
                 detector.fit(features)
                 label_store = None
             # --- END MODIFICATION ---
         else:
+            _progress("Fitting anomaly model (dynamic)…")
             detector.fit(features)
 
         clusters, summaries = detector.detect_and_summarize(features)
@@ -256,6 +266,11 @@ def run_gui_analysis_pipeline(
         if detector.last_chosen_k is not None:
             mode = settings.anomaly.clustering_mode
             clustering_label = f"{mode}-k={detector.last_chosen_k}"
+
+        _progress(
+            f"Detection done: clusters={len(clusters)} summaries={len(summaries)} "
+            f"({clustering_label})"
+        )
 
         plot_path = os.path.join("scratch", "gui_anomaly_timeline.png")
         try:
@@ -271,6 +286,8 @@ def run_gui_analysis_pipeline(
             import logging
             logging.getLogger(__name__).error("Failed to compute GUI timeline data: %s", exc)
             timeline_df = None
+    else:
+        _progress("No feature rows — skipping anomaly detection")
 
     report = AdvisorReport(
         anomalies_found=len(clusters),
@@ -279,6 +296,11 @@ def run_gui_analysis_pipeline(
     )
 
     if request.generate_scenarios and summaries:
+        provider = request.llm_provider or "settings-default"
+        _progress(
+            f"LLM scenario generation (provider={provider}, "
+            f"skip_gatekeeper={request.skip_gatekeeper})…"
+        )
         pipeline_settings = load_settings(request.config_path)
         if request.llm_provider:
             pipeline_settings = pipeline_settings.model_copy(
@@ -298,6 +320,14 @@ def run_gui_analysis_pipeline(
             skip_gatekeeper=request.skip_gatekeeper,
             generate_chaos=True,
         )
+        n_exp = len(report.generated_experiments) if report else 0
+        _progress(f"Scenario generation complete: experiments={n_exp}")
+    elif request.generate_scenarios:
+        _progress("Skipping LLM scenarios — no anomaly summaries")
+    else:
+        _progress("Scenario generation disabled")
+
+    _progress("Building analysis result…")
 
     return AnalysisResult(
         source_label=source_label,

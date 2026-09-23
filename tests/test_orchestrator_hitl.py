@@ -10,6 +10,18 @@ from chaosgen.schemas.faults import (
 from chaosgen.schemas.scenarios import AdvisorReport
 
 
+@pytest.fixture(autouse=True)
+def _stub_target_selector_ready(monkeypatch):
+    """Unit tests do not hit live pod lists; stub selector probe to verified."""
+    import chaosgen.ucal.capability as cap
+
+    monkeypatch.setattr(
+        cap,
+        "default_target_probe_from_settings",
+        lambda _settings, _target: (lambda: True),
+    )
+
+
 def _make_experiment(name="test-exp"):
     return ChaosExperiment(
         name=name,
@@ -145,11 +157,12 @@ class TestAntiReapproveGuard:
         assert "already approved this queue" in str(second.get("reason") or "")
 
     def test_blocked_namespace_discards_token_for_rereview(self):
+        """Blocked namespace fails at capability (non-ready); token not consumed."""
         orch = ChaosOrchestrator()
         bad = ChaosExperiment(
             name="kube-system-hit",
             target=TargetSpec(
-                type=TargetType.SERVICE, name="coredns", namespace="kube-system"
+                type=TargetType.SERVICE, name="cartservice", namespace="kube-system"
             ),
             faults=[
                 ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")
@@ -158,14 +171,14 @@ class TestAntiReapproveGuard:
         orch.run_ai_experiment(
             AdvisorReport(anomalies_found=1, generated_experiments=[bad])
         )
+        assert orch.pending_experiments[0].readiness_state == "requires_setup"
         first = orch.approve_and_run(0)
-        assert first.get("ran") is True
-        assert orch.last_outcome == "FAIL"
+        assert first.get("ran") is False
+        assert "Arm blocked" in str(first.get("reason") or "")
         assert "kube-system-hit" not in orch._consumed_approvals
 
-        # Pre-inject abort released the token — second approve may enter FSM again.
         second = orch.approve_and_run(0)
-        assert second.get("ran") is True
+        assert second.get("ran") is False
         assert "already approved this queue" not in str(second.get("reason") or "")
 
     def test_unexpected_exception_discards_consumed_token(self):
@@ -252,7 +265,7 @@ class TestGatedInjectSafety:
         bad = ChaosExperiment(
             name="kube-system-hit",
             target=TargetSpec(
-                type=TargetType.SERVICE, name="coredns", namespace="kube-system"
+                type=TargetType.SERVICE, name="cartservice", namespace="kube-system"
             ),
             faults=[
                 ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")
@@ -262,13 +275,12 @@ class TestGatedInjectSafety:
             AdvisorReport(anomalies_found=1, generated_experiments=[bad])
         )
         assert orch.state == "pending_approval"
-        orch.approve_and_run(0)
-        assert orch.last_outcome == "FAIL"
-        # Queue still holds the blocked scenario — return to pending_approval
-        # so a later Approve/Reject remains possible (multi-HITL).
+        assert orch.pending_experiments[0].readiness_state == "requires_setup"
+        result = orch.approve_and_run(0)
+        assert result.get("ran") is False
+        assert "Arm blocked" in str(result.get("reason") or "")
         assert orch.state == "pending_approval"
         assert len(orch.pending_experiments) == 1
-        # MODIFIED: pre-inject FAIL must release anti-reapprove token
         assert "kube-system-hit" not in orch._consumed_approvals
 
     def test_execute_injection_revalidates_blast_radius(self):

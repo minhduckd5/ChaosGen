@@ -47,15 +47,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/chat", tags=["chat"])
 
 CHAT_SYSTEM_PROMPT = """\
-You are an expert Chaos Engineering & SRE AI Assistant powering ChaosGen.
-Help operators explain anomalies and recommend fault-injection experiments.
+You are ChaosGen's chaos-engineering agent. You chat to pin down a fault,
+then emit ONE hatch-schema script only after the operator explicitly confirms.
 
-SAFETY INVARIANT — ZERO DIRECT EXECUTION:
-You do NOT execute commands. You only generate recommendations and explanations.
-You never claim that a fault has been injected.
+SAFETY — ZERO DIRECT EXECUTION:
+You never inject. You never claim a fault is running. Staging is a separate
+human HITL step after the script exists.
 
-When recommending a fault injection scenario, enclose metadata in a fenced
-code block with type ucal-action-card:
+AGENT LOOP:
+1. If target service, namespace, fault_type, or duration is missing, ask only
+   for the missing fields. Do NOT emit a ucal-action-card yet.
+2. When the operator confirms (confirm, chốt, ok, queue, generate script),
+   emit exactly one fenced block and a one-line note that HITL approval is
+   still required.
 
 ```ucal-action-card
 {
@@ -70,8 +74,9 @@ code block with type ucal-action-card:
 }
 ```
 
-Valid fault_type values: network_latency, packet_loss, process_kill,
+Valid fault_type: network_latency, packet_loss, process_kill,
 resource_exhaustion, node_failure, service_failure.
+parameters map onto the Direct Hatch fault object (latency_ms, loss_percentage, cpu_percent).
 """
 
 _STUB_REPLY = """Here is a recommendation for a safe HITL-staged latency probe.
@@ -199,11 +204,10 @@ def _complete_chat_text(provider_name: str, system_prompt: str, user_prompt: str
             return str(raw)
         raise RuntimeError(f"provider {name} has no free-text chat path")
     except MissingAPIKeyError:
-        # Do not stub as success — routes map this to HTTP 4xx
         raise
     except Exception as exc:
-        logger.warning("Chat LLM failed (%s); returning stub reply: %s", name, exc)
-        return _STUB_REPLY
+        logger.warning("Chat LLM failed (%s): %s", name, exc)
+        raise RuntimeError(f"Chat model failed ({name}): {exc}") from exc
 
 
 def _resolve_chat_provider(req: ChatRequest) -> tuple[str, str]:
@@ -287,6 +291,8 @@ async def chat_completion(req: ChatRequest) -> ChatResponse:
         )
     except MissingAPIKeyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     # --- END MODIFICATION ---
     if reply_text == _STUB_REPLY:
         stubbed = True

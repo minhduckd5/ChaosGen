@@ -329,7 +329,11 @@ class OpenAIProvider(LLMProvider):
         if effective_base:
             client_kwargs["base_url"] = effective_base.rstrip("/")
         self._openai = OpenAI(**client_kwargs)
-        self._client = instructor.from_openai(self._openai)
+        # --- START MODIFICATION ---
+        # JSON mode avoids "Instructor does not support multiple tool calls" from
+        # reasoning/OpenAI-compatible routers that emit parallel tool_calls.
+        self._client = instructor.from_openai(self._openai, mode=instructor.Mode.JSON)
+        # --- END MODIFICATION ---
         self.model = model
         self.temperature = temperature
         self.base_url = effective_base
@@ -381,15 +385,26 @@ class OpenAIProvider(LLMProvider):
         return False, detail
 
     def complete(self, system_prompt: str, user_prompt: str, response_model: type) -> Any:
+        # --- START MODIFICATION ---
+        # Reasoning/OpenAI-compatible routers often emit <think> then truncate before JSON.
         return self._client.chat.completions.create(
             model=self.model,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
+                {
+                    "role": "user",
+                    "content": (
+                        f"{user_prompt}\n\n"
+                        "Respond with a single JSON object only. "
+                        "Do not include <think> tags, markdown fences, or prose."
+                    ),
+                },
             ],
             response_model=response_model,
             temperature=self.temperature,
+            max_tokens=4096,
         )
+        # --- END MODIFICATION ---
 
 
 # ---------------------------------------------------------------------------

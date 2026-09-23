@@ -66,7 +66,19 @@ describe('MS-LLM SOT cross-page honesty', () => {
       safety: { max_services_per_suite: 3, max_affected_nodes: 3, blocked_namespaces: [] },
       ingest: { telemetry_profile: 'boutique', extra_packs: [], scope_namespace: 'default' },
       hints: { architecture: 'microservices', environment: 'kubernetes', observability: [] },
-      connect: {},
+      // MODIFIED: Analyze is disabled until a configured primary Connect exists.
+      connect: {
+        kubernetes_profiles: [
+          {
+            profile_id: 'boutiq01aaaa',
+            name: 'kube boutique',
+            kubeconfig: 'C:/k/b',
+            context: 'boutique',
+            is_legacy_singleton: true,
+          },
+        ],
+        active_kubernetes_profile_id: 'boutiq01aaaa',
+      },
     };
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -126,7 +138,9 @@ describe('MS-LLM SOT cross-page honesty', () => {
     await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
 
     expect(api.updateSettings).toHaveBeenCalled();
-    const saved = vi.mocked(api.updateSettings).mock.calls.at(-1)?.[0] as SettingsDoc;
+    // MODIFIED: ES2020 lib has no Array.at; last call is length-1.
+    const settingsCalls = vi.mocked(api.updateSettings).mock.calls;
+    const saved = settingsCalls[settingsCalls.length - 1]?.[0] as SettingsDoc;
     expect(saved.llm_provider).toBe('openai');
     expect(saved.llm_model).toBe('gpt-4o-demo');
     expect(settingsStore.llm_provider).toBe('openai');
@@ -135,18 +149,19 @@ describe('MS-LLM SOT cross-page honesty', () => {
     cleanup();
 
     // --- Telemetry: same QueryClient cache / fresh getSettings → read-only OpenAI ---
+    // MODIFIED: provider/model is rendered in the header badge and the options block.
+    // This step checks the header control the next assertions inspect, not every match.
     renderAt('/telemetry');
-    expect(await screen.findByText(/openai/i)).toBeInTheDocument();
-    const llm = screen.getByTestId('telemetry-active-llm');
+    const llm = await screen.findByTestId('telemetry-active-llm');
     expect(llm).toHaveTextContent(/gpt-4o-demo/i);
     expect(llm.querySelector('select')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /Analyze Telemetry/i }));
+    const analyzeBtn = await screen.findByTestId('analyze-telemetry-btn');
+    expect(analyzeBtn).toBeEnabled();
+    await user.click(analyzeBtn);
     expect(api.analyzeTelemetry).toHaveBeenCalled();
-    const analyzeArg = vi.mocked(api.analyzeTelemetry).mock.calls.at(-1)?.[0] as Record<
-      string,
-      unknown
-    >;
+    const analyzeCalls = vi.mocked(api.analyzeTelemetry).mock.calls;
+    const analyzeArg = analyzeCalls[analyzeCalls.length - 1]?.[0] as Record<string, unknown>;
     expect(analyzeArg.llm_provider).toBeUndefined();
     expect(analyzeArg.lookback_hours).toBeDefined();
   });

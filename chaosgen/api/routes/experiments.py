@@ -66,11 +66,28 @@ def run_direct_experiment(
                 detail=f"Blast radius validation failed: {exc}",
             )
 
+    # --- START MODIFICATION ---
+    # G2: claim under lock; execute outside so HALT/secrets are not blocked
     with lock:
+        if orch.state != "idle":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot run experiment: orchestrator is not idle (current state: '{orch.state}')",
+            )
         orch.set_audit_context(actor=operator, path_used="operator_direct")
+        if not orch.claim_api_run():
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot run experiment: another execution is already in progress",
+            )
+    try:
         result = orch.run_experiment(experiment)
         return {
             "status": "started",
             "run_id": getattr(orch, "_run_id", None),
             "result": result,
         }
+    finally:
+        with lock:
+            orch.release_api_run()
+    # --- END MODIFICATION ---

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical,
@@ -15,6 +15,11 @@ import { api } from '../lib/api';
 import { ExperimentRun } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
+import {
+  applyPrimaryConnect,
+  listPrimaryConnectOptions,
+  resolvePrimaryInfraId,
+} from '../lib/primaryConnect';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -38,6 +43,52 @@ export const ExperimentsPage: React.FC = () => {
   "rollback": true
 }`);
   const [hatchError, setHatchError] = useState<string | null>(null);
+  const [formName, setFormName] = useState('manual-probe');
+  const [formTarget, setFormTarget] = useState('frontend');
+  const [formNamespace, setFormNamespace] = useState('default');
+  const [formFault, setFormFault] = useState('network_latency');
+  const [formDuration, setFormDuration] = useState('30s');
+  const [formProfile, setFormProfile] = useState('');
+
+  const { data: settingsData } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+  });
+  const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
+  const profileOptions = useMemo(
+    () => listPrimaryConnectOptions(settingsDoc),
+    [settingsData]
+  );
+  const activeProfile = resolvePrimaryInfraId(settingsDoc);
+  const selectedProfile = formProfile || activeProfile || '';
+
+  function buildFormExperiment() {
+    const fault: Record<string, unknown> = {
+      fault_type: formFault,
+      duration: formDuration,
+    };
+    if (formFault === 'network_latency') fault.latency = '200ms';
+    if (formFault === 'packet_loss') fault.loss_percentage = 10;
+    if (formFault === 'resource_exhaustion') fault.cpu_percent = 50;
+    return {
+      name: formName.trim() || 'manual-probe',
+      description: `Authored on Experiments against ${selectedProfile || 'active profile'}`,
+      target: {
+        type: 'service',
+        name: formTarget.trim() || 'frontend',
+        namespace: formNamespace.trim() || 'default',
+      },
+      faults: [fault],
+      rollback: true,
+      pinned_infra_id: selectedProfile || undefined,
+    };
+  }
+
+  async function pinProfileIfNeeded() {
+    if (!selectedProfile || selectedProfile === activeProfile) return;
+    await api.updateSettings(applyPrimaryConnect(settingsDoc, selectedProfile));
+    await queryClient.invalidateQueries({ queryKey: ['settings'] });
+  }
 
   // Status query for active experiment
   const { data: status } = useQuery({
@@ -176,6 +227,121 @@ export const ExperimentsPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* --- START MODIFICATION --- */}
+      {/* Create experiment: pick an existing Connect profile; Direct Hatch stays below */}
+      <form
+        className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-3 text-xs"
+        data-testid="experiment-create-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setHatchError(null);
+          try {
+            await pinProfileIfNeeded();
+            const body = buildFormExperiment();
+            setDirectHatchJson(JSON.stringify(body, null, 2));
+            setShowDirectHatch(true);
+            directRunMutation.mutate(body);
+          } catch (err: any) {
+            setHatchError(err.message || 'Create failed');
+          }
+        }}
+      >
+        <div className="font-semibold uppercase tracking-wider text-zinc-200">
+          Create experiment
+        </div>
+        <p className="text-[11px] text-zinc-500">
+          Profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
+        </p>
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <label className="block text-zinc-500">
+            Connect profile
+            <select
+              data-testid="experiment-profile-select"
+              value={selectedProfile}
+              onChange={(e) => setFormProfile(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            >
+              {profileOptions.length === 0 ? (
+                <option value="">No Connect profile — open Settings</option>
+              ) : (
+                profileOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.type} · {o.profileName || o.label}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label className="block text-zinc-500">
+            Name
+            <input
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            />
+          </label>
+          <label className="block text-zinc-500">
+            Target service
+            <input
+              data-testid="experiment-target"
+              value={formTarget}
+              onChange={(e) => setFormTarget(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            />
+          </label>
+          <label className="block text-zinc-500">
+            Namespace
+            <input
+              value={formNamespace}
+              onChange={(e) => setFormNamespace(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            />
+          </label>
+          <label className="block text-zinc-500">
+            Fault
+            <select
+              value={formFault}
+              onChange={(e) => setFormFault(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            >
+              <option value="network_latency">network_latency</option>
+              <option value="packet_loss">packet_loss</option>
+              <option value="process_kill">process_kill</option>
+              <option value="resource_exhaustion">resource_exhaustion</option>
+            </select>
+          </label>
+          <label className="block text-zinc-500">
+            Duration
+            <input
+              value={formDuration}
+              onChange={(e) => setFormDuration(e.target.value)}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="experiment-fill-hatch"
+            className="px-3 py-1.5 rounded border border-industrial-700 text-cyan-300"
+            onClick={() => {
+              setDirectHatchJson(JSON.stringify(buildFormExperiment(), null, 2));
+              setShowDirectHatch(true);
+            }}
+          >
+            Load into Direct Hatch
+          </button>
+          <button
+            type="submit"
+            disabled={directRunMutation.isPending || !selectedProfile}
+            className="px-3 py-1.5 rounded bg-rose-700 text-white disabled:opacity-40"
+          >
+            Execute via Direct Hatch
+          </button>
+        </div>
+      </form>
+      {/* --- END MODIFICATION --- */}
 
       <ConfirmDialog
         open={haltDialogOpen}

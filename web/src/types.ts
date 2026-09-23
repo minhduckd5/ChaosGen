@@ -21,6 +21,10 @@ export interface PendingExperiment {
   consumed: boolean;
   // MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
   infra_id?: string | null;
+  // Lab Mesh PR2
+  readiness_state?: string | null;
+  readiness_reasons?: string[];
+  arm_allowed?: boolean;
 }
 
 export interface PendingResponse {

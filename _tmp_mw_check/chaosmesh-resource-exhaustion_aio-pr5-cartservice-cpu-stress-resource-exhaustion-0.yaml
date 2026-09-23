@@ -1,0 +1,28 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: aio-pr5-cartservice-cpu-stress-resource-exhaustion-0
+  namespace: default
+  labels:
+    app.kubernetes.io/managed-by: chaosgen
+    chaosgen.io/ephemeral: "true"
+    chaosgen.io/experiment: aio-pr5-cartservice-cpu-stress
+    chaosgen.io/owned-by: "aio"
+    chaosgen.io/run-id: "check"
+    chaosgen.io/pinned-pod-uid: "ac8c21d8-11a0-447f-a9ae-21f3a3c9d38d"
+  annotations:
+    chaosgen.io/pinned-pod-ip: "10.42.2.51"
+    chaosgen.io/pinned-pod-name: "cartservice-776d548597-57gdf"
+spec:
+  mode: all
+  selector:
+    namespaces:
+      - default
+    pods:
+      default:
+        - cartservice-776d548597-57gdf
+  stressors:
+    cpu:
+      workers: 1
+      load: 80
+  duration: "120s"

@@ -13,7 +13,6 @@ from chaosgen.api.deps import (
     OrchestratorDep,
 )
 from chaosgen.storage.audit import AuditStore
-from chaosgen.storage.orphan_store import sweep_orphans
 
 router = APIRouter(prefix="/v1", tags=["control"])
 
@@ -37,22 +36,32 @@ def halt(
         description="Operator-selected scope label (global | infra id). Serial FSM still halts the single active run.",
     ),
 ) -> dict[str, Any]:
+    # --- START MODIFICATION ---
+    # G2: accept cancel without waiting for long approve/run critical section.
+    # request_cancellation is lock-free; mutating_lock only serializes FSM rollback.
+    early = orch.request_cancellation(actor=operator)
     with lock:
-        # MODIFIED: Stage 2a — emergency HALT uses dedicated audit path
+        # Keep path_used=api_halt; do not clobber long-run approve actor permanently —
+        # halt_actor is recorded on the cancel/audit path inside halt_active_experiment.
         orch.set_audit_context(actor=operator, path_used="api_halt")
         outcome = orch.halt_active_experiment()
         scope = (target_scope or "global").strip() or "global"
         return {
+            **early,
             **outcome,
             "path_used": "api_halt",
             "target_scope": scope,
         }
+    # --- END MODIFICATION ---
 
 
 @router.post(
     "/orphan-sweep",
     summary="Sweep and clean orphaned chaos resources",
-    description="Removes expired tracked orphan resource records and emits an audit event.",
+    description=(
+        "Honest maintenance surface: ledger cleanup/adapters are not supported yet. "
+        "Does not delete orphan records. Returns retained count."
+    ),
 )
 def orphan_sweep(
     older_than_seconds: int = Query(3600, ge=0, description="Age threshold in seconds"),
@@ -61,21 +70,34 @@ def orphan_sweep(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    # --- START MODIFICATION ---
+    # G3: do not wipe ledger or pretend remote cleanup ran
+    from chaosgen.storage.orphan_store import read_orphans
+
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
-        removed = sweep_orphans(older_than_seconds=older_than_seconds)
-
+        entries = read_orphans()
         store = getattr(orch, "audit_store", None) or AuditStore()
-        notes = f"Swept {len(removed)} orphan resource(s) older than {older_than_seconds}s"
+        notes = (
+            f"orphan-sweep unsupported; retained={len(entries)}; "
+            f"older_than_seconds={older_than_seconds}"
+        )
         store.emit(
             actor=operator,
             event_type="orphan_sweep",
             path_used="api_hitl",
             notes=notes,
         )
-
         return {
-            "swept": True,
-            "removed_count": len(removed),
-            "removed": removed,
+            "swept": False,
+            "cleanup_supported": False,
+            "message": (
+                "Orphan resource cleanup is not supported yet; ledger retained. "
+                "Use infrastructure-specific reconciliation."
+            ),
+            "older_than_seconds": older_than_seconds,
+            "records_retained": len(entries),
+            "removed_count": 0,
+            "removed": [],
         }
+    # --- END MODIFICATION ---

@@ -22,6 +22,13 @@ import {
 } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
+import {
+  applyPrimaryConnect,
+  architectureFromPrimary,
+  listPrimaryConnectOptions,
+  resolvePrimaryInfraId,
+} from '../lib/primaryConnect';
+import { profileInfraId } from '../lib/connectedEnvironments';
 
 type SettingsDoc = Record<string, any>;
 
@@ -47,23 +54,16 @@ const ARCHITECTURES = [
   'client_server',
 ] as const;
 
-const ENVIRONMENTS = [
-  'kubernetes',
-  'docker_compose',
-  'bare_metal',
-  'cloud_vm',
-] as const;
-
-/** Matches chaosgen.config.profile_presets.default_environment_for for the GUI arches. */
-const DEFAULT_ENV: Record<string, string> = {
-  monolith: 'docker_compose',
-  modular_monolith: 'docker_compose',
-  microservices: 'kubernetes',
-  event_driven: 'docker_compose',
-  client_server: 'docker_compose',
-};
-
 const P0 = new Set(['microservices', 'modular_monolith']);
+
+type ConnectDriverTab =
+  | 'kubernetes'
+  | 'docker'
+  | 'broker'
+  | 'toxiproxy'
+  | 'bare_metal'
+  | 'cloud_vm'
+  | 'serverless';
 
 function obsUrl(settings: SettingsDoc, tool: string): string {
   const obs = settings.hints?.observability;
@@ -107,44 +107,156 @@ function tierOf(arch: string): 'P0' | 'P1' {
   return P0.has(arch) ? 'P0' : 'P1';
 }
 
-function connectField(settings: SettingsDoc, driver: string, key: string): string {
-  const value = settings.connect?.[driver]?.[key];
-  return value == null ? '' : String(value);
-}
-
-function patchConnect(settings: SettingsDoc, driver: string, patch: Record<string, string>): SettingsDoc {
-  const connect = { ...(settings.connect || {}) };
-  connect[driver] = { ...(connect[driver] || {}), ...patch };
-  return { ...settings, connect };
-}
-
 function newProfileId(): string {
   return Math.random().toString(16).slice(2, 14).padEnd(12, '0');
 }
 
-/** MS-D3a: ensure kubernetes_profiles exists (migrate singleton client-side for form edit). */
+type NamedConnectDriver = 'kubernetes' | 'docker' | 'broker' | 'toxiproxy' | 'host';
+
+const DRIVER_SINGLETON_KEYS: Record<NamedConnectDriver, string[]> = {
+  kubernetes: ['kubeconfig', 'context', 'default_namespace'],
+  docker: ['host', 'compose_file', 'project_name'],
+  broker: ['type', 'bootstrap', 'admin_api_url', 'schema_registry_url'],
+  toxiproxy: ['api_url'],
+  host: ['hostname', 'user', 'port', 'key_path', 'environment'],
+};
+
+const DRIVER_DEFAULT_NAME: Record<NamedConnectDriver, string> = {
+  kubernetes: 'Default kubernetes',
+  docker: 'Default docker',
+  broker: 'Default broker',
+  toxiproxy: 'Default toxiproxy',
+  host: 'Default host',
+};
+
+function syncSingletonFromActive(
+  connect: Record<string, any>,
+  driver: NamedConnectDriver,
+  active: Record<string, any>
+): void {
+  if (driver === 'kubernetes') {
+    connect.kubernetes = {
+      kubeconfig: active.kubeconfig || '',
+      context: active.context || '',
+      default_namespace: active.default_namespace || 'default',
+    };
+  } else if (driver === 'docker') {
+    connect.docker = {
+      host: active.host || '',
+      compose_file: active.compose_file || '',
+      project_name: active.project_name || '',
+    };
+  } else if (driver === 'broker') {
+    connect.broker = {
+      type: active.type || '',
+      bootstrap: active.bootstrap || '',
+      admin_api_url: active.admin_api_url || '',
+      schema_registry_url: active.schema_registry_url || '',
+    };
+  } else if (driver === 'toxiproxy') {
+    connect.toxiproxy = { api_url: active.api_url || '' };
+  } else if (driver === 'host') {
+    connect.host = {
+      hostname: active.hostname || '',
+      user: active.user || '',
+      port: active.port ?? 22,
+      key_path: active.key_path || '',
+      environment: active.environment || 'bare_metal',
+    };
+  }
+}
+
+function blankProfileRow(driver: NamedConnectDriver, n: number, envKind?: string): Record<string, unknown> {
+  const id = newProfileId();
+  if (driver === 'kubernetes') {
+    return {
+      profile_id: id,
+      name: `kube profile ${n}`,
+      is_legacy_singleton: false,
+      kubeconfig: '',
+      context: '',
+      default_namespace: 'default',
+      architecture: 'microservices',
+    };
+  }
+  if (driver === 'docker') {
+    return {
+      profile_id: id,
+      name: `docker profile ${n}`,
+      is_legacy_singleton: false,
+      host: '',
+      compose_file: '',
+      project_name: '',
+      architecture: 'microservices',
+    };
+  }
+  if (driver === 'broker') {
+    return {
+      profile_id: id,
+      name: `broker profile ${n}`,
+      is_legacy_singleton: false,
+      type: 'kafka',
+      bootstrap: '',
+      admin_api_url: '',
+      schema_registry_url: '',
+      architecture: 'event_driven',
+    };
+  }
+  if (driver === 'toxiproxy') {
+    return {
+      profile_id: id,
+      name: `toxiproxy profile ${n}`,
+      is_legacy_singleton: false,
+      api_url: '',
+      architecture: 'client_server',
+    };
+  }
+  return {
+    profile_id: id,
+    name: envKind === 'cloud_vm' ? `cloud vm ${n}` : `bare host ${n}`,
+    is_legacy_singleton: false,
+    hostname: '',
+    user: '',
+    port: 22,
+    key_path: '',
+    environment: envKind || 'bare_metal',
+    architecture: 'microservices',
+  };
+}
+
+/** MS-D3a: ensure *_profiles exists (migrate singleton client-side for form edit). */
 function ensureDriverProfiles(
   settings: SettingsDoc,
-  driver: 'kubernetes' | 'docker',
-  singletonKeys: string[],
-  defaultName: string
+  driver: NamedConnectDriver,
+  singletonKeys?: string[],
+  defaultName?: string
 ): SettingsDoc {
+  const keys = singletonKeys || DRIVER_SINGLETON_KEYS[driver];
   const connect = { ...(settings.connect || {}) };
   const key = `${driver}_profiles`;
   const activeKey = `active_${driver}_profile_id`;
-  let profiles = Array.isArray(connect[key]) ? [...connect[key]] : [];
-  if (profiles.length === 0) {
+  // MODIFIED: explicit [] after Remove must not resurrect from singleton defaults
+  const rawProfiles = connect[key];
+  let profiles = Array.isArray(rawProfiles) ? [...rawProfiles] : [];
+  if (!Array.isArray(rawProfiles)) {
     const sing = connect[driver] || {};
-    const has = singletonKeys.some((k) => sing[k]);
+    const has = keys.some((k) => sing[k] !== undefined && sing[k] !== null && String(sing[k]).trim() !== '');
     if (has) {
       const id = newProfileId();
       const row: Record<string, unknown> = {
         profile_id: id,
-        name: (driver === 'kubernetes' && sing.context) || defaultName,
+        name:
+          (driver === 'kubernetes' && sing.context) ||
+          defaultName ||
+          DRIVER_DEFAULT_NAME[driver],
         is_legacy_singleton: true,
       };
-      for (const k of singletonKeys) row[k] = sing[k] ?? (k === 'default_namespace' ? 'default' : '');
-      if (driver === 'kubernetes') row.default_namespace = sing.default_namespace || 'default';
+      for (const k of keys) {
+        if (k === 'default_namespace') row[k] = sing[k] || 'default';
+        else if (k === 'port') row[k] = sing[k] ?? 22;
+        else if (k === 'environment') row[k] = sing[k] || 'bare_metal';
+        else row[k] = sing[k] ?? '';
+      }
       profiles = [row];
       connect[activeKey] = id;
     }
@@ -155,18 +267,11 @@ function ensureDriverProfiles(
 
 function patchDriverProfile(
   settings: SettingsDoc,
-  driver: 'kubernetes' | 'docker',
+  driver: NamedConnectDriver,
   profileId: string,
-  patch: Record<string, string | boolean>
+  patch: Record<string, string | boolean | number>
 ): SettingsDoc {
-  let next = ensureDriverProfiles(
-    settings,
-    driver,
-    driver === 'kubernetes'
-      ? ['kubeconfig', 'context', 'default_namespace']
-      : ['host', 'compose_file', 'project_name'],
-    driver === 'kubernetes' ? 'Default kubernetes' : 'Default docker'
-  );
+  let next = ensureDriverProfiles(settings, driver);
   const connect = { ...(next.connect || {}) };
   const key = `${driver}_profiles`;
   const profiles = (connect[key] || []).map((p: Record<string, unknown>) =>
@@ -177,70 +282,53 @@ function patchDriverProfile(
   const active = profiles.find((p: Record<string, unknown>) => p.profile_id === activeId) || profiles[0];
   if (active) {
     connect[`active_${driver}_profile_id`] = active.profile_id;
-    if (driver === 'kubernetes') {
-      connect.kubernetes = {
-        kubeconfig: active.kubeconfig || '',
-        context: active.context || '',
-        default_namespace: active.default_namespace || 'default',
-      };
-    } else {
-      connect.docker = {
-        host: active.host || '',
-        compose_file: active.compose_file || '',
-        project_name: active.project_name || '',
-      };
-    }
+    syncSingletonFromActive(connect, driver, active);
   }
   return { ...next, connect };
 }
 
-function addDriverProfile(settings: SettingsDoc, driver: 'kubernetes' | 'docker'): SettingsDoc {
-  let next = ensureDriverProfiles(
-    settings,
-    driver,
-    driver === 'kubernetes'
-      ? ['kubeconfig', 'context', 'default_namespace']
-      : ['host', 'compose_file', 'project_name'],
-    driver === 'kubernetes' ? 'Default kubernetes' : 'Default docker'
-  );
+function addDriverProfile(
+  settings: SettingsDoc,
+  driver: NamedConnectDriver,
+  envKind?: string
+): SettingsDoc {
+  let next = ensureDriverProfiles(settings, driver);
   const connect = { ...(next.connect || {}) };
   const key = `${driver}_profiles`;
   const profiles = [...(connect[key] || [])];
-  const id = newProfileId();
-  const n = profiles.length + 1;
-  if (driver === 'kubernetes') {
-    profiles.push({
-      profile_id: id,
-      name: `kube profile ${n}`,
-      is_legacy_singleton: profiles.length === 0,
-      kubeconfig: '',
-      context: '',
-      default_namespace: 'default',
-    });
-  } else {
-    profiles.push({
-      profile_id: id,
-      name: `docker profile ${n}`,
-      is_legacy_singleton: profiles.length === 0,
-      host: '',
-      compose_file: '',
-      project_name: '',
-    });
-  }
-  // Preserve legacy flag on existing first if any
+  const row = blankProfileRow(driver, profiles.length + 1, envKind);
+  profiles.push(row);
   if (profiles.length > 1) {
     const hasLegacy = profiles.some((p) => p.is_legacy_singleton);
     if (!hasLegacy) profiles[0].is_legacy_singleton = true;
     profiles[profiles.length - 1].is_legacy_singleton = false;
+  } else {
+    profiles[0].is_legacy_singleton = true;
   }
   connect[key] = profiles;
-  if (!connect[`active_${driver}_profile_id`]) connect[`active_${driver}_profile_id`] = id;
+  if (!connect[`active_${driver}_profile_id`]) {
+    connect[`active_${driver}_profile_id`] = row.profile_id;
+  }
   return { ...next, connect };
+}
+
+function clearDriverSingleton(connect: Record<string, any>, driver: NamedConnectDriver): void {
+  if (driver === 'kubernetes') {
+    connect.kubernetes = { kubeconfig: '', context: '', default_namespace: 'default' };
+  } else if (driver === 'docker') {
+    connect.docker = { host: '', compose_file: '', project_name: '' };
+  } else if (driver === 'broker') {
+    connect.broker = { type: '', bootstrap: '', admin_api_url: '', schema_registry_url: '' };
+  } else if (driver === 'toxiproxy') {
+    connect.toxiproxy = { api_url: '' };
+  } else if (driver === 'host') {
+    connect.host = { hostname: '', user: '', port: 22, key_path: '', environment: 'bare_metal' };
+  }
 }
 
 function removeDriverProfile(
   settings: SettingsDoc,
-  driver: 'kubernetes' | 'docker',
+  driver: NamedConnectDriver,
   profileId: string
 ): SettingsDoc {
   const connect = { ...(settings.connect || {}) };
@@ -254,6 +342,12 @@ function removeDriverProfile(
   if (connect[activeKey] === profileId) {
     connect[activeKey] = profiles[0]?.profile_id || null;
   }
+  // MODIFIED: allow removing last profile — clear singleton so ensure* does not resurrect it
+  if (!profiles.length) {
+    connect[activeKey] = null;
+    clearDriverSingleton(connect, driver);
+    return { ...settings, connect };
+  }
   return patchDriverProfile(
     { ...settings, connect },
     driver,
@@ -264,12 +358,13 @@ function removeDriverProfile(
 
 function setActiveDriverProfile(
   settings: SettingsDoc,
-  driver: 'kubernetes' | 'docker',
+  driver: NamedConnectDriver,
   profileId: string
 ): SettingsDoc {
   const connect = { ...(settings.connect || {}) };
   connect[`active_${driver}_profile_id`] = profileId;
-  return patchDriverProfile({ ...settings, connect }, driver, profileId, {});
+  const patched = patchDriverProfile({ ...settings, connect }, driver, profileId, {});
+  return applyPrimaryConnect(patched, profileInfraId(driver, profileId));
 }
 
 /** Same coupling as chaosgen.config.connect_routing.sync_inject_from_connect. */
@@ -306,27 +401,6 @@ function ConnectField({
   );
 }
 
-function ProbeButton({
-  label,
-  pending,
-  onClick,
-}: {
-  label: string;
-  pending: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={onClick}
-      className="rounded border border-industrial-700 bg-industrial-850 px-3 py-1.5 text-zinc-300"
-    >
-      {label}
-    </button>
-  );
-}
-
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [rail, setRail] = useState<RailId>('session');
@@ -342,6 +416,7 @@ export const SettingsPage: React.FC = () => {
   const [localCredsSaved, setLocalCredsSaved] = useState(false);
   const [connectProbe, setConnectProbe] = useState<string | null>(null);
   const [brokerUse, setBrokerUse] = useState<'bootstrap' | 'admin'>('bootstrap');
+  const [connectDriverTab, setConnectDriverTab] = useState<ConnectDriverTab>('kubernetes');
   // --- START MODIFICATION ---
   // MS-LLM Settings UI: secrets drafts + AI probe
   const [ollamaUrlDraft, setOllamaUrlDraft] = useState('');
@@ -413,11 +488,22 @@ export const SettingsPage: React.FC = () => {
   });
 
   const probeMutation = useMutation({
-    mutationFn: (req: { driver: 'kubernetes' | 'docker' | 'broker' | 'toxiproxy'; use?: 'bootstrap' | 'admin' }) => {
+    mutationFn: async (req: {
+      driver: NamedConnectDriver;
+      profileId: string;
+      use?: 'bootstrap' | 'admin';
+    }) => {
+      // Activate + Save then probe — form draft becomes the saved target (no URL override).
+      const next = mirrorInjectFromConnect(
+        setActiveDriverProfile(formSettings, req.driver, req.profileId)
+      );
+      setFormSettings(next);
+      await api.updateSettings(next);
       if (req.driver === 'kubernetes') return api.testConnectKubernetes();
       if (req.driver === 'docker') return api.testConnectDocker();
-      if (req.driver === 'broker') return api.testConnectBroker(req.use || 'bootstrap');
-      return api.testConnectToxiproxy();
+      if (req.driver === 'broker') return api.testConnectBroker(req.use || brokerUse);
+      if (req.driver === 'toxiproxy') return api.testConnectToxiproxy();
+      return api.testConnectHost({ profile_id: req.profileId });
     },
     onSuccess: (res) => setConnectProbe(`${res.ok ? 'ok' : 'fail'} ${res.target}: ${res.message}`),
     onError: (err: Error) => setConnectProbe(err.message || 'probe failed'),
@@ -450,8 +536,9 @@ export const SettingsPage: React.FC = () => {
     setTimeout(() => setLocalCredsSaved(false), 3000);
   };
 
-  const arch = String(formSettings.hints?.architecture || 'microservices');
-  const env = formSettings.hints?.environment ? String(formSettings.hints.environment) : '';
+  const primaryOptions = listPrimaryConnectOptions(formSettings);
+  const primaryInfraId = resolvePrimaryInfraId(formSettings);
+  const archFromProfile = architectureFromPrimary(formSettings) || 'microservices';
   const prom = obsUrl(formSettings, 'prometheus');
   const loki = obsUrl(formSettings, 'loki');
   const stale = /localhost|127\.0\.0\.1/i.test(`${prom} ${loki}`);
@@ -575,140 +662,64 @@ export const SettingsPage: React.FC = () => {
                   <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
                     Lab profile
                   </h2>
-                  <div className="grid gap-4 md:grid-cols-2">
+                  {/* --- START MODIFICATION --- */}
+                  {/* Lab Honesty S1: Primary Connect = env SOT; arch from profile (S2) */}
+                  {/* --- END MODIFICATION --- */}
+                  <div className="space-y-3" data-testid="lab-primary-connect">
                     <label className="block text-zinc-400">
-                      Architecture
+                      Primary Connect
                       <select
-                        value={arch}
+                        aria-label="Primary Connect"
+                        value={primaryInfraId || ''}
                         onChange={(e) => {
-                          const next = e.target.value;
-                          const hints = { ...(formSettings.hints || {}), architecture: next };
-                          if (!formSettings.hints?.environment && DEFAULT_ENV[next]) {
-                            hints.environment = DEFAULT_ENV[next];
-                          }
-                          setFormSettings({ ...formSettings, hints });
+                          const next = applyPrimaryConnect(formSettings, e.target.value);
+                          setFormSettings(next);
                         }}
                         className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
                       >
-                        {ARCHITECTURES.map((a) => (
-                          <option key={a} value={a}>
-                            {a.replace(/_/g, ' ')}
-                          </option>
-                        ))}
+                        {primaryOptions.length === 0 ? (
+                          <option value="">No configured profile — add under Connect</option>
+                        ) : (
+                          primaryOptions.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.type} · {o.profileName || o.label}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </label>
-                    <label className="block text-zinc-400">
-                      Environment
-                      <select
-                        value={env}
-                        onChange={(e) =>
-                          setFormSettings({
-                            ...formSettings,
-                            hints: {
-                              ...(formSettings.hints || {}),
-                              environment: e.target.value || null,
-                            },
-                          })
-                        }
-                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                      >
-                        <option value="">(preset default)</option>
-                        {ENVIRONMENTS.map((v) => (
-                          <option key={v} value={v}>
-                            {v.replace(/_/g, ' ')}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="text-[11px] text-zinc-400">
-                    Tier:{' '}
-                    <span className={tierOf(arch) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
-                      {tierOf(arch) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
-                    </span>
+                    <p className="text-[11px] text-zinc-500">
+                      Environment is this Connect profile (driver + named instance). Saves derive hints.environment
+                      for pin precedence / UCAL. Edit fields on Settings → Connect.
+                    </p>
+                    <div className="text-[11px] text-zinc-400" data-testid="lab-ai-posture">
+                      Scenario / AI posture:{' '}
+                      <span className="text-zinc-200">{archFromProfile.replace(/_/g, ' ')}</span>
+                      {' · '}
+                      Tier:{' '}
+                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
+                        {tierOf(archFromProfile) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
+                      </span>
+                      <span className="block text-zinc-500 mt-1">
+                        Architecture is set on each Connect profile form — does not change inject target.
+                      </span>
+                    </div>
                   </div>
 
-                  {/* --- START MODIFICATION --- */}
-                  {/* MS-Lab-Profile Slice 2: Active Connect selectors only — no driver form clone */}
-                  {/* --- END MODIFICATION --- */}
                   <div className="space-y-3 border-t border-industrial-800 pt-4" data-testid="lab-active-connect">
                     <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
                       <Waypoints className="h-4 w-4" />
-                      Active Connect
+                      Active Connect (pin)
                     </h3>
                     <p className="text-[11px] text-zinc-500">
-                      Selects which named Connect profile is Active for inject/probe (MS-Q0 pin at stage). Dashboard
-                      Connected-environments filter is session-only and does not change Active. Edit kubeconfig/Docker
-                      fields on Settings → Connect; run Test probes there.
+                      Primary Connect selects Active for inject/probe (MS-Q0). Dashboard filter is session-only.
                     </p>
-                    {(() => {
-                      const k8sDoc = ensureDriverProfiles(
-                        formSettings,
-                        'kubernetes',
-                        ['kubeconfig', 'context', 'default_namespace'],
-                        'Default kubernetes'
-                      );
-                      const k8sProfiles = k8sDoc.connect?.kubernetes_profiles || [];
-                      if (k8sProfiles.length === 0) {
-                        return (
-                          <p className="text-[11px] text-zinc-500">No Kubernetes profiles yet — add them under Connect.</p>
-                        );
-                      }
-                      return (
-                        <label className="block text-zinc-400">
-                          Active Kubernetes
-                          <select
-                            value={String(
-                              formSettings.connect?.active_kubernetes_profile_id ||
-                                k8sProfiles[0]?.profile_id ||
-                                ''
-                            )}
-                            onChange={(e) =>
-                              setFormSettings(setActiveDriverProfile(formSettings, 'kubernetes', e.target.value))
-                            }
-                            className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                          >
-                            {k8sProfiles.map((p: Record<string, any>) => (
-                              <option key={p.profile_id} value={p.profile_id}>
-                                {String(p.name || p.profile_id)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      );
-                    })()}
-                    {(() => {
-                      const dockerDoc = ensureDriverProfiles(
-                        formSettings,
-                        'docker',
-                        ['host', 'compose_file', 'project_name'],
-                        'Default docker'
-                      );
-                      const dockerProfiles = dockerDoc.connect?.docker_profiles || [];
-                      if (dockerProfiles.length === 0) return null;
-                      return (
-                        <label className="block text-zinc-400">
-                          Active Docker
-                          <select
-                            value={String(
-                              formSettings.connect?.active_docker_profile_id ||
-                                dockerProfiles[0]?.profile_id ||
-                                ''
-                            )}
-                            onChange={(e) =>
-                              setFormSettings(setActiveDriverProfile(formSettings, 'docker', e.target.value))
-                            }
-                            className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                          >
-                            {dockerProfiles.map((p: Record<string, any>) => (
-                              <option key={p.profile_id} value={p.profile_id}>
-                                {String(p.name || p.profile_id)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      );
-                    })()}
+                    <p className="text-[11px] text-zinc-400" data-testid="lab-primary-summary">
+                      Active:{' '}
+                      <span className="text-zinc-200">
+                        {primaryOptions.find((o) => o.id === primaryInfraId)?.label || primaryInfraId || 'none'}
+                      </span>
+                    </p>
                     <button
                       type="button"
                       onClick={() => setRail('connect')}
@@ -1130,7 +1141,40 @@ export const SettingsPage: React.FC = () => {
                     active profile.
                   </p>
                   {connectProbe && <p className="text-zinc-300" data-testid="connect-probe-result">{connectProbe}</p>}
+                  <p className="text-[11px] text-zinc-500">
+                    Per-profile <span className="text-zinc-400">Test</span> activates that profile, Saves,
+                    then probes the saved target (no arbitrary URL override).
+                  </p>
 
+                  <div className="flex flex-wrap gap-1" data-testid="connect-env-matrix-tabs">
+                    {(
+                      [
+                        ['kubernetes', 'Kubernetes'],
+                        ['docker', 'Docker Compose'],
+                        ['bare_metal', 'Bare Metal'],
+                        ['cloud_vm', 'Cloud VM'],
+                        ['broker', 'Broker'],
+                        ['toxiproxy', 'Toxiproxy'],
+                        ['serverless', 'Serverless'],
+                      ] as [ConnectDriverTab, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-testid={`connect-tab-${id}`}
+                        onClick={() => setConnectDriverTab(id)}
+                        className={
+                          connectDriverTab === id
+                            ? 'rounded border border-cyan-600 bg-cyan-950/50 px-2 py-1 text-cyan-200'
+                            : 'rounded border border-industrial-700 px-2 py-1 text-zinc-400'
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {connectDriverTab === 'kubernetes' && (
                   <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="kubernetes-profiles">
                     <div className="flex items-center justify-between gap-2">
                       <div className="font-semibold text-zinc-200">Kubernetes profiles</div>
@@ -1153,6 +1197,27 @@ export const SettingsPage: React.FC = () => {
                               setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { name: v }))
                             }
                           />
+                          <label className="block text-zinc-400">
+                            Architecture
+                            <select
+                              aria-label={`Architecture ${p.profile_id}`}
+                              value={String(p.architecture || formSettings.hints?.architecture || 'microservices')}
+                              onChange={(e) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'kubernetes', p.profile_id, {
+                                    architecture: e.target.value,
+                                  })
+                                )
+                              }
+                              className="mt-1 w-full min-w-[10rem] rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+                            >
+                              {ARCHITECTURES.map((a) => (
+                                <option key={a} value={a}>
+                                  {a.replace(/_/g, ' ')}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <label className="flex items-center gap-1 text-[11px] text-zinc-400">
                             <input
                               type="radio"
@@ -1167,29 +1232,39 @@ export const SettingsPage: React.FC = () => {
                           ) : null}
                           <button
                             type="button"
-                            className="ml-auto text-[11px] text-rose-400"
-                            disabled={(formSettings.connect?.kubernetes_profiles || []).length <= 1}
+                            className="rounded border border-industrial-700 px-2 py-0.5 text-[11px] text-cyan-300"
+                            disabled={probeMutation.isPending}
+                            onClick={() =>
+                              probeMutation.mutate({ driver: 'kubernetes', profileId: String(p.profile_id) })
+                            }
+                          >
+                            Test
+                          </button>
+                          <button
+                            type="button"
+                            className="text-[11px] text-rose-400"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'kubernetes', p.profile_id))}
                           >
                             Remove
                           </button>
                         </div>
+                        {/* MODIFIED: clearer labels — context ≠ namespace (not redundant) */}
                         <ConnectField
-                          label="Kubeconfig"
+                          label="Kubeconfig path"
                           value={String(p.kubeconfig || '')}
                           onChange={(v) =>
                             setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { kubeconfig: v }))
                           }
                         />
                         <ConnectField
-                          label="Context"
+                          label="Kubeconfig context (kubectl config get-contexts)"
                           value={String(p.context || '')}
                           onChange={(v) =>
                             setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { context: v }))
                           }
                         />
                         <ConnectField
-                          label="Default namespace"
+                          label="Default namespace (inject / probe scope)"
                           value={String(p.default_namespace || 'default')}
                           onChange={(v) =>
                             setFormSettings(
@@ -1199,13 +1274,10 @@ export const SettingsPage: React.FC = () => {
                         />
                       </div>
                     ))}
-                    <ProbeButton
-                      label="Test Kubernetes (active)"
-                      pending={probeMutation.isPending}
-                      onClick={() => probeMutation.mutate({ driver: 'kubernetes' })}
-                    />
-                  </div>
+</div>
+                  )}
 
+                  {connectDriverTab === 'docker' && (
                   <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="docker-profiles">
                     <div className="flex items-center justify-between gap-2">
                       <div className="font-semibold text-zinc-200">Docker / Compose profiles</div>
@@ -1231,6 +1303,27 @@ export const SettingsPage: React.FC = () => {
                               setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { name: v }))
                             }
                           />
+                          <label className="block text-zinc-400">
+                            Architecture
+                            <select
+                              aria-label={`Docker architecture ${p.profile_id}`}
+                              value={String(p.architecture || formSettings.hints?.architecture || 'microservices')}
+                              onChange={(e) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'docker', p.profile_id, {
+                                    architecture: e.target.value,
+                                  })
+                                )
+                              }
+                              className="mt-1 w-full min-w-[10rem] rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+                            >
+                              {ARCHITECTURES.map((a) => (
+                                <option key={a} value={a}>
+                                  {a.replace(/_/g, ' ')}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <label className="flex items-center gap-1 text-[11px] text-zinc-400">
                             <input
                               type="radio"
@@ -1242,8 +1335,17 @@ export const SettingsPage: React.FC = () => {
                           </label>
                           <button
                             type="button"
-                            className="ml-auto text-[11px] text-rose-400"
-                            disabled={(formSettings.connect?.docker_profiles || []).length <= 1}
+                            className="rounded border border-industrial-700 px-2 py-0.5 text-[11px] text-cyan-300"
+                            disabled={probeMutation.isPending}
+                            onClick={() =>
+                              probeMutation.mutate({ driver: 'docker', profileId: String(p.profile_id) })
+                            }
+                          >
+                            Test
+                          </button>
+                          <button
+                            type="button"
+                            className="text-[11px] text-rose-400"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'docker', p.profile_id))}
                           >
                             Remove
@@ -1272,32 +1374,145 @@ export const SettingsPage: React.FC = () => {
                         />
                       </div>
                     ))}
-                    <ProbeButton
-                      label="Test Docker (active)"
-                      pending={probeMutation.isPending}
-                      onClick={() => probeMutation.mutate({ driver: 'docker' })}
-                    />
-                  </div>
+</div>
+                  )}
 
-                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3">
-                    <div className="font-semibold text-zinc-200">Broker</div>
-                    <label className="block text-zinc-400">
-                      Type
-                      <select
-                        value={connectField(formSettings, 'broker', 'type')}
-                        onChange={(e) => setFormSettings(patchConnect(formSettings, 'broker', { type: e.target.value }))}
-                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                  {connectDriverTab === 'broker' && (
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="broker-profiles">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-zinc-200">Broker profiles</div>
+                      <button
+                        type="button"
+                        className="rounded border border-cyan-800 px-2 py-1 text-[11px] text-cyan-300"
+                        onClick={() => setFormSettings(addDriverProfile(formSettings, 'broker'))}
                       >
-                        <option value="">unset</option>
-                        <option value="kafka">kafka</option>
-                        <option value="redpanda">redpanda</option>
-                        <option value="rabbitmq">rabbitmq</option>
-                        <option value="nats">nats</option>
-                      </select>
-                    </label>
-                    <ConnectField label="Bootstrap" value={connectField(formSettings, 'broker', 'bootstrap')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { bootstrap: v }))} />
-                    <ConnectField label="Admin API URL" value={connectField(formSettings, 'broker', 'admin_api_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { admin_api_url: v }))} />
-                    <ConnectField label="Schema registry URL" value={connectField(formSettings, 'broker', 'schema_registry_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'broker', { schema_registry_url: v }))} />
+                        Add profile
+                      </button>
+                    </div>
+                    {(ensureDriverProfiles(formSettings, 'broker').connect?.broker_profiles || []).map(
+                      (p: Record<string, any>) => (
+                        <div
+                          key={p.profile_id}
+                          className="space-y-2 rounded border border-industrial-800 p-2"
+                          data-testid={`broker-profile-${p.profile_id}`}
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <ConnectField
+                              label="Profile name"
+                              value={String(p.name || '')}
+                              onChange={(v) =>
+                                setFormSettings(patchDriverProfile(formSettings, 'broker', p.profile_id, { name: v }))
+                              }
+                            />
+                            <label className="block text-zinc-400">
+                              Architecture
+                              <select
+                                aria-label={`Broker architecture ${p.profile_id}`}
+                                value={String(p.architecture || 'event_driven')}
+                                onChange={(e) =>
+                                  setFormSettings(
+                                    patchDriverProfile(formSettings, 'broker', p.profile_id, {
+                                      architecture: e.target.value,
+                                    })
+                                  )
+                                }
+                                className="mt-1 w-full min-w-[10rem] rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+                              >
+                                {ARCHITECTURES.map((a) => (
+                                  <option key={a} value={a}>
+                                    {a.replace(/_/g, ' ')}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                              <input
+                                type="radio"
+                                name="active-broker-profile"
+                                checked={formSettings.connect?.active_broker_profile_id === p.profile_id}
+                                onChange={() =>
+                                  setFormSettings(setActiveDriverProfile(formSettings, 'broker', p.profile_id))
+                                }
+                              />
+                              Active
+                            </label>
+                            <button
+                              type="button"
+                              className="rounded border border-industrial-700 px-2 py-0.5 text-[11px] text-cyan-300"
+                              disabled={probeMutation.isPending}
+                              onClick={() =>
+                                probeMutation.mutate({
+                                  driver: 'broker',
+                                  profileId: String(p.profile_id),
+                                  use: brokerUse,
+                                })
+                              }
+                            >
+                              Test
+                            </button>
+                            <button
+                              type="button"
+                              className="text-[11px] text-rose-400"
+                              onClick={() =>
+                                setFormSettings(removeDriverProfile(formSettings, 'broker', p.profile_id))
+                              }
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <label className="block text-zinc-400">
+                            Type
+                            <select
+                              value={String(p.type || '')}
+                              onChange={(e) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'broker', p.profile_id, { type: e.target.value })
+                                )
+                              }
+                              className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                            >
+                              <option value="">unset</option>
+                              <option value="kafka">kafka</option>
+                              <option value="redpanda">redpanda</option>
+                              <option value="rabbitmq">rabbitmq</option>
+                              <option value="nats">nats</option>
+                            </select>
+                          </label>
+                          <ConnectField
+                            label="Bootstrap"
+                            value={String(p.bootstrap || '')}
+                            onChange={(v) =>
+                              setFormSettings(
+                                patchDriverProfile(formSettings, 'broker', p.profile_id, { bootstrap: v })
+                              )
+                            }
+                          />
+                          <ConnectField
+                            label="Admin API URL"
+                            value={String(p.admin_api_url || '')}
+                            onChange={(v) =>
+                              setFormSettings(
+                                patchDriverProfile(formSettings, 'broker', p.profile_id, { admin_api_url: v })
+                              )
+                            }
+                          />
+                          <ConnectField
+                            label="Schema registry URL"
+                            value={String(p.schema_registry_url || '')}
+                            onChange={(v) =>
+                              setFormSettings(
+                                patchDriverProfile(formSettings, 'broker', p.profile_id, {
+                                  schema_registry_url: v,
+                                })
+                              )
+                            }
+                          />
+                        </div>
+                      )
+                    )}
+                    {(ensureDriverProfiles(formSettings, 'broker').connect?.broker_profiles || []).length === 0 && (
+                      <p className="text-[11px] text-zinc-500">No broker profiles — click Add profile.</p>
+                    )}
                     <label className="block text-zinc-400">
                       Probe saved field
                       <select
@@ -1309,22 +1524,238 @@ export const SettingsPage: React.FC = () => {
                         <option value="admin">admin</option>
                       </select>
                     </label>
-                    <ProbeButton
-                      label="Test Broker"
-                      pending={probeMutation.isPending}
-                      onClick={() => probeMutation.mutate({ driver: 'broker', use: brokerUse })}
-                    />
-                  </div>
+</div>
+                  )}
 
-                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3">
-                    <div className="font-semibold text-zinc-200">Toxiproxy</div>
-                    <ConnectField label="API URL" value={connectField(formSettings, 'toxiproxy', 'api_url')} onChange={(v) => setFormSettings(patchConnect(formSettings, 'toxiproxy', { api_url: v }))} />
-                    <ProbeButton
-                      label="Test Toxiproxy"
-                      pending={probeMutation.isPending}
-                      onClick={() => probeMutation.mutate({ driver: 'toxiproxy' })}
-                    />
-                  </div>
+                  {connectDriverTab === 'toxiproxy' && (
+                  <div className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="toxiproxy-profiles">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-zinc-200">Toxiproxy profiles</div>
+                      <button
+                        type="button"
+                        className="rounded border border-cyan-800 px-2 py-1 text-[11px] text-cyan-300"
+                        onClick={() => setFormSettings(addDriverProfile(formSettings, 'toxiproxy'))}
+                      >
+                        Add profile
+                      </button>
+                    </div>
+                    {(ensureDriverProfiles(formSettings, 'toxiproxy').connect?.toxiproxy_profiles || []).map(
+                      (p: Record<string, any>) => (
+                        <div key={p.profile_id} className="space-y-2 rounded border border-industrial-800 p-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <ConnectField
+                              label="Profile name"
+                              value={String(p.name || '')}
+                              onChange={(v) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'toxiproxy', p.profile_id, { name: v })
+                                )
+                              }
+                            />
+                            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                              <input
+                                type="radio"
+                                name="active-toxiproxy-profile"
+                                checked={formSettings.connect?.active_toxiproxy_profile_id === p.profile_id}
+                                onChange={() =>
+                                  setFormSettings(setActiveDriverProfile(formSettings, 'toxiproxy', p.profile_id))
+                                }
+                              />
+                              Active
+                            </label>
+                            <button
+                              type="button"
+                              className="rounded border border-industrial-700 px-2 py-0.5 text-[11px] text-cyan-300"
+                              disabled={probeMutation.isPending}
+                              onClick={() =>
+                                probeMutation.mutate({ driver: 'toxiproxy', profileId: String(p.profile_id) })
+                              }
+                            >
+                              Test
+                            </button>
+                            <button
+                              type="button"
+                              className="text-[11px] text-rose-400"
+                              onClick={() =>
+                                setFormSettings(removeDriverProfile(formSettings, 'toxiproxy', p.profile_id))
+                              }
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <ConnectField
+                            label="API URL"
+                            value={String(p.api_url || '')}
+                            onChange={(v) =>
+                              setFormSettings(
+                                patchDriverProfile(formSettings, 'toxiproxy', p.profile_id, { api_url: v })
+                              )
+                            }
+                          />
+                        </div>
+                      )
+                    )}
+                    {(ensureDriverProfiles(formSettings, 'toxiproxy').connect?.toxiproxy_profiles || []).length ===
+                      0 && <p className="text-[11px] text-zinc-500">No toxiproxy profiles — click Add profile.</p>}
+</div>
+                  )}
+
+                  {(connectDriverTab === 'bare_metal' || connectDriverTab === 'cloud_vm') && (
+                    <div
+                      className="space-y-3 rounded border border-industrial-800 bg-industrial-950 p-3"
+                      data-testid="host-profiles"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-zinc-200">
+                          {connectDriverTab === 'bare_metal' ? 'Bare Metal' : 'Cloud VM'} profiles (SSH)
+                        </div>
+                        <button
+                          type="button"
+                          className="rounded border border-cyan-800 px-2 py-1 text-[11px] text-cyan-300"
+                          data-testid="host-add-profile"
+                          onClick={() =>
+                            setFormSettings(addDriverProfile(formSettings, 'host', connectDriverTab))
+                          }
+                        >
+                          Add profile
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        Target Host for SSH chaos (MS-SSH). Live mutation needs Proxmox evidence; Save stores fields.
+                      </p>
+                      {(
+                        ensureDriverProfiles(formSettings, 'host').connect?.host_profiles || []
+                      )
+                        .filter(
+                          (p: Record<string, any>) =>
+                            String(p.environment || 'bare_metal') === connectDriverTab
+                        )
+                        .map((p: Record<string, any>) => (
+                          <div
+                            key={p.profile_id}
+                            className="space-y-2 rounded border border-industrial-800 p-2"
+                            data-testid={`host-profile-${p.profile_id}`}
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <ConnectField
+                                label="Profile name"
+                                value={String(p.name || '')}
+                                onChange={(v) =>
+                                  setFormSettings(
+                                    patchDriverProfile(formSettings, 'host', p.profile_id, { name: v })
+                                  )
+                                }
+                              />
+                              <label className="block text-zinc-400">
+                                Architecture
+                                <select
+                                  aria-label={`Host architecture ${p.profile_id}`}
+                                  value={String(p.architecture || 'microservices')}
+                                  onChange={(e) =>
+                                    setFormSettings(
+                                      patchDriverProfile(formSettings, 'host', p.profile_id, {
+                                        architecture: e.target.value,
+                                      })
+                                    )
+                                  }
+                                  className="mt-1 w-full min-w-[10rem] rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+                                >
+                                  {ARCHITECTURES.map((a) => (
+                                    <option key={a} value={a}>
+                                      {a.replace(/_/g, ' ')}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+                                <input
+                                  type="radio"
+                                  name="active-host-profile"
+                                  checked={formSettings.connect?.active_host_profile_id === p.profile_id}
+                                  onChange={() =>
+                                    setFormSettings(setActiveDriverProfile(formSettings, 'host', p.profile_id))
+                                  }
+                                />
+                                Active
+                              </label>
+                              <button
+                                type="button"
+                                className="rounded border border-industrial-700 px-2 py-0.5 text-[11px] text-cyan-300"
+                                disabled={probeMutation.isPending}
+                                onClick={() =>
+                                  probeMutation.mutate({ driver: 'host', profileId: String(p.profile_id) })
+                                }
+                              >
+                                Test
+                              </button>
+                              <button
+                                type="button"
+                                className="text-[11px] text-rose-400"
+                                onClick={() =>
+                                  setFormSettings(removeDriverProfile(formSettings, 'host', p.profile_id))
+                                }
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <ConnectField
+                              label="Hostname"
+                              value={String(p.hostname || '')}
+                              onChange={(v) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'host', p.profile_id, {
+                                    hostname: v,
+                                    environment: connectDriverTab,
+                                  })
+                                )
+                              }
+                            />
+                            <ConnectField
+                              label="SSH user"
+                              value={String(p.user || '')}
+                              onChange={(v) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'host', p.profile_id, { user: v })
+                                )
+                              }
+                            />
+                            <ConnectField
+                              label="Key path"
+                              value={String(p.key_path || '')}
+                              onChange={(v) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'host', p.profile_id, { key_path: v })
+                                )
+                              }
+                            />
+                          </div>
+                        ))}
+                      {(
+                        ensureDriverProfiles(formSettings, 'host').connect?.host_profiles || []
+                      ).filter(
+                        (p: Record<string, any>) =>
+                          String(p.environment || 'bare_metal') === connectDriverTab
+                      ).length === 0 && (
+                        <p className="text-[11px] text-zinc-500">
+                          No {connectDriverTab === 'bare_metal' ? 'bare metal' : 'cloud VM'} profiles — click Add
+                          profile.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {connectDriverTab === 'serverless' && (
+                    <div
+                      className="space-y-2 rounded border border-amber-900/50 bg-amber-950/20 p-4 text-amber-200"
+                      data-testid="connect-serverless-coming-soon"
+                    >
+                      <div className="font-semibold uppercase tracking-wider">Serverless — Coming soon</div>
+                      <p className="text-[11px] text-amber-200/80">
+                        MS-G4: no UCAL execution map. Settings Save rejects effective serverless environment.
+                        Use Kubernetes / Docker / Host profiles for demo inject.
+                      </p>
+                    </div>
+                  )}
                 </section>
               )}
 

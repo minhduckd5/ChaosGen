@@ -7,17 +7,39 @@ metadata:
     app.kubernetes.io/managed-by: {{ managed_by | default("chaosgen") }}
     chaosgen.io/ephemeral: "{{ ephemeral | default("true") }}"
     chaosgen.io/experiment: {{ experiment_label | default("chaosgen") }}
+    chaosgen.io/owned-by: "aio"
 {% if run_id %}
     chaosgen.io/run-id: "{{ run_id }}"
+{% endif %}
+{% if pinned_pod_uid %}
+    chaosgen.io/pinned-pod-uid: "{{ pinned_pod_uid }}"
+{% endif %}
+{% if pinned_pod_name or pinned_pod_ip %}
+  annotations:
+{% if pinned_pod_ip %}
+    chaosgen.io/pinned-pod-ip: "{{ pinned_pod_ip }}"
+{% endif %}
+{% if pinned_pod_name %}
+    chaosgen.io/pinned-pod-name: "{{ pinned_pod_name }}"
+{% endif %}
 {% endif %}
 spec:
   action: {{ action | default("delay") }}
   mode: {{ mode | default("one") }}
+{% if direction %}
+  direction: {{ direction }}
+{% endif %}
   selector:
     namespaces:
       - {{ namespace | default("default") }}
+{% if pinned_pod_name %}
+    pods:
+      {{ namespace | default("default") }}:
+        - {{ pinned_pod_name }}
+{% else %}
     labelSelectors:
-      {{ label_key | default("app") }}: {{ target_name }}
+      "{{ label_key | default("app") }}": "{{ target_name }}"
+{% endif %}
   {% if action == "delay" %}
   delay:
     latency: "{{ latency | default('100ms') }}"

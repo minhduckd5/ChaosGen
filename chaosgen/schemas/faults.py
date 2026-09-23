@@ -62,6 +62,15 @@ class ChaosExperiment(BaseModel):
         None,
         description="infra_id of Active Connect profile when queued; approve must match",
     )
+    # Lab Mesh PR2: Arm gate — ready | requires_setup | missing_adapter | insufficient_permissions
+    readiness_state: Optional[str] = Field(
+        None,
+        description="Inject readiness; Arm only when ready",
+    )
+    readiness_reasons: List[str] = Field(
+        default_factory=list,
+        description="Human-readable readiness blockers",
+    )
     # --- END MODIFICATION ---
 
 

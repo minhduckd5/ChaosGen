@@ -236,21 +236,39 @@ async def test_broker(
     return _result(ok, label, message)
 
 
-@router.post("/toxiproxy/test")
-async def test_toxiproxy(
+@router.post("/host/test")
+async def test_host(
     request: Request,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
-    _reject_overrides(await _json_body(request), allowed=frozenset())
+    """TCP reachability of saved host hostname:port (SSH transport)."""
+    payload = _reject_overrides(await _json_body(request), allowed=frozenset({"profile_id"}))
     settings = _saved()
-    url = (settings.connect.toxiproxy.api_url or "").strip()
-    if not url:
-        raise HTTPException(status_code=422, detail="saved toxiproxy api_url is missing")
+    profile_id = str(payload.get("profile_id") or "").strip()
+    hostname = ""
+    port = 22
+    label = "saved-host"
+    if profile_id:
+        for p in settings.connect.host_profiles or []:
+            if p.profile_id == profile_id:
+                hostname = (p.hostname or "").strip()
+                port = int(p.port or 22)
+                label = p.name or profile_id
+                break
+        if not hostname:
+            raise HTTPException(status_code=422, detail="host profile_id not found or hostname missing")
+    else:
+        hostname = (settings.connect.host.hostname or "").strip()
+        port = int(settings.connect.host.port or 22)
+        if not hostname:
+            raise HTTPException(status_code=422, detail="saved host hostname is missing")
+
+    target = f"{hostname}:{port}"
 
     def run() -> tuple[bool, str]:
-        ok = dial_saved_endpoint(url, PROBE_TIMEOUT_SECONDS)
+        ok = dial_saved_endpoint(target, PROBE_TIMEOUT_SECONDS)
         return ok, "connected" if ok else "unreachable"
 
     ok, message = _bounded(run)
-    return _result(ok, "saved toxiproxy", message)
+    return _result(ok, label, message)

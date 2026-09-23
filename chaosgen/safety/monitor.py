@@ -36,10 +36,13 @@ class DeadMansSwitch:
         self.logger.info("Dead Man's Switch activated.")
 
     def stop(self):
-        """Stop the background monitoring thread."""
+        """Stop the background monitoring thread (never self-join)."""
         self.stop_event.set()
-        if self.thread:
+        # --- START MODIFICATION ---
+        # G2: trigger_rollback → stop from the monitor thread must not join self
+        if self.thread and self.thread is not threading.current_thread():
             self.thread.join(timeout=2.0)
+        # --- END MODIFICATION ---
         self.logger.info("Dead Man's Switch deactivated.")
 
     def _monitor_loop(self):

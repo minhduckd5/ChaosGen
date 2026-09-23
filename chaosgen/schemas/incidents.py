@@ -43,5 +43,7 @@ class IncidentCandidate(BaseModel):
 
     @property
     def passes_downstream(self) -> bool:
-        """REAL and CHRONIC proceed; TRANSIENT is monitor-only; NOISE is dropped."""
+        """REAL/CHRONIC proceed unless analyze marked the service non-injectable."""
+        if (self.metadata or {}).get("chaos_blocked"):
+            return False
         return self.verdict in (IncidentVerdict.REAL, IncidentVerdict.CHRONIC)

@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({
     testConnectDocker: vi.fn(),
     testConnectBroker: vi.fn(),
     testConnectToxiproxy: vi.fn(),
+    testConnectHost: vi.fn(),
   },
   getStoredOperator: () => 'operator',
   getStoredGatewaySecret: () => '',
@@ -87,7 +88,7 @@ describe('SettingsPage MS-A PUT regression', () => {
     expect(screen.getByTestId('notifications-placeholder').querySelector('input')).toBeNull();
   });
 
-  it('Connect test probes last saved config and does not save', async () => {
+  it('Connect per-profile Test activates, Saves, then probes', async () => {
     const user = userEvent.setup();
     vi.mocked(api.testConnectDocker).mockResolvedValue({
       ok: false,
@@ -100,14 +101,28 @@ describe('SettingsPage MS-A PUT regression', () => {
     expect(screen.getByTestId('connect-forms')).toHaveTextContent(/named profiles/i);
     expect(screen.getByTestId('connect-forms')).toHaveTextContent(/G2=A/i);
     expect(screen.queryByLabelText(/bastion/i)).toBeNull();
-    expect(screen.getByRole('button', { name: /Test Kubernetes/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Test Docker/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Test Broker' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Test Toxiproxy' })).toBeEnabled();
 
-    await user.click(screen.getByRole('button', { name: /Test Docker/i }));
+    await user.click(screen.getByRole('button', { name: /^Add profile$/i }));
+    expect(screen.getByRole('button', { name: /^Test$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Remove$/i })).toBeEnabled();
+
+    await user.click(screen.getByTestId('connect-tab-docker'));
+    await user.click(screen.getByRole('button', { name: /^Add profile$/i }));
+    await user.click(screen.getByRole('button', { name: /^Test$/i }));
+
+    expect(api.updateSettings).toHaveBeenCalled();
     expect(api.testConnectDocker).toHaveBeenCalledTimes(1);
-    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('connect-probe-result')).toHaveTextContent(/unreachable/i);
+  });
+
+  it('Remove deletes the last Connect profile without resurrecting', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(screen.getByRole('button', { name: /^Add profile$/i }));
+    expect(screen.getByTestId('kubernetes-profiles').querySelectorAll('[data-testid^=k8s-profile-]').length).toBe(1);
+    await user.click(screen.getByRole('button', { name: /^Remove$/i }));
+    expect(screen.getByTestId('kubernetes-profiles').querySelectorAll('[data-testid^=k8s-profile-]').length).toBe(0);
   });
 });
 
@@ -118,43 +133,62 @@ describe('SettingsPage MS-G4 serverless honesty', () => {
     vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
   });
 
-  it('Profile Environment options exclude serverless (Case E)', async () => {
+  it('Lab Profile uses Primary Connect; Environment dropdown removed', async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const envSelect = await screen.findByLabelText(/^Environment$/i);
-    const values = Array.from(envSelect.querySelectorAll('option')).map((o) => o.value);
-    expect(values).not.toContain('serverless');
+    expect(await screen.findByLabelText(/Primary Connect/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Environment$/i)).toBeNull();
   });
 
-  it('Profile Architecture options exclude serverless (Case F)', async () => {
+  it('Bare Metal and Broker expose Add profile', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const archSelect = await screen.findByLabelText(/^Architecture$/i);
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(await screen.findByTestId('connect-tab-bare_metal'));
+    expect(await screen.findByTestId('host-add-profile')).toBeInTheDocument();
+    await user.click(screen.getByTestId('host-add-profile'));
+    expect(
+      screen.getByTestId('host-profiles').querySelectorAll('[data-testid^=host-profile-]').length
+    ).toBeGreaterThan(0);
+    await user.click(await screen.findByTestId('connect-tab-broker'));
+    expect(screen.getByRole('button', { name: /^Add profile$/i })).toBeInTheDocument();
+  });
+
+  it('Connect Serverless tab is Coming soon (MS-G4)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(await screen.findByTestId('connect-tab-serverless'));
+    expect(await screen.findByTestId('connect-serverless-coming-soon')).toHaveTextContent(
+      /Coming soon/i
+    );
+  });
+
+  it('Connect profile Architecture options exclude serverless', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({
+      settings: {
+        ...prior,
+        connect: {
+          kubernetes_profiles: [
+            {
+              profile_id: 'k8s1',
+              name: 'kube a',
+              kubeconfig: 'C:/k',
+              context: 'ctx',
+              architecture: 'microservices',
+            },
+          ],
+          active_kubernetes_profile_id: 'k8s1',
+        },
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    const archSelect = await screen.findByLabelText(/Architecture k8s1/i);
     const values = Array.from(archSelect.querySelectorAll('option')).map((o) => o.value);
     expect(values).not.toContain('serverless');
-  });
-
-  it('Architecture change never writes serverless environment (Case G)', async () => {
-    const user = userEvent.setup();
-    const blankEnv = {
-      ...prior,
-      hints: { architecture: 'microservices', environment: null, observability: [] },
-    };
-    vi.mocked(api.getSettings).mockResolvedValue({ settings: blankEnv });
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const archSelect = await screen.findByLabelText(/^Architecture$/i);
-    const archValues = Array.from(archSelect.querySelectorAll('option')).map((o) => o.value);
-    for (const arch of archValues) {
-      fireEvent.change(archSelect, { target: { value: arch } });
-      await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
-      const calls = vi.mocked(api.updateSettings).mock.calls;
-      const payload = calls[calls.length - 1][0] as Record<string, any>;
-      expect(payload.hints?.environment).not.toBe('serverless');
-      expect(payload.hints?.architecture).not.toBe('serverless');
-    }
   });
 });
 
@@ -314,9 +348,9 @@ describe('SettingsPage MS-Lab-Profile active Connect', () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const active = (await screen.findByLabelText(/Active Kubernetes/i)) as HTMLSelectElement;
-    expect(active.value).toBe('boutique');
-    await user.selectOptions(active, 'hotel');
+    const primary = (await screen.findByLabelText(/Primary Connect/i)) as HTMLSelectElement;
+    expect(primary.value).toBe('connect-kubernetes:boutique');
+    await user.selectOptions(primary, 'connect-kubernetes:hotel');
     await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
     const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
     expect(payload.connect?.active_kubernetes_profile_id).toBe('hotel');
@@ -337,7 +371,8 @@ describe('SettingsPage MS-Lab-Profile active Connect', () => {
     await user.click(await screen.findByRole('button', { name: 'profile' }));
     await user.click(await screen.findByRole('button', { name: /Manage Connect profiles/i }));
     expect(await screen.findByTestId('connect-forms')).toBeInTheDocument();
-    expect(screen.getAllByLabelText(/^Kubeconfig$/i).length).toBeGreaterThanOrEqual(1);
+    // MODIFIED: CONNECT editors label the file as "Kubeconfig path", not a bare "Kubeconfig".
+    expect(screen.getAllByLabelText(/^Kubeconfig path$/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByRole('button', { name: /Add profile/i }).length).toBeGreaterThanOrEqual(1);
   });
 });

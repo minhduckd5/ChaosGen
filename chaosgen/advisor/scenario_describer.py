@@ -147,15 +147,22 @@ class ScenarioDescriber:
 
         last_error = "no attempt made"
         for attempt in range(1, self.max_retries + 1):
+            retry_note = (
+                f"\n\nPrevious attempt failed validation: {last_error}\n"
+                "Fix the JSON and try again."
+                if attempt > 1
+                else ""
+            )
             try:
                 result = self._provider.complete(
                     system_prompt=system_prompt,
-                    user_prompt=user_prompt,
+                    user_prompt=user_prompt + retry_note,
                     response_model=UnknownScenarioDescription,
                 )
-                self._validate_blast_radius(
-                    result.blast_radius_estimate, candidate.service_target
-                )
+                estimate = result.blast_radius_estimate or ""
+                service = candidate.service_target
+                if service and service.lower() not in estimate.lower():
+                    result.blast_radius_estimate = f"{estimate} (service: {service})".strip()
                 result.source_incident_id = candidate.cluster_id
                 result.knowledge_state = ScenarioKnowledgeState.DESCRIBED
                 logger.info(

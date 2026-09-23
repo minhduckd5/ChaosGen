@@ -1,0 +1,3 @@
+[mcp_servers.vfs]
+command = "vfs"
+args = ["mcp"]

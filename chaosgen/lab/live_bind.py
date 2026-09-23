@@ -1,0 +1,998 @@
+"""Live End-lab binding from the Connect profile.
+
+The API must not fall back to a mock fingerprint. Missing Helm, kubeconfig,
+or context is an explicit unavailable binding: no ledger write and no uninstall.
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import json
+import logging
+import os
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Optional, Sequence
+
+import yaml
+
+from chaosgen.lab.factory import build_mesh_lab_session
+from chaosgen.lab.helm_adapter import HelmClusterBinding, HelmPin
+from chaosgen.lab.mesh_session import (
+    ClusterFingerprint,
+    MeshLabSession,
+    MeshSessionRecord,
+    _OWNED_BY,
+)
+
+logger = logging.getLogger(__name__)
+
+CommandRunner = Callable[[Sequence[str], float], "CommandResult"]
+
+_WORKLOAD_KINDS = frozenset(
+    {
+        "Deployment",
+        "DaemonSet",
+        "StatefulSet",
+        "Service",
+        "ConfigMap",
+        "Secret",
+        "ServiceAccount",
+        "Role",
+        "RoleBinding",
+        "Job",
+        "CronJob",
+        "Ingress",
+        "MutatingWebhookConfiguration",
+        "ValidatingWebhookConfiguration",
+        "ClusterRole",
+        "ClusterRoleBinding",
+    }
+)
+_CLUSTER_SCOPED = frozenset(
+    {
+        "MutatingWebhookConfiguration",
+        "ValidatingWebhookConfiguration",
+        "ClusterRole",
+        "ClusterRoleBinding",
+        "CustomResourceDefinition",
+    }
+)
+_ORCH_ACTIVE = frozenset(
+    {"steady_state_check", "injecting", "verifying", "rollback"}
+)
+_NAMESPACE_DEFAULTS = frozenset(
+    {
+        ("ConfigMap", "kube-root-ca.crt"),
+        ("ServiceAccount", "default"),
+    }
+)
+_CLI_MARKERS = ("pr5_live", "pr4_live", "pr4_measure", "chaos run")
+
+
+@dataclass
+class CommandResult:
+    returncode: int
+    stdout: str = ""
+    stderr: str = ""
+
+
+@dataclass
+class HelmResolution:
+    path: Optional[str]
+    searched: list[str] = field(default_factory=list)
+    reason: Optional[str] = None
+
+
+@dataclass
+class BindingAssessment:
+    available: bool
+    reasons: list[str] = field(default_factory=list)
+    helm_path: Optional[str] = None
+    kubeconfig: Optional[str] = None
+    context: Optional[str] = None
+    profile_id: Optional[str] = None
+    fingerprint_key: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "available": self.available,
+            "reasons": list(self.reasons),
+            "helm_path": self.helm_path,
+            "kubeconfig": self.kubeconfig,
+            "context": self.context,
+            "profile_id": self.profile_id,
+            "fingerprint_key": self.fingerprint_key,
+        }
+
+
+@dataclass(frozen=True)
+class ResourceRef:
+    kind: str
+    name: str
+    namespace: str = ""
+
+    def key(self) -> tuple[str, str, str]:
+        return (self.kind, self.namespace, self.name)
+
+
+def subprocess_command(argv: Sequence[str], timeout: float) -> CommandResult:
+    """Live process spawn. Tests inject a runner; this is not used by them."""
+    proc = subprocess.run(
+        list(argv),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        shell=False,
+        check=False,
+    )
+    return CommandResult(proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def resolve_helm_executable(
+    *,
+    environ: Optional[dict[str, str]] = None,
+    which: Callable[[str], Optional[str]] = shutil.which,
+    extra_paths: Optional[Sequence[str]] = None,
+) -> HelmResolution:
+    env = environ if environ is not None else os.environ
+    searched: list[str] = []
+    override = (env.get("CHAOSGEN_HELM_BIN") or "").strip()
+    if override:
+        searched.append(override)
+        if Path(override).is_file():
+            return HelmResolution(path=override, searched=searched)
+        return HelmResolution(
+            path=None,
+            searched=searched,
+            reason=f"CHAOSGEN_HELM_BIN is not a file: {override}",
+        )
+    found = which("helm")
+    searched.append("PATH:helm")
+    if found:
+        return HelmResolution(path=found, searched=searched)
+    candidates = list(extra_paths or _default_helm_candidates())
+    for candidate in candidates:
+        searched.append(candidate)
+        if Path(candidate).is_file():
+            return HelmResolution(path=candidate, searched=searched)
+    return HelmResolution(
+        path=None,
+        searched=searched,
+        reason="helm executable not found (PATH, CHAOSGEN_HELM_BIN, or known install paths)",
+    )
+
+
+def _default_helm_candidates() -> list[str]:
+    local = os.environ.get("LOCALAPPDATA", "")
+    program = os.environ.get("ProgramFiles", r"C:\Program Files")
+    # Same binary label_render uses for the PR3 chart contract and live Prepare.
+    repo_helm = Path(__file__).resolve().parents[2] / "scratch" / "helm-tools" / "windows-amd64" / "helm.exe"
+    return [
+        str(repo_helm),
+        str(Path(program) / "Helm" / "helm.exe"),
+        str(Path(local) / "Microsoft" / "WinGet" / "Links" / "helm.exe") if local else "",
+        r"C:\ProgramData\chocolatey\bin\helm.exe",
+    ]
+
+
+def decode_helm_release_secret(release_b64: str) -> dict[str, Any]:
+    """Decode a Helm v3 release secret.
+
+    Kubernetes JSON ``data.release`` is base64 of Helm's own base64(gzip(json))
+    string. A raw gzip blob is accepted as well.
+    """
+    raw = base64.b64decode(release_b64)
+    if raw[:2] != b"\x1f\x8b":
+        raw = base64.b64decode(raw)
+    payload = json.loads(gzip.decompress(raw).decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("helm release payload is not an object")
+    return payload
+
+
+def parse_helm_manifest(manifest_text: str) -> list[dict[str, Any]]:
+    docs: list[dict[str, Any]] = []
+    for doc in yaml.safe_load_all(manifest_text or ""):
+        if isinstance(doc, dict) and doc.get("kind") and isinstance(doc.get("metadata"), dict):
+            docs.append(doc)
+    return docs
+
+
+def _ref_from_obj(obj: dict[str, Any], *, default_namespace: str) -> Optional[ResourceRef]:
+    meta = obj.get("metadata") or {}
+    name = str(meta.get("name") or "").strip()
+    kind = str(obj.get("kind") or "").strip()
+    if not name or not kind:
+        return None
+    if kind in _CLUSTER_SCOPED:
+        namespace = ""
+    else:
+        namespace = str(meta.get("namespace") or default_namespace or "").strip()
+    return ResourceRef(kind=kind, name=name, namespace=namespace)
+
+
+def _labels(obj: dict[str, Any]) -> dict[str, str]:
+    meta = obj.get("metadata") or {}
+    raw = meta.get("labels") or {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items()}
+
+
+def _is_helm_storage_secret(ref: ResourceRef, release_name: str) -> bool:
+    return ref.kind == "Secret" and ref.name.startswith(f"sh.helm.release.v1.{release_name}.")
+
+
+def classify_release_inventory(
+    *,
+    release_name: str,
+    namespace: str,
+    lab_session_id: str,
+    manifest_text: str,
+    live_objects: Sequence[dict[str, Any]],
+    chaos_crs: Sequence[dict[str, Any]],
+    crds: Sequence[dict[str, Any]] = (),
+    release_present: bool = True,
+    controller_healthy: bool = False,
+) -> dict[str, Any]:
+    """Classify removal vs retain from the Helm release manifest.
+
+    ``app.kubernetes.io/managed-by=Helm`` alone does not prove ownership.
+    Membership in this release's manifest does. Missing AIO labels on a
+    manifest object are recorded and do not mark the object foreign.
+    Experiment CR ``chaosgen.io/run-id`` is not the lab session id, and this
+    function never deletes those CRs.
+    """
+    manifest_docs = parse_helm_manifest(manifest_text)
+    manifest_refs: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for doc in manifest_docs:
+        ref = _ref_from_obj(doc, default_namespace=namespace)
+        if ref is None:
+            continue
+        manifest_refs[ref.key()] = doc
+
+    planned_removal: list[dict[str, Any]] = []
+    release_owned_unlabeled: list[dict[str, Any]] = []
+    foreign: list[dict[str, Any]] = []
+    retained: list[dict[str, Any]] = []
+
+    for (kind, obj_namespace, name), doc in manifest_refs.items():
+        labels = _labels(doc)
+        entry = {
+            "kind": kind,
+            "name": name,
+            "namespace": obj_namespace,
+            "in_release_manifest": True,
+            "aio_labeled": labels.get("chaosgen.io/owned-by") == _OWNED_BY,
+            "lab_session": labels.get("chaosgen.io/lab-session"),
+        }
+        if kind == "CustomResourceDefinition":
+            entry["reason"] = "crd_not_removed"
+            retained.append(entry)
+            continue
+        planned_removal.append(entry)
+        if not entry["aio_labeled"]:
+            release_owned_unlabeled.append(
+                {"kind": kind, "name": name, "namespace": obj_namespace}
+            )
+
+    for obj in live_objects:
+        ref = _ref_from_obj(obj, default_namespace=namespace)
+        if ref is None or ref.kind not in _WORKLOAD_KINDS:
+            continue
+        if _is_helm_storage_secret(ref, release_name):
+            planned_removal.append(
+                {
+                    "kind": ref.kind,
+                    "name": ref.name,
+                    "namespace": ref.namespace,
+                    "in_release_manifest": False,
+                    "aio_labeled": False,
+                    "reason": "helm_release_secret",
+                }
+            )
+            continue
+        if ref.key() in manifest_refs:
+            continue
+        labels = _labels(obj)
+        if (ref.kind, ref.name) in _NAMESPACE_DEFAULTS:
+            retained.append(
+                {
+                    "kind": ref.kind,
+                    "name": ref.name,
+                    "namespace": ref.namespace,
+                    "reason": "namespace_default_not_in_release",
+                }
+            )
+            continue
+        annotations = (obj.get("metadata") or {}).get("annotations") or {}
+        leader = ""
+        if isinstance(annotations, dict):
+            leader = str(annotations.get("control-plane.alpha.kubernetes.io/leader") or "")
+        if (
+            ref.kind == "ConfigMap"
+            and ref.name == release_name
+            and "chaos-controller-manager" in leader
+        ):
+            retained.append(
+                {
+                    "kind": ref.kind,
+                    "name": ref.name,
+                    "namespace": ref.namespace,
+                    "reason": "controller_leader_election_not_in_manifest",
+                }
+            )
+            continue
+        # Managed-by alone is not ownership. Outside the manifest, the object stays.
+        foreign.append(
+            {
+                "kind": ref.kind,
+                "name": ref.name,
+                "namespace": ref.namespace,
+                "managed_by": labels.get("app.kubernetes.io/managed-by"),
+                "reason": "not_in_release_manifest",
+            }
+        )
+
+    for crd in crds:
+        ref = _ref_from_obj(crd, default_namespace="")
+        if ref is None:
+            continue
+        retained.append(
+            {
+                "kind": "CustomResourceDefinition",
+                "name": ref.name,
+                "namespace": "",
+                "reason": "crd_helm_retain",
+            }
+        )
+
+    experiment_run_ids: list[str] = []
+    aio_experiment = False
+    foreign_crs = False
+    cr_rows: list[dict[str, Any]] = []
+    for cr in chaos_crs:
+        meta = cr.get("metadata") or {}
+        labels = _labels(cr)
+        run_id = labels.get("chaosgen.io/run-id")
+        if run_id:
+            experiment_run_ids.append(run_id)
+        owned = labels.get("chaosgen.io/owned-by") == _OWNED_BY
+        if owned:
+            aio_experiment = True
+        else:
+            foreign_crs = True
+        cr_rows.append(
+            {
+                "kind": cr.get("kind"),
+                "name": meta.get("name"),
+                "namespace": meta.get("namespace"),
+                "experiment_run_id": run_id,
+                "lab_session_label": labels.get("chaosgen.io/lab-session"),
+                "owned_by_aio": owned,
+            }
+        )
+
+    return {
+        "scan_complete": True,
+        "unavailable": False,
+        "release_present": release_present,
+        "aio_owned": bool(release_present),
+        "controller_healthy": controller_healthy,
+        "foreign_crs": foreign_crs,
+        "aio_experiment_crs": aio_experiment,
+        "foreign_workloads": bool(foreign),
+        "foreign_workload_refs": foreign,
+        "release_owned_unlabeled": release_owned_unlabeled,
+        "planned_removal": planned_removal,
+        "retained": retained,
+        "chaos_crs": cr_rows,
+        "experiment_run_ids": experiment_run_ids,
+        "lab_session_id": lab_session_id,
+        "release_name": release_name,
+        "namespace": namespace,
+    }
+
+
+def unresolved_orphan_rows(
+    rows: Sequence[dict[str, Any]],
+    chaos_crs: Sequence[dict[str, Any]],
+    *,
+    cluster_probe_ok: bool,
+) -> list[dict[str, Any]]:
+    """Historical orphan JSON is not an active run once the cluster CR is gone.
+
+    If the cluster probe failed, every recorded row stays blocking (fail closed).
+    A row that still matches a live CR stays blocking. Nothing here deletes a CR.
+    """
+    if not cluster_probe_ok:
+        return [row for row in rows if isinstance(row, dict)]
+    live: set[tuple[str, str, str]] = set()
+    for cr in chaos_crs:
+        meta = cr.get("metadata") or {}
+        live.add(
+            (
+                str(cr.get("kind") or "").lower(),
+                str(meta.get("namespace") or ""),
+                str(meta.get("name") or ""),
+            )
+        )
+    open_rows: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = (
+            str(row.get("kind") or "").lower(),
+            str(row.get("namespace") or ""),
+            str(row.get("name") or ""),
+        )
+        if key in live:
+            open_rows.append(row)
+    return open_rows
+
+
+def collect_active_run_evidence(
+    *,
+    orchestrator_state: Optional[str],
+    memory_claim: bool,
+    module_workers: Sequence[dict[str, Any]],
+    orphan_rows: Sequence[dict[str, Any]],
+    chaos_crs: Sequence[dict[str, Any]],
+    cli_workers: Sequence[dict[str, Any]],
+    probe_errors: Sequence[str] = (),
+    lab_session_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Every supported path. A fresh process with no memory claim is not idle."""
+    run_ids: list[str] = []
+    for cr in chaos_crs:
+        labels = _labels(cr)
+        rid = labels.get("chaosgen.io/run-id")
+        if rid:
+            run_ids.append(rid)
+    paths = [
+        {
+            "path": "orchestrator_fsm",
+            "active": orchestrator_state in _ORCH_ACTIVE,
+            "detail": orchestrator_state,
+        },
+        {
+            "path": "mesh_memory_claim",
+            "active": bool(memory_claim),
+            "detail": "in-process only; false after API restart",
+        },
+        {
+            "path": "module_workers",
+            "active": any(bool(row.get("active")) for row in module_workers),
+            "workers": list(module_workers),
+        },
+        {
+            "path": "orphan_store",
+            "active": len(list(orphan_rows)) > 0,
+            "count": len(list(orphan_rows)),
+        },
+        {
+            "path": "cluster_experiment_crs",
+            "active": len(list(chaos_crs)) > 0,
+            "experiment_run_ids": run_ids,
+            "lab_session_id": lab_session_id,
+            "note": "experiment run_id is not the lab session_id; CRs are not deleted here",
+        },
+        {
+            "path": "lab_cli_workers",
+            "active": len(list(cli_workers)) > 0,
+            "workers": list(cli_workers),
+        },
+        {
+            "path": "probe_errors",
+            "active": len(list(probe_errors)) > 0,
+            "errors": list(probe_errors),
+        },
+    ]
+    return {
+        "active": any(bool(p["active"]) for p in paths),
+        "paths": paths,
+        "memory_claim_is_sufficient": False,
+    }
+
+
+def module_worker_rows(orch: Any) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    modules = getattr(orch, "modules", None) or {}
+    for name, mod in modules.items():
+        fn = getattr(mod, "is_run_active", None)
+        if not callable(fn):
+            continue
+        try:
+            active = bool(fn())
+        except Exception as exc:
+            rows.append({"module": name, "active": True, "error": str(exc)})
+            continue
+        if active:
+            rows.append({"module": name, "active": True})
+    if getattr(orch, "_ctk_run_active", False):
+        rows.append({"module": "orchestrator_ctk_flag", "active": True})
+    return rows
+
+
+def assess_connect_profile(
+    *,
+    profile_id: Optional[str],
+    kubeconfig: Optional[str],
+    context: Optional[str],
+    helm: HelmResolution,
+) -> BindingAssessment:
+    reasons: list[str] = []
+    kc = (kubeconfig or "").strip()
+    ctx = (context or "").strip()
+    if not profile_id and not kc:
+        reasons.append("no active kubernetes connect profile")
+    if not kc:
+        reasons.append("connect profile kubeconfig is empty")
+    elif not Path(kc).is_file():
+        reasons.append(f"kubeconfig path is not a file: {kc}")
+    if not ctx:
+        reasons.append("connect profile context is empty")
+    if helm.path is None:
+        reasons.append(helm.reason or "helm executable not found")
+    return BindingAssessment(
+        available=not reasons,
+        reasons=reasons,
+        helm_path=helm.path,
+        kubeconfig=kc or None,
+        context=ctx or None,
+        profile_id=profile_id,
+    )
+
+
+def active_kubernetes_profile(settings: Any) -> Any:
+    connect = getattr(settings, "connect", None)
+    if connect is None:
+        return None
+    from chaosgen.config.infra_id import _active_profile
+
+    return _active_profile(connect, "kubernetes")
+
+
+def probe_fingerprint(
+    command_runner: CommandRunner,
+    *,
+    kubeconfig: str,
+    context: str,
+) -> ClusterFingerprint:
+    base = ["kubectl", "--kubeconfig", kubeconfig, "--context", context]
+    server = command_runner(
+        [*base, "config", "view", "--minify", "-o", "jsonpath={.clusters[0].cluster.server}"],
+        30,
+    )
+    uid = command_runner(
+        [*base, "get", "ns", "kube-system", "-o", "jsonpath={.metadata.uid}"],
+        30,
+    )
+    if server.returncode != 0 or uid.returncode != 0:
+        raise RuntimeError(
+            "fingerprint probe failed: "
+            + (server.stderr or uid.stderr or "kubectl non-zero").strip()
+        )
+    fp = ClusterFingerprint(
+        api_server=(server.stdout or "").strip(),
+        kube_system_uid=(uid.stdout or "").strip(),
+    )
+    if not fp.verified():
+        raise RuntimeError("fingerprint probe returned an empty server or kube-system uid")
+    return fp
+
+
+def default_cli_worker_probe() -> list[dict[str, Any]]:
+    """Read-only process names. Failure is reported by the caller as fail-closed."""
+    if os.name == "nt":
+        script = (
+            "Get-CimInstance Win32_Process | "
+            "Where-Object { $_.CommandLine } | "
+            "Select-Object ProcessId, Name, CommandLine | ConvertTo-Json -Compress"
+        )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "process probe failed").strip())
+        text = (proc.stdout or "").strip()
+        if not text:
+            return []
+        data = json.loads(text)
+        rows = data if isinstance(data, list) else [data]
+    else:
+        proc = subprocess.run(
+            ["ps", "-eo", "pid,args"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "ps failed").strip())
+        rows = []
+        for line in (proc.stdout or "").splitlines()[1:]:
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2:
+                rows.append({"ProcessId": parts[0], "CommandLine": parts[1]})
+    matched: list[dict[str, Any]] = []
+    for row in rows:
+        cmd = str(row.get("CommandLine") or row.get("args") or "")
+        if any(marker in cmd for marker in _CLI_MARKERS):
+            matched.append(
+                {
+                    "pid": row.get("ProcessId") or row.get("pid"),
+                    "marker": next(m for m in _CLI_MARKERS if m in cmd),
+                }
+            )
+    return matched
+
+
+def _unavailable_inventory(error: str) -> dict[str, Any]:
+    return {
+        "scan_complete": False,
+        "unavailable": True,
+        "error": error,
+        "release_present": False,
+        "aio_owned": False,
+        "controller_healthy": False,
+        "foreign_crs": False,
+        "aio_experiment_crs": False,
+        "foreign_workloads": False,
+        "foreign_deleted": False,
+    }
+
+
+@dataclass
+class BoundLab:
+    session: Optional[MeshLabSession]
+    assessment: BindingAssessment
+
+
+def bind_from_orchestrator(
+    orch: Any,
+    *,
+    command_runner: Optional[CommandRunner] = None,
+    ledger_path: Optional[Path] = None,
+    helm_resolution: Optional[HelmResolution] = None,
+    cli_worker_probe: Optional[Callable[[], list[dict[str, Any]]]] = None,
+    orphan_rows: Optional[Sequence[dict[str, Any]]] = None,
+    list_chaos_crs: Optional[Callable[[], list[dict[str, Any]]]] = None,
+) -> BoundLab:
+    """Build a live session, or an unavailable assessment with no session.
+
+    Defaults call kubectl/helm. Tests pass ``command_runner`` and never spawn
+    the real binaries. This function does not uninstall.
+    """
+    from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
+    from chaosgen.storage.orphan_store import read_orphans
+
+    settings = getattr(orch, "_cg_settings", None)
+    profile = active_kubernetes_profile(settings) if settings is not None else None
+    profile_id = getattr(profile, "profile_id", None) if profile is not None else None
+    kubeconfig = getattr(profile, "kubeconfig", None) if profile is not None else None
+    context = getattr(profile, "context", None) if profile is not None else None
+    helm = helm_resolution if helm_resolution is not None else resolve_helm_executable()
+    assessment = assess_connect_profile(
+        profile_id=profile_id,
+        kubeconfig=kubeconfig,
+        context=context,
+        helm=helm,
+    )
+    if not assessment.available:
+        return BoundLab(session=None, assessment=assessment)
+
+    runner = command_runner or subprocess_command
+    path = ledger_path or default_ledger_path()
+    store = MeshSessionStore(path)
+    record = store.load()
+
+    try:
+        fp = probe_fingerprint(
+            runner,
+            kubeconfig=str(assessment.kubeconfig),
+            context=str(assessment.context),
+        )
+    except Exception as exc:
+        assessment.available = False
+        assessment.reasons.append(f"fingerprint unavailable: {exc}")
+        return BoundLab(session=None, assessment=assessment)
+    assessment.fingerprint_key = fp.key()
+
+    pin = _pin_for_record(record)
+    evidence_box: dict[str, Any] = {}
+    session_holder: dict[str, MeshLabSession] = {}
+    cli_cache: dict[str, Any] = {"at": 0.0, "rows": None, "error": None}
+
+    def _resolve() -> ClusterFingerprint:
+        return probe_fingerprint(
+            runner,
+            kubeconfig=str(assessment.kubeconfig),
+            context=str(assessment.context),
+        )
+
+    def _helm_runner(argv: Sequence[str]) -> dict[str, Any]:
+        cmd = [str(assessment.helm_path), *list(argv)[1:]]
+        result = runner(cmd, 600)
+        return {
+            "success": result.returncode == 0,
+            "error": None
+            if result.returncode == 0
+            else (result.stderr or result.stdout or f"exit {result.returncode}"),
+            "argv": cmd,
+            "crds_retained": True,
+        }
+
+    def _inventory(rec: MeshSessionRecord) -> dict[str, Any]:
+        return _scan_inventory(
+            runner,
+            rec,
+            kubeconfig=str(assessment.kubeconfig),
+            context=str(assessment.context),
+            helm_path=str(assessment.helm_path),
+        )
+
+    def _cli_workers() -> list[dict[str, Any]]:
+        if cli_worker_probe is not None:
+            return list(cli_worker_probe())
+        now = time.monotonic()
+        if cli_cache["rows"] is not None and now - float(cli_cache["at"]) < 15:
+            if cli_cache["error"]:
+                raise RuntimeError(str(cli_cache["error"]))
+            return list(cli_cache["rows"])
+        try:
+            rows = default_cli_worker_probe()
+        except Exception as exc:
+            cli_cache["at"] = now
+            cli_cache["rows"] = []
+            cli_cache["error"] = str(exc)
+            raise
+        cli_cache["at"] = now
+        cli_cache["rows"] = rows
+        cli_cache["error"] = None
+        return list(rows)
+
+    def _active() -> bool:
+        errors: list[str] = []
+        crs: list[dict[str, Any]] = []
+        workers: list[dict[str, Any]] = []
+        try:
+            if list_chaos_crs is not None:
+                crs = list(list_chaos_crs())
+            else:
+                crs = _kubectl_chaos_crs(
+                    runner,
+                    kubeconfig=str(assessment.kubeconfig),
+                    context=str(assessment.context),
+                )
+        except Exception as exc:
+            errors.append(f"chaos cr probe: {exc}")
+        try:
+            workers = _cli_workers()
+        except Exception as exc:
+            errors.append(f"cli worker probe: {exc}")
+        raw_orphans = list(orphan_rows) if orphan_rows is not None else list(read_orphans())
+        cluster_probe_ok = not any(err.startswith("chaos cr probe") for err in errors)
+        orphans = unresolved_orphan_rows(
+            raw_orphans,
+            crs,
+            cluster_probe_ok=cluster_probe_ok,
+        )
+        held = session_holder.get("session")
+        evidence = collect_active_run_evidence(
+            orchestrator_state=getattr(orch, "state", None),
+            memory_claim=bool(getattr(held, "_run_claimed", False)),
+            module_workers=module_worker_rows(orch),
+            orphan_rows=orphans,
+            chaos_crs=crs,
+            cli_workers=workers,
+            probe_errors=errors,
+            lab_session_id=getattr(record, "session_id", None) if record else None,
+        )
+        evidence_box["last"] = evidence
+        return bool(evidence["active"])
+
+    cluster = HelmClusterBinding(
+        kubeconfig=str(assessment.kubeconfig),
+        context=str(assessment.context),
+        fingerprint_key=(record.fingerprint_key if record and record.fingerprint_key else fp.key()),
+    )
+    session = build_mesh_lab_session(
+        ledger_path=path,
+        helm_runner=_helm_runner,
+        resolve_fingerprint=_resolve,
+        inventory_scan=_inventory,
+        active_run_check=_active,
+        pin=pin,
+        cluster=cluster,
+        require_cluster_binding=True,
+    )
+    session_holder["session"] = session
+    session.last_active_run_evidence = evidence_box  # type: ignore[attr-defined]
+    session.binding_assessment = assessment  # type: ignore[attr-defined]
+    return BoundLab(session=session, assessment=assessment)
+
+
+def _pin_for_record(record: Optional[MeshSessionRecord]) -> HelmPin:
+    if record is None:
+        return HelmPin()
+    return HelmPin(
+        chart=record.chart,
+        chart_version=record.chart_version,
+        release_name=record.release_name,
+        namespace=record.namespace,
+    )
+
+
+def _scan_inventory(
+    runner: CommandRunner,
+    rec: MeshSessionRecord,
+    *,
+    kubeconfig: str,
+    context: str,
+    helm_path: str,
+) -> dict[str, Any]:
+    manifest = runner(
+        [
+            helm_path,
+            "get",
+            "manifest",
+            rec.release_name,
+            "--namespace",
+            rec.namespace,
+            "--kubeconfig",
+            kubeconfig,
+            "--kube-context",
+            context,
+        ],
+        60,
+    )
+    if manifest.returncode != 0:
+        return _unavailable_inventory(
+            "helm get manifest failed: " + (manifest.stderr or manifest.stdout or "non-zero").strip()
+        )
+    try:
+        live = _kubectl_release_objects(
+            runner,
+            kubeconfig=kubeconfig,
+            context=context,
+            namespace=rec.namespace,
+            release_name=rec.release_name,
+        )
+        crs = _kubectl_chaos_crs(runner, kubeconfig=kubeconfig, context=context)
+        crds = _kubectl_crds(runner, kubeconfig=kubeconfig, context=context)
+    except Exception as exc:
+        return _unavailable_inventory(f"inventory kubectl failed: {exc}")
+    healthy = _controller_healthy(live)
+    return classify_release_inventory(
+        release_name=rec.release_name,
+        namespace=rec.namespace,
+        lab_session_id=rec.session_id,
+        manifest_text=manifest.stdout,
+        live_objects=live,
+        chaos_crs=crs,
+        crds=crds,
+        release_present=True,
+        controller_healthy=healthy,
+    )
+
+
+def _controller_healthy(objects: Sequence[dict[str, Any]]) -> bool:
+    for obj in objects:
+        if obj.get("kind") != "Deployment":
+            continue
+        name = str((obj.get("metadata") or {}).get("name") or "")
+        if name != "chaos-controller-manager":
+            continue
+        status = obj.get("status") or {}
+        desired = int(status.get("replicas") or 0)
+        ready = int(status.get("readyReplicas") or 0)
+        return desired > 0 and ready == desired
+    return False
+
+
+def _kubectl_base(kubeconfig: str, context: str) -> list[str]:
+    return ["kubectl", "--kubeconfig", kubeconfig, "--context", context]
+
+
+def _kubectl_json(runner: CommandRunner, argv: Sequence[str]) -> dict[str, Any]:
+    result = runner(argv, 60)
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "kubectl failed").strip())
+    data = json.loads(result.stdout or "{}")
+    if not isinstance(data, dict):
+        raise RuntimeError("kubectl JSON was not an object")
+    return data
+
+
+def _kubectl_release_objects(
+    runner: CommandRunner,
+    *,
+    kubeconfig: str,
+    context: str,
+    namespace: str,
+    release_name: str,
+) -> list[dict[str, Any]]:
+    base = _kubectl_base(kubeconfig, context)
+    namespaced = _kubectl_json(
+        runner,
+        [
+            *base,
+            "get",
+            "deploy,ds,sts,svc,cm,secret,sa,role,rolebinding",
+            "-n",
+            namespace,
+            "-o",
+            "json",
+        ],
+    )
+    cluster = _kubectl_json(
+        runner,
+        [
+            *base,
+            "get",
+            "mutatingwebhookconfiguration,validatingwebhookconfiguration,clusterrole,clusterrolebinding",
+            "-l",
+            f"app.kubernetes.io/instance={release_name}",
+            "-o",
+            "json",
+        ],
+    )
+    items = list(namespaced.get("items") or [])
+    items.extend(cluster.get("items") or [])
+    return [item for item in items if isinstance(item, dict)]
+
+
+def _kubectl_chaos_crs(
+    runner: CommandRunner,
+    *,
+    kubeconfig: str,
+    context: str,
+) -> list[dict[str, Any]]:
+    base = _kubectl_base(kubeconfig, context)
+    data = _kubectl_json(
+        runner,
+        [
+            *base,
+            "get",
+            "stresschaos,networkchaos,podchaos,schedules.chaos-mesh.org,workflows.chaos-mesh.org",
+            "-A",
+            "-o",
+            "json",
+        ],
+    )
+    return [item for item in (data.get("items") or []) if isinstance(item, dict)]
+
+
+def _kubectl_crds(
+    runner: CommandRunner,
+    *,
+    kubeconfig: str,
+    context: str,
+) -> list[dict[str, Any]]:
+    base = _kubectl_base(kubeconfig, context)
+    data = _kubectl_json(
+        runner,
+        [*base, "get", "crd", "-o", "json"],
+    )
+    rows = []
+    for item in data.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str((item.get("metadata") or {}).get("name") or "")
+        if name.endswith(".chaos-mesh.org"):
+            item = dict(item)
+            item["kind"] = item.get("kind") or "CustomResourceDefinition"
+            rows.append(item)
+    return rows

@@ -1,6 +1,7 @@
 from typing import Dict, Any, List, Optional
 import json
 import os
+import threading
 import time
 import logging
 import uuid
@@ -57,6 +58,8 @@ class ChaosOrchestrator:
         # MODIFIED: Stage 2c — wall clock for Dashboard active_run.elapsed_seconds
         self._active_run_started_at: Optional[float] = None
         self.active_manifests: List[Dict[str, Any]] = []
+        # Lab Mesh PR1b: declared intents retained for recovery even when not cleaned.
+        self.manifest_intents: List[Dict[str, Any]] = []
         self.suite_manifests: List[Dict[str, Any]] = []
         self.active_plans = []
         self.last_rollback_status: Optional[str] = None
@@ -117,6 +120,13 @@ class ChaosOrchestrator:
         self._audit_path_override: Optional[str] = None
         self._audit_warned: bool = False
         self._injecting: bool = False
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # G2: cancel signal independent of mutating_lock; claim_api_run serializes starts
+        self._cancel_requested = threading.Event()
+        self._run_in_progress = False
+        self._halt_actor: Optional[str] = None
         # --- END MODIFICATION ---
 
         # --- START MODIFICATION ---
@@ -598,20 +608,56 @@ class ChaosOrchestrator:
         save_verdict_report(report)
         return report
 
+    def claim_api_run(self) -> bool:
+        """Under mutating_lock: claim exclusive execution slot (non-blocking)."""
+        if self._run_in_progress:
+            return False
+        self._run_in_progress = True
+        self._cancel_requested.clear()
+        self._halt_actor = None
+        return True
+
+    def release_api_run(self) -> None:
+        """Under mutating_lock: release exclusive execution slot."""
+        self._run_in_progress = False
+
+    def request_cancellation(self, actor: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Thread-safe cancel accept — must not require mutating_lock.
+
+        Sets cancel flag and aborts in-flight CTK subprocess if present.
+        """
+        if actor:
+            self._halt_actor = actor
+        self._cancel_requested.set()
+        self._suite_abort = True
+        outcome: Dict[str, Any] = {
+            "cancel_requested": True,
+            "ctk_aborted": False,
+            "halt_actor": self._halt_actor,
+        }
+        mod = self.get_module("chaos-toolkit")
+        if mod and (self._ctk_run_active or getattr(mod, "is_run_active", lambda: False)()):
+            if hasattr(mod, "abort_run"):
+                outcome["ctk_aborted"] = bool(mod.abort_run())
+                self.logger.warning("HALT: CTK subprocess abort requested (pre-lock)")
+        return outcome
+
+    def cancellation_requested(self) -> bool:
+        return self._cancel_requested.is_set()
+
     def halt_active_experiment(self) -> Dict[str, Any]:
         """
         HALT / ABORT: stop in-flight CTK ``chaos run`` then legacy rollback + inject-gc.
 
         Phase 1 — kill orchestrator subprocess (Popen tree).
         Phase 2 — state-machine rollback (manifests + inject-gc).
-        """
-        outcome: Dict[str, Any] = {"ctk_aborted": False}
 
-        mod = self.get_module("chaos-toolkit")
-        if mod and (self._ctk_run_active or getattr(mod, "is_run_active", lambda: False)()):
-            if hasattr(mod, "abort_run"):
-                outcome["ctk_aborted"] = bool(mod.abort_run())
-                self.logger.warning("HALT: CTK subprocess abort requested")
+        Prefer request_cancellation() before acquiring mutating_lock so HALT is
+        accepted while a long approve/run holds no lock during injection.
+        """
+        outcome = self.request_cancellation(actor=self._halt_actor)
+        outcome["ctk_aborted"] = bool(outcome.get("ctk_aborted"))
 
         self.last_outcome = "ABORTED"
         # MODIFIED: Stage 2c — clear Dashboard elapsed clock on HALT (do not wait for next run_id)
@@ -621,6 +667,13 @@ class ChaosOrchestrator:
         except Exception as exc:
             self.logger.warning("HALT rollback transition failed: %s", exc)
 
+        if self._halt_actor:
+            self._audit_emit(
+                "halt",
+                path_used="api_halt",
+                notes=f"halt_actor={self._halt_actor}; cancel accepted",
+                outcome="aborted",
+            )
         return outcome
 
     def list_modules(self) -> List[str]:
@@ -877,7 +930,16 @@ class ChaosOrchestrator:
                     self.last_outcome = "PARTIAL"
                     break
                 if i > 0 and delay_seconds > 0:
-                    time.sleep(float(delay_seconds))
+                    # MODIFIED: interruptible suite pause (HALT sets _suite_abort / cancel)
+                    deadline = time.time() + float(delay_seconds)
+                    while time.time() < deadline:
+                        if self._suite_abort or self.cancellation_requested():
+                            break
+                        time.sleep(min(0.2, max(0.0, deadline - time.time())))
+                if self._suite_abort or self.cancellation_requested():
+                    self.logger.warning("Suite aborted before remaining targets")
+                    self.last_outcome = "ABORTED"
+                    break
                 try:
                     self.run_experiment(exp)
                     self.suite_results.append(
@@ -1121,6 +1183,14 @@ class ChaosOrchestrator:
         """Translate faults → ActionPlans → kubectl apply / delete_pod."""
         self.logger.info("Injecting faults...")
         # --- START MODIFICATION ---
+        # G2: honor cancel accepted outside mutating_lock before more inject work
+        if self.cancellation_requested():
+            self.logger.warning("Injection skipped: cancellation already requested")
+            self.last_outcome = "ABORTED"
+            self.trigger_rollback()
+            return
+        # --- END MODIFICATION ---
+        # --- START MODIFICATION ---
         # G2: defense-in-depth — re-validate blast radius immediately before inject
         try:
             if self.current_experiment is not None:
@@ -1235,21 +1305,32 @@ class ChaosOrchestrator:
                     )
                     import yaml as _yaml
 
+                    from chaosgen.modules.k8s_native import normalize_chaos_kind
+
                     doc = _yaml.safe_load(path.read_text(encoding="utf-8")) or {}
                     meta = doc.get("metadata") or {}
-                    kind = str(doc.get("kind") or writer.chaos_kind_for(fault)).lower()
+                    # --- START MODIFICATION ---
+                    # Lab Mesh PR1: pre-declare identity; track only after apply+ownership.
+                    raw_kind = str(doc.get("kind") or writer.chaos_kind_for(fault))
+                    kind = normalize_chaos_kind(raw_kind) or raw_kind
+                    api_version = str(doc.get("apiVersion") or "chaos-mesh.org/v1alpha1")
+                    declared = {
+                        "path": str(path),
+                        "api_version": api_version,
+                        "kind": kind,
+                        "name": meta.get("name") or path.stem,
+                        "namespace": meta.get("namespace")
+                        or params.get("namespace")
+                        or "default",
+                        "fault_type": fault.fault_type.value,
+                        "run_id": self._run_id,
+                        "ownership": "declared",
+                    }
                     params["manifest_path"] = str(path)
-                    self.active_manifests.append(
-                        {
-                            "path": str(path),
-                            "kind": kind,
-                            "name": meta.get("name") or path.stem,
-                            "namespace": meta.get("namespace")
-                            or params.get("namespace")
-                            or "default",
-                            "fault_type": fault.fault_type.value,
-                        }
-                    )
+                    params["run_id"] = self._run_id
+                    params["_declared_manifest"] = declared
+                    self.manifest_intents.append(dict(declared))
+                    # --- END MODIFICATION ---
 
                 self.logger.info("Executing: %s -> %s", plan.tool_name, plan.action)
                 result = self.execute_action(plan.tool_name, plan.action, params)
@@ -1257,6 +1338,20 @@ class ChaosOrchestrator:
                 # MS-Q2: keep CTK verbose when inject path uses chaos-toolkit.
                 if plan.tool_name == "chaos-toolkit" and isinstance(result, dict):
                     self._record_run_verbose(result)
+                # Lab Mesh PR1b: register owned CR only after ownership verified.
+                declared = params.get("_declared_manifest")
+                if (
+                    declared
+                    and plan.tool_name == "kubectl-chaos"
+                    and plan.action == "apply_manifest"
+                ):
+                    tracked = self._resolve_manifest_tracking(declared, result)
+                    self._update_manifest_intent(declared, tracked, result)
+                    if tracked and tracked.get("ownership") in (
+                        "apply_verified",
+                        "probe_owned",
+                    ):
+                        self.active_manifests.append(tracked)
                 # --- END MODIFICATION ---
                 if not result.get("success", False):
                     self.logger.error("Injection failed: %s", result)
@@ -1280,7 +1375,14 @@ class ChaosOrchestrator:
                             if self.last_outcome == "INCONCLUSIVE"
                             else "failure"
                         ),
-                        notes=f"{plan.tool_name}.{plan.action} failed",
+                        notes=(
+                            f"{plan.tool_name}.{plan.action} failed"
+                            + (
+                                f"; tracking={declared.get('ownership')}"
+                                if declared
+                                else ""
+                            )
+                        ),
                     )
                     self.trigger_rollback()
                     return
@@ -1421,6 +1523,197 @@ class ChaosOrchestrator:
     def _orphan_path(self) -> Path:
         return Path(".chaosgen") / "orphan_resources.json"
 
+    # --- START MODIFICATION ---
+    # Lab Mesh PR1b: decide whether a declared CR is ours to clean up.
+    def _update_manifest_intent(
+        self,
+        declared: Dict[str, Any],
+        tracked: Optional[Dict[str, Any]],
+        apply_result: Dict[str, Any],
+    ) -> None:
+        """Keep intent ledger in sync for recovery (even when not in active_manifests)."""
+        key = (
+            declared.get("kind"),
+            declared.get("name"),
+            declared.get("namespace"),
+            declared.get("run_id"),
+        )
+        status = (tracked or {}).get("ownership") or apply_result.get("error_class") or "unknown"
+        record = {
+            **declared,
+            "ownership": status,
+            "uid": (tracked or {}).get("uid") or apply_result.get("uid"),
+            "error_class": apply_result.get("error_class"),
+            "apply_success": bool(apply_result.get("success")),
+        }
+        updated = False
+        for i, intent in enumerate(self.manifest_intents):
+            ik = (
+                intent.get("kind"),
+                intent.get("name"),
+                intent.get("namespace"),
+                intent.get("run_id"),
+            )
+            if ik == key:
+                self.manifest_intents[i] = {**intent, **record}
+                updated = True
+                break
+        if not updated:
+            self.manifest_intents.append(record)
+        # Persist non-clean intents for recovery when not actively tracked.
+        if status in (
+            "inconclusive",
+            "ownership_mismatch",
+            "uid_mismatch",
+            "api_resource_missing",
+            "timeout",
+            "declared",
+            "nothing_created",
+        ):
+            self._persist_orphans([{**record, "recovery": "manifest_intent"}])
+
+    def _resolve_manifest_tracking(
+        self, declared: Dict[str, Any], apply_result: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """
+        After apply: track only AIO-owned objects with verified UID.
+        Success path MUST GET+ownership — never trust apply_acked alone.
+        """
+        tracked = dict(declared)
+        success = bool(apply_result.get("success"))
+        error_class = str(apply_result.get("error_class") or "")
+        err = str(apply_result.get("error") or "")
+        err_l = err.lower()
+
+        def _native():
+            kube = self.get_module("kubectl-chaos")
+            native = getattr(kube, "_native", None) if kube else None
+            if native is None and kube is not None:
+                try:
+                    native = kube._native_backend()  # noqa: SLF001
+                except Exception:
+                    native = None
+            return native
+
+        # Explicit API/CRD missing — intent retained separately; nothing to delete.
+        if error_class == "api_resource_missing" or any(
+            s in err_l
+            for s in (
+                "404 page not found",
+                "the server could not find the requested resource",
+                "no matches for kind",
+            )
+        ):
+            tracked["ownership"] = "api_resource_missing"
+            self.logger.info(
+                "Apply failed: API/CRD missing for %s/%s — not in active_manifests",
+                declared.get("kind"),
+                declared.get("name"),
+            )
+            return tracked
+
+        if error_class == "ownership_conflict" or ("ownership" in err_l and "mismatch" in err_l):
+            tracked["ownership"] = "ownership_mismatch"
+            return tracked
+
+        native = _native()
+
+        # Success: require GET verification + run-id ownership + UID.
+        if success:
+            if native is None or not hasattr(native, "get_chaos_object"):
+                tracked["ownership"] = "inconclusive"
+                self.logger.warning(
+                    "Apply reported success but cannot GET-verify ownership; inconclusive"
+                )
+                return tracked
+            try:
+                obj = native.get_chaos_object(
+                    str(declared.get("kind")),
+                    str(declared.get("name")),
+                    str(declared.get("namespace") or "default"),
+                )
+            except Exception as exc:
+                self.logger.warning("POST-success ownership GET failed: %s", exc)
+                tracked["ownership"] = "inconclusive"
+                tracked["probe_error"] = str(exc)
+                return tracked
+            if obj is None:
+                # Apply claimed success but object absent — ambiguous.
+                tracked["ownership"] = "inconclusive"
+                return tracked
+            if not native.ownership_matches(obj, run_id=declared.get("run_id")):
+                tracked["ownership"] = "ownership_mismatch"
+                self.logger.error(
+                    "Success-path ownership mismatch for %s/%s",
+                    declared.get("kind"),
+                    declared.get("name"),
+                )
+                return tracked
+            meta = obj.get("metadata") or {}
+            uid = meta.get("uid")
+            reported = apply_result.get("uid")
+            if reported and uid and str(reported) != str(uid):
+                tracked["ownership"] = "uid_mismatch"
+                tracked["uid"] = uid
+                tracked["uid_reported"] = reported
+                return tracked
+            tracked["uid"] = uid
+            tracked["ownership"] = "apply_verified"
+            return tracked
+
+        if error_class == "timeout" or "timeout" in err_l:
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    obj = native.get_chaos_object(
+                        str(declared.get("kind")),
+                        str(declared.get("name")),
+                        str(declared.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    tracked["ownership"] = "inconclusive"
+                    tracked["probe_error"] = str(exc)
+                    return tracked
+                if obj is None:
+                    # Timeout with confirmed absence — still ambiguous for create races.
+                    tracked["ownership"] = "inconclusive"
+                    tracked["error_class"] = "timeout"
+                    return tracked
+                if native.ownership_matches(obj, run_id=declared.get("run_id")):
+                    tracked["uid"] = (obj.get("metadata") or {}).get("uid")
+                    tracked["ownership"] = "probe_owned"
+                    return tracked
+                tracked["ownership"] = "ownership_mismatch"
+                return tracked
+            tracked["ownership"] = "inconclusive"
+            return tracked
+
+        # Other failures: probe if possible (object 404 ≠ API resource missing).
+        if native is not None and hasattr(native, "get_chaos_object"):
+            try:
+                obj = native.get_chaos_object(
+                    str(declared.get("kind")),
+                    str(declared.get("name")),
+                    str(declared.get("namespace") or "default"),
+                )
+            except Exception as exc:
+                tracked["ownership"] = "inconclusive"
+                tracked["probe_error"] = str(exc)
+                return tracked
+            if obj is None:
+                tracked["ownership"] = "nothing_created"
+                tracked["error_class"] = "object_not_found"
+                return tracked
+            if native.ownership_matches(obj, run_id=declared.get("run_id")):
+                tracked["uid"] = (obj.get("metadata") or {}).get("uid")
+                tracked["ownership"] = "probe_owned"
+                return tracked
+            tracked["ownership"] = "ownership_mismatch"
+            return tracked
+
+        tracked["ownership"] = "inconclusive"
+        return tracked
+    # --- END MODIFICATION ---
+
     def _persist_orphans(self, entries: List[Dict[str, Any]]) -> None:
         path = self._orphan_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1435,8 +1728,47 @@ class ChaosOrchestrator:
         self.logger.critical("Orphan resources recorded at %s", path)
 
     def _rollback_manifests(self, *, best_effort: bool = False) -> str:
-        """Delete all tracked manifests; return pass|partial|fail."""
+        """Delete tracked manifests; return pass|partial|fail|inconclusive."""
+        # --- START MODIFICATION ---
+        # Lab Mesh PR1b: never claim pass when intents are inconclusive / unverified.
+        pending_intents = [
+            i
+            for i in self.manifest_intents
+            if i.get("ownership")
+            in (
+                "inconclusive",
+                "uid_mismatch",
+                "timeout",
+                "declared",
+                "ambiguous_apply",
+            )
+        ]
+        # Terminal non-owned outcomes may leave the ledger but do not block pass.
+        clean_unowned = {
+            "api_resource_missing",
+            "nothing_created",
+            "ownership_mismatch",
+        }
         if not self.active_manifests:
+            if pending_intents:
+                self.last_rollback_status = "inconclusive"
+                self._persist_orphans(
+                    [{**i, "recovery": "rollback_no_active"} for i in pending_intents]
+                )
+                return "inconclusive"
+            # Only intents that are explicitly nothing/api_missing/foreign → honest empty cleanup.
+            unresolved = [
+                i
+                for i in self.manifest_intents
+                if i.get("ownership") not in clean_unowned
+                and i.get("ownership") is not None
+            ]
+            if unresolved:
+                self.last_rollback_status = "inconclusive"
+                self._persist_orphans(
+                    [{**i, "recovery": "rollback_unresolved"} for i in unresolved]
+                )
+                return "inconclusive"
             self.last_rollback_status = "pass"
             return "pass"
 
@@ -1445,8 +1777,43 @@ class ChaosOrchestrator:
             self.last_rollback_status = "fail"
             return "fail"
 
+        native = getattr(kube, "_native", None)
+        if native is None:
+            try:
+                native = kube._native_backend()  # noqa: SLF001
+            except Exception:
+                native = None
+
         failures: List[Dict[str, Any]] = []
         for item in list(self.active_manifests):
+            # Verify ownership + UID before delete when possible.
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    obj = native.get_chaos_object(
+                        str(item.get("kind")),
+                        str(item.get("name")),
+                        str(item.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    failures.append({**item, "error": f"pre-delete GET failed: {exc}"})
+                    continue
+                if obj is None:
+                    # Already gone — treat as cleaned for this item.
+                    continue
+                if not native.ownership_matches(obj, run_id=item.get("run_id")):
+                    failures.append({**item, "error": "pre-delete ownership mismatch"})
+                    continue
+                expected_uid = item.get("uid")
+                live_uid = (obj.get("metadata") or {}).get("uid")
+                if expected_uid and live_uid and str(expected_uid) != str(live_uid):
+                    failures.append(
+                        {
+                            **item,
+                            "error": f"pre-delete uid mismatch expected={expected_uid} live={live_uid}",
+                        }
+                    )
+                    continue
+
             result = kube.execute(
                 "delete_manifest",
                 {
@@ -1458,20 +1825,39 @@ class ChaosOrchestrator:
             )
             if not result.get("success"):
                 failures.append({**item, "error": result.get("error") or result.get("message")})
+                continue
 
-        if failures:
-            self._persist_orphans(failures)
-            # Label sweep fallback (works even without local state on next run)
-            kube.execute("gc_ephemeral", {})
-            status = "partial"
+            # POST-delete GET confirmation when native available.
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    gone = native.get_chaos_object(
+                        str(item.get("kind")),
+                        str(item.get("name")),
+                        str(item.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    failures.append({**item, "error": f"post-delete GET failed: {exc}"})
+                    continue
+                if gone is not None:
+                    failures.append({**item, "error": "post-delete object still present"})
+
+        if failures or pending_intents:
+            self._persist_orphans(
+                failures
+                + [{**i, "recovery": "rollback_pending_intent"} for i in pending_intents]
+            )
+            if kube:
+                kube.execute("gc_ephemeral", {})
+            status = "inconclusive" if pending_intents and not failures else "partial"
+            if failures and not best_effort and not pending_intents:
+                status = "partial"
         else:
             status = "pass"
             self.active_manifests = []
 
         self.last_rollback_status = status
-        if not best_effort:
-            self.logger.info("Rollback status: %s", status)
         return status
+        # --- END MODIFICATION ---
 
     def _execute_rollback(self):
         """Rollback injected faults with timeout/force/orphan path."""
@@ -1554,6 +1940,10 @@ class ChaosOrchestrator:
                 stamped.append(exp)
             else:
                 stamped.append(exp.model_copy(update={"pinned_infra_id": pinned}))
+        # Lab Mesh PR2: ensure readiness tags before HITL list/Arm.
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        annotate_experiments_readiness(stamped, settings=self._cg_settings)
         self.pending_experiments = stamped
         # --- END MODIFICATION ---
         self._experiment_db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
@@ -1631,40 +2021,94 @@ class ChaosOrchestrator:
                 return {"ran": False, "outcome": None, "reason": reason}
         # --- END MODIFICATION ---
 
-        # Clear stale PASS from a previous run before this approve cycle.
-        self.last_outcome = None
-        self.current_experiment = self.pending_experiments[experiment_index]
-        self._current_experiment_db_id = self._experiment_db_ids.get(
-            self.current_experiment.name
-        )
         # --- START MODIFICATION ---
-        # Anti-reapprove: consume experiment name before FSM inject path.
-        name = self.current_experiment.name
-        if name in self._consumed_approvals:
-            self.logger.warning("Already approved this queue: %s", name)
+        # Lab Mesh PR2: recheck capability immediately before inject; refuse if not ready.
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        annotate_experiments_readiness(
+            [candidate],
+            settings=self._cg_settings,
+        )
+        state = getattr(candidate, "readiness_state", None) or "ready"
+        if state != "ready":
+            reasons = list(getattr(candidate, "readiness_reasons", None) or [])
+            reason = (
+                f"Arm blocked: readiness_state={state!r}. "
+                + ("; ".join(reasons) if reasons else "Prepare environment or wait for adapter.")
+            )
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
+        # Lab Mesh PR3: atomic run-claim vs tearing_down (shared session mutex).
+        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        claimed = False
+        try:
+            from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
+
+            if mesh_gate is None and default_ledger_path().is_file():
+                rec = MeshSessionStore(default_ledger_path()).load()
+                if rec is not None and rec.state in ("preparing", "tearing_down"):
+                    reason = (
+                        f"Arm blocked: lab Mesh session state={rec.state!r}; "
+                        "wait for Prepare/End-lab to finish"
+                    )
+                    self.logger.warning(reason)
+                    return {"ran": False, "outcome": None, "reason": reason}
+            elif mesh_gate is not None:
+                if not mesh_gate.try_claim_run():
+                    reason = (
+                        "Arm blocked: lab Mesh session refused run claim "
+                        "(preparing/tearing_down or active claim)"
+                    )
+                    self.logger.warning(reason)
+                    return {"ran": False, "outcome": None, "reason": reason}
+                claimed = True
+        except Exception as exc:
+            self.logger.debug("mesh session gate skipped: %s", exc)
+
+        try:
+            # Clear stale PASS from a previous run before this approve cycle.
+            self.last_outcome = None
+            self.current_experiment = self.pending_experiments[experiment_index]
+            self._current_experiment_db_id = self._experiment_db_ids.get(
+                self.current_experiment.name
+            )
+            # --- START MODIFICATION ---
+            # Anti-reapprove: consume experiment name before FSM inject path.
+            name = self.current_experiment.name
+            if name in self._consumed_approvals:
+                self.logger.warning("Already approved this queue: %s", name)
+                return {
+                    "ran": False,
+                    "outcome": None,
+                    "reason": f"already approved this queue: {name}",
+                }
+            self._consumed_approvals.add(name)
+            # --- END MODIFICATION ---
+            self.logger.info("Approved experiment: %s", self.current_experiment.name)
+            # A1/A4: the approval decision is its own audit row; inject events that
+            # follow carry the same run_id.
+            self._audit_path = "ai_hitl"
+            # Fresh run_id per Approve so multi-scenario HITL does not share one id.
+            # Lab runners (PR5 live) may pin run_id before apply for ownership cleanup.
+            lab_pinned = getattr(self, "_lab_pinned_run_id", None)
+            if lab_pinned:
+                self._run_id = str(lab_pinned)
+            else:
+                self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
+            self._audit_emit("approved")
+            self.approve_experiment()
             return {
-                "ran": False,
-                "outcome": None,
-                "reason": f"already approved this queue: {name}",
+                "ran": True,
+                "outcome": self.last_outcome,
+                "experiment": self.current_experiment.name
+                if self.current_experiment
+                else None,
             }
-        self._consumed_approvals.add(name)
+        finally:
+            if claimed and mesh_gate is not None:
+                mesh_gate.release_run_claim()
         # --- END MODIFICATION ---
-        self.logger.info("Approved experiment: %s", self.current_experiment.name)
-        # A1/A4: the approval decision is its own audit row; inject events that
-        # follow carry the same run_id.
-        self._audit_path = "ai_hitl"
-        # Fresh run_id per Approve so multi-scenario HITL does not share one id.
-        self._run_id = str(uuid.uuid4())
-        self._active_run_started_at = time.time()
-        self._audit_emit("approved")
-        self.approve_experiment()
-        return {
-            "ran": True,
-            "outcome": self.last_outcome,
-            "experiment": self.current_experiment.name
-            if self.current_experiment
-            else None,
-        }
 
     def reject_all(self) -> None:
         """Reject all pending experiments and return to idle."""

@@ -14,6 +14,8 @@ import { api } from '../lib/api';
 export const CatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [selectedArch, setSelectedArch] = useState<string>('all');
+  const [selectedFault, setSelectedFault] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Target customization state
@@ -69,17 +71,29 @@ export const CatalogPage: React.FC = () => {
 
   const architectures = [
     'all',
-    ...Array.from(new Set(scenarios.map((s) => s.architecture))),
+    ...Array.from(new Set(scenarios.map((s) => s.architecture))).sort(),
+  ];
+  const faultTypes = [
+    'all',
+    ...Array.from(new Set(scenarios.map((s) => s.fault_type).filter(Boolean))).sort(),
   ];
 
-  const filteredScenarios = scenarios.filter((s) => {
-    const matchesArch = selectedArch === 'all' || s.architecture === selectedArch;
-    const matchesSearch =
-      s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesArch && matchesSearch;
-  });
+  const filteredScenarios = scenarios
+    .filter((s) => {
+      const matchesArch = selectedArch === 'all' || s.architecture === selectedArch;
+      const matchesFault = selectedFault === 'all' || s.fault_type === selectedFault;
+      const matchesSearch =
+        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        s.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        s.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
+      return matchesArch && matchesFault && matchesSearch;
+    })
+    .slice()
+    .sort((a, b) => {
+      const av = String(a[sortBy] || '');
+      const bv = String(b[sortBy] || '');
+      return av.localeCompare(bv);
+    });
 
   const handleTargetChange = (name: string, field: 'target' | 'namespace', value: string) => {
     setTargetOverrides((prev) => ({
@@ -109,7 +123,7 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         {/* Filter controls */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3" data-testid="catalog-filters">
           <input
             type="text"
             placeholder="Search scenarios or tags..."
@@ -121,15 +135,38 @@ export const CatalogPage: React.FC = () => {
           <div className="flex items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
             <select
+              aria-label="Filter architecture"
               value={selectedArch}
               onChange={(e) => setSelectedArch(e.target.value)}
               className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
             >
               {architectures.map((arch) => (
                 <option key={arch} value={arch}>
-                  {arch.toUpperCase()}
+                  {arch === 'all' ? 'ALL ARCH' : arch.toUpperCase()}
                 </option>
               ))}
+            </select>
+            <select
+              aria-label="Filter fault type"
+              value={selectedFault}
+              onChange={(e) => setSelectedFault(e.target.value)}
+              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
+            >
+              {faultTypes.map((f) => (
+                <option key={f} value={f}>
+                  {f === 'all' ? 'ALL FAULTS' : f}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Sort catalog"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'name' | 'architecture' | 'fault_type')}
+              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
+            >
+              <option value="name">Sort: name</option>
+              <option value="architecture">Sort: architecture</option>
+              <option value="fault_type">Sort: fault</option>
             </select>
           </div>
         </div>
