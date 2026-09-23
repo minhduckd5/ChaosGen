@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Dict, List, Optional, TYPE_CHECKING
 
+from chaosgen.advisor.chaos_eligibility import apply_chaos_eligibility
 from chaosgen.advisor.context_builder import ScenarioContext
 from chaosgen.advisor.llm_advisor import LLMAdvisor, build_provider
 from chaosgen.advisor.manifest_writer import ManifestWriter
@@ -60,6 +61,131 @@ def summaries_for_chaos(
     """Restrict anomaly summaries to clusters that survived the describe filter."""
     cluster_ids = {d.source_incident_id for d in chaos_descriptions}
     return [s for s in summaries if s.source_cluster_id in cluster_ids]
+
+
+def experiments_from_describe_fallback(
+    descriptions: List[UnknownScenarioDescription],
+    summaries: List[AnomalySummary],
+) -> tuple[list, list]:
+    """
+    REAL/CHRONIC incidents whose describe step fell back still get a conservative
+    HITL experiment. Labeled describe_fallback — never auto-injected.
+    """
+    return _experiments_from_descriptions(
+        descriptions,
+        summaries,
+        only_fallback=True,
+        name_prefix="fallback",
+        confidence=0.35,
+        rationale_builder=lambda service, desc: (
+            f"Conservative HITL probe from describe fallback on {service}. "
+            f"LLM describe did not produce a trusted description "
+            f"({str((desc.metadata or {}).get('failure_reason') or 'describe fallback')[:240]})."
+        ),
+    )
+
+
+def experiments_from_described(
+    descriptions: List[UnknownScenarioDescription],
+    summaries: List[AnomalySummary],
+) -> tuple[list, list]:
+    """
+    Trusted DESCRIBED incidents when LLM interpret/generate yields zero experiments
+    (e.g. reasoning model returns <think> instead of FaultHypothesis JSON).
+    """
+    return _experiments_from_descriptions(
+        descriptions,
+        summaries,
+        only_fallback=False,
+        name_prefix="described",
+        confidence=None,
+        rationale_builder=lambda service, desc: (
+            f"HITL probe from trusted description on {service}: "
+            f"{(desc.root_cause_hypothesis or desc.title or 'described incident')[:240]}"
+        ),
+    )
+
+
+def _experiments_from_descriptions(
+    descriptions: List[UnknownScenarioDescription],
+    summaries: List[AnomalySummary],
+    *,
+    only_fallback: bool,
+    name_prefix: str,
+    confidence: float | None,
+    rationale_builder,
+) -> tuple[list, list]:
+    from chaosgen.schemas.faults import (
+        ChaosExperiment,
+        FaultType,
+        NetworkFaultSpec,
+        ProcessFaultSpec,
+        ResourceFaultSpec,
+        TargetSpec,
+        TargetType,
+    )
+    from chaosgen.schemas.scenarios import FaultHypothesis
+
+    summary_by_cluster = {s.source_cluster_id: s for s in summaries}
+    experiments: list = []
+    hypotheses: list = []
+    for desc in descriptions:
+        is_fallback = bool((desc.metadata or {}).get("describe_fallback"))
+        if only_fallback and not is_fallback:
+            continue
+        if not only_fallback and is_fallback:
+            continue
+        summary = summary_by_cluster.get(desc.source_incident_id)
+        service = (summary.service_name if summary else None) or "unknown"
+        fault_type = desc.suggested_fault_type
+        if not isinstance(fault_type, FaultType):
+            try:
+                fault_type = FaultType(str(fault_type))
+            except ValueError:
+                fault_type = FaultType.NETWORK_LATENCY
+        duration = "30s"
+        if fault_type in (FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS):
+            fault = NetworkFaultSpec(
+                fault_type=fault_type,
+                duration=duration,
+                latency="200ms" if fault_type == FaultType.NETWORK_LATENCY else None,
+                loss_percentage=10.0 if fault_type == FaultType.PACKET_LOSS else None,
+            )
+        elif fault_type == FaultType.RESOURCE_EXHAUSTION:
+            fault = ResourceFaultSpec(
+                fault_type=fault_type, duration=duration, cpu_percent=50
+            )
+        else:
+            fault = ProcessFaultSpec(fault_type=fault_type, duration=duration)
+        rationale = rationale_builder(service, desc)
+        conf = (
+            float(confidence)
+            if confidence is not None
+            else max(0.4, min(float(desc.confidence or 0.5), 0.85))
+        )
+        hypotheses.append(
+            FaultHypothesis(
+                fault_type=fault_type,
+                target_hint=service,
+                rationale=rationale,
+                confidence=conf,
+                source_cluster_id=desc.source_incident_id,
+                suggested_duration=duration,
+            )
+        )
+        safe = "".join(ch if ch.isalnum() or ch in ".-" else "-" for ch in service)[:40]
+        experiments.append(
+            ChaosExperiment(
+                name=f"{name_prefix}-{safe}-c{desc.source_incident_id}"[:80],
+                description=rationale,
+                target=TargetSpec(
+                    type=TargetType.SERVICE, name=service, namespace="default"
+                ),
+                faults=[fault],
+                rollback=True,
+            )
+        )
+    return experiments, hypotheses
 
 
 def _bypass_candidates(
@@ -170,6 +296,14 @@ def run_advisor_pipeline(
             clusters, lookback_hours, summaries=summaries, state_store=lookback
         )
 
+    # --- START MODIFICATION ---
+    # Analyze-stage honesty: keep REAL/CHRONIC in triage, block system/infra from chaos.
+    candidates = apply_chaos_eligibility(
+        candidates,
+        blocked_services=list(getattr(settings.safety, "blocked_services", None) or []),
+    )
+    # --- END MODIFICATION ---
+
     transient_count = sum(
         1 for c in candidates if c.verdict == IncidentVerdict.TRANSIENT
     )
@@ -222,6 +356,22 @@ def run_advisor_pipeline(
                 if h.confidence >= generator.confidence_threshold
             ]
         )
+        # --- START MODIFICATION ---
+        # Interpret often fails on reasoning models (<think> / truncated JSON).
+        # Trusted DESCRIBED incidents still stage a HITL experiment from the description.
+        if not experiments and chaos_descriptions:
+            desc_experiments, desc_hypotheses = experiments_from_described(
+                chaos_descriptions, summaries
+            )
+            if desc_experiments:
+                experiments = desc_experiments
+                hypotheses = desc_hypotheses
+                logger.warning(
+                    "Interpret/generate yielded 0 experiments; staged %d HITL "
+                    "experiment(s) from trusted DESCRIBED incident(s)",
+                    len(desc_experiments),
+                )
+        # --- END MODIFICATION ---
 
         if write_manifests and experiments:
             writer = manifest_writer or ManifestWriter(output_dir=output_dir)
@@ -240,10 +390,30 @@ def run_advisor_pipeline(
                 sci.compute()
                 sci_scores.append(sci)
     elif generate_chaos and passed and not chaos_summaries:
-        logger.warning(
-            "No DESCRIBED incidents after gatekeeper/describe filter; "
-            "skipping chaos generation"
+        fb_experiments, fb_hypotheses = experiments_from_describe_fallback(
+            descriptions, summaries
         )
+        if fb_experiments:
+            experiments = fb_experiments
+            hypotheses = fb_hypotheses
+            logger.warning(
+                "Describe fallback: staged %d conservative HITL experiment(s) "
+                "(not LLM-described)",
+                len(fb_experiments),
+            )
+        else:
+            logger.warning(
+                "No DESCRIBED incidents after gatekeeper/describe filter; "
+                "skipping chaos generation"
+            )
+
+    # --- START MODIFICATION ---
+    # Lab Mesh PR2: tag experiments with readiness before HITL staging.
+    if experiments:
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        annotate_experiments_readiness(experiments, settings=settings)
+    # --- END MODIFICATION ---
 
     report = AdvisorReport(
         anomalies_found=len(clusters),

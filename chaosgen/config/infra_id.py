@@ -94,6 +94,10 @@ def _profile_configured(driver: str, profile: Any) -> bool:
         )
     if driver == "toxiproxy":
         return _non_empty(getattr(profile, "api_url", None))
+    if driver == "host":
+        return _non_empty(getattr(profile, "hostname", None)) or _non_empty(
+            getattr(profile, "host", None)
+        )
     return False
 
 
@@ -119,11 +123,13 @@ def resolve_infra_id_from_settings(settings: Any | None) -> str | None:
 
     preferred: list[str] = []
     if env_val == "kubernetes":
-        preferred = ["kubernetes", "docker", "broker", "toxiproxy"]
+        preferred = ["kubernetes", "docker", "broker", "toxiproxy", "host"]
     elif env_val == "docker_compose":
-        preferred = ["docker", "kubernetes", "broker", "toxiproxy"]
+        preferred = ["docker", "kubernetes", "broker", "toxiproxy", "host"]
+    elif env_val in ("bare_metal", "cloud_vm"):
+        preferred = ["host", "kubernetes", "docker", "broker", "toxiproxy"]
     else:
-        preferred = ["kubernetes", "docker", "broker", "toxiproxy"]
+        preferred = ["kubernetes", "docker", "broker", "toxiproxy", "host"]
 
     for driver in preferred:
         profiles = getattr(connect, f"{driver}_profiles", None) or []
@@ -159,6 +165,10 @@ def resolve_infra_id_from_settings(settings: Any | None) -> str | None:
             t = getattr(connect, "toxiproxy", None)
             if _non_empty(getattr(t, "api_url", None)):
                 return bare_infra_id("toxiproxy")
+        elif driver == "host":
+            h = getattr(connect, "host", None)
+            if _non_empty(getattr(h, "hostname", None)):
+                return bare_infra_id("host")
     return None
 
 

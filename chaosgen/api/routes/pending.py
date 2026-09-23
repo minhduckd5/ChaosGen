@@ -51,6 +51,9 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "sci_score": getattr(sci, "weighted_score", None) if sci else None,
                 "consumed": name in consumed_approvals,
                 "infra_id": infra_id,
+                "readiness_state": getattr(exp, "readiness_state", None),
+                "readiness_reasons": list(getattr(exp, "readiness_reasons", None) or []),
+                "arm_allowed": getattr(exp, "readiness_state", None) == "ready",
             }
         )
     return rows
@@ -99,10 +102,15 @@ def approve_pending(
     index: int = Path(..., ge=0),
 ) -> dict[str, Any]:
     # --- START MODIFICATION ---
-    # Critical section: bind audit actor then approve — no gap between steps.
-    # MS-Q0: pin≠Active → 409 (block-only; no silent retarget).
+    # G2: claim under lock, run outside so HALT can accept cancel concurrently.
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
+        if not orch.claim_api_run():
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot approve: another execution is already in progress",
+            )
+    try:
         result = orch.approve_and_run(index)
         reason = (result.get("reason") or "") if isinstance(result, dict) else ""
         if (
@@ -112,6 +120,9 @@ def approve_pending(
         ):
             raise HTTPException(status_code=409, detail=reason)
         return result
+    finally:
+        with lock:
+            orch.release_api_run()
     # --- END MODIFICATION ---
 
 

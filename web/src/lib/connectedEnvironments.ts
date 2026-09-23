@@ -9,7 +9,8 @@ export type InfraTargetType =
   | 'kubernetes'
   | 'docker'
   | 'broker'
-  | 'toxiproxy';
+  | 'toxiproxy'
+  | 'host';
 
 export interface InfraTargetContext {
   id: string;
@@ -102,6 +103,12 @@ function pushProfiles(
         configured = nonEmpty(p.api_url);
         endpoint = String(p.api_url || '');
         label = `${name} · toxiproxy://api`;
+      } else if (driver === 'host') {
+        configured = nonEmpty(p.hostname) || nonEmpty(p.host);
+        const hostname = p.hostname || p.host || '';
+        const envKind = p.environment || 'bare_metal';
+        endpoint = hostname;
+        label = `${name} · ${envKind}://${hostname}`;
       }
       if (!configured) continue;
       list.push({
@@ -173,6 +180,19 @@ function pushProfiles(
       isLegacySingleton: true,
       bareInfraId: 'connect-toxiproxy',
     });
+  } else if (driver === 'host') {
+    if (!nonEmpty(singleton?.hostname) && !nonEmpty(singleton?.host)) return;
+    const hostname = singleton?.hostname || singleton?.host || '';
+    const envKind = singleton?.environment || 'bare_metal';
+    list.push({
+      id: 'connect-host',
+      type: 'host',
+      label: `${envKind}://${hostname}`,
+      endpoint: hostname,
+      configured: true,
+      isLegacySingleton: true,
+      bareInfraId: 'connect-host',
+    });
   }
 }
 
@@ -198,6 +218,7 @@ export function buildConnectedEnvironments(
   pushProfiles(list, 'docker', connect.docker_profiles, connect.docker);
   pushProfiles(list, 'broker', connect.broker_profiles, connect.broker);
   pushProfiles(list, 'toxiproxy', connect.toxiproxy_profiles, connect.toxiproxy);
+  pushProfiles(list, 'host', connect.host_profiles, connect.host);
 
   return list;
 }

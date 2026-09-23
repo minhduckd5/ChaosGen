@@ -21,6 +21,28 @@ interface ActionCardProps {
   card: ActionCardData;
 }
 
+function hatchBody(card: ActionCardData) {
+  const fault: Record<string, unknown> = {
+    fault_type: card.fault_type,
+    duration: card.duration,
+    ...(card.parameters || {}),
+  };
+  if (card.fault_type === 'network_latency' && card.parameters?.latency_ms != null) {
+    fault.latency = `${card.parameters.latency_ms}ms`;
+  }
+  return {
+    name: card.title,
+    description: card.rationale,
+    target: {
+      type: 'service',
+      name: card.target,
+      namespace: card.namespace || 'default',
+    },
+    faults: [fault],
+    rollback: true,
+  };
+}
+
 export const ActionCard: React.FC<ActionCardProps> = ({ card }) => {
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
@@ -72,8 +94,11 @@ export const ActionCard: React.FC<ActionCardProps> = ({ card }) => {
         </div>
       </div>
 
-      <pre className="mt-2 max-h-40 overflow-auto rounded border border-industrial-800 bg-industrial-900 p-2 text-[10px] text-zinc-400">
-        {card.raw_ucal_yaml}
+      <div className="mt-2 text-[10px] uppercase tracking-wider text-zinc-500">
+        Hatch schema
+      </div>
+      <pre className="mt-1 max-h-40 overflow-auto rounded border border-industrial-800 bg-industrial-900 p-2 text-[10px] text-zinc-400">
+        {JSON.stringify(hatchBody(card), null, 2)}
       </pre>
 
       <div className="mt-3 flex items-center gap-2">

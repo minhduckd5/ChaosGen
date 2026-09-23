@@ -1,0 +1,394 @@
+import React, { useMemo, useState } from 'react';
+import type { AnalyzeReview } from '../lib/analyzeReview';
+import { AnomalyTimelineGraph } from './AnomalyTimelineGraph';
+
+type TabId = 'evidence' | 'triage' | 'scenarios';
+
+type Props = {
+  review: AnalyzeReview;
+  onApproveScenario?: (index: number) => void;
+  onRejectAll?: () => void;
+};
+
+export const TelemetryReviewPanel: React.FC<Props> = ({
+  review,
+  onApproveScenario,
+  onRejectAll,
+}) => {
+  const [tab, setTab] = useState<TabId>('evidence');
+  const [selectedCluster, setSelectedCluster] = useState<number | null>(null);
+  const [detail, setDetail] = useState<string>('');
+  const [descFilter, setDescFilter] = useState<'all' | 'described' | 'unknown' | 'known'>('all');
+
+  const s = review.summary;
+
+  const filteredDescriptions = useMemo(() => {
+    if (descFilter === 'all') return review.descriptions;
+    return review.descriptions.filter((d) => {
+      const state = (d.knowledge_state || '').toLowerCase();
+      if (descFilter === 'described') return state === 'described' && !d.fallback;
+      if (descFilter === 'unknown') return state === 'unknown';
+      if (descFilter === 'known') return state === 'known';
+      return true;
+    });
+  }, [review.descriptions, descFilter]);
+
+  function showAnomalyDetail(clusterId: number) {
+    setSelectedCluster(clusterId);
+    const a = review.anomalies.find((x) => x.source_cluster_id === clusterId);
+    const g = review.gatekeeper.find((x) => Number(x.cluster) === clusterId);
+    const lines: string[] = [];
+    if (a) {
+      lines.push(
+        `Anomaly — ${a.service_name}`,
+        `Severity: ${a.severity.toFixed(2)}`,
+        `Window: ${a.time_window}`,
+        `Cluster: ${a.source_cluster_id}`,
+        `Top signals: ${a.top_features.map((f) => `${f.name} (z=${f.z.toFixed(2)})`).join(', ') || '—'}`,
+      );
+      if (a.error_pattern) lines.push(`Error pattern: ${a.error_pattern}`);
+    }
+    if (g) {
+      lines.push(
+        '',
+        `Gatekeeper — ${g.verdict}`,
+        `Freq/h: ${g.frequency}  Severity: ${g.severity}`,
+        `Service: ${g.service}  Log: ${g.log}`,
+        `Describe: ${g.describe}  Downstream: ${g.downstream}`,
+        '',
+        'Rationale:',
+        g.rationale || '—',
+      );
+    }
+    setDetail(lines.join('\n') || 'No detail for this cluster.');
+  }
+
+  function exportJson() {
+    const blob = new Blob([JSON.stringify(review, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chaosgen-advisor-review-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const tabs: Array<{ id: TabId; label: string }> = [
+    { id: 'evidence', label: 'Evidence' },
+    { id: 'triage', label: 'Triage' },
+    { id: 'scenarios', label: 'Scenarios' },
+  ];
+
+  return (
+    <div
+      className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 font-mono text-xs space-y-3"
+      data-testid="telemetry-review-panel"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="font-semibold uppercase tracking-wider text-zinc-200">
+            Review results — Evidence / Triage / Scenarios
+          </div>
+          <p className="text-[11px] text-zinc-400 mt-1" data-testid="review-summary-line">
+            {s.window_start && s.window_end
+              ? `Window: ${s.window_start} → ${s.window_end} (${s.lookback_hours.toFixed(1)}h)  |  `
+              : ''}
+            Source: {s.source_label}  |  Series: {s.metric_series}  |  Samples: {s.total_samples}  |  Feature
+            windows: {s.feature_rows}  |  Clusters: {s.anomalies_found}
+            {s.clustering_label ? ` (${s.clustering_label})` : ''}  |  {s.gatekeeper_line}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            data-testid="review-export-btn"
+            onClick={exportJson}
+            className="rounded border border-industrial-700 px-2 py-1 text-zinc-300"
+          >
+            Export report…
+          </button>
+          {onRejectAll ? (
+            <button
+              type="button"
+              onClick={onRejectAll}
+              className="rounded border border-rose-800 px-2 py-1 text-rose-300"
+            >
+              Reject all scenarios
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {s.empty_help ? (
+        <pre
+          className="whitespace-pre-wrap rounded border border-amber-800 bg-amber-950/40 p-3 text-amber-200 text-[11px]"
+          data-testid="review-empty-help"
+        >
+          {s.empty_help}
+        </pre>
+      ) : null}
+
+      <div className="flex gap-1 border-b border-industrial-800">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-testid={`review-tab-${t.id}`}
+            onClick={() => setTab(t.id)}
+            className={`px-3 py-1.5 uppercase tracking-wider text-[10px] ${
+              tab === t.id
+                ? 'border-b-2 border-cyan-500 text-cyan-300'
+                : 'text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'evidence' ? (
+        <div className="space-y-3" data-testid="review-evidence">
+          <AnomalyTimelineGraph points={review.timeline} highlightCluster={selectedCluster} />
+          <div className="overflow-x-auto rounded border border-industrial-800">
+            <table className="w-full text-left">
+              <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
+                <tr>
+                  <th className="px-2 py-1.5">Service</th>
+                  <th className="px-2 py-1.5">Severity</th>
+                  <th className="px-2 py-1.5">Top signals</th>
+                  <th className="px-2 py-1.5">Window</th>
+                </tr>
+              </thead>
+              <tbody>
+                {review.anomalies.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-2 py-3 text-zinc-500">
+                      No anomaly summaries.
+                    </td>
+                  </tr>
+                ) : (
+                  review.anomalies.map((a) => (
+                    <tr
+                      key={a.source_cluster_id}
+                      data-testid={`review-anomaly-${a.source_cluster_id}`}
+                      className={`border-t border-industrial-800 cursor-pointer hover:bg-industrial-950 ${
+                        selectedCluster === a.source_cluster_id ? 'bg-industrial-950' : ''
+                      }`}
+                      onClick={() => showAnomalyDetail(a.source_cluster_id)}
+                    >
+                      <td className="px-2 py-1.5 text-zinc-200">{a.service_name}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">{a.severity.toFixed(2)}</td>
+                      <td className="px-2 py-1.5 text-zinc-400 truncate max-w-md">
+                        {a.top_features.map((f) => `${f.name} (${f.z.toFixed(2)})`).join(', ') || '—'}
+                      </td>
+                      <td className="px-2 py-1.5 text-zinc-500 whitespace-nowrap">{a.time_window}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === 'triage' ? (
+        <div className="space-y-3" data-testid="review-triage">
+          <div className="overflow-x-auto rounded border border-industrial-800">
+            <table className="w-full text-left">
+              <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
+                <tr>
+                  <th className="px-2 py-1.5">Cluster</th>
+                  <th className="px-2 py-1.5">Verdict</th>
+                  <th className="px-2 py-1.5">Freq/h</th>
+                  <th className="px-2 py-1.5">Severity</th>
+                  <th className="px-2 py-1.5">Log</th>
+                  <th className="px-2 py-1.5">Service</th>
+                  <th className="px-2 py-1.5">Describe</th>
+                  <th className="px-2 py-1.5">Downstream</th>
+                </tr>
+              </thead>
+              <tbody>
+                {review.gatekeeper.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-2 py-3 text-zinc-500">
+                      No gatekeeper candidates.
+                    </td>
+                  </tr>
+                ) : (
+                  review.gatekeeper.map((g) => (
+                    <tr
+                      key={g.cluster}
+                      className="border-t border-industrial-800 cursor-pointer hover:bg-industrial-950"
+                      onClick={() => showAnomalyDetail(Number(g.cluster))}
+                    >
+                      <td className="px-2 py-1.5 text-zinc-200">{g.cluster}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">{g.verdict}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{g.frequency}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{g.severity}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{g.log}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">{g.service}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{g.describe}</td>
+                      <td className="px-2 py-1.5 text-zinc-500">{g.downstream}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-zinc-500">Filter:</span>
+            <select
+              value={descFilter}
+              onChange={(e) => setDescFilter(e.target.value as typeof descFilter)}
+              className="rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200"
+            >
+              <option value="all">All</option>
+              <option value="described">Described</option>
+              <option value="unknown">Unknown</option>
+              <option value="known">Known</option>
+            </select>
+            <span className="text-zinc-600 text-[10px]">
+              Promote to catalog remains CLI / Catalog path (web promote API not wired).
+            </span>
+          </div>
+
+          <div className="overflow-x-auto rounded border border-industrial-800">
+            <table className="w-full text-left">
+              <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
+                <tr>
+                  <th className="px-2 py-1.5">Incident</th>
+                  <th className="px-2 py-1.5">State</th>
+                  <th className="px-2 py-1.5">Title</th>
+                  <th className="px-2 py-1.5">Confidence</th>
+                  <th className="px-2 py-1.5">Fallback</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredDescriptions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-2 py-3 text-zinc-500">
+                      No descriptions.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredDescriptions.map((d) => (
+                    <tr
+                      key={`${d.source_incident_id}-${d.title}`}
+                      className="border-t border-industrial-800 cursor-pointer hover:bg-industrial-950"
+                      onClick={() => {
+                        setSelectedCluster(d.source_incident_id);
+                        setDetail(
+                          [
+                            d.title,
+                            `State: ${d.knowledge_state}${d.fallback ? ' (fallback → conservative HITL scenario)' : ''}`,
+                            `Confidence: ${d.confidence.toFixed(2)}`,
+                            `Fault: ${d.suggested_fault_type}`,
+                            d.failure_reason ? `Describe failure: ${d.failure_reason}` : '',
+                            '',
+                            'Root cause:',
+                            d.root_cause_hypothesis,
+                            '',
+                            'Repro steps:',
+                            ...d.repro_steps.map((s) => `  - ${s}`),
+                            '',
+                            `Blast radius: ${d.blast_radius_estimate}`,
+                          ].join('\n')
+                        );
+                      }}
+                    >
+                      <td className="px-2 py-1.5 text-zinc-200">{d.source_incident_id}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{d.knowledge_state}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">{d.title}</td>
+                      <td className="px-2 py-1.5 text-zinc-400">{d.confidence.toFixed(2)}</td>
+                      <td className="px-2 py-1.5 text-zinc-500">{d.fallback ? 'yes' : 'no'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === 'scenarios' ? (
+        <div className="overflow-x-auto rounded border border-industrial-800" data-testid="review-scenarios">
+          <table className="w-full text-left">
+            <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
+              <tr>
+                <th className="px-2 py-1.5">Scenario</th>
+                <th className="px-2 py-1.5">SCI</th>
+                <th className="px-2 py-1.5">Confidence</th>
+                <th className="px-2 py-1.5">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {review.scenarios.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-2 py-3 text-zinc-500">
+                    No scenarios generated — see Triage (Gatekeeper / Descriptions). HITL queue below may still be
+                    empty.
+                  </td>
+                </tr>
+              ) : (
+                review.scenarios.map((sc) => (
+                  <tr
+                    key={sc.index}
+                    className="border-t border-industrial-800 hover:bg-industrial-950"
+                    onClick={() => {
+                      if (sc.cluster_id != null) setSelectedCluster(sc.cluster_id);
+                      setDetail(
+                        [
+                          sc.name,
+                          `Target: ${sc.target || '—'}  ns=${sc.namespace || '—'}`,
+                          `Faults: ${(sc.fault_types || []).join(', ') || '—'}`,
+                          `SCI: ${sc.sci != null ? sc.sci.toFixed(3) : '—'}  Confidence: ${
+                            sc.confidence != null ? sc.confidence.toFixed(2) : '—'
+                          }`,
+                          '',
+                          'Hypothesis:',
+                          sc.hypothesis || '—',
+                        ].join('\n')
+                      );
+                    }}
+                  >
+                    <td className="px-2 py-1.5 text-zinc-200">{sc.name}</td>
+                    <td className="px-2 py-1.5 text-zinc-400">
+                      {sc.sci != null ? sc.sci.toFixed(3) : '—'}
+                    </td>
+                    <td className="px-2 py-1.5 text-zinc-400">
+                      {sc.confidence != null ? sc.confidence.toFixed(2) : '—'}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      {onApproveScenario ? (
+                        <button
+                          type="button"
+                          className="rounded border border-emerald-800 px-2 py-0.5 text-emerald-300"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onApproveScenario(sc.index);
+                          }}
+                        >
+                          Approve
+                        </button>
+                      ) : (
+                        <span className="text-zinc-600">use HITL queue</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      <pre
+        className="min-h-[6rem] whitespace-pre-wrap rounded border border-industrial-800 bg-industrial-950 p-3 text-[11px] text-zinc-300"
+        data-testid="review-detail"
+      >
+        {detail || 'Select a row to inspect details (legacy detail pane).'}
+      </pre>
+    </div>
+  );
+};

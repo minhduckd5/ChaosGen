@@ -7,6 +7,7 @@ import {
   StatusResponse,
   TelemetryCheckResponse,
 } from '../types';
+import type { GuidedCatalogResponse } from './guidedSignals';
 
 const OPERATOR_STORAGE_KEY = 'chaosgen_operator_name';
 const GATEWAY_SECRET_STORAGE_KEY = 'chaosgen_gateway_secret';
@@ -168,11 +169,27 @@ export const api = {
       method: 'POST',
       body: urls ? JSON.stringify(urls) : undefined,
     }),
+  // --- START MODIFICATION ---
+  // Guided Discovery (legacy GUI golden signals) for Telemetry tab
+  guidedDiscover: (body?: { prom_url?: string; loki_url?: string; namespace?: string }) =>
+    request<GuidedCatalogResponse>('/v1/telemetry/guided-discover', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
+  // --- END MODIFICATION ---
   analyzeTelemetry: (payload: {
     lookback_hours: number;
     force?: boolean;
     source?: 'live' | 'export';
     llm_provider?: string;
+    ingest_mode?: 'default' | 'custom';
+    custom_queries?: Array<Record<string, unknown>>;
+    scope_namespace?: string;
+    skip_gatekeeper?: boolean;
+    generate_scenarios?: boolean;
+    model_path?: string;
+    clustering_mode?: string;
+    n_clusters?: number;
   }) => {
     const { force = false, ...body } = payload;
     return request<{
@@ -182,11 +199,30 @@ export const api = {
       anomalies_found: number;
       generated_experiments_count: number;
       replaced_unapproved_count: number;
+      review?: import('./analyzeReview').AnalyzeReview;
     }>(`/v1/telemetry/analyze?force=${force}`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
   },
+
+  // MODIFIED: poll during Analyze for OUTPUT progress breadcrumbs
+  getTelemetryAnalyzeProgress: () =>
+    request<{
+      phase: string;
+      message: string;
+      seq: number;
+      updated_at: number;
+    }>('/v1/telemetry/analyze/progress'),
+
+  getModules: () =>
+    request<{
+      count: number;
+      modules: Array<{ name: string; actions: string[]; status: Record<string, unknown> }>;
+    }>('/v1/modules'),
+
+  getMlModels: () =>
+    request<{ models: Array<{ label: string; path: string }> }>('/v1/ml-models'),
 
   // Settings
   getSettings: () =>
@@ -303,5 +339,63 @@ export const api = {
       method: 'POST',
       body: '{}',
     }),
+  testConnectHost: (body?: { profile_id?: string }) =>
+    request<{ ok: boolean; target: string; message: string }>('/v1/connect/host/test', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
   // --- END MODIFICATION ---
+
+  // --- START MODIFICATION ---
+  // Lab Mesh PR3: Prepare / End-lab session
+  getLabMeshStatus: () => request<LabMeshStatus>('/v1/lab/mesh'),
+  prepareLabMesh: () =>
+    request<LabMeshPrepareResponse>('/v1/lab/mesh/prepare', { method: 'POST', body: '{}' }),
+  teardownLabMesh: () =>
+    request<LabMeshTeardownResponse>('/v1/lab/mesh/teardown', { method: 'POST', body: '{}' }),
+  // --- END MODIFICATION ---
+};
+
+export type LabMeshBinding = {
+  available: boolean;
+  reasons?: string[];
+  helm_path?: string | null;
+  context?: string | null;
+  profile_id?: string | null;
+  fingerprint_key?: string | null;
+};
+
+export type LabMeshStatus = {
+  state: string;
+  session_id?: string | null;
+  fingerprint_key?: string | null;
+  error?: string | null;
+  crds_retained?: boolean;
+  inventory?: Record<string, unknown>;
+  chart?: string;
+  chart_version?: string;
+  can_prepare?: boolean;
+  can_teardown?: boolean;
+  claims_blocked?: boolean;
+  run_claimed?: boolean;
+  active_run?: boolean;
+  auto_approve?: boolean;
+  auto_inject?: boolean;
+  binding?: LabMeshBinding;
+};
+
+export type LabMeshPrepareResponse = {
+  prepared: boolean;
+  auto_approved: boolean;
+  auto_injected: boolean;
+  session: LabMeshStatus;
+  operator?: string;
+};
+
+export type LabMeshTeardownResponse = {
+  torn_down: boolean;
+  foreign_deleted: boolean;
+  crds_retained: boolean;
+  session: LabMeshStatus;
+  operator?: string;
 };

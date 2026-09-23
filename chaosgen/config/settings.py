@@ -14,7 +14,7 @@ import uuid
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from chaosgen.config.paths import CONFIG_DIR, SETTINGS_FILE, ensure_config_dir
 from chaosgen.schemas.discovery import ArchitectureType, EnvironmentType, ObservabilityTool
@@ -335,6 +335,22 @@ class InjectSettings(BaseModel):
     chaos_backend: Literal["chaosmesh", "delete_pod"] = "chaosmesh"
     # auto: official client first, kubectl subprocess fallback
     client: Literal["auto", "native", "kubectl"] = "auto"
+
+    # --- START MODIFICATION ---
+    @field_validator("label_key", mode="before")
+    @classmethod
+    def _normalize_label_key(cls, v: Any) -> str:
+        """Heal GET→Save mask corruption (******); reject YAML-alias-breaking keys."""
+        raw = "app" if v is None else str(v).strip() or "app"
+        if set(raw) <= {"*"} or raw == "******":
+            return "app"
+        if "*" in raw or raw.startswith(("&", "!", "%", "@")):
+            raise ValueError(
+                f"inject.label_key {raw!r} is invalid for Kubernetes/YAML selectors; use e.g. 'app'"
+            )
+        return raw
+    # --- END MODIFICATION ---
+
     # Primary experiment executor after CTK pivot
     executor: Literal["ctk", "kubectl"] = "ctk"
     kubectl_timeout_s: int = Field(default=30, ge=5, le=600)
@@ -401,6 +417,8 @@ class KubernetesConnectProfile(KubernetesConnectSettings):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default kubernetes"
     is_legacy_singleton: bool = False
+    # MODIFIED: Lab Honesty S2 — architecture SOT on Connect profile
+    architecture: ArchitectureType | None = None
 
     @model_validator(mode="after")
     def _name_ok(self) -> KubernetesConnectProfile:
@@ -412,6 +430,7 @@ class DockerConnectProfile(DockerConnectSettings):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default docker"
     is_legacy_singleton: bool = False
+    architecture: ArchitectureType | None = None
 
     @model_validator(mode="after")
     def _name_ok(self) -> DockerConnectProfile:
@@ -423,6 +442,7 @@ class BrokerConnectProfile(BrokerConnectSettings):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default broker"
     is_legacy_singleton: bool = False
+    architecture: ArchitectureType | None = None
 
     @model_validator(mode="after")
     def _name_ok(self) -> BrokerConnectProfile:
@@ -434,11 +454,35 @@ class ToxiproxyConnectProfile(ToxiproxyConnectSettings):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default toxiproxy"
     is_legacy_singleton: bool = False
+    architecture: ArchitectureType | None = None
 
     @model_validator(mode="after")
     def _name_ok(self) -> ToxiproxyConnectProfile:
         object.__setattr__(self, "name", _validate_profile_name(self.name))
         return self
+
+
+# --- START MODIFICATION ---
+# Lab Honesty S4: Target Host (bare_metal / cloud_vm) Connect profiles
+class HostConnectSettings(BaseModel):
+    hostname: str | None = None
+    user: str | None = None
+    port: int = 22
+    key_path: str | None = None
+    environment: Literal["bare_metal", "cloud_vm"] = "bare_metal"
+
+
+class HostConnectProfile(HostConnectSettings):
+    profile_id: str = Field(default_factory=_new_profile_id)
+    name: str = "Default host"
+    is_legacy_singleton: bool = False
+    architecture: ArchitectureType | None = None
+
+    @model_validator(mode="after")
+    def _name_ok(self) -> HostConnectProfile:
+        object.__setattr__(self, "name", _validate_profile_name(self.name))
+        return self
+# --- END MODIFICATION ---
 
 
 def _singleton_configured_k8s(k: KubernetesConnectSettings) -> bool:
@@ -455,6 +499,10 @@ def _singleton_configured_broker(b: BrokerConnectSettings) -> bool:
 
 def _singleton_configured_toxi(t: ToxiproxyConnectSettings) -> bool:
     return bool((t.api_url or "").strip())
+
+
+def _singleton_configured_host(h: HostConnectSettings) -> bool:
+    return bool((h.hostname or "").strip())
 
 
 def _unique_names(profiles: list[Any], driver: str) -> None:
@@ -492,16 +540,19 @@ class ConnectSettings(BaseModel):
     docker: DockerConnectSettings = Field(default_factory=DockerConnectSettings)
     broker: BrokerConnectSettings = Field(default_factory=BrokerConnectSettings)
     toxiproxy: ToxiproxyConnectSettings = Field(default_factory=ToxiproxyConnectSettings)
+    host: HostConnectSettings = Field(default_factory=HostConnectSettings)
 
     # MODIFIED: MS-D3a named multi-instance profiles
     kubernetes_profiles: list[KubernetesConnectProfile] = Field(default_factory=list)
     docker_profiles: list[DockerConnectProfile] = Field(default_factory=list)
     broker_profiles: list[BrokerConnectProfile] = Field(default_factory=list)
     toxiproxy_profiles: list[ToxiproxyConnectProfile] = Field(default_factory=list)
+    host_profiles: list[HostConnectProfile] = Field(default_factory=list)
     active_kubernetes_profile_id: str | None = None
     active_docker_profile_id: str | None = None
     active_broker_profile_id: str | None = None
     active_toxiproxy_profile_id: str | None = None
+    active_host_profile_id: str | None = None
 
     @model_validator(mode="after")
     def _migrate_and_sync_profiles(self) -> ConnectSettings:
@@ -616,6 +667,36 @@ class ConnectSettings(BaseModel):
             self.active_toxiproxy_profile_id = active_t.profile_id
             self.toxiproxy = ToxiproxyConnectSettings(api_url=active_t.api_url)
 
+        # --- host (bare_metal / cloud_vm) ---
+        if not self.host_profiles and _singleton_configured_host(self.host):
+            self.host_profiles = [
+                HostConnectProfile(
+                    profile_id=_new_profile_id(),
+                    name="Default host",
+                    is_legacy_singleton=True,
+                    hostname=self.host.hostname,
+                    user=self.host.user,
+                    port=self.host.port,
+                    key_path=self.host.key_path,
+                    environment=self.host.environment,
+                )
+            ]
+            self.active_host_profile_id = self.host_profiles[0].profile_id
+        _unique_names(self.host_profiles, "host")
+        if self.host_profiles and not any(p.is_legacy_singleton for p in self.host_profiles):
+            if len(self.host_profiles) == 1:
+                self.host_profiles[0].is_legacy_singleton = True
+        active_h = _pick_active(self.host_profiles, self.active_host_profile_id)
+        if active_h is not None:
+            self.active_host_profile_id = active_h.profile_id
+            self.host = HostConnectSettings(
+                hostname=active_h.hostname,
+                user=active_h.user,
+                port=active_h.port,
+                key_path=active_h.key_path,
+                environment=active_h.environment,
+            )
+
         return self
 
 
@@ -681,6 +762,38 @@ class ChaosGenSettings(BaseModel):
     history: HistorySettings = Field(default_factory=HistorySettings)
     # MODIFIED: CTK Evaluation fallback criteria (lab vs production-scale)
     evaluation: EvaluationSettings = Field(default_factory=EvaluationSettings)
+
+    @model_validator(mode="after")
+    def _sync_arch_from_primary_connect(self) -> ChaosGenSettings:
+        """Lab Honesty S2: stamp global hints.architecture onto profiles once; sync back from Primary."""
+        arch = self.hints.architecture
+        conn = self.connect
+        buckets = (
+            conn.kubernetes_profiles,
+            conn.docker_profiles,
+            conn.broker_profiles,
+            conn.toxiproxy_profiles,
+            conn.host_profiles,
+        )
+        if arch is not None:
+            for profiles in buckets:
+                for p in profiles:
+                    if getattr(p, "architecture", None) is None:
+                        object.__setattr__(p, "architecture", arch)
+
+        # Prefer env-derived primary for hints sync
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        infra = resolve_infra_id_from_settings(self)
+        if infra and infra.startswith("connect-") and ":" in infra:
+            driver, pid = infra.split(":", 1)
+            driver = driver.replace("connect-", "", 1)
+            profiles = getattr(conn, f"{driver}_profiles", None) or []
+            for p in profiles:
+                if p.profile_id == pid and getattr(p, "architecture", None) is not None:
+                    self.hints.architecture = p.architecture
+                    break
+        return self
 
 
 # ---------------------------------------------------------------------------

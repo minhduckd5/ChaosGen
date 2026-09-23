@@ -20,6 +20,8 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
   const [input, setInput] = useState('');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [stubbed, setStubbed] = useState(false);
+  // MODIFIED: restore chat error state used by send() and the drawer banner.
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -29,8 +31,8 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
 
   if (!open) return null;
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (override?: string) => {
+    const text = (override ?? input).trim();
     if (!text || busy) return;
     setInput('');
     setError(null);
@@ -42,6 +44,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
         messages: nextTurns.map((t) => ({ role: t.role, content: t.content })),
         target_context: activeTarget.label,
       });
+      setStubbed(Boolean(res.stubbed));
       setTurns([
         ...nextTurns,
         {
@@ -70,7 +73,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
               AI Chaos Copilot
             </div>
             <div className="text-[10px] text-zinc-500">
-              Suggestion-only · Zero Direct Execution · target={activeTarget.label}
+              Agent · chat then hatch script after confirm · target={activeTarget.label}
             </div>
           </div>
         </div>
@@ -87,8 +90,13 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
       <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs">
         {turns.length === 0 && (
           <p className="text-zinc-500">
-            Ask for resilience hypotheses or UCAL recommendations. Chat never injects faults —
-            use Action Card → Queue to HITL, then Arm & Approve.
+            Chat to pin target, namespace, fault, and duration. Use Chốt to emit the hatch
+            script. Queue to HITL — chat never injects.
+          </p>
+        )}
+        {stubbed && (
+          <p className="rounded border border-amber-800 bg-amber-950/40 p-2 text-amber-200">
+            STUB MODE (CHAOSGEN_CHAT_STUB) — not a live model.
           </p>
         )}
         {turns.map((t, idx) => (
@@ -132,6 +140,18 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
             className="flex-1 rounded border border-industrial-700 bg-industrial-950 px-3 py-2 text-xs text-zinc-200 focus:border-cyan-600 focus:outline-none"
             disabled={busy}
           />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              void send(
+                'CONFIRM. Emit exactly one ucal-action-card hatch script from the parameters we agreed. Do not inject.'
+              );
+            }}
+            className="rounded border border-emerald-800 px-2 py-2 text-[11px] text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
+          >
+            Chốt script
+          </button>
           <button
             type="submit"
             disabled={busy || !input.trim()}

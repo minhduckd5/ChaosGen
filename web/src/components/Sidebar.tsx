@@ -6,6 +6,7 @@ import {
   Sparkles,
   Layers,
   FlaskConical,
+  Boxes,
   ScrollText,
   Scale,
   Settings as SettingsIcon,
@@ -33,7 +34,7 @@ export const Sidebar: React.FC = () => {
       <div className="space-y-6">
         <div>
           <div className="px-3 mb-2 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold">
-            Operations
+            Advise
           </div>
           <nav className="space-y-1">
             <NavLink to="/" end className={linkClass}>
@@ -61,11 +62,25 @@ export const Sidebar: React.FC = () => {
                 <span>Scenario Catalog</span>
               </div>
             </NavLink>
+          </nav>
+        </div>
 
+        <div>
+          <div className="px-3 mb-2 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold">
+            Run
+          </div>
+          <nav className="space-y-1">
             <NavLink to="/experiments" className={linkClass}>
               <div className="flex items-center gap-2.5">
                 <FlaskConical className="w-4 h-4 text-rose-400" />
                 <span>Experiments Console</span>
+              </div>
+            </NavLink>
+
+            <NavLink to="/modules" className={linkClass} data-testid="nav-modules">
+              <div className="flex items-center gap-2.5">
+                <Boxes className="w-4 h-4 text-violet-400" />
+                <span>Modules</span>
               </div>
             </NavLink>
           </nav>
@@ -73,7 +88,7 @@ export const Sidebar: React.FC = () => {
 
         <div>
           <div className="px-3 mb-2 text-[10px] font-mono uppercase tracking-wider text-zinc-500 font-semibold">
-            Observation
+            Review
           </div>
           <nav className="space-y-1">
             <NavLink to="/audit" className={linkClass}>
@@ -89,27 +104,29 @@ export const Sidebar: React.FC = () => {
                 <span>Evaluation & Alignment</span>
               </div>
             </NavLink>
-
-            <NavLink to="/settings" className={linkClass}>
-              <div className="flex items-center gap-2.5">
-                <SettingsIcon className="w-4 h-4 text-zinc-400" />
-                <span>Settings</span>
-              </div>
-            </NavLink>
           </nav>
         </div>
       </div>
 
-      <div className="p-3 rounded bg-industrial-950 border border-industrial-800 text-[11px] font-mono text-zinc-500">
-        <div className="flex justify-between items-center mb-1">
-          <span className="text-zinc-400">Environment</span>
-          <span className="text-cyan-400 font-semibold">FastAPI SPA</span>
-        </div>
-        <div className="flex justify-between items-center text-[10px] gap-1">
-          <span className="whitespace-nowrap">Security</span>
-          <span className="text-emerald-400 font-medium truncate" title="Secrets masked at rest">
-            Secrets masked at rest
-          </span>
+      <div className="space-y-3">
+        {/* MODIFIED: Settings docked at sidebar foot (legacy GUI parity) */}
+        <NavLink to="/settings" className={linkClass} data-testid="nav-settings">
+          <div className="flex items-center gap-2.5">
+            <SettingsIcon className="w-4 h-4 text-zinc-400" />
+            <span>Settings</span>
+          </div>
+        </NavLink>
+        <div className="p-3 rounded bg-industrial-950 border border-industrial-800 text-[11px] font-mono text-zinc-500">
+          <div className="flex justify-between items-center mb-1">
+            <span className="text-zinc-400">Environment</span>
+            <span className="text-cyan-400 font-semibold">FastAPI SPA</span>
+          </div>
+          <div className="flex justify-between items-center text-[10px] gap-1">
+            <span className="whitespace-nowrap">Security</span>
+            <span className="text-emerald-400 font-medium truncate" title="Secrets masked at rest">
+              Secrets masked at rest
+            </span>
+          </div>
         </div>
       </div>
     </aside>

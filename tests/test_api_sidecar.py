@@ -27,6 +27,18 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _stub_target_selector_ready(monkeypatch):
+    """API sidecar unit tests do not require live pod selector matches."""
+    import chaosgen.ucal.capability as cap
+
+    monkeypatch.setattr(
+        cap,
+        "default_target_probe_from_settings",
+        lambda _settings, _target: (lambda: True),
+    )
+
+
 def _make_experiment(name: str = "api-exp-0", namespace: str = "default") -> ChaosExperiment:
     return ChaosExperiment(
         name=name,
@@ -157,6 +169,7 @@ class TestApiHealthAndAuth:
             "/v1/settings",
             "/v1/orphan-sweep",
             "/v1/telemetry/analyze",
+            "/v1/telemetry/guided-discover",
         ):
             resp = client.post(path) if path != "/v1/settings" else client.put(path, json={})
             assert resp.status_code == 401, path
@@ -225,6 +238,14 @@ class TestApiApproveHonesty:
                     "/v1/pending/0/approve",
                     headers={"X-Operator-Name": "api-tester"},
                 )
+                if r.status_code == 409:
+                    # G2 mutating claim: loser of in-flight API run.
+                    detail = ""
+                    try:
+                        detail = str(r.json().get("detail") or "")
+                    except Exception:
+                        detail = r.text
+                    return {"ran": False, "reason": detail}
                 assert r.status_code == 200
                 return r.json()
 
@@ -236,7 +257,13 @@ class TestApiApproveHonesty:
         losers = [r for r in results if r.get("ran") is False]
         assert len(winners) == 1
         assert len(losers) == 1
-        assert "already approved this queue" in str(losers[0].get("reason") or "")
+        loser_reason = str(losers[0].get("reason") or "").lower()
+        assert (
+            "already approved this queue" in loser_reason
+            or "already in progress" in loser_reason
+            or "run claim" in loser_reason
+            or "arm blocked" in loser_reason
+        )
 
 
 class TestApiRejectHalt:
@@ -558,7 +585,11 @@ class TestApiControlOrphanSweep:
             headers={"X-Operator-Name": "api-tester"},
         )
         assert resp.status_code == 200
-        assert resp.json()["swept"] is True
+        body = resp.json()
+        # G3: honest unsupported — ledger retained
+        assert body["swept"] is False
+        assert body.get("cleanup_supported") is False
+        assert body.get("removed_count") == 0
 
 
 class TestApiTelemetryRoutes:
@@ -585,6 +616,66 @@ class TestApiTelemetryRoutes:
         )
         assert resp.status_code == 409
         assert "unapproved scenario(s)" in resp.json()["detail"]
+
+    def test_telemetry_guided_discover_serializes_catalog(self, client: TestClient, monkeypatch):
+        from chaosgen.telemetry.guided_discovery import DiscoveredQuery, GuidedCatalog
+
+        catalog = GuidedCatalog(
+            queries=[
+                DiscoveredQuery(
+                    id="traffic:http_requests_total",
+                    bucket="traffic",
+                    metric="http_requests_total",
+                    query='sum(rate(http_requests_total{namespace="default"}[5m]))',
+                    source="prometheus",
+                    suggested=True,
+                    service_label="service",
+                    display_name="http_requests_total",
+                ),
+                DiscoveredQuery(
+                    id="errors:http_errors_total",
+                    bucket="errors",
+                    metric="http_errors_total",
+                    query='sum(rate(http_errors_total{namespace="default"}[5m]))',
+                    source="prometheus",
+                    suggested=False,
+                    service_label="service",
+                ),
+            ],
+            service_label="service",
+            stack_summary="HTTP/RPC + cAdvisor",
+            warnings=[],
+        )
+
+        def _fake_probe(prom_url, loki_url, namespace="default"):
+            return {"ok": True, "catalog": catalog, "namespace": namespace}
+
+        monkeypatch.setattr(
+            "chaosgen.api.routes.telemetry.probe_guided_catalog_endpoints",
+            _fake_probe,
+        )
+        resp = client.post(
+            "/v1/telemetry/guided-discover",
+            json={"namespace": "default"},
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["ok"] is True
+        assert body["query_count"] == 2
+        assert body["suggested_count"] == 1
+        assert body["queries"][0]["bucket"] == "traffic"
+        assert "http_requests_total" in body["queries"][0]["query"]
+
+    def test_telemetry_analyze_custom_requires_queries(self, client: TestClient, orch: ChaosOrchestrator):
+        orch.pending_experiments = []
+        resp = client.post(
+            "/v1/telemetry/analyze",
+            json={"lookback_hours": 1, "ingest_mode": "custom", "custom_queries": []},
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert resp.status_code == 422
+        assert "Select at least one metric" in resp.json()["detail"]
 
 
 class TestApiEventsStream:

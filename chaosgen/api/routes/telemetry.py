@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.telemetry_progress import clear_progress, get_progress, set_progress
+from chaosgen.api.telemetry_review import build_review_payload
 from chaosgen.config.llm_resolve import (
     LLMProviderUnresolved,
     resolve_llm_model,
@@ -19,9 +22,16 @@ from chaosgen.config.telemetry_endpoints import (
     resolve_loki_url,
     resolve_prometheus_url,
 )
-from chaosgen.gui.analysis_pipeline import AnalysisRequest, run_gui_analysis_pipeline
+from chaosgen.gui.analysis_pipeline import (
+    AnalysisRequest,
+    probe_guided_catalog_endpoints,
+    run_gui_analysis_pipeline,
+)
 from chaosgen.ingestion.telemetry_factory import check_live_stack
 from chaosgen.schemas.discovery import ObservabilityTool
+from chaosgen.telemetry.guided_discovery import GuidedCatalog, resolve_scope_namespace
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
@@ -40,6 +50,21 @@ class TelemetryAnalyzeRequest(BaseModel):
     llm_provider: Optional[str] = None
     llm_model: Optional[str] = None
     skip_gatekeeper: bool = False
+    # --- START MODIFICATION ---
+    # Legacy AdvisorView analysis options
+    generate_scenarios: bool = True
+    model_path: Optional[str] = None
+    # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
+    ingest_mode: Literal["default", "custom"] = "default"
+    custom_queries: Optional[list[dict[str, Any]]] = None
+    scope_namespace: Optional[str] = None
+    # --- END MODIFICATION ---
+
+
+class GuidedDiscoverRequest(BaseModel):
+    prom_url: Optional[str] = None
+    loki_url: Optional[str] = None
+    namespace: Optional[str] = None
 
 
 @router.get(
@@ -93,6 +118,76 @@ def telemetry_check(payload: Optional[TelemetryCheckRequest] = None) -> dict[str
             "message": loki_msg,
         },
     }
+
+
+def _catalog_to_dict(catalog: GuidedCatalog) -> dict[str, Any]:
+    from dataclasses import asdict
+
+    return {
+        "queries": [asdict(q) for q in catalog.queries],
+        "service_label": catalog.service_label,
+        "prom_services": list(catalog.prom_services or []),
+        "loki_apps": list(catalog.loki_apps or []),
+        "warnings": list(catalog.warnings or []),
+        "stack_summary": catalog.stack_summary or "",
+        "suggested_count": len(catalog.suggested),
+        "query_count": len(catalog.queries),
+    }
+
+
+@router.post(
+    "/telemetry/guided-discover",
+    summary="Probe Prom/Loki and classify golden-signal candidates (Guided Custom)",
+    description=(
+        "Legacy GUI Guided Discovery for web Telemetry tab. Returns Traffic/Errors/"
+        "Latency/Saturation/Logs candidates with Suggested flags. Session-only."
+    ),
+)
+def telemetry_guided_discover(
+    payload: Optional[GuidedDiscoverRequest] = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    settings = load_settings()
+    prom_url = (
+        payload.prom_url
+        if payload and payload.prom_url
+        else resolve_prometheus_url()
+    ) or ""
+    loki_url = (
+        payload.loki_url
+        if payload and payload.loki_url
+        else resolve_loki_url()
+    ) or ""
+    ns = (
+        (payload.namespace if payload and payload.namespace else None)
+        or resolve_scope_namespace(settings)
+    )
+    if not prom_url.strip():
+        raise HTTPException(status_code=422, detail="Prometheus URL is not configured")
+
+    result = probe_guided_catalog_endpoints(prom_url, loki_url, namespace=ns)
+    if not result.get("ok"):
+        raise HTTPException(
+            status_code=502,
+            detail=str(result.get("error") or "guided discovery failed"),
+        )
+    catalog = result.get("catalog")
+    if not isinstance(catalog, GuidedCatalog):
+        raise HTTPException(status_code=502, detail="Empty discovery catalog")
+    body = _catalog_to_dict(catalog)
+    body["namespace"] = result.get("namespace") or ns
+    body["ok"] = True
+    return body
+
+
+@router.get(
+    "/telemetry/analyze/progress",
+    summary="Read current analyze pipeline progress (debug / OUTPUT)",
+    description="Lock-free snapshot of the in-flight analyze phase message for web OUTPUT polling.",
+)
+def telemetry_analyze_progress() -> dict[str, Any]:
+    return get_progress()
 
 
 @router.post(
@@ -153,17 +248,36 @@ def telemetry_analyze(
             llm_provider=llm_provider,
             llm_model=llm_model,
             skip_gatekeeper=payload.skip_gatekeeper,
-            generate_scenarios=True,
+            generate_scenarios=payload.generate_scenarios,
+            model_path=(payload.model_path or "").strip() or None,
+            # MODIFIED: Guided Custom parity with legacy AdvisorView
+            ingest_mode=payload.ingest_mode,
+            custom_queries=payload.custom_queries,
+            scope_namespace=payload.scope_namespace,
         )
 
+        # --- START MODIFICATION ---
+        # Progress breadcrumbs for web OUTPUT (poll /telemetry/analyze/progress)
+        clear_progress()
+        set_progress("Analyze started — preparing pipeline…", phase="start")
+
+        def _on_progress(message: str) -> None:
+            set_progress(message, phase="running")
+            logger.info("telemetry.analyze: %s", message)
+
         try:
-            result = run_gui_analysis_pipeline(req)
+            result = run_gui_analysis_pipeline(req, progress_cb=_on_progress)
+        except ValueError as exc:
+            set_progress(f"Analyze failed (422): {exc}", phase="error")
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except MissingAPIKeyError as exc:
+            set_progress(f"Analyze failed (API key): {exc}", phase="error")
             raise HTTPException(
                 status_code=422,
                 detail=str(exc),
             ) from exc
         except Exception as exc:
+            set_progress(f"Analyze failed: {exc}", phase="error")
             raise HTTPException(
                 status_code=500,
                 detail=f"Telemetry analysis pipeline failed: {exc}",
@@ -180,7 +294,22 @@ def telemetry_analyze(
         )
 
         if result.report and result.report.generated_experiments:
+            set_progress("Staging experiments into HITL queue…", phase="queue")
             orch.run_ai_experiment(result.report)
+
+        # MODIFIED: persist report + return Step 3 review (Evidence/Triage/timeline)
+        try:
+            from chaosgen.advisor.report_store import save_report
+
+            if result.report:
+                set_progress("Persisting advisor report…", phase="persist")
+                save_report(result.report)
+        except Exception:
+            pass
+
+        set_progress("Building Step 3 review payload…", phase="review")
+        review = build_review_payload(result)
+        set_progress("Analyze complete", phase="done")
 
         return {
             "analyzed": True,
@@ -191,4 +320,6 @@ def telemetry_analyze(
             "replaced_unapproved_count": dropped_count,
             "llm_provider": llm_provider,
             "llm_provider_source": llm_provider_source,
+            "review": review,
         }
+        # --- END MODIFICATION ---

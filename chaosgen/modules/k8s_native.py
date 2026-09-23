@@ -36,6 +36,36 @@ KIND_TO_PLURAL = {
     "HTTPChaos": "httpchaos",
 }
 
+# --- START MODIFICATION ---
+# Lab Mesh PR1: lowercase kind from orchestrator must not fall through to apps/v1.
+_OWNED_BY_LABEL = "chaosgen.io/owned-by"
+_OWNED_BY_VALUE = "aio"
+_RUN_ID_LABEL = "chaosgen.io/run-id"
+
+
+class OwnershipConflict(ValueError):
+    """Existing Chaos Mesh object is not owned by this AIO run — refuse patch/replace."""
+
+
+def normalize_chaos_kind(kind: str | None) -> str | None:
+    """Map NetworkChaos / networkchaos / Networkchaos → canonical PascalCase kind."""
+    if not kind or not str(kind).strip():
+        return None
+    raw = str(kind).strip()
+    if raw in KIND_TO_PLURAL:
+        return raw
+    lower = raw.lower()
+    for canon, plural in KIND_TO_PLURAL.items():
+        if canon.lower() == lower or plural == lower:
+            return canon
+    return None
+
+
+def chaos_plural(kind: str | None) -> str | None:
+    canon = normalize_chaos_kind(kind)
+    return KIND_TO_PLURAL.get(canon) if canon else None
+# --- END MODIFICATION ---
+
 
 def peek_cluster_server(kubeconfig: Optional[str], context: Optional[str]) -> Optional[str]:
     """Read cluster.server from a kubeconfig without contacting the API."""
@@ -240,14 +270,54 @@ class NativeK8sBackend:
             for doc in yaml.safe_load_all(Path(path).read_text(encoding="utf-8"))
             if doc
         ]
+        run_id = params.get("run_id")
         applied: List[str] = []
-        for doc in docs:
-            self._create_or_replace(doc)
-            meta = doc.get("metadata") or {}
-            applied.append(f"{doc.get('kind')}/{meta.get('name')}")
-        return self._ok(message="applied " + ", ".join(applied), applied=applied)
+        uids: List[str] = []
+        try:
+            for doc in docs:
+                # --- START MODIFICATION ---
+                # Lab Mesh PR1b: ownership check before replace; return verified UID.
+                obj = self._create_or_replace(doc, run_id=run_id)
+                meta = (obj or {}).get("metadata") or doc.get("metadata") or {}
+                applied.append(f"{doc.get('kind')}/{meta.get('name')}")
+                if meta.get("uid"):
+                    uids.append(str(meta["uid"]))
+                # --- END MODIFICATION ---
+        except OwnershipConflict as exc:
+            return self._fail(
+                str(exc),
+                error_class="ownership_conflict",
+                ownership_verified=False,
+            )
+        except Exception as exc:
+            err = str(exc)
+            err_l = err.lower()
+            error_class = "apply_failed"
+            # Distinguish API/CRD missing from generic failure (not object GET 404).
+            # Distinguish API/CRD missing (no resource type) from object 404.
+            if any(
+                s in err_l
+                for s in (
+                    "404 page not found",
+                    "the server could not find the requested resource",
+                    "no matches for kind",
+                )
+            ):
+                error_class = "api_resource_missing"
+            elif "timeout" in err_l or "timed out" in err_l:
+                error_class = "timeout"
+            return self._fail(err, error_class=error_class)
+        return self._ok(
+            message="applied " + ", ".join(applied),
+            applied=applied,
+            uid=uids[0] if len(uids) == 1 else None,
+            uids=uids,
+            ownership_verified=True,
+        )
 
-    def _create_or_replace(self, doc: Dict[str, Any]) -> None:
+    def _create_or_replace(
+        self, doc: Dict[str, Any], *, run_id: Optional[str] = None
+    ) -> Dict[str, Any]:
         from kubernetes.client.rest import ApiException
 
         kind = doc.get("kind") or ""
@@ -258,22 +328,19 @@ class NativeK8sBackend:
         if not name:
             raise ValueError("manifest metadata.name is required")
 
-        if kind in KIND_TO_PLURAL and api_version.startswith(CHAOS_GROUP):
+        canon = normalize_chaos_kind(kind) or kind
+        plural = chaos_plural(canon)
+        if plural and str(api_version).startswith(CHAOS_GROUP):
             custom = self._custom()
-            plural = KIND_TO_PLURAL[kind]
-            try:
-                custom.create_namespaced_custom_object(
-                    CHAOS_GROUP,
-                    CHAOS_VERSION,
-                    ns,
-                    plural,
-                    doc,
-                    _request_timeout=self._timeout(),
-                )
-                return
-            except ApiException as exc:
-                if exc.status != 409:
-                    raise
+            # --- START MODIFICATION ---
+            # Lab Mesh PR1b: ownership BEFORE mutate (create or replace).
+            existing = self.get_chaos_object(canon, name, ns)
+            if existing is not None:
+                if not self.ownership_matches(existing, run_id=run_id):
+                    raise OwnershipConflict(
+                        f"refusing replace of {canon}/{name}: ownership markers "
+                        f"do not match run_id={run_id!r}"
+                    )
                 custom.patch_namespaced_custom_object(
                     CHAOS_GROUP,
                     CHAOS_VERSION,
@@ -283,7 +350,46 @@ class NativeK8sBackend:
                     doc,
                     _request_timeout=self._timeout(),
                 )
-                return
+            else:
+                try:
+                    custom.create_namespaced_custom_object(
+                        CHAOS_GROUP,
+                        CHAOS_VERSION,
+                        ns,
+                        plural,
+                        doc,
+                        _request_timeout=self._timeout(),
+                    )
+                except ApiException as exc:
+                    if exc.status != 409:
+                        raise
+                    # Race: object appeared between GET and create — re-check ownership.
+                    raced = self.get_chaos_object(canon, name, ns)
+                    if raced is not None and not self.ownership_matches(
+                        raced, run_id=run_id
+                    ):
+                        raise OwnershipConflict(
+                            f"refusing replace of {canon}/{name}: ownership markers "
+                            f"do not match run_id={run_id!r}"
+                        )
+                    custom.patch_namespaced_custom_object(
+                        CHAOS_GROUP,
+                        CHAOS_VERSION,
+                        ns,
+                        plural,
+                        name,
+                        doc,
+                        _request_timeout=self._timeout(),
+                    )
+            verified = self.get_chaos_object(canon, name, ns)
+            if verified is None:
+                raise RuntimeError(f"apply succeeded but GET {canon}/{name} returned None")
+            if not self.ownership_matches(verified, run_id=run_id):
+                raise OwnershipConflict(
+                    f"POST-apply ownership mismatch for {canon}/{name} run_id={run_id!r}"
+                )
+            return verified
+            # --- END MODIFICATION ---
 
         from kubernetes.dynamic import DynamicClient
 
@@ -303,6 +409,7 @@ class NativeK8sBackend:
                 namespace=ns if getattr(resource, "namespaced", True) else None,
                 content_type="application/merge-patch+json",
             )
+        return doc
 
     def _custom(self) -> Any:
         from kubernetes import client
@@ -357,7 +464,10 @@ class NativeK8sBackend:
         from kubernetes.client.rest import ApiException
 
         grace = 0 if force else None
-        plural = KIND_TO_PLURAL.get(kind)
+        # --- START MODIFICATION ---
+        # Resolve Chaos Mesh plural via case-insensitive kind (orchestrator stores lower).
+        plural = chaos_plural(kind)
+        # --- END MODIFICATION ---
         if plural:
             try:
                 self._custom().delete_namespaced_custom_object(
@@ -392,7 +502,7 @@ class NativeK8sBackend:
     def _wait_gone(self, kind: str, name: str, ns: str, timeout: int) -> None:
         from kubernetes.client.rest import ApiException
 
-        plural = KIND_TO_PLURAL.get(kind)
+        plural = chaos_plural(kind)
         if not plural:
             return
         deadline = time.time() + max(1, timeout)
@@ -412,6 +522,47 @@ class NativeK8sBackend:
                     return
                 raise
         raise TimeoutError(f"timed out waiting for {kind}/{name} deletion")
+
+    # --- START MODIFICATION ---
+    def get_chaos_object(
+        self, kind: str, name: str, namespace: str
+    ) -> Dict[str, Any] | None:
+        """GET Chaos Mesh CR or None if 404 / unknown kind."""
+        from kubernetes.client.rest import ApiException
+
+        plural = chaos_plural(kind)
+        if not plural:
+            return None
+        try:
+            return self._custom().get_namespaced_custom_object(
+                CHAOS_GROUP,
+                CHAOS_VERSION,
+                namespace,
+                plural,
+                name,
+                _request_timeout=self._timeout(),
+            )
+        except ApiException as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    def ownership_matches(
+        self,
+        obj: Dict[str, Any] | None,
+        *,
+        run_id: str | None,
+    ) -> bool:
+        """True when object carries AIO ownership markers for this run."""
+        if not obj:
+            return False
+        labels = (obj.get("metadata") or {}).get("labels") or {}
+        if labels.get(_OWNED_BY_LABEL) != _OWNED_BY_VALUE:
+            return False
+        if run_id:
+            return labels.get(_RUN_ID_LABEL) == str(run_id)
+        return True
+    # --- END MODIFICATION ---
 
     def delete_pod(self, params: Dict[str, Any]) -> Dict[str, Any]:
         from kubernetes import client

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
+from chaosgen.advisor.chaos_eligibility import is_chaos_blocked
 from chaosgen.schemas.incidents import IncidentVerdict
 from chaosgen.schemas.scenarios import (
     AdvisorReport,
@@ -37,6 +38,12 @@ def _describe_status(report: AdvisorReport, cluster_id: int) -> str:
     return "—"
 
 
+def _downstream_label(cand) -> str:
+    if is_chaos_blocked(cand):
+        return "monitor only (non-injectable)"
+    return _VERDICT_DOWNSTREAM.get(cand.verdict, "—")
+
+
 def gatekeeper_rows(report: AdvisorReport) -> List[Dict[str, str]]:
     """Map gatekeeper candidates to display rows (NOISE is summarized, not listed)."""
     rows: List[Dict[str, str]] = []
@@ -50,7 +57,7 @@ def gatekeeper_rows(report: AdvisorReport) -> List[Dict[str, str]]:
                 "log": "yes" if cand.log_correlated else "no",
                 "service": cand.service_target or "—",
                 "describe": _describe_status(report, cand.cluster_id),
-                "downstream": _VERDICT_DOWNSTREAM.get(cand.verdict, "—"),
+                "downstream": _downstream_label(cand),
                 "rationale": cand.rationale,
             }
         )

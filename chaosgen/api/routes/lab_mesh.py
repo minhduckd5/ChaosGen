@@ -1,0 +1,181 @@
+"""Lab Mesh session API — status / prepare / teardown (PR3)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.lab.live_bind import BindingAssessment, bind_from_orchestrator
+from chaosgen.lab.mesh_session import MeshSessionConflict
+
+router = APIRouter(prefix="/v1/lab/mesh", tags=["lab-mesh"])
+
+
+def _resolve_binding(request: Request, orch: Any):
+    """Injected sessions win. Otherwise bind from the Connect profile.
+
+    An unavailable binding is not cached as a mock session and does not write
+    the ledger.
+    """
+    sess = getattr(request.app.state, "mesh_lab_session", None)
+    if sess is None:
+        sess = getattr(orch, "_mesh_lab_session", None)
+        if sess is not None:
+            request.app.state.mesh_lab_session = sess
+    if sess is not None:
+        assessment = getattr(sess, "binding_assessment", None)
+        if not isinstance(assessment, BindingAssessment):
+            assessment = BindingAssessment(
+                available=True,
+                reasons=[],
+                profile_id="injected",
+            )
+        return sess, assessment
+
+    bound = bind_from_orchestrator(orch)
+    request.app.state.lab_mesh_binding = bound.assessment
+    if bound.session is not None:
+        request.app.state.mesh_lab_session = bound.session
+        orch._mesh_lab_session = bound.session
+    return bound.session, bound.assessment
+
+
+def _unavailable(assessment: BindingAssessment) -> HTTPException:
+    detail = "unavailable: " + "; ".join(assessment.reasons or ["lab binding incomplete"])
+    return HTTPException(status_code=409, detail=detail)
+
+
+def _record_payload(rec) -> dict[str, Any]:
+    if rec is None:
+        return {"state": "absent"}
+    return {
+        "state": rec.state,
+        "session_id": rec.session_id or None,
+        "fingerprint_key": getattr(rec, "fingerprint_key", None) or None,
+        "error": getattr(rec, "error", None),
+        "crds_retained": getattr(rec, "crds_retained", True),
+        "inventory": getattr(rec, "inventory", None) or {},
+        "chart": getattr(rec, "chart", None),
+        "chart_version": getattr(rec, "chart_version", None),
+    }
+
+
+@router.get(
+    "",
+    summary="Lab Mesh session status",
+)
+def lab_mesh_status(
+    request: Request,
+    orch: OrchestratorDep = None,
+) -> dict[str, Any]:
+    sess, assessment = _resolve_binding(request, orch)
+    if sess is None:
+        return {
+            "state": "unavailable",
+            "session_id": None,
+            "can_prepare": False,
+            "can_teardown": False,
+            "active_run": False,
+            "run_claimed": False,
+            "binding": assessment.to_dict(),
+            "auto_approve": False,
+            "auto_inject": False,
+        }
+    body = sess.status_dict()
+    body["auto_approve"] = False
+    body["auto_inject"] = False
+    body["binding"] = assessment.to_dict()
+    evidence = getattr(sess, "last_active_run_evidence", None) or {}
+    if isinstance(evidence, dict) and evidence.get("last"):
+        body["active_run_evidence"] = evidence["last"]
+    if not assessment.available:
+        body["can_prepare"] = False
+        body["can_teardown"] = False
+        body["state"] = "unavailable"
+    return body
+
+
+@router.post(
+    "/prepare",
+    summary="Prepare Chaos Mesh lab session (mutating)",
+    description="Intent-before-install Prepare. Does not approve or inject experiments.",
+)
+def lab_mesh_prepare(
+    request: Request,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        sess, assessment = _resolve_binding(request, orch)
+        if sess is None or not assessment.available:
+            raise _unavailable(assessment)
+        try:
+            rec = sess.prepare()
+        except MeshSessionConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # Explicit non-goals: prepare must not touch HITL queue / inject.
+        return {
+            "prepared": rec.state == "ready",
+            "auto_approved": False,
+            "auto_injected": False,
+            "session": _record_payload(rec),
+            "operator": operator,
+        }
+
+
+@router.post(
+    "/teardown",
+    summary="End lab Mesh session (mutating)",
+    description="Inventory-based teardown; retains CRDs; refuses foreign ownership.",
+)
+def lab_mesh_teardown(
+    request: Request,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        sess, assessment = _resolve_binding(request, orch)
+        if sess is None or not assessment.available:
+            raise _unavailable(assessment)
+        try:
+            rec = sess.end_lab()
+        except MeshSessionConflict as exc:
+            evidence = getattr(sess, "last_active_run_evidence", None) or {}
+            last = evidence.get("last") if isinstance(evidence, dict) else None
+            detail = str(exc)
+            if isinstance(last, dict) and last.get("active"):
+                fired = [
+                    str(p.get("path"))
+                    for p in (last.get("paths") or [])
+                    if isinstance(p, dict) and p.get("active")
+                ]
+                run_ids: list[Any] = []
+                lab_session_id = None
+                for p in last.get("paths") or []:
+                    if isinstance(p, dict) and p.get("path") == "cluster_experiment_crs":
+                        run_ids = list(p.get("experiment_run_ids") or [])
+                        lab_session_id = p.get("lab_session_id")
+                detail = (
+                    "active experiment run; refuse teardown; "
+                    f"paths={fired}; "
+                    f"experiment_run_ids={run_ids}; "
+                    f"lab_session_id={lab_session_id}; "
+                    "an in-memory claim is not required; "
+                    "lab session_id is not an experiment run_id; "
+                    "CRs are not deleted to continue teardown"
+                )
+            raise HTTPException(status_code=409, detail=detail) from exc
+        inv = getattr(rec, "inventory", None) or {}
+        return {
+            "torn_down": rec.state == "absent",
+            "foreign_deleted": bool(inv.get("foreign_deleted", False)),
+            "crds_retained": bool(getattr(rec, "crds_retained", True)),
+            "session": _record_payload(rec),
+            "operator": operator,
+        }

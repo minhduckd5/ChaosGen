@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -17,8 +18,36 @@ from chaosgen.config.settings import ChaosGenSettings, load_settings, save_setti
 
 router = APIRouter(prefix="/v1", tags=["settings"])
 
-_SENSITIVE_KEY_SUBSTRINGS = ("key", "token", "secret", "password", "credential")
+# MODIFIED: do not match plain "key" — that corrupted inject.label_key via GET→Save.
+_SENSITIVE_KEY_SUBSTRINGS = ("token", "secret", "password", "credential", "api_key", "apikey")
+_PLAINTEXT_CONFIG_KEYS = frozenset(
+    {
+        "label_key",
+        "managed_by_label",
+        "ephemeral_label",
+        "kubeconfig",
+        "context",
+        "default_namespace",
+    }
+)
+_MASK_PLACEHOLDER_RE = re.compile(r"^(\*{4,}|\w{0,2}\*{4,}\w{0,2})$")
 ACTIVE_EXPERIMENT_STATES = {"steady_state_check", "injecting", "verifying", "rollback"}
+
+
+def _is_sensitive_config_key(key: str) -> bool:
+    kl = key.lower()
+    if kl in _PLAINTEXT_CONFIG_KEYS:
+        return False
+    if any(s in kl for s in _SENSITIVE_KEY_SUBSTRINGS):
+        return True
+    # e.g. OPENAI_API_KEY-style fields that end with _key but are not label selectors
+    if kl.endswith("_key") and "label" not in kl:
+        return True
+    return False
+
+
+def _looks_like_mask_placeholder(value: str) -> bool:
+    return bool(_MASK_PLACEHOLDER_RE.fullmatch(value.strip()))
 
 
 def _mask_sensitive_values(data: Any) -> Any:
@@ -26,7 +55,7 @@ def _mask_sensitive_values(data: Any) -> Any:
     if isinstance(data, dict):
         masked = {}
         for k, v in data.items():
-            if any(s in k.lower() for s in _SENSITIVE_KEY_SUBSTRINGS) and isinstance(v, str) and len(v) > 0:
+            if _is_sensitive_config_key(k) and isinstance(v, str) and len(v) > 0:
                 masked[k] = "******" if len(v) <= 8 else f"{v[:2]}******{v[-2:]}"
             else:
                 masked[k] = _mask_sensitive_values(v)
@@ -34,6 +63,32 @@ def _mask_sensitive_values(data: Any) -> Any:
     if isinstance(data, list):
         return [_mask_sensitive_values(item) for item in data]
     return data
+
+
+def _restore_masked_placeholders(incoming: Any, current: Any) -> Any:
+    """Keep real secrets/paths when the client echoes GET-masked ****** placeholders."""
+    if isinstance(incoming, dict) and isinstance(current, dict):
+        out: dict[str, Any] = {}
+        for k, v in incoming.items():
+            cur_v = current.get(k)
+            if isinstance(v, str) and isinstance(cur_v, str) and _looks_like_mask_placeholder(v):
+                out[k] = cur_v
+            elif isinstance(v, dict) and isinstance(cur_v, dict):
+                out[k] = _restore_masked_placeholders(v, cur_v)
+            elif isinstance(v, list) and isinstance(cur_v, list):
+                out[k] = [
+                    _restore_masked_placeholders(iv, cv) if isinstance(iv, (dict, list)) else iv
+                    for iv, cv in zip(v, cur_v)
+                ] + v[len(cur_v) :]
+            else:
+                out[k] = v
+        return out
+    if isinstance(incoming, list) and isinstance(current, list):
+        return [
+            _restore_masked_placeholders(iv, cv) if isinstance(iv, (dict, list)) else iv
+            for iv, cv in zip(incoming, current)
+        ] + incoming[len(current) :]
+    return incoming
 
 
 @router.get(
@@ -81,6 +136,10 @@ def update_settings(
         current = load_settings().model_dump(mode="json")
         merged = copy.deepcopy(current)
         merged.update(new_settings)
+        # --- START MODIFICATION ---
+        # Prevent GET-masked placeholders (e.g. label_key → ******) from being persisted.
+        merged = _restore_masked_placeholders(merged, current)
+        # --- END MODIFICATION ---
         parsed = ChaosGenSettings.model_validate(merged)
         # MODIFIED: MS-B — same mirror the GUI save performs. One kubeconfig, not two.
         sync_inject_from_connect(parsed)

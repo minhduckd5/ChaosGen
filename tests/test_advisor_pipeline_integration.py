@@ -176,7 +176,9 @@ class TestRunAdvisorPipeline:
         )
         assert len(report.descriptions) == 1
         assert report.descriptions[0].metadata.get("describe_fallback")
-        assert report.generated_experiments == []
+        assert len(report.generated_experiments) == 1
+        assert report.generated_experiments[0].name.startswith("fallback-")
+        assert report.hypotheses[0].confidence == 0.35
         assert interpret_provider.calls == 0
 
     def test_full_path_produces_experiments(self):
@@ -195,6 +197,28 @@ class TestRunAdvisorPipeline:
         )
         assert report.descriptions[0].knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert len(report.generated_experiments) >= 1
+
+    def test_interpret_skip_stages_from_described(self):
+        """REAL + DESCRIBED but interpret fails → still stage HITL from description."""
+        clusters = [_real_cluster()]
+        summaries = [_summary()]
+        describer = ScenarioDescriber(provider=FakeProvider([_good_describe_payload()]))
+        # Empty queue → interpret retries raise → 0 hypotheses
+        interpret = LLMAdvisor(provider=FakeProvider([]))
+
+        report = run_advisor_pipeline(
+            clusters,
+            summaries,
+            settings=ChaosGenSettings(),
+            lookback_hours=10.0,
+            describer=describer,
+            llm_advisor=interpret,
+        )
+        assert report.descriptions[0].knowledge_state == ScenarioKnowledgeState.DESCRIBED
+        assert not report.descriptions[0].metadata.get("describe_fallback")
+        assert len(report.generated_experiments) == 1
+        assert report.generated_experiments[0].name.startswith("described-")
+        assert report.hypotheses[0].confidence >= 0.4
 
     def test_skip_gatekeeper_bypasses_noise_drop(self):
         clusters = [_noise_cluster()]

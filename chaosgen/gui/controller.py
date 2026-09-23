@@ -277,7 +277,15 @@ class AppController(QObject):
 
         self.advisor_started.emit()
         self.telemetry_progress.emit("Collecting telemetry...")
-        worker = AsyncWorker(run_analysis, request)
+
+        # MODIFIED: forward pipeline progress_cb to GUI progress strip
+        def _run():
+            return run_analysis(
+                request,
+                progress_cb=lambda msg: self.telemetry_progress.emit(msg),
+            )
+
+        worker = AsyncWorker(_run)
         worker.signals.finished.connect(self._on_telemetry_analysis_done)
         worker.signals.error.connect(self.advisor_error.emit)
         self._spawn(worker)
