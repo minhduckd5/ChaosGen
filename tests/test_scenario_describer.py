@@ -65,8 +65,8 @@ def _summary(cluster_id=0, service="payments", error_pattern="error: timeout"):
     )
 
 
-def _real_candidate(cluster_id=0, service="payments"):
-    """Build a REAL IncidentCandidate by running through the gatekeeper."""
+def _eligible_candidate(cluster_id=0, service="payments"):
+    """Build an ELIGIBLE candidate before compiler finalizes a verdict."""
     gk = IncidentGatekeeper()
     cluster = AnomalyCluster(
         cluster_id=cluster_id,
@@ -76,7 +76,7 @@ def _real_candidate(cluster_id=0, service="payments"):
         sample_count=30,
     )
     candidates, _ = gk.filter([cluster], 10.0)
-    assert candidates and candidates[0].verdict == IncidentVerdict.REAL
+    assert candidates and candidates[0].verdict == IncidentVerdict.ELIGIBLE
     return candidates[0]
 
 
@@ -124,10 +124,10 @@ class TestSchemaValidators:
 
 
 class TestInputContract:
-    def test_real_candidate_is_describable(self):
+    def test_eligible_candidate_is_describable(self):
         provider = FakeProvider([_good_payload()])
         describer = ScenarioDescriber(provider=provider)
-        candidate = _real_candidate()
+        candidate = _eligible_candidate()
         result = describer.describe(candidate, _summary())
         assert result.knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert result.source_incident_id == candidate.cluster_id
@@ -161,14 +161,14 @@ class TestRetryAndFallback:
         bad["repro_steps"] = ["single step only"]  # fails min_length on build
         provider = FakeProvider([bad, _good_payload()])
         describer = ScenarioDescriber(provider=provider, max_retries=2)
-        result = describer.describe(_real_candidate(), _summary())
+        result = describer.describe(_eligible_candidate(), _summary())
         assert result.knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert provider.calls == 2
 
     def test_all_attempts_fail_returns_fallback(self):
         provider = FakeProvider([RuntimeError("llm down"), RuntimeError("llm down")])
         describer = ScenarioDescriber(provider=provider, max_retries=2)
-        candidate = _real_candidate()
+        candidate = _eligible_candidate()
         result = describer.describe(candidate, _summary())
         assert result.knowledge_state == ScenarioKnowledgeState.UNKNOWN
         assert result.metadata["describe_fallback"] is True
@@ -181,7 +181,7 @@ class TestRetryAndFallback:
         mismatch["blast_radius_estimate"] = "Primary impact: some unrelated component"
         provider = FakeProvider([mismatch, _good_payload()])
         describer = ScenarioDescriber(provider=provider, max_retries=2)
-        result = describer.describe(_real_candidate(service="payments"), _summary())
+        result = describer.describe(_eligible_candidate(service="payments"), _summary())
         assert result.knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert provider.calls == 2
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 import yaml
 from click.testing import CliRunner
 from pydantic import BaseModel
@@ -12,12 +11,14 @@ from pydantic import BaseModel
 from chaosgen.advisor.llm_advisor import LLMAdvisor, LLMProvider
 from chaosgen.advisor.pipeline import (
     filter_chaos_descriptions,
+    hypotheses_with_verified_source_target,
     run_advisor_pipeline,
     summaries_for_chaos,
 )
 from chaosgen.advisor.scenario_describer import ScenarioDescriber
 from chaosgen.cli import main
 from chaosgen.config.settings import ChaosGenSettings
+from chaosgen.schemas.incidents import IncidentVerdict
 from chaosgen.schemas.faults import ChaosExperiment, FaultType, TargetSpec, TargetType
 from chaosgen.schemas.scenarios import (
     AdvisorReport,
@@ -130,6 +131,52 @@ class TestDownstreamFilter:
 
 
 class TestRunAdvisorPipeline:
+    def test_swapped_llm_target_does_not_manufacture_fallback_scenario(self):
+        # MODIFIED: source cluster 2 is loadgenerator; a valid but unrelated
+        # service name from cluster 1 must not become its chaos target.
+        clusters = [
+            _real_cluster(1, "otelcol-contrib"),
+            _real_cluster(2, "loadgenerator"),
+        ]
+        summaries = [
+            _summary(1, "otelcol-contrib"),
+            _summary(2, "loadgenerator"),
+        ]
+        describer = ScenarioDescriber(
+            provider=FakeProvider([_good_describe_payload(2, "loadgenerator")])
+        )
+        wrong_target = FaultHypothesis(
+            fault_type=FaultType.NETWORK_LATENCY,
+            target_hint="otelcol-contrib",
+            rationale="unrelated collector latency",
+            confidence=0.85,
+            source_cluster_id=2,
+        )
+        report = run_advisor_pipeline(
+            clusters,
+            summaries,
+            settings=ChaosGenSettings(),
+            lookback_hours=24.0,
+            skip_gatekeeper=True,
+            describer=describer,
+            llm_advisor=LLMAdvisor(provider=FakeProvider([wrong_target])),
+        )
+        assert report.generated_experiments == []
+        assert report.incident_candidates[1].verdict == IncidentVerdict.ELIGIBLE
+        assert report.dropped_hypotheses == 1
+
+    def test_source_target_validation_rejects_cross_cluster_swap(self):
+        swapped = FaultHypothesis(
+            fault_type=FaultType.NETWORK_LATENCY,
+            target_hint="otelcol-contrib",
+            rationale="wrong source",
+            confidence=0.85,
+            source_cluster_id=2,
+        )
+        assert hypotheses_with_verified_source_target(
+            [swapped], [_summary(2, "loadgenerator")]
+        ) == []
+
     def test_noise_filtered_no_experiments(self):
         clusters = [_noise_cluster()]
         summaries = [
@@ -176,12 +223,12 @@ class TestRunAdvisorPipeline:
         )
         assert len(report.descriptions) == 1
         assert report.descriptions[0].metadata.get("describe_fallback")
-        assert len(report.generated_experiments) == 1
-        assert report.generated_experiments[0].name.startswith("fallback-")
-        assert report.hypotheses[0].confidence == 0.35
+        assert report.generated_experiments == []
+        assert report.hypotheses == []
+        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
         assert interpret_provider.calls == 0
 
-    def test_full_path_produces_experiments(self):
+    def test_full_path_without_runtime_target_stays_unresolved(self):
         clusters = [_real_cluster()]
         summaries = [_summary()]
         describer = ScenarioDescriber(provider=FakeProvider([_good_describe_payload()]))
@@ -196,7 +243,9 @@ class TestRunAdvisorPipeline:
             llm_advisor=interpret,
         )
         assert report.descriptions[0].knowledge_state == ScenarioKnowledgeState.DESCRIBED
-        assert len(report.generated_experiments) >= 1
+        assert report.generated_experiments == []
+        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert report.compile_results[0].status.value == "unresolved_target"
 
     def test_interpret_skip_stages_from_described(self):
         """REAL + DESCRIBED but interpret fails → still stage HITL from description."""
@@ -216,9 +265,9 @@ class TestRunAdvisorPipeline:
         )
         assert report.descriptions[0].knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert not report.descriptions[0].metadata.get("describe_fallback")
-        assert len(report.generated_experiments) == 1
-        assert report.generated_experiments[0].name.startswith("described-")
-        assert report.hypotheses[0].confidence >= 0.4
+        assert report.generated_experiments == []
+        assert report.hypotheses == []
+        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
 
     def test_skip_gatekeeper_bypasses_noise_drop(self):
         clusters = [_noise_cluster()]
@@ -254,7 +303,8 @@ class TestRunAdvisorPipeline:
             llm_advisor=interpret,
         )
         assert report.filtered_noise_count == 0
-        assert report.generated_experiments
+        assert report.generated_experiments == []
+        assert report.compile_results[0].status.value == "unresolved_target"
 
 
 class TestCliIncidentsPromote:

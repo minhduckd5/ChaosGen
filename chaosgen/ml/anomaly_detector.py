@@ -16,6 +16,7 @@ from chaosgen.ml.canonical_features import (
     is_concrete_service,
 )
 from chaosgen.ml.feature_engineering import (
+    ENTITY_FEATURE_SEMANTICS_VERSION,
     SERVICE_LEVEL,
     SYSTEM_ENTITY,
     TIMESTAMP_LEVEL,
@@ -272,6 +273,9 @@ class AnomalyDetector:
             # MODIFIED: persist the feature layout so a wide-layout model can
             # never be silently zero-aligned onto entity-keyed features.
             "feature_layout": self.feature_layout or WIDE_LAYOUT,
+            # MODIFIED: unchanged column names can still hide changed signal
+            # meanings; reject old entity models instead of silently scoring.
+            "feature_semantics_version": ENTITY_FEATURE_SEMANTICS_VERSION,
         }
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(state, path)
@@ -291,6 +295,14 @@ class AnomalyDetector:
                 f"but this run builds '{expected_layout}' features. "
                 "Refitting on the current window; run "
                 "'chaosgen train-model --live' to persist a compatible baseline."
+            )
+        # MODIFIED: Guided Discovery formerly pooled every raw metric under
+        # other__*. Persisted models from that encoding are incompatible.
+        if int(state.get("feature_semantics_version", 1)) < ENTITY_FEATURE_SEMANTICS_VERSION:
+            raise FeatureLayoutMismatchError(
+                f"Model {path} uses outdated feature semantics; refitting on "
+                "the current window. Run 'chaosgen train-model --live' to persist "
+                "a compatible baseline."
             )
         self.scaler = state["scaler"]
         self.iso_forest = state["iso_forest"]

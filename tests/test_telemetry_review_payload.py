@@ -45,6 +45,10 @@ def test_build_review_payload_includes_timeline_and_anomalies():
     )
     result = AnalysisResult(
         source_label="live (1.0h)",
+        model_requested="models/unified.joblib",
+        model_effective="dynamic_fit",
+        model_fallback_reason="feature layout mismatch",
+        ingest_mode="custom",
         metric_series=10,
         total_samples=100,
         log_streams=2,
@@ -60,6 +64,11 @@ def test_build_review_payload_includes_timeline_and_anomalies():
     )
 
     payload = build_review_payload(result)
+
+    assert payload["summary"]["model_requested"] == "models/unified.joblib"
+    assert payload["summary"]["model_effective"] == "dynamic_fit"
+    assert payload["summary"]["model_fallback_reason"] == "feature layout mismatch"
+    assert payload["summary"]["ingest_mode"] == "custom"
     assert payload["summary"]["metric_series"] == 10
     assert "Gatekeeper:" in payload["summary"]["gatekeeper_line"]
     assert len(payload["timeline"]) == 4
@@ -67,3 +76,4 @@ def test_build_review_payload_includes_timeline_and_anomalies():
     assert payload["anomalies"][0]["service_name"] == "frontend"
     assert payload["anomalies"][0]["top_features"][0]["name"] == "http_errors"
     assert payload["clusters"][0]["cluster_id"] == 0
+    assert payload["summary"]["telemetry_quality"]["policy_id"] == "unassessed"

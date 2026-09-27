@@ -11,6 +11,7 @@ import logging
 from typing import Dict, List, Optional, TYPE_CHECKING
 
 from chaosgen.advisor.chaos_eligibility import apply_chaos_eligibility
+from chaosgen.advisor.compiler import RunnableScenarioCompiler
 from chaosgen.advisor.context_builder import ScenarioContext
 from chaosgen.advisor.llm_advisor import LLMAdvisor, build_provider
 from chaosgen.advisor.manifest_writer import ManifestWriter
@@ -25,6 +26,9 @@ from chaosgen.schemas.scenarios import (
     AnomalyCluster,
     AnomalySeverity,
     AnomalySummary,
+    FaultHypothesis,
+    CompileStatus,
+    ScenarioCompileResult,
     ScenarioKnowledgeState,
     UnknownScenarioDescription,
 )
@@ -61,6 +65,35 @@ def summaries_for_chaos(
     """Restrict anomaly summaries to clusters that survived the describe filter."""
     cluster_ids = {d.source_incident_id for d in chaos_descriptions}
     return [s for s in summaries if s.source_cluster_id in cluster_ids]
+
+
+def hypotheses_with_verified_source_target(
+    hypotheses: List[FaultHypothesis],
+    summaries: List[AnomalySummary],
+) -> List[FaultHypothesis]:
+    """Keep only hypotheses targeting the service attributed to their anomaly."""
+    # MODIFIED: source_cluster_id is assigned by our code, but target_hint is
+    # supplied by the LLM. Reject cross-cluster target swaps before generation.
+    source_targets = {
+        summary.source_cluster_id: summary.service_name.strip().lower()
+        for summary in summaries
+        if summary.service_name and summary.service_name.strip()
+    }
+    accepted: List[FaultHypothesis] = []
+    for hypothesis in hypotheses:
+        expected = source_targets.get(hypothesis.source_cluster_id)
+        actual = (hypothesis.target_hint or "").strip().lower()
+        if expected and actual == expected:
+            accepted.append(hypothesis)
+        else:
+            logger.warning(
+                "Rejecting hypothesis with unverified source target: cluster=%s "
+                "target=%r expected=%r",
+                hypothesis.source_cluster_id,
+                hypothesis.target_hint,
+                expected,
+            )
+    return accepted
 
 
 def experiments_from_describe_fallback(
@@ -170,7 +203,6 @@ def _experiments_from_descriptions(
                 rationale=rationale,
                 confidence=conf,
                 source_cluster_id=desc.source_incident_id,
-                suggested_duration=duration,
             )
         )
         safe = "".join(ch if ch.isalnum() or ch in ".-" else "-" for ch in service)[:40]
@@ -193,7 +225,7 @@ def _bypass_candidates(
     summaries: List[AnomalySummary],
     window_hours: float,
 ) -> List[IncidentCandidate]:
-    """Synthetic REAL candidates when --skip-gatekeeper is enabled (debug only)."""
+    """Synthetic ELIGIBLE candidates when --skip-gatekeeper is enabled (debug only)."""
     summary_by_cluster = {s.source_cluster_id: s for s in summaries}
     candidates: List[IncidentCandidate] = []
     for cluster in clusters:
@@ -212,7 +244,7 @@ def _bypass_candidates(
                 log_correlated=False,
                 service_target=service,
                 metadata={"skip_gatekeeper": True},
-                verdict=IncidentVerdict.REAL,
+                verdict=IncidentVerdict.ELIGIBLE,
                 rationale="skip-gatekeeper debug bypass",
             )
         )
@@ -298,9 +330,17 @@ def run_advisor_pipeline(
 
     # --- START MODIFICATION ---
     # Analyze-stage honesty: keep REAL/CHRONIC in triage, block system/infra from chaos.
+    from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
     candidates = apply_chaos_eligibility(
         candidates,
         blocked_services=list(getattr(settings.safety, "blocked_services", None) or []),
+        # MODIFIED: live injection requires an explicit application role before
+        # any LLM, described, or fallback branch can manufacture a target.
+        target_roles=settings.safety.target_roles,
+        namespace=settings.inject.default_namespace,
+        require_role=settings.inject.enabled,
+        infra_id=resolve_infra_id_from_settings(settings),
     )
     # --- END MODIFICATION ---
 
@@ -325,7 +365,9 @@ def run_advisor_pipeline(
     }
 
     hypotheses = []
+    candidate_hypotheses: List[FaultHypothesis] = []
     experiments = []
+    compile_results: List[ScenarioCompileResult] = []
     manifest_paths: List[str] = []
     sci_scores = []
     dropped_hypotheses = 0
@@ -348,30 +390,29 @@ def run_advisor_pipeline(
             context=context,
             descriptions_by_cluster=descriptions_by_cluster,
         )
-        experiments = generator.generate(hypotheses, available_targets)
-        dropped_hypotheses = len(hypotheses) - len(
+        # MODIFIED: an LLM may swap valid service names between anomaly clusters.
+        # Generate only from the service attributed to each source cluster.
+        raw_hypothesis_count = len(hypotheses)
+        hypotheses = hypotheses_with_verified_source_target(
+            hypotheses, chaos_summaries
+        )
+        candidate_hypotheses = list(hypotheses)
+        compiler = RunnableScenarioCompiler(settings=settings, generator=generator)
+        compile_results, experiments, ready_hypotheses = compiler.compile_batch(
+            hypotheses, available_targets=available_targets
+        )
+        hypotheses = ready_hypotheses
+        dropped_hypotheses = raw_hypothesis_count - len(
             [
                 h
                 for h in hypotheses
                 if h.confidence >= generator.confidence_threshold
             ]
         )
-        # --- START MODIFICATION ---
-        # Interpret often fails on reasoning models (<think> / truncated JSON).
-        # Trusted DESCRIBED incidents still stage a HITL experiment from the description.
         if not experiments and chaos_descriptions:
-            desc_experiments, desc_hypotheses = experiments_from_described(
-                chaos_descriptions, summaries
+            logger.warning(
+                "Interpret/compile yielded no runnable experiment; candidates remain ELIGIBLE"
             )
-            if desc_experiments:
-                experiments = desc_experiments
-                hypotheses = desc_hypotheses
-                logger.warning(
-                    "Interpret/generate yielded 0 experiments; staged %d HITL "
-                    "experiment(s) from trusted DESCRIBED incident(s)",
-                    len(desc_experiments),
-                )
-        # --- END MODIFICATION ---
 
         if write_manifests and experiments:
             writer = manifest_writer or ManifestWriter(output_dir=output_dir)
@@ -390,29 +431,61 @@ def run_advisor_pipeline(
                 sci.compute()
                 sci_scores.append(sci)
     elif generate_chaos and passed and not chaos_summaries:
-        fb_experiments, fb_hypotheses = experiments_from_describe_fallback(
-            descriptions, summaries
+        logger.warning(
+            "No trusted DESCRIBED hypotheses; candidates remain ELIGIBLE and no scenario is staged"
         )
-        if fb_experiments:
-            experiments = fb_experiments
-            hypotheses = fb_hypotheses
-            logger.warning(
-                "Describe fallback: staged %d conservative HITL experiment(s) "
-                "(not LLM-described)",
-                len(fb_experiments),
+
+    # Compiler outcomes also cover candidates stopped before hypothesis creation.
+    compiled_candidate_ids = {result.candidate_id for result in compile_results}
+    for candidate in candidates:
+        if candidate.cluster_id in compiled_candidate_ids:
+            continue
+        if candidate.verdict != IncidentVerdict.ELIGIBLE:
+            continue
+        blocked_reason = str((candidate.metadata or {}).get("chaos_blocked_reason") or "")
+        if blocked_reason:
+            compile_results.append(
+                ScenarioCompileResult(
+                    candidate_id=candidate.cluster_id,
+                    status=CompileStatus.OPERATOR_ACTION_REQUIRED,
+                    reason=blocked_reason,
+                    target_name=candidate.service_target,
+                )
             )
         else:
-            logger.warning(
-                "No DESCRIBED incidents after gatekeeper/describe filter; "
-                "skipping chaos generation"
+            compile_results.append(
+                ScenarioCompileResult(
+                    candidate_id=candidate.cluster_id,
+                    status=CompileStatus.INSUFFICIENT_EVIDENCE,
+                    reason="No validated declarative hypothesis was produced",
+                    target_name=candidate.service_target,
+                )
             )
 
-    # --- START MODIFICATION ---
-    # Lab Mesh PR2: tag experiments with readiness before HITL staging.
-    if experiments:
-        from chaosgen.ucal.capability import annotate_experiments_readiness
-
-        annotate_experiments_readiness(experiments, settings=settings)
+    # REAL/CHRONIC is a post-compile verdict. Candidates with no generated
+    # experiment remain ELIGIBLE and are never presented as proven incidents.
+    compiled_targets = {
+        (experiment.target.name or "").strip().lower() for experiment in experiments
+    }
+    compiled_cluster_ids = {
+        hypothesis.source_cluster_id
+        for hypothesis in hypotheses
+        if (hypothesis.target_hint or "").strip().lower() in compiled_targets
+    }
+    candidates = [
+        candidate.model_copy(
+            update={
+                "verdict": (
+                    IncidentVerdict.CHRONIC
+                    if (candidate.metadata or {}).get("provisional_chronic")
+                    else IncidentVerdict.REAL
+                )
+            }
+        )
+        if candidate.cluster_id in compiled_cluster_ids and experiments
+        else candidate
+        for candidate in candidates
+    ]
     # --- END MODIFICATION ---
 
     report = AdvisorReport(
@@ -424,6 +497,8 @@ def run_advisor_pipeline(
         filtered_transient_count=transient_count,
         descriptions=descriptions,
         hypotheses=hypotheses,
+        candidate_hypotheses=candidate_hypotheses,
+        compile_results=compile_results,
         dropped_hypotheses=dropped_hypotheses,
         generated_experiments=experiments,
         manifest_paths=manifest_paths,

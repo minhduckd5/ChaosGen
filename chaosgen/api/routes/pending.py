@@ -31,6 +31,14 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         name = getattr(exp, "name", "") or f"experiment-{index}"
         is_catalog = (anomalies_found == 0 and not name.startswith("ai-"))
         origin = "catalog" if is_catalog else "ai_advisor"
+        from chaosgen.evaluation.target_contract import has_target_verification
+
+        has_criteria = has_target_verification(getattr(exp, "steady_state_check", None))
+        readiness = getattr(exp, "readiness_state", None)
+        reasons = list(getattr(exp, "readiness_reasons", None) or [])
+        if not has_criteria and readiness == "ready":
+            readiness = "requires_setup"
+            reasons.append("Target-specific steady-state criteria missing; configure evaluation.target_criteria")
 
         # --- START MODIFICATION ---
         # MS-Q0: per-item pin from stage — never overwrite with live Active.
@@ -51,9 +59,9 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "sci_score": getattr(sci, "weighted_score", None) if sci else None,
                 "consumed": name in consumed_approvals,
                 "infra_id": infra_id,
-                "readiness_state": getattr(exp, "readiness_state", None),
-                "readiness_reasons": list(getattr(exp, "readiness_reasons", None) or []),
-                "arm_allowed": getattr(exp, "readiness_state", None) == "ready",
+                "readiness_state": readiness,
+                "readiness_reasons": reasons,
+                "arm_allowed": readiness == "ready" and has_criteria,
             }
         )
     return rows

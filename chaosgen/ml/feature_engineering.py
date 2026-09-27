@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 
 ENTITY_KEYED_LAYOUT = "entity_keyed"
 WIDE_LAYOUT = "wide"
+# MODIFIED: guided query stems now carry semantic buckets; persisted models
+# trained with the old all-other Guided layout must be refit before inference.
+ENTITY_FEATURE_SEMANTICS_VERSION = 2
 
 TIMESTAMP_LEVEL = "timestamp"
 SERVICE_LEVEL = "service"
@@ -196,7 +199,9 @@ def resolve_signal_stem(metric_name: str) -> str:
     """
     name = str(metric_name).strip()
     if name.startswith("pack__"):
-        stem = name[len("pack__") :]
+        # MODIFIED: Guided Discovery preserves the raw metric after this
+        # delimiter while the feature matrix uses its fixed semantic stem.
+        stem = name[len("pack__") :].split("__guided__", 1)[0]
     elif name.startswith("infra__"):
         parts = name.split("__")
         stem = f"infra_{parts[1]}" if len(parts) >= 2 else OTHER_SIGNAL

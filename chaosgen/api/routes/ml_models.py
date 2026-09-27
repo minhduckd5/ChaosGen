@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
+
+from chaosgen.config.settings import load_settings
+from chaosgen.ml.model_registry import discover_ml_models
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
@@ -15,9 +17,11 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
     summary="List optional ML model files for telemetry anomaly fit",
 )
 def list_ml_models() -> dict[str, Any]:
-    models_dir = Path("models")
-    items: list[dict[str, str]] = [{"label": "None (Dynamic Fit)", "path": ""}]
-    if models_dir.is_dir():
-        for f in sorted(models_dir.glob("*.joblib")):
-            items.append({"label": f.name, "path": str(f.resolve())})
-    return {"models": items}
+    # MODIFIED: model discovery is anchored to project/config paths so API
+    # startup cwd cannot silently hide the registry.
+    default_path = load_settings().anomaly.default_model_path
+    return {
+        "models": discover_ml_models(
+            extra_paths=[default_path] if default_path else []
+        )
+    }

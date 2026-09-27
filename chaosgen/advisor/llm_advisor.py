@@ -108,9 +108,13 @@ You must respond with valid JSON matching this exact schema:
   "rationale": "1-2 sentence explanation of why this fault matches the context",
   "confidence": float between 0.0 and 1.0,
   "source_cluster_id": integer matching the input cluster ID (use 0 if no cluster),
-  "suggested_duration": "duration string e.g. 30s, 1m, 5m",
-  "suggested_parameters": {{"key": "value"}}
+  "expected_effect": "falsifiable effect expected in the target SLI",
+  "sli_reference": "logical SLI name without query or threshold",
+  "rollback_intent": "logical recovery intent without commands or manifests"
 }}
+
+Do not emit selectors, UIDs, namespaces, manifests, actions, RBAC claims,
+durations, executable thresholds, or fault parameters. Those belong to the compiler.
 
 Confidence calibration:
 - 0.9-1.0: Clear causal link between anomaly pattern and fault type

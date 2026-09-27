@@ -39,13 +39,8 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
   checkStatus,
   onCheckConnection,
 }) => {
-  const [openBuckets, setOpenBuckets] = useState<Record<string, boolean>>({
-    traffic: true,
-    errors: true,
-    latency: true,
-    saturation: true,
-    logs: true,
-  });
+  // MODIFIED: entering Custom starts with every signal group collapsed.
+  const [openBuckets, setOpenBuckets] = useState<Record<string, boolean>>({});
 
   const byBucket = useMemo(() => {
     const map: Record<string, DiscoveredSignal[]> = {
@@ -85,7 +80,11 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
               data-testid="ingest-mode-select"
               value={ingestMode}
               disabled={!telemetryConnected}
-              onChange={(e) => onIngestModeChange(e.target.value as 'default' | 'custom')}
+              onChange={(e) => {
+                const mode = e.target.value as 'default' | 'custom';
+                if (mode === 'custom') setOpenBuckets({});
+                onIngestModeChange(mode);
+              }}
               className="rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200 disabled:opacity-40"
               title={
                 telemetryConnected
@@ -204,6 +203,13 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
             <p className="text-amber-400/90 text-[11px]">{catalog!.warnings.join(' · ')}</p>
           ) : null}
 
+          {/* MODIFIED: distinguish live metric inventory from unverified query templates. */}
+          {catalog ? (
+            <p className="text-[11px] text-zinc-500">
+              Metric names come from live discovery; query previews use generated templates and are not individually validated by Check connection.
+            </p>
+          ) : null}
+
           {catalog ? (
             <div className="rounded border border-industrial-800 overflow-hidden">
               <div className="grid grid-cols-[minmax(14rem,1.2fr)_minmax(0,2fr)] gap-2 bg-industrial-950 px-3 py-1.5 text-[10px] uppercase tracking-wider text-zinc-500 border-b border-industrial-800">
@@ -213,12 +219,13 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
               {BUCKET_ORDER.map((bucket) => {
                 const items = byBucket[bucket] || [];
                 if (!items.length) return null;
-                const open = openBuckets[bucket] !== false;
+                const open = Boolean(openBuckets[bucket]);
                 return (
                   <div key={bucket} data-testid={`guided-bucket-${bucket}`}>
                     <button
                       type="button"
                       className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-zinc-300 hover:bg-industrial-950 border-b border-industrial-800"
+                      aria-expanded={open}
                       onClick={() =>
                         setOpenBuckets((prev) => ({ ...prev, [bucket]: !open }))
                       }

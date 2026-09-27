@@ -165,8 +165,8 @@ class TestLLMAdvisor:
             rationale="Network saturation detected.",
             confidence=0.85,
             source_cluster_id=0,
-            suggested_duration="60s",
-            suggested_parameters={},
+            expected_effect="Latency rises on the attributed service",
+            sli_reference="service latency",
         )
 
         advisor = LLMAdvisor(provider=mock_provider)

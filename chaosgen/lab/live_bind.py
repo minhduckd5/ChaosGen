@@ -20,6 +20,11 @@ from typing import Any, Callable, Optional, Sequence
 
 import yaml
 
+from chaosgen.lab.chart_source import (
+    EXPECTED_CHART_VERSION,
+    ChartConfigError,
+    verify_prepare_chart,
+)
 from chaosgen.lab.factory import build_mesh_lab_session
 from chaosgen.lab.helm_adapter import HelmClusterBinding, HelmPin
 from chaosgen.lab.mesh_session import (
@@ -587,6 +592,86 @@ def probe_fingerprint(
     return fp
 
 
+# --- START MODIFICATION ---
+# Prepare must use the CRI of every node eligible for the daemon DaemonSet.
+def probe_chaos_daemon_runtime(
+    command_runner: CommandRunner, *, kubeconfig: str, context: str
+) -> tuple[str, str]:
+    result = command_runner(
+        ["kubectl", "--kubeconfig", kubeconfig, "--context", context,
+         "get", "nodes", "-o", "json"],
+        30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or "node probe failed").strip())
+    nodes = (json.loads(result.stdout or "{}").get("items") or [])
+    runtimes: set[tuple[str, str]] = set()
+    for node in nodes:
+        info = (node.get("status") or {}).get("nodeInfo") or {}
+        runtime = str(info.get("containerRuntimeVersion") or "")
+        kubelet = str(info.get("kubeletVersion") or "")
+        if runtime.startswith("containerd://"):
+            socket = (
+                "/run/k3s/containerd/containerd.sock"
+                if "+k3s" in kubelet
+                else "/run/containerd/containerd.sock"
+            )
+            runtimes.add(("containerd", socket))
+        elif runtime.startswith("docker://"):
+            runtimes.add(("docker", "/var/run/docker.sock"))
+        elif runtime.startswith("cri-o://"):
+            runtimes.add(("crio", "/var/run/crio/crio.sock"))
+        else:
+            raise RuntimeError(f"unsupported or missing node runtime: {runtime!r}")
+    if len(runtimes) != 1:
+        raise RuntimeError("no nodes or mixed node runtimes; refusing Prepare")
+    return next(iter(runtimes))
+
+
+def probe_chaos_daemon_config(
+    command_runner: CommandRunner, *, kubeconfig: str, context: str,
+    namespace: str, expected: tuple[str, str]
+) -> tuple[bool, str]:
+    result = command_runner(
+        ["kubectl", "--kubeconfig", kubeconfig, "--context", context,
+         "get", "daemonset", "chaos-daemon", "--namespace", namespace,
+         "-o", "json"],
+        30,
+    )
+    if result.returncode != 0:
+        return False, (result.stderr or "chaos-daemon DaemonSet probe failed").strip()
+    ds = json.loads(result.stdout or "{}")
+    template = ((ds.get("spec") or {}).get("template") or {}).get("spec") or {}
+    containers = template.get("containers") or []
+    daemon = next((c for c in containers if c.get("name") == "chaos-daemon"), None)
+    if daemon is None:
+        return False, "chaos-daemon container missing"
+    cmd = daemon.get("command") or []
+    runtime, socket = expected
+    try:
+        actual_runtime = cmd[cmd.index("--runtime") + 1]
+        actual_socket = cmd[cmd.index("--runtime-socket-path") + 1]
+    except (ValueError, IndexError):
+        return False, "chaos-daemon runtime flags missing"
+    mounts = {m.get("name"): m.get("mountPath") for m in daemon.get("volumeMounts") or []}
+    volumes = {v.get("name"): (v.get("hostPath") or {}).get("path") for v in template.get("volumes") or []}
+    expected_host_dir, socket_name = socket.rsplit("/", 1)
+    if (
+        actual_runtime != runtime
+        or actual_socket != f"/host-run/{socket_name}"
+        or mounts.get("socket-path") != "/host-run"
+        or volumes.get("socket-path") != expected_host_dir
+    ):
+        return False, "chaos-daemon runtime or socket mount differs from node CRI"
+    status = ds.get("status") or {}
+    desired = int(status.get("desiredNumberScheduled") or 0)
+    ready = int(status.get("numberReady") or 0)
+    if desired < 1 or ready != desired:
+        return False, f"chaos-daemon Ready {ready}/{desired}"
+    return True, ""
+# --- END MODIFICATION ---
+
+
 def default_cli_worker_probe() -> list[dict[str, Any]]:
     """Read-only process names. Failure is reported by the caller as fail-closed."""
     if os.name == "nt":
@@ -693,6 +778,13 @@ def bind_from_orchestrator(
     if not assessment.available:
         return BoundLab(session=None, assessment=assessment)
 
+    try:
+        verified_chart = verify_prepare_chart()
+    except ChartConfigError as exc:
+        assessment.available = False
+        assessment.reasons.append(str(exc))
+        return BoundLab(session=None, assessment=assessment)
+
     runner = command_runner or subprocess_command
     path = ledger_path or default_ledger_path()
     store = MeshSessionStore(path)
@@ -710,7 +802,7 @@ def bind_from_orchestrator(
         return BoundLab(session=None, assessment=assessment)
     assessment.fingerprint_key = fp.key()
 
-    pin = _pin_for_record(record)
+    pin = _pin_for_record(record, verified_chart)
     evidence_box: dict[str, Any] = {}
     session_holder: dict[str, MeshLabSession] = {}
     cli_cache: dict[str, Any] = {"at": 0.0, "rows": None, "error": None}
@@ -735,13 +827,35 @@ def bind_from_orchestrator(
         }
 
     def _inventory(rec: MeshSessionRecord) -> dict[str, Any]:
-        return _scan_inventory(
+        inv = _scan_inventory(
             runner,
             rec,
             kubeconfig=str(assessment.kubeconfig),
             context=str(assessment.context),
             helm_path=str(assessment.helm_path),
         )
+        # MODIFIED: Release ownership and controller health do not prove the
+        # daemon can address the node's container runtime.
+        if rec.state in ("preparing", "needs_recovery") and inv.get("scan_complete"):
+            try:
+                expected = probe_chaos_daemon_runtime(
+                    runner,
+                    kubeconfig=str(assessment.kubeconfig),
+                    context=str(assessment.context),
+                )
+                compatible, reason = probe_chaos_daemon_config(
+                    runner,
+                    kubeconfig=str(assessment.kubeconfig),
+                    context=str(assessment.context),
+                    namespace=rec.namespace,
+                    expected=expected,
+                )
+            except Exception as exc:
+                compatible, reason = False, str(exc)
+            inv["daemon_runtime_compatible"] = compatible
+            if reason:
+                inv["daemon_runtime_error"] = reason
+        return inv
 
     def _cli_workers() -> list[dict[str, Any]]:
         if cli_worker_probe is not None:
@@ -817,6 +931,20 @@ def bind_from_orchestrator(
         pin=pin,
         cluster=cluster,
         require_cluster_binding=True,
+        post_install_probe=_inventory,
+        runtime_probe=lambda: probe_chaos_daemon_runtime(
+            runner,
+            kubeconfig=str(assessment.kubeconfig),
+            context=str(assessment.context),
+        ),
+        release_preflight=lambda: read_only_release_scan(
+            runner,
+            helm_path=str(assessment.helm_path),
+            kubeconfig=str(assessment.kubeconfig),
+            context=str(assessment.context),
+            release_name=pin.release_name,
+            namespace=pin.namespace,
+        ),
     )
     session_holder["session"] = session
     session.last_active_run_evidence = evidence_box  # type: ignore[attr-defined]
@@ -824,15 +952,113 @@ def bind_from_orchestrator(
     return BoundLab(session=session, assessment=assessment)
 
 
-def _pin_for_record(record: Optional[MeshSessionRecord]) -> HelmPin:
-    if record is None:
-        return HelmPin()
+def _pin_for_record(record: Optional[MeshSessionRecord], chart_path: Path) -> HelmPin:
+    """Install pin always references the verified local chart, not a Helm repo name."""
     return HelmPin(
-        chart=record.chart,
-        chart_version=record.chart_version,
-        release_name=record.release_name,
-        namespace=record.namespace,
+        chart=str(chart_path),
+        chart_version=EXPECTED_CHART_VERSION,
+        release_name=(record.release_name if record and record.release_name else "chaos-mesh"),
+        namespace=(record.namespace if record and record.namespace else "chaos-mesh"),
     )
+
+
+def read_only_release_scan(
+    runner: CommandRunner,
+    *,
+    helm_path: str,
+    kubeconfig: str,
+    context: str,
+    release_name: str,
+    namespace: str,
+) -> dict[str, Any]:
+    """Helm status plus chart workloads. CRDs are not evidence of a release."""
+    status = runner(
+        [
+            helm_path,
+            "status",
+            release_name,
+            "--namespace",
+            namespace,
+            "--kubeconfig",
+            kubeconfig,
+            "--kube-context",
+            context,
+        ],
+        60,
+    )
+    status_text = f"{status.stdout}\n{status.stderr}".strip()
+    lowered = status_text.lower()
+    if status.returncode != 0:
+        if "not found" in lowered:
+            release_present: Optional[bool] = False
+        else:
+            return {
+                "release_present": None,
+                "partial_workloads": None,
+                "error": status_text[:500] or f"helm status exit {status.returncode}",
+            }
+    else:
+        release_present = True
+
+    listed = runner(
+        [
+            "kubectl",
+            "--kubeconfig",
+            kubeconfig,
+            "--context",
+            context,
+            "get",
+            "deployment,daemonset,statefulset,service",
+            "--namespace",
+            namespace,
+            "-o",
+            "name",
+        ],
+        60,
+    )
+    list_text = f"{listed.stdout}\n{listed.stderr}".strip()
+    if listed.returncode != 0 and "not found" not in list_text.lower():
+        return {
+            "release_present": release_present,
+            "partial_workloads": None,
+            "error": list_text[:500] or "kubectl workload list failed",
+        }
+    workload_names = [
+        line.strip()
+        for line in listed.stdout.splitlines()
+        if line.strip() and not line.lower().startswith("no resources")
+    ]
+    hooks = runner(
+        [
+            "kubectl",
+            "--kubeconfig",
+            kubeconfig,
+            "--context",
+            context,
+            "get",
+            "mutatingwebhookconfiguration,validatingwebhookconfiguration",
+            "-o",
+            "name",
+        ],
+        60,
+    )
+    hook_text = f"{hooks.stdout}\n{hooks.stderr}".strip()
+    if hooks.returncode != 0 and "not found" not in hook_text.lower():
+        return {
+            "release_present": release_present,
+            "partial_workloads": None,
+            "error": hook_text[:500] or "kubectl webhook list failed",
+        }
+    hook_names = [
+        line.strip()
+        for line in hooks.stdout.splitlines()
+        if line.strip() and "chaos-mesh" in line
+    ]
+    return {
+        "release_present": release_present,
+        "partial_workloads": bool(workload_names or hook_names),
+        "error": None,
+    }
 
 
 def _scan_inventory(
@@ -875,7 +1101,7 @@ def _scan_inventory(
     except Exception as exc:
         return _unavailable_inventory(f"inventory kubectl failed: {exc}")
     healthy = _controller_healthy(live)
-    return classify_release_inventory(
+    inventory = classify_release_inventory(
         release_name=rec.release_name,
         namespace=rec.namespace,
         lab_session_id=rec.session_id,
@@ -886,6 +1112,83 @@ def _scan_inventory(
         release_present=True,
         controller_healthy=healthy,
     )
+    if rec.state == "needs_recovery":
+        verified, reason = _verify_recovery_identity(
+            runner,
+            rec,
+            manifest_text=manifest.stdout,
+            live_objects=live,
+            kubeconfig=kubeconfig,
+            context=context,
+            helm_path=helm_path,
+        )
+        inventory["recovery_identity_verified"] = verified
+        if reason:
+            inventory["recovery_identity_error"] = reason
+    return inventory
+
+
+def _verify_recovery_identity(
+    runner: CommandRunner,
+    rec: MeshSessionRecord,
+    *,
+    manifest_text: str,
+    live_objects: Sequence[dict[str, Any]],
+    kubeconfig: str,
+    context: str,
+    helm_path: str,
+) -> tuple[bool, str]:
+    """Prove an existing release belongs to this ledger before recovering it."""
+    metadata = runner(
+        [helm_path, "get", "metadata", rec.release_name, "--namespace", rec.namespace,
+         "--kubeconfig", kubeconfig, "--kube-context", context, "-o", "json"],
+        60,
+    )
+    if metadata.returncode != 0:
+        return False, "Helm release metadata unavailable"
+    try:
+        release = json.loads(metadata.stdout)
+    except (TypeError, ValueError):
+        return False, "Helm release metadata invalid"
+    expected = {
+        "name": rec.release_name,
+        "namespace": rec.namespace,
+        "chart": "chaos-mesh",
+        "version": rec.chart_version,
+        "status": "deployed",
+    }
+    if any(release.get(key) != value for key, value in expected.items()):
+        return False, "Helm release name, namespace, chart, version, or status mismatch"
+
+    manifest = parse_helm_manifest(manifest_text)
+    if not manifest:
+        return False, "Helm release manifest empty"
+    live_refs = {
+        ref.key(): obj
+        for obj in live_objects
+        if (ref := _ref_from_obj(obj, default_namespace=rec.namespace)) is not None
+    }
+    for doc in manifest:
+        ref = _ref_from_obj(doc, default_namespace=rec.namespace)
+        if ref is None:
+            return False, "Helm release manifest has an unidentifiable object"
+        key = ref.key()
+        live = live_refs.get(key)
+        if live is None:
+            return False, f"Helm release object missing: {ref.kind}/{ref.name}"
+        if (
+            ref.kind == "Service"
+            and ref.name == "chaos-dashboard"
+            and ref.namespace == rec.namespace
+        ):
+            continue
+        for obj in (doc, live):
+            labels = _labels(obj)
+            if labels.get("chaosgen.io/lab-session") != rec.session_id:
+                return False, f"lab session label mismatch: {ref.kind}/{ref.name}"
+            if labels.get("chaosgen.io/owned-by") != _OWNED_BY:
+                return False, f"AIO ownership label mismatch: {ref.kind}/{ref.name}"
+    return True, ""
 
 
 def _controller_healthy(objects: Sequence[dict[str, Any]]) -> bool:

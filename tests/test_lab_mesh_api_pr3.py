@@ -9,7 +9,7 @@ import pytest
 
 from chaosgen.api.app import create_app
 from chaosgen.lab.factory import build_mesh_lab_session
-from chaosgen.lab.mesh_session import ClusterFingerprint
+from chaosgen.lab.mesh_session import ClusterFingerprint, MeshSessionRecord, _utcnow
 from chaosgen.orchestrator import ChaosOrchestrator
 from chaosgen.schemas.faults import (
     ChaosExperiment,
@@ -111,7 +111,11 @@ def test_api_prepare_does_not_auto_approve_or_inject(orch_and_client):
     assert len(orch.pending_experiments) == 1
     assert orch.state == before_state
     assert orch.current_experiment is None
-    assert any("--version" in c and "2.6.3" in c for c in calls)
+    assert calls
+    chart_arg = calls[0][4]
+    assert chart_arg.endswith("chaos-mesh-2.6.3.tgz")
+    assert "--version" not in calls[0]
+    assert "chaos-mesh/chaos-mesh" not in calls[0]
 
 
 def test_api_teardown_does_not_delete_foreign(orch_and_client):
@@ -315,3 +319,35 @@ def test_api_status_reload_reflects_ledger_not_client_cache(orch_and_client):
     assert st["state"] == "ready"
     assert st["session_id"]
     assert st["auto_inject"] is False
+
+
+def test_api_reconcile_recovers_only_verified_existing_release(orch_and_client):
+    _orch, client, sess, calls = orch_and_client
+    fp = _fp()
+    sess.store.save(
+        MeshSessionRecord(
+            session_id="existing-session",
+            fingerprint_key=fp.key(),
+            fingerprint={
+                "api_server": fp.api_server,
+                "kube_system_uid": fp.kube_system_uid,
+            },
+            state="needs_recovery",
+            intent_written_at=_utcnow(),
+            error="install reported success but not ready: release not present",
+        )
+    )
+    sess.inventory_scan = lambda _r: {
+        "release_present": True,
+        "aio_owned": True,
+        "controller_healthy": True,
+        "recovery_identity_verified": True,
+    }
+    response = client.post(
+        "/v1/lab/mesh/reconcile", headers={"X-Operator-Name": "lab-op"}
+    )
+    assert response.status_code == 200
+    assert response.json()["session"]["state"] == "ready"
+    assert response.json()["auto_injected"] is False
+    assert client.get("/v1/lab/mesh").json()["session_id"] == "existing-session"
+    assert calls == []

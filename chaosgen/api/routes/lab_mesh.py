@@ -7,6 +7,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.advisor.setup_recompile import recompile_after_setup
+from chaosgen.config.settings import load_settings
+from chaosgen.lab.chart_source import ChartConfigError
 from chaosgen.lab.live_bind import BindingAssessment, bind_from_orchestrator
 from chaosgen.lab.mesh_session import MeshSessionConflict
 
@@ -62,6 +65,19 @@ def _record_payload(rec) -> dict[str, Any]:
     }
 
 
+def _recompile_ready_session(
+    rec: Any, orch: Any, *, event_kind: str
+) -> dict[str, Any]:
+    settings = getattr(orch, "_cg_settings", None) or load_settings()
+    outcome = recompile_after_setup(
+        record=rec, settings=settings, event_kind=event_kind
+    )
+    report = outcome.pop("report", None)
+    if report is not None and report.generated_experiments:
+        orch.run_ai_experiment(report)
+    return outcome
+
+
 @router.get(
     "",
     summary="Lab Mesh session status",
@@ -98,6 +114,37 @@ def lab_mesh_status(
 
 
 @router.post(
+    "/reconcile",
+    summary="Reconcile an installed Chaos Mesh lab session",
+    description=(
+        "Read-only cluster checks before a guarded ledger state transition; "
+        "never installs or injects."
+    ),
+)
+def lab_mesh_reconcile(
+    request: Request,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        sess, assessment = _resolve_binding(request, orch)
+        if sess is None or not assessment.available:
+            raise _unavailable(assessment)
+        rec = sess.reconcile()
+        recompile = _recompile_ready_session(rec, orch, event_kind="reconcile")
+        return {
+            "reconciled": rec.state == "ready",
+            "auto_approved": False,
+            "auto_injected": False,
+            "session": _record_payload(rec),
+            "operator": operator,
+            "recompile": recompile,
+        }
+
+
+@router.post(
     "/prepare",
     summary="Prepare Chaos Mesh lab session (mutating)",
     description="Intent-before-install Prepare. Does not approve or inject experiments.",
@@ -117,6 +164,9 @@ def lab_mesh_prepare(
             rec = sess.prepare()
         except MeshSessionConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ChartConfigError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        recompile = _recompile_ready_session(rec, orch, event_kind="prepare")
         # Explicit non-goals: prepare must not touch HITL queue / inject.
         return {
             "prepared": rec.state == "ready",
@@ -124,6 +174,7 @@ def lab_mesh_prepare(
             "auto_injected": False,
             "session": _record_payload(rec),
             "operator": operator,
+            "recompile": recompile,
         }
 
 

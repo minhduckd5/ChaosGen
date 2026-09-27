@@ -87,6 +87,7 @@ class GatekeeperSettings(BaseModel):
     frequency_high_threshold: float = 2.0
     severity_low_threshold: float = 0.4
     severity_high_threshold: float = 0.75
+    min_cluster_samples: int = Field(default=3, ge=1)
     log_correlation_boost: bool = True
     strict_log_boost: bool = True
     severe_log_keywords: list[str] = Field(
@@ -104,11 +105,34 @@ class GatekeeperSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class TelemetrySourceBinding(BaseModel):
+    # MODIFIED: Explicit operator attestation; hashes are compared with live observations.
+    source_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cluster_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    exclusive: bool = False
+    cluster_labels: list[str] = Field(default_factory=list)
+
+
 class TelemetrySettings(BaseModel):
     """Defaults for telemetry window collection."""
 
     default_lookback_hours: int = 24
     step: str = "60s"
+    quality_policy_id: str = "default-v1"
+    min_coverage_ratio: float = Field(default=0.60, ge=0.0, le=1.0)
+    max_failed_query_ratio: float = Field(default=0.40, ge=0.0, le=1.0)
+    reject_truncated: bool = True
+    # MODIFIED: Versioned operator policy; causal floors are validated at settings load.
+    quality_runtime: Literal["kubernetes", "docker", "host"] = "kubernetes"
+    quality_overrides: dict[str, Any] = Field(default_factory=dict)
+    # MODIFIED: Binding is an explicit operator declaration, never auto-enrolled.
+    source_bindings: dict[str, TelemetrySourceBinding] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_quality_policy(self):
+        from chaosgen.telemetry.quality import resolve_quality_policy
+        resolve_quality_policy(self.quality_runtime, self.quality_overrides)
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +324,12 @@ class SafetySettings(BaseModel):
     )
     blocked_services: list[str] = Field(
         default_factory=lambda: ["database-master"]
+    )
+    # MODIFIED: a detected service name alone is insufficient evidence that its
+    # workload is a safe experiment subject. For a named Connect profile, use
+    # "infra_id|namespace/name"; unprofiled runtimes use "namespace/name".
+    target_roles: dict[str, Literal["application", "experiment_subject", "traffic_source", "observability", "infrastructure"]] = Field(
+        default_factory=dict
     )
 
 
@@ -733,6 +763,31 @@ class EvaluationSettings(BaseModel):
     lab_url_markers: list[str] = Field(
         default_factory=lambda: ["10.50.1.220"]
     )
+    # MODIFIED: explicit per-target SLO checks for AI and fallback scenarios.
+    # Keys are namespace/name (preferred) or name when globally unique.
+    target_criteria: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    @field_validator("target_criteria")
+    @classmethod
+    def _validate_target_criteria(cls, profiles: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        from chaosgen.advisor.catalog_promoter import validate_acceptance_criteria
+
+        for target, criteria in profiles.items():
+            if not target.strip() or not isinstance(criteria, dict):
+                raise ValueError("evaluation.target_criteria requires named target mappings")
+            errors = validate_acceptance_criteria(criteria)
+            if errors:
+                raise ValueError(f"evaluation.target_criteria[{target!r}]: {'; '.join(errors)}")
+            if not (criteria.get("http_health") or criteria.get("expectations") or criteria.get("prometheus")):
+                raise ValueError(f"evaluation.target_criteria[{target!r}] has no probe")
+        return profiles
+
+    def criteria_for(self, *, namespace: str, name: str) -> dict[str, Any] | None:
+        # MODIFIED: prefer an exact namespace/name match; copy to keep scenarios independent.
+        from copy import deepcopy
+
+        criteria = self.target_criteria.get(f"{namespace}/{name}") or self.target_criteria.get(name)
+        return deepcopy(criteria) if criteria else None
     # --- END MODIFICATION ---
 
 

@@ -253,6 +253,14 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
             source_cluster_id: 0,
             top_features: [{ name: 'http_errors', z: 3.2 }],
           },
+          // MODIFIED: the reserved entity must render as telemetry, not a service.
+          {
+            service_name: '_system',
+            severity: 0.5,
+            time_window: '2024-01-01 00:15-00:45 UTC',
+            source_cluster_id: 1,
+            top_features: [{ name: 'other__mean', z: 2.6 }],
+          },
         ],
         clusters: [],
         timeline: [
@@ -269,6 +277,9 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(await screen.findByTestId('telemetry-review-panel')).toBeInTheDocument();
     expect(screen.getByTestId('anomaly-timeline-graph')).toBeInTheDocument();
     expect(screen.getByTestId('review-anomaly-0')).toHaveTextContent(/frontend/i);
+    expect(screen.getByTestId('review-anomaly-1')).toHaveTextContent(/System-wide \/ unattributed/i);
+    await user.click(screen.getByTestId('review-anomaly-1'));
+    expect(screen.getByTestId('telemetry-review-panel')).toHaveTextContent(/other__\* pools discovered metrics/i);
     await user.click(screen.getByTestId('review-tab-triage'));
     expect(screen.getByTestId('review-triage')).toBeInTheDocument();
   });
@@ -291,6 +302,18 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(await screen.findByTestId('guided-custom-panel')).toBeInTheDocument();
     expect(await screen.findByTestId('guided-bucket-traffic')).toBeInTheDocument();
     expect(screen.getByTestId('guided-catalog-summary')).toHaveTextContent(/2 candidates/i);
+    expect(screen.getByText(/query previews use generated templates/i)).toBeInTheDocument();
+    // MODIFIED: Custom starts collapsed; expanding a group reveals its query preview.
+    const traffic = screen.getByRole('button', { name: /Traffic \(1\)/i });
+    expect(traffic).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('guided-signal-traffic:http_requests_total')).toBeNull();
+    await user.click(traffic);
+    expect(traffic).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('guided-signal-traffic:http_requests_total')).toBeInTheDocument();
+    await user.selectOptions(screen.getByTestId('ingest-mode-select'), 'default');
+    await user.selectOptions(screen.getByTestId('ingest-mode-select'), 'custom');
+    expect(screen.getByRole('button', { name: /Traffic \(1\)/i })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('guided-signal-traffic:http_requests_total')).toBeNull();
     expect(screen.getByTestId('analyze-telemetry-btn')).toBeEnabled();
     await user.click(screen.getByTestId('analyze-telemetry-btn'));
     expect(api.analyzeTelemetry).toHaveBeenCalledWith(

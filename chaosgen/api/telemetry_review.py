@@ -146,38 +146,61 @@ def _scenarios(report: AdvisorReport) -> list[dict[str, Any]]:
     return rows
 
 
+def _compile_results(report: AdvisorReport) -> list[dict[str, Any]]:
+    return [result.model_dump(mode="json") for result in report.compile_results or []]
+
+
 def build_review_payload(result: AnalysisResult) -> dict[str, Any]:
     """Legacy Step 3 review surface for the web Telemetry tab."""
-    report = result.report or AdvisorReport(anomalies_found=0)
-    window_start = result.window_start.isoformat() if result.window_start else None
-    window_end = result.window_end.isoformat() if result.window_end else None
+    # MODIFIED: Keep the review adapter tolerant of older pipeline result
+    # doubles and persisted reports while new provenance fields roll out.
+    report = getattr(result, "report", None) or AdvisorReport(anomalies_found=0)
+    window_start_value = getattr(result, "window_start", None)
+    window_end_value = getattr(result, "window_end", None)
+    window_start = window_start_value.isoformat() if window_start_value else None
+    window_end = window_end_value.isoformat() if window_end_value else None
+    quality = getattr(result, "telemetry_quality", None)
+    quality_payload = quality.model_dump(mode="json") if quality is not None else {}
+    metric_series = int(getattr(result, "metric_series", 0) or 0)
+    feature_rows = int(getattr(result, "feature_rows", 0) or 0)
+    total_samples = int(getattr(result, "total_samples", 0) or 0)
+    log_streams = int(getattr(result, "log_streams", 0) or 0)
+    clusters = getattr(result, "clusters", None)
     empty_help = None
-    if result.metric_series == 0 or result.feature_rows == 0:
+    if metric_series == 0 or feature_rows == 0:
         empty_help = (
             "No metric features could be extracted from telemetry. "
-            f"Collected: {result.metric_series} series, {result.total_samples} samples, "
-            f"{result.log_streams} log streams. "
+            f"Collected: {metric_series} series, {total_samples} samples, "
+            f"{log_streams} log streams. "
             "Common causes: PromQL/pack mismatch, auth on Prometheus, or empty scrape targets."
         )
     return {
         "summary": {
-            "source_label": result.source_label,
-            "lookback_hours": float(result.lookback_hours),
+            "source_label": getattr(result, "source_label", "unknown"),
+            "lookback_hours": float(getattr(result, "lookback_hours", 0.0) or 0.0),
             "window_start": window_start,
             "window_end": window_end,
-            "metric_series": int(result.metric_series),
-            "total_samples": int(result.total_samples),
-            "log_streams": int(result.log_streams),
-            "feature_rows": int(result.feature_rows),
-            "clustering_label": result.clustering_label or "",
-            "anomalies_found": int(len(result.clusters) if result.clusters else report.anomalies_found),
+            "metric_series": metric_series,
+            "total_samples": total_samples,
+            "log_streams": log_streams,
+            "feature_rows": feature_rows,
+            "clustering_label": getattr(result, "clustering_label", "") or "",
+            "anomalies_found": int(len(clusters) if clusters else report.anomalies_found),
             "gatekeeper_line": gatekeeper_summary(report),
             "empty_help": empty_help,
+            "telemetry_quality": quality_payload,
+            # MODIFIED: export the model execution truth so a fallback cannot
+            # be mistaken for scoring with the selected persisted model.
+            "model_requested": getattr(result, "model_requested", None),
+            "model_effective": getattr(result, "model_effective", None),
+            "model_fallback_reason": getattr(result, "model_fallback_reason", None),
+            "ingest_mode": getattr(result, "ingest_mode", None),
         },
         "anomalies": _summaries(report),
         "clusters": _clusters(report),
-        "timeline": _timeline_points(result.timeline_df),
+        "timeline": _timeline_points(getattr(result, "timeline_df", None)),
         "gatekeeper": gatekeeper_rows(report),
         "descriptions": _descriptions(report),
+        "compile_results": _compile_results(report),
         "scenarios": _scenarios(report),
     }

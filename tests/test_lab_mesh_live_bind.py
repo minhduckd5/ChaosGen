@@ -309,6 +309,12 @@ def _runner(calls: list[list[str]], *, chaos_items=None, extra_live=None):
             return CommandResult(0, "https://10.50.1.210:6443")
         if "kube-system" in text:
             return CommandResult(0, "13947dc5-b07f-469f-a7f7-a000a4215b0b")
+        # MODIFIED: Prepare now verifies the CRI before Helm is invoked.
+        if "nodes" in args and "json" in args:
+            return CommandResult(0, json.dumps({"items": [{"status": {"nodeInfo": {
+                "containerRuntimeVersion": "containerd://2.3.2-k3s2",
+                "kubeletVersion": "v1.36.3+k3s1",
+            }}}]}))
         if "manifest" in args:
             return CommandResult(0, MANIFEST)
         if "stresschaos" in text:
@@ -487,3 +493,84 @@ def test_binding_assessment_reports_missing_helm():
         profile_id="boutiq01aaaa",
     )
     assert assessment.to_dict()["available"] is False
+
+
+def test_prepare_repo_not_found_installs_local_chart_and_probes(tmp_path: Path, monkeypatch):
+    calls: list[list[str]] = []
+
+    def runner(argv, _timeout):
+        args = [str(item) for item in argv]
+        calls.append(args)
+        text = " ".join(args)
+        if "jsonpath={.clusters[0].cluster.server}" in text:
+            return CommandResult(0, "https://10.50.1.210:6443")
+        if "kube-system" in text:
+            return CommandResult(0, "13947dc5-b07f-469f-a7f7-a000a4215b0b")
+        # MODIFIED: The live Prepare test supplies a verified k3s node runtime.
+        if "nodes" in args and "json" in args:
+            return CommandResult(0, json.dumps({"items": [{"status": {"nodeInfo": {
+                "containerRuntimeVersion": "containerd://2.3.2-k3s2",
+                "kubeletVersion": "v1.36.3+k3s1",
+            }}}]}))
+        # MODIFIED: The post-install inventory verifies the rendered DaemonSet.
+        if "daemonset" in args and "chaos-daemon" in args:
+            return CommandResult(0, json.dumps({
+                "spec": {"template": {"spec": {
+                    "containers": [{"name": "chaos-daemon", "command": [
+                        "chaos-daemon", "--runtime", "containerd",
+                        "--runtime-socket-path", "/host-run/containerd.sock",
+                    ], "volumeMounts": [{"name": "socket-path", "mountPath": "/host-run"}]}],
+                    "volumes": [{"name": "socket-path", "hostPath": {"path": "/run/k3s/containerd"}}],
+                }}},
+                "status": {"desiredNumberScheduled": 3, "numberReady": 3},
+            }))
+        if "status" in args:
+            return CommandResult(1, "", "Error: release: not found")
+        if "upgrade" in args:
+            return CommandResult(0, "deployed")
+        if "-o" in args and args[args.index("-o") + 1] == "name":
+            return CommandResult(0, "")
+        if "manifest" in args:
+            return CommandResult(0, MANIFEST)
+        if "stresschaos" in text:
+            return CommandResult(0, json.dumps({"items": []}))
+        if "crd" in args:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "kind": "CustomResourceDefinition",
+                                "metadata": {"name": "stresschaos.chaos-mesh.org"},
+                            }
+                        ]
+                    }
+                ),
+            )
+        if "deploy,ds,sts,svc,cm" in text:
+            return CommandResult(0, json.dumps({"items": _ns_items()}))
+        if "-o" in args and args[args.index("-o") + 1] == "json":
+            return CommandResult(0, json.dumps({"items": []}))
+        raise AssertionError(text)
+
+    client, ledger = _client(tmp_path, monkeypatch, runner)
+    rec = MeshSessionStore(ledger).load()
+    assert rec is not None
+    rec.state = "failed"
+    rec.error = "Error: repo chaos-mesh not found"
+    rec.chart = "chaos-mesh/chaos-mesh"
+    MeshSessionStore(ledger).save(rec)
+    with client:
+        resp = client.post("/v1/lab/mesh/prepare", headers={"X-Operator-Name": "lab-op"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["prepared"] is True
+    assert body["auto_approved"] is False
+    assert body["auto_injected"] is False
+    assert body["session"]["state"] == "ready"
+    assert body["session"]["session_id"] == SESSION_ID
+    upgrade = next(cmd for cmd in calls if "upgrade" in cmd)
+    assert any(part.endswith("chaos-mesh-2.6.3.tgz") for part in upgrade)
+    assert "--version" not in upgrade
+    assert "chaos-mesh/chaos-mesh" not in upgrade

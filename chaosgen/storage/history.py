@@ -30,7 +30,7 @@ from chaosgen.schemas.scenarios import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_HISTORY_DB = CONFIG_DIR / "history.db"
 
 _CREATE_STATEMENTS = [
@@ -104,6 +104,7 @@ _CREATE_STATEMENTS = [
         key TEXT PRIMARY KEY,
         samples REAL NOT NULL,
         window_hours REAL NOT NULL,
+        latest_timestamp REAL NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL
     )
     """,
@@ -229,6 +230,15 @@ class HistoryStore:
             try:
                 for stmt in _CREATE_STATEMENTS:
                     conn.execute(stmt)
+                lookback_columns = {
+                    str(row["name"])
+                    for row in conn.execute("PRAGMA table_info(lookback_state)").fetchall()
+                }
+                if "latest_timestamp" not in lookback_columns:
+                    conn.execute(
+                        "ALTER TABLE lookback_state ADD COLUMN "
+                        "latest_timestamp REAL NOT NULL DEFAULT 0"
+                    )
                 row = conn.execute(
                     "SELECT MAX(version) AS v FROM schema_version"
                 ).fetchone()
@@ -807,14 +817,19 @@ class SqliteLookbackStateStore:
             conn = self._store._open()
             try:
                 row = conn.execute(
-                    "SELECT samples, window_hours FROM lookback_state WHERE key = ?",
+                    "SELECT samples, window_hours, latest_timestamp "
+                    "FROM lookback_state WHERE key = ?",
                     (key,),
                 ).fetchone()
             finally:
                 conn.close()
         if row is None:
             return None
-        return {"samples": float(row["samples"]), "window_hours": float(row["window_hours"])}
+        return {
+            "samples": float(row["samples"]),
+            "window_hours": float(row["window_hours"]),
+            "latest_timestamp": float(row["latest_timestamp"]),
+        }
 
     def put(self, key: str, state: Dict[str, float]) -> None:
         with self._store._lock:
@@ -822,17 +837,20 @@ class SqliteLookbackStateStore:
             try:
                 conn.execute(
                     """
-                    INSERT INTO lookback_state (key, samples, window_hours, updated_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO lookback_state (
+                        key, samples, window_hours, latest_timestamp, updated_at
+                    ) VALUES (?, ?, ?, ?, ?)
                     ON CONFLICT(key) DO UPDATE SET
                         samples = excluded.samples,
                         window_hours = excluded.window_hours,
+                        latest_timestamp = excluded.latest_timestamp,
                         updated_at = excluded.updated_at
                     """,
                     (
                         key,
                         float(state.get("samples", 0.0)),
                         float(state.get("window_hours", 0.0)),
+                        float(state.get("latest_timestamp", 0.0)),
                         _iso(_utc_now()),
                     ),
                 )

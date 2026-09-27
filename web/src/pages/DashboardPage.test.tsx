@@ -118,6 +118,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({
       verdict: 'PASS',
       run_id: 'verdict-1',
+      checks: [{ id: 'http_health', check_type: 'http_health', passed: true, required: true, message: 'healthy' }],
     });
   });
 
@@ -164,7 +165,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   it('shows Evaluation one-liner and outbound Prom/Loki as <a href> only (no iframe/embed)', async () => {
     renderDash();
     await waitFor(() => {
-      expect(screen.getByTestId('evaluation-oneliner')).toHaveTextContent(/Last verdict:\s*PASS/i);
+      expect(screen.getByTestId('evaluation-oneliner')).toHaveTextContent(/Last verdict:\s*PASSED/i);
     });
     const links = await screen.findByTestId('outbound-obs-links');
     const prom = links.querySelector('a[href="http://prom.example:9090"]');
@@ -178,6 +179,15 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(links.querySelector('embed')).toBeNull();
     expect(links.querySelector('object')).toBeNull();
     expect(document.querySelector('[data-testid="ops-kpis"] iframe')).toBeNull();
+  });
+
+  // MODIFIED: Dashboard must use the same failure semantics as Evaluation.
+  it('does not color a failed verdict as success', async () => {
+    vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
+    renderDash();
+    const line = await screen.findByTestId('evaluation-oneliner');
+    await waitFor(() => expect(line).toHaveTextContent('FAILED — IMPROVE'));
+    expect(line.querySelector('.text-rose-400')).toBeTruthy();
   });
 
   it('omits sparkline with honest empty when no runs in scope (no flat-zero series)', async () => {

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import logging
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Mapping, Optional, Sequence
 
 from chaosgen.schemas.incidents import IncidentCandidate
+from chaosgen.schemas.incidents import IncidentVerdict
 
 logger = logging.getLogger(__name__)
 
 # Cluster DNS / control-plane adjacent — never stage HITL inject in the lab.
 _DEFAULT_NON_INJECTABLE_SERVICES = frozenset(
     {
+        # MODIFIED: reserved telemetry entity, never a Kubernetes workload.
+        "_system",
         "coredns",
         "kube-dns",
         "kube-proxy",
@@ -22,11 +25,43 @@ _DEFAULT_NON_INJECTABLE_SERVICES = frozenset(
         "metrics-server",
         "cluster-autoscaler",
         "coredns-autoscaler",
+        # MODIFIED: observability collectors remain triage signals, never lab
+        # inject targets even when their logs contain real errors.
+        "otelcol-contrib",
+        "promtail-onprem",
     }
 )
 
 _CHAOS_BLOCKED_META = "chaos_blocked"
 _CHAOS_BLOCKED_REASON_META = "chaos_blocked_reason"
+
+
+# --- START MODIFICATION ---
+def target_role(
+    name: Optional[str], namespace: str, roles: Mapping[str, str] | None,
+    infra_id: str | None = None,
+) -> str | None:
+    """Resolve an operator-owned workload role; never infer it from anomaly text."""
+    if not name:
+        return None
+    normalized = {str(key).strip().lower(): value for key, value in (roles or {}).items()}
+    if infra_id:
+        return normalized.get(f"{infra_id}|{namespace}/{name}".lower())
+    return normalized.get(f"{namespace}/{name}".lower()) or normalized.get(name.lower())
+
+
+def target_role_block_reason(
+    name: Optional[str], namespace: str, roles: Mapping[str, str] | None,
+    infra_id: str | None = None,
+) -> str | None:
+    role = target_role(name, namespace, roles, infra_id)
+    if role in ("application", "experiment_subject"):
+        return None
+    if role is None:
+        scope = f"{infra_id}|" if infra_id else ""
+        return f"Target {scope}{namespace}/{name or 'unknown'} has no verified workload role; configure safety.target_roles"
+    return f"Target {namespace}/{name} is a {role} workload; retain anomaly in triage"
+# --- END MODIFICATION ---
 
 
 def is_non_injectable_service(
@@ -54,19 +89,37 @@ def apply_chaos_eligibility(
     candidates: Iterable[IncidentCandidate],
     *,
     blocked_services: Optional[Sequence[str]] = None,
+    target_roles: Mapping[str, str] | None = None,
+    namespace: str = "default",
+    require_role: bool = False,
+    infra_id: str | None = None,
 ) -> List[IncidentCandidate]:
     """
-    Mark non-injectable services so they stay in triage (REAL/CHRONIC) but
-    ``passes_downstream`` is False — no describe/chaos/HITL staging.
+    Mark non-injectable identities so they stay visible as eligibility findings,
+    while blocking describe/compile/HITL staging.
     """
     out: List[IncidentCandidate] = []
     for cand in candidates:
         meta = dict(cand.metadata or {})
-        if is_non_injectable_service(cand.service_target, extra_blocked=blocked_services):
+        if cand.verdict in (IncidentVerdict.NOISE, IncidentVerdict.TRANSIENT):
+            meta.pop(_CHAOS_BLOCKED_META, None)
+            meta.pop(_CHAOS_BLOCKED_REASON_META, None)
+            out.append(cand.model_copy(update={"metadata": meta}))
+            continue
+        # MODIFIED: reserved/system identities always take precedence over an
+        # operator role so even misconfigured role maps cannot stage them.
+        blocked_by_identity = is_non_injectable_service(
+            cand.service_target, extra_blocked=blocked_services
+        )
+        role_reason = (
+            target_role_block_reason(cand.service_target, namespace, target_roles, infra_id)
+            if require_role else None
+        )
+        if blocked_by_identity or role_reason:
             reason = (
                 f"Service {cand.service_target!r} is system/infra "
                 "(non-injectable at analyze); triage only"
-            )
+            ) if blocked_by_identity else role_reason
             meta[_CHAOS_BLOCKED_META] = True
             meta[_CHAOS_BLOCKED_REASON_META] = reason
             logger.info(

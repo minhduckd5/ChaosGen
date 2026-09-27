@@ -26,6 +26,7 @@ export type GatekeeperRow = {
   describe: string;
   downstream: string;
   rationale: string;
+  actionability_reason?: string;
 };
 
 export type DescriptionRow = {
@@ -53,6 +54,18 @@ export type ScenarioReviewRow = {
   cluster_id?: number | null;
 };
 
+export type CompileResultRow = {
+  candidate_id: number;
+  status: string;
+  reason: string;
+  scenario_name?: string | null;
+  target_name?: string | null;
+  target_namespace?: string | null;
+  fault_type?: string | null;
+  source_fingerprint?: string | null;
+  setup_requirement_id?: string | null;
+};
+
 export type AnalyzeReview = {
   summary: {
     source_label: string;
@@ -67,6 +80,30 @@ export type AnalyzeReview = {
     anomalies_found: number;
     gatekeeper_line: string;
     empty_help: string | null;
+    model_requested?: string | null;
+    model_effective?: string;
+    model_fallback_reason?: string | null;
+    ingest_mode?: string;
+    // MODIFIED: G1 exposes the collection quality decision used to allow/block analysis.
+    telemetry_quality?: {
+      passed: boolean;
+      reason: string;
+      coverage_ratio: number;
+      query_count: number;
+      successful_queries: number;
+      empty_queries: number;
+      failed_queries: number;
+      partial_queries: number;
+      truncated_queries: number;
+      raw_log_sample_truncated?: boolean;
+      policy_id: string;
+      // MODIFIED: Discovery quality does not certify causal evidence.
+      causal_passed?: boolean;
+      causal_reasons?: string[];
+      policy_version?: string;
+      policy_hash?: string | null;
+      data_quality_confidence?: number;
+    };
   };
   anomalies: AnomalyRow[];
   clusters: Array<{
@@ -79,6 +116,7 @@ export type AnalyzeReview = {
   timeline: TimelinePoint[];
   gatekeeper: GatekeeperRow[];
   descriptions: DescriptionRow[];
+  compile_results?: CompileResultRow[];
   scenarios: ScenarioReviewRow[];
 };
 

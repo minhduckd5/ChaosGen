@@ -51,6 +51,9 @@ class ProcessFaultSpec(FaultSpec):
 class ChaosExperiment(BaseModel):
     """Complete definition of a chaos experiment."""
     name: str
+    # MODIFIED: Compiler proof is retained for preflight and audit consumers.
+    target_snapshot: Optional[Dict[str, Any]] = None
+    compile_revision: Optional[str] = None
     description: Optional[str] = None
     target: TargetSpec
     faults: List[FaultSpec]

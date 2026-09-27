@@ -8,9 +8,12 @@ whole session.
 import pytest
 
 from chaosgen.storage.audit import AUDIT_PATH_ENV
+from chaosgen.advisor import report_store
 
 
 @pytest.fixture(autouse=True)
 def _isolate_audit_log(tmp_path, monkeypatch):
     monkeypatch.setenv(AUDIT_PATH_ENV, str(tmp_path / "audit_events.jsonl"))
+    # MODIFIED: verdict persistence must not overwrite the operator's last run.
+    monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     yield

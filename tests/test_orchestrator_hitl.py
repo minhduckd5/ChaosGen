@@ -26,6 +26,8 @@ def _make_experiment(name="test-exp"):
     return ChaosExperiment(
         name=name,
         target=TargetSpec(type=TargetType.SERVICE, name="test-svc"),
+        # MODIFIED: approval lifecycle tests exercise an authorized baseline.
+        steady_state_check={"http_health": {"url": "http://test-svc/health"}},
         faults=[ProcessFaultSpec(
             fault_type=FaultType.PROCESS_KILL, duration="10s",
         )],
@@ -38,6 +40,15 @@ def _make_report(n_experiments=2):
         anomalies_found=n_experiments,
         generated_experiments=experiments,
     )
+
+
+def _authorize_test_target(orch: ChaosOrchestrator) -> None:
+    # MODIFIED: lifecycle tests use the active profile's explicit app role.
+    from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+    infra_id = resolve_infra_id_from_settings(orch._cg_settings)
+    key = f"{infra_id}|default/test-svc" if infra_id else "default/test-svc"
+    orch._cg_settings.safety.target_roles[key] = "application"
 
 
 class TestHITLApprovalGate:
@@ -81,6 +92,7 @@ class TestHITLApprovalGate:
 
     def test_approve_sets_current_experiment(self):
         orch = ChaosOrchestrator()
+        _authorize_test_target(orch)
         report = _make_report(2)
         orch.run_ai_experiment(report)
         assert orch.state == "pending_approval"
@@ -90,6 +102,7 @@ class TestHITLApprovalGate:
     def test_second_approve_after_idle_requeues_pending(self):
         """Regression: can't trigger approve_experiment from state idle."""
         orch = ChaosOrchestrator()
+        _authorize_test_target(orch)
         report = _make_report(2)
         orch.run_ai_experiment(report)
         assert orch.state == "pending_approval"
@@ -131,6 +144,7 @@ class TestAntiReapproveGuard:
 
     def test_sequential_double_approve_same_index_blocked(self):
         orch = ChaosOrchestrator()
+        _authorize_test_target(orch)
         orch.run_ai_experiment(_make_report(1))
         assert orch.state == "pending_approval"
 
@@ -183,6 +197,7 @@ class TestAntiReapproveGuard:
 
     def test_unexpected_exception_discards_consumed_token(self):
         orch = ChaosOrchestrator()
+        _authorize_test_target(orch)
         orch.run_ai_experiment(_make_report(1))
         name = orch.pending_experiments[0].name
 

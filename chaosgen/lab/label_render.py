@@ -20,16 +20,17 @@ from typing import Any, Optional
 
 import yaml
 
+from chaosgen.lab.chart_source import (
+    EXPECTED_CHART_SHA256,
+    prepare_chart_path,
+    verify_prepare_chart,
+)
 from chaosgen.lab.helm_adapter import HelmPin
 from chaosgen.lab.mesh_session import _OWNED_BY
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
-OFFICIAL_CHART_DIR = _REPO_ROOT / "tests" / "fixtures" / "helm" / "official"
-OFFICIAL_CHART_TGZ = OFFICIAL_CHART_DIR / "chaos-mesh-2.6.3.tgz"
-EXPECTED_CHART_SHA256 = (
-    "64815AFB5BE7E36AB1A9689C9F0762C3E6934C784D5179107FCF7ECFFF0EF545"
-)
+OFFICIAL_CHART_TGZ = prepare_chart_path()
 
 # Self-built fixture — NOT chart-contract proof.
 SYNTHETIC_FIXTURE_CHART = (
@@ -61,16 +62,7 @@ def official_chart_sha256() -> str:
 
 
 def verify_official_chart_artifact() -> None:
-    if not OFFICIAL_CHART_TGZ.is_file():
-        raise FileNotFoundError(
-            f"official Chaos Mesh chart missing: {OFFICIAL_CHART_TGZ} "
-            "(chart contract unverified)"
-        )
-    digest = official_chart_sha256()
-    if digest != EXPECTED_CHART_SHA256:
-        raise AssertionError(
-            f"official chart SHA256 mismatch: got={digest} expected={EXPECTED_CHART_SHA256}"
-        )
+    verify_prepare_chart(OFFICIAL_CHART_TGZ)
 
 
 def resolve_helm_bin() -> Optional[Path]:
@@ -121,8 +113,6 @@ def render_official_chart_via_helm_template(
             "template",
             pin.release_name,
             str(OFFICIAL_CHART_TGZ),
-            "--version",
-            pin.chart_version,
             "--namespace",
             pin.namespace,
             "-f",

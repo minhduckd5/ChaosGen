@@ -236,6 +236,30 @@ async def test_broker(
     return _result(ok, label, message)
 
 
+@router.post("/toxiproxy/test")
+async def test_toxiproxy(
+    request: Request,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    """Probe the saved Toxiproxy API endpoint without accepting caller URLs."""
+    # MODIFIED: Toxiproxy follows the same saved-config-only probe contract as
+    # the other connect profiles; arbitrary endpoint overrides are rejected.
+    payload = _reject_overrides(await _json_body(request), allowed=frozenset())
+    del payload
+    settings = _saved()
+    target = (settings.connect.toxiproxy.api_url or "").strip()
+    if not target:
+        raise HTTPException(status_code=422, detail="saved toxiproxy api_url is missing")
+
+    def run() -> tuple[bool, str]:
+        ok = dial_saved_endpoint(target, PROBE_TIMEOUT_SECONDS)
+        return ok, "connected" if ok else "unreachable"
+
+    ok, message = _bounded(run)
+    return _result(ok, "saved toxiproxy", message)
+
+
 @router.post("/host/test")
 async def test_host(
     request: Request,

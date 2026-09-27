@@ -111,6 +111,11 @@ def test_install_argv_binds_kubeconfig_context():
     assert "D:/profiles/boutique.kubeconfig" in argv
     assert "--kube-context" in argv
     assert "boutique" in argv
+    # MODIFIED: installation completion waits for controller workload health.
+    assert argv[argv.index("--wait") + 1 : argv.index("--wait") + 3] == [
+        "--timeout",
+        "5m",
+    ]
 
 
 def test_install_refuses_fingerprint_mismatch():
@@ -245,6 +250,41 @@ def test_install_argv_uses_custom_labels_not_common_labels():
     assert "commonLabels" not in joined
     assert "chaosgen.io/owned-by" in joined
     assert "sess-labels" in joined
+
+
+# MODIFIED: A k3s Prepare must override the chart's Docker runtime default.
+def test_install_argv_pins_chaos_daemon_runtime():
+    fp = mock_fingerprint()
+    adapter = HelmAdapter(
+        cluster=_binding(fp.key()),
+        runtime_probe=lambda: ("containerd", "/run/k3s/containerd/containerd.sock"),
+    )
+    rec = MeshSessionRecord(
+        session_id="sess-runtime",
+        fingerprint_key=fp.key(),
+        fingerprint={},
+        state="preparing",
+    )
+    captured: list[list[str]] = []
+    adapter.runner = lambda argv: captured.append(list(argv)) or {"success": True}
+    adapter.install(rec)
+    assert "chaosDaemon.runtime=containerd" in captured[0]
+    assert "chaosDaemon.socketPath=/run/k3s/containerd/containerd.sock" in captured[0]
+
+
+# MODIFIED: Unknown node runtimes must block Helm before mutation.
+def test_runtime_probe_failure_blocks_helm():
+    called: list[list[str]] = []
+    adapter = HelmAdapter(
+        cluster=_binding(),
+        runner=lambda argv: called.append(list(argv)) or {"success": True},
+        runtime_probe=lambda: (_ for _ in ()).throw(RuntimeError("mixed runtimes")),
+    )
+    rec = MeshSessionRecord(session_id="s1", fingerprint_key=mock_fingerprint().key(), fingerprint={}, state="preparing")
+    result = adapter.install(rec)
+    assert result["success"] is False
+    assert "mixed runtimes" in result["error"]
+    assert called == []
 
 
 def test_official_chart_artifact_checksum():

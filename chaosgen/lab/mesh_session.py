@@ -11,6 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
+from chaosgen.lab.chart_source import (
+    ChartConfigError,
+    assess_prepare_cluster,
+    verify_prepare_chart,
+)
+
 logger = logging.getLogger(__name__)
 
 SessionState = Literal[
@@ -152,6 +158,9 @@ def reconcile_ready_allowed(
         return False, "ownership not verified on reconcile"
     if not inventory.get("controller_healthy"):
         return False, "dependency health not verified on reconcile"
+    # MODIFIED: Do not mark Prepare ready when the daemon uses the wrong CRI.
+    if inventory.get("daemon_runtime_compatible") is False:
+        return False, str(inventory.get("daemon_runtime_error") or "chaos-daemon runtime incompatible")
     return True, ""
 
 
@@ -174,6 +183,8 @@ class MeshLabSession:
         active_run_check: Optional[Callable[[], bool]] = None,
         mesh_crds_present: Optional[Callable[[], bool]] = None,
         session_pin: Any = None,
+        chart_preflight: Optional[Callable[[], Path]] = None,
+        release_preflight: Optional[Callable[[], dict[str, Any]]] = None,
     ) -> None:
         self.store = store
         self.resolve_fingerprint = resolve_fingerprint
@@ -183,6 +194,10 @@ class MeshLabSession:
         self.active_run_check = active_run_check or (lambda: False)
         self.mesh_crds_present = mesh_crds_present
         self.session_pin = session_pin
+        self.chart_preflight = chart_preflight or verify_prepare_chart
+        self.release_preflight = release_preflight or (
+            lambda: {"release_present": False, "partial_workloads": False}
+        )
         # --- START MODIFICATION ---
         # Single atomic mutex: run claim + tearing_down share this lock.
         self._mute = threading.RLock()
@@ -285,7 +300,17 @@ class MeshLabSession:
                     state="absent",
                 )
 
-            if rec.state == "preparing":
+            recovering_installed_release = (
+                rec.state == "needs_recovery"
+                and bool(rec.intent_written_at)
+                and bool(rec.error)
+                and (
+                    rec.error.startswith("install reported success but not ready:")
+                    or rec.error.startswith("reconcile blocked:")
+                    or rec.error.startswith("reconcile inventory failed:")
+                )
+            )
+            if rec.state == "preparing" or recovering_installed_release:
                 try:
                     inv = self.inventory_scan(rec)
                 except Exception as exc:
@@ -298,6 +323,13 @@ class MeshLabSession:
                 ok, reason = reconcile_ready_allowed(
                     inventory=inv, record=rec, fingerprint=fp
                 )
+                if ok and recovering_installed_release and not inv.get(
+                    "recovery_identity_verified"
+                ):
+                    ok, reason = False, str(
+                        inv.get("recovery_identity_error")
+                        or "release/session identity not verified on recovery"
+                    )
                 if ok:
                     rec.state = "ready"
                     rec.result_written_at = _utcnow()
@@ -348,13 +380,49 @@ class MeshLabSession:
             ):
                 return existing
 
+            # Chart bytes are checked before the preparing ledger write and before Helm.
+            try:
+                chart_path = Path(self.chart_preflight()).resolve()
+            except ChartConfigError:
+                raise
+            if not chart_path.is_file():
+                raise ChartConfigError(
+                    f"chart configuration error: vendored chart missing: {chart_path}"
+                )
+
+            scan = dict(self.release_preflight() or {})
+            block = assess_prepare_cluster(scan)
+            if block:
+                rec = existing or MeshSessionRecord(
+                    session_id=str(uuid.uuid4()),
+                    fingerprint_key=fp.key(),
+                    fingerprint=asdict(fp),
+                    release_name=getattr(self.session_pin, "release_name", None)
+                    or _DEFAULT_RELEASE,
+                    namespace=getattr(self.session_pin, "namespace", None)
+                    or _DEFAULT_NAMESPACE,
+                )
+                rec.state = "needs_recovery"
+                rec.error = block
+                rec.result_written_at = _utcnow()
+                if not rec.fingerprint_key:
+                    rec.fingerprint_key = fp.key()
+                    rec.fingerprint = asdict(fp)
+                self.store.save(rec)
+                return rec
+
+            if existing and existing.session_id and existing.fingerprint_key == fp.key():
+                session_id = existing.session_id
+            else:
+                session_id = str(uuid.uuid4())
+
             rec = MeshSessionRecord(
-                session_id=str(uuid.uuid4()),
+                session_id=session_id,
                 fingerprint_key=fp.key(),
                 fingerprint=asdict(fp),
                 state="preparing",
                 intent_written_at=_utcnow(),
-                chart=getattr(self.session_pin, "chart", None) or _DEFAULT_CHART,
+                chart=str(chart_path),
                 chart_version=getattr(self.session_pin, "chart_version", None)
                 or _DEFAULT_CHART_VERSION,
                 release_name=getattr(self.session_pin, "release_name", None)
