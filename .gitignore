@@ -288,6 +288,7 @@ Desktop.ini
 *.code-workspace
 
 # Local AI / agent tooling (never publish)
+.codex/
 .claude/
 .agent/
 .agents/
