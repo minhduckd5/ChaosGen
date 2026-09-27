@@ -17,4 +17,27 @@ def verdict_last() -> dict[str, Any]:
         report = load_verdict_report()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return report.model_dump(mode="json")
+    # MODIFIED: expose the legacy GUI's stakeholder summary from the same report.
+    # An inconclusive run must not inherit the PARTIAL label's residual-risk claim.
+    presentation = {
+        "status_label": report.stakeholder_status_label(),
+        "headline": report.stakeholder_headline(),
+        "improvement_notes": report.improvement_notes(),
+    }
+    if report.verdict.value == "pass" and not report.checks:
+        presentation = {
+            "status_label": "UNVERIFIED",
+            "headline": "No verification checks were recorded",
+            "improvement_notes": [
+                "Define measurable expectations and repeat the experiment before accepting the resilience claim."
+            ],
+        }
+    if report.metadata.get("run_outcome") == "INCONCLUSIVE":
+        presentation = {
+            "status_label": "INCONCLUSIVE",
+            "headline": "Run outcome could not be verified",
+            "improvement_notes": [
+                "Review cleanup and recovery evidence, then repeat verification before accepting the resilience claim."
+            ],
+        }
+    return {**report.model_dump(mode="json"), "presentation": presentation}

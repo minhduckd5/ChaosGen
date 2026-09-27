@@ -77,4 +77,9 @@ def get_status(orch: OrchestratorDep) -> dict:
         else None,
         "current_phase": orch.state,
         "active_run": _active_run_payload(orch),
+        # MODIFIED: expose independent evidence states to avoid a misleading PASS.
+        "last_outcome": getattr(orch, "last_outcome", None),
+        "last_hypothesis_outcome": getattr(orch, "last_hypothesis_outcome", None),
+        "last_rollback_status": getattr(orch, "last_rollback_status", None),
+        "last_recovery_status": getattr(orch, "last_recovery_status", None),
     }

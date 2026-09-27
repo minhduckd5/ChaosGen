@@ -19,7 +19,29 @@ from chaosgen.lab.mesh_session import (
 logger = logging.getLogger(__name__)
 
 HelmRunner = Callable[[Sequence[str]], dict[str, Any]]
+
+
+def chart_ref_is_local(chart: str) -> bool:
+    """True when Helm should install a chart archive instead of a repo/chart name."""
+    leaf = (chart or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return leaf.endswith(".tgz") or leaf.endswith(".tar.gz")
+
+
+def _same_pinned_chart(pin_chart: str, record_chart: str) -> bool:
+    """Repo name and the vendored 2.6.3 archive are one chart identity."""
+    if pin_chart == record_chart:
+        return True
+
+    def identity(chart: str) -> str:
+        if chart_ref_is_local(chart):
+            leaf = chart.replace("\\", "/").rsplit("/", 1)[-1].lower()
+            if leaf == "chaos-mesh-2.6.3.tgz":
+                return "chaos-mesh/chaos-mesh"
+        return chart
+
+    return identity(pin_chart) == identity(record_chart)
 PostInstallProbe = Callable[[MeshSessionRecord], dict[str, Any]]
+RuntimeProbe = Callable[[], tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -61,12 +83,14 @@ class HelmAdapter:
         runner: Optional[HelmRunner] = None,
         cluster: Optional[HelmClusterBinding] = None,
         post_install_probe: Optional[PostInstallProbe] = None,
+        runtime_probe: Optional[RuntimeProbe] = None,
         require_cluster_binding: bool = True,
     ) -> None:
         self.pin = pin or HelmPin()
         self.runner = runner
         self.cluster = cluster
         self.post_install_probe = post_install_probe
+        self.runtime_probe = runtime_probe
         self.require_cluster_binding = require_cluster_binding
 
     def _cluster_argv_suffix(self) -> list[str]:
@@ -107,14 +131,23 @@ class HelmAdapter:
             ("chart_version", self.pin.chart_version, record.chart_version),
         )
         for label, pin_v, rec_v in checks:
-            if str(rec_v or "") and str(pin_v) != str(rec_v):
+            if not str(rec_v or ""):
+                continue
+            same = (
+                _same_pinned_chart(str(pin_v), str(rec_v))
+                if label == "chart"
+                else str(pin_v) == str(rec_v)
+            )
+            if not same:
                 return (
                     f"helm pin {label}={pin_v!r} differs from session ledger "
                     f"{label}={rec_v!r}; refusing uninstall"
                 )
         return None
 
-    def install_argv(self, record: MeshSessionRecord) -> list[str]:
+    def install_argv(
+        self, record: MeshSessionRecord, *, runtime: Optional[tuple[str, str]] = None
+    ) -> list[str]:
         # --- START MODIFICATION ---
         # Chaos Mesh 2.6.3 chart values key is customLabels (not commonLabels).
         # Provenance: tests/fixtures/helm/official/PROVENANCE.md
@@ -123,20 +156,43 @@ class HelmAdapter:
             pin.session_label_key: record.session_id,
             "chaosgen.io/owned-by": _OWNED_BY,
         }
+        # Local .tgz is one argv element. Helm rejects --version with a local chart;
+        # version is locked by the archive SHA256 and Chart.yaml.
+        chart_ref = record.chart if chart_ref_is_local(record.chart or "") else pin.chart
         argv = [
             "helm",
             "upgrade",
             "--install",
             pin.release_name,
-            pin.chart,
-            "--version",
-            pin.chart_version,
-            "--namespace",
-            pin.namespace,
-            "--create-namespace",
-            "--set-json",
-            f"customLabels={json.dumps(custom_labels, separators=(',', ':'))}",
+            chart_ref,
         ]
+        if not chart_ref_is_local(chart_ref):
+            argv.extend(["--version", pin.chart_version])
+        argv.extend(
+            [
+                "--namespace",
+                pin.namespace,
+                "--create-namespace",
+                # MODIFIED: Helm success must include workload readiness before the
+                # post-install ownership and health inventory runs.
+                "--wait",
+                "--timeout",
+                "5m",
+                "--set-json",
+                f"customLabels={json.dumps(custom_labels, separators=(',', ':'))}",
+            ]
+        )
+        # MODIFIED: Bind the daemon to the verified node CRI before Helm mutates.
+        if runtime is not None:
+            runtime_name, socket_path = runtime
+            if runtime_name not in {"docker", "containerd", "crio"}:
+                raise ValueError(f"unsupported Chaos Mesh runtime: {runtime_name!r}")
+            if not socket_path.startswith("/") or "\n" in socket_path:
+                raise ValueError("Chaos Mesh runtime socket path must be absolute")
+            argv.extend(
+                ["--set", f"chaosDaemon.runtime={runtime_name}",
+                 "--set", f"chaosDaemon.socketPath={socket_path}"]
+            )
         argv.extend(self._cluster_argv_suffix())
         return argv
         # --- END MODIFICATION ---
@@ -163,7 +219,12 @@ class HelmAdapter:
         if bind_err:
             return {"success": False, "error": bind_err, "argv": self.install_argv(record)}
 
-        argv = self.install_argv(record)
+        # MODIFIED: A live Prepare fails closed when the node runtime cannot be verified.
+        try:
+            runtime = self.runtime_probe() if self.runtime_probe is not None else None
+            argv = self.install_argv(record, runtime=runtime)
+        except Exception as exc:
+            return {"success": False, "error": f"runtime preflight failed: {exc}"}
         if self.runner is None:
             return {
                 "success": False,

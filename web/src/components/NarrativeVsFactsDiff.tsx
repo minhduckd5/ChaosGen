@@ -31,6 +31,15 @@ export interface NarrativeVsFactsDiffProps {
   unpairedReason?: string;
 }
 
+// MODIFIED: ground-truth labels inherit the recorded outcome's severity.
+function factVerdictColor(value: string): string {
+  const outcome = value.toUpperCase();
+  if (outcome.includes('FAIL') || outcome.includes('BREACH')) return 'text-rose-400';
+  if (outcome.includes('PARTIAL') || outcome.includes('INCONCLUSIVE') || outcome.includes('DEGRADED')) return 'text-amber-400';
+  if (outcome.includes('PASS') || outcome.includes('HEALTHY')) return 'text-emerald-400';
+  return 'text-zinc-300';
+}
+
 export const NarrativeVsFactsDiff: React.FC<NarrativeVsFactsDiffProps> = ({
   runId,
   hypothesis,
@@ -119,7 +128,7 @@ export const NarrativeVsFactsDiff: React.FC<NarrativeVsFactsDiffProps> = ({
             <div className="space-y-1.5 text-zinc-300">
               <div className="flex justify-between">
                 <span className="text-zinc-500">Verdict / SLI:</span>
-                <span className="font-bold text-emerald-400">
+                <span className={`font-bold ${factVerdictColor(telemetryFacts.verdict || telemetryFacts.sli_status || 'UNKNOWN')}`}>
                   {telemetryFacts.verdict || telemetryFacts.sli_status || 'UNKNOWN'}
                 </span>
               </div>

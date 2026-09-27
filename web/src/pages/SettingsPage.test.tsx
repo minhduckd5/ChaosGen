@@ -88,6 +88,27 @@ describe('SettingsPage MS-A PUT regression', () => {
     expect(screen.getByTestId('notifications-placeholder').querySelector('input')).toBeNull();
   });
 
+  it('saves profile-scoped application roles and rejects malformed role maps', async () => {
+    // MODIFIED: operator role classification is editable through Settings.
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'policy' }));
+    const roles = screen.getByLabelText('Workload roles for chaos targets');
+    fireEvent.change(roles, { target: { value: '{bad json' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    expect(api.updateSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(roles, { target: { value: JSON.stringify({
+      'connect-kubernetes:profile-a|default/cartservice': 'application',
+      'connect-kubernetes:profile-a|default/loadgenerator': 'traffic_source',
+    }) } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    expect(payload.safety.target_roles['connect-kubernetes:profile-a|default/cartservice']).toBe('application');
+    expect(payload.safety.target_roles['connect-kubernetes:profile-a|default/loadgenerator']).toBe('traffic_source');
+  });
+
   it('Connect per-profile Test activates, Saves, then probes', async () => {
     const user = userEvent.setup();
     vi.mocked(api.testConnectDocker).mockResolvedValue({

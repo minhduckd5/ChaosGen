@@ -110,8 +110,8 @@ class TestFaultHypothesis:
             rationale="High p99 latency correlated with network interface saturation",
             confidence=0.85,
             source_cluster_id=0,
-            suggested_duration="60s",
-            suggested_parameters={"latency": "200ms", "jitter": "20ms"},
+            expected_effect="The request latency SLI degrades",
+            sli_reference="request latency",
         )
         assert hyp.confidence == 0.85
         assert hyp.fault_type == FaultType.NETWORK_LATENCY

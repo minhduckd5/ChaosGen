@@ -20,16 +20,22 @@ from chaosgen.storage.audit import AuditStore
 ACTOR = "sre-anh"
 
 
-def _experiment(name: str = "checkout-latency", namespace: str = "lab") -> ChaosExperiment:
+def _experiment(name: str = "checkout-latency", namespace: str = "lab", with_baseline: bool = False) -> ChaosExperiment:
     return ChaosExperiment(
         name=name,
         target=TargetSpec(type=TargetType.SERVICE, name="checkout", namespace=namespace),
+        # MODIFIED: AI approval tests opt into the baseline; operator-direct
+        # outcome tests retain their original no-criteria semantics.
+        steady_state_check=(
+            {"http_health": {"url": "http://checkout.lab/health"}}
+            if with_baseline else None
+        ),
         faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")],
     )
 
 
 @pytest.fixture
-def orch(tmp_path: Path) -> ChaosOrchestrator:
+def orch(tmp_path: Path, monkeypatch) -> ChaosOrchestrator:
     """Orchestrator wired to a temp audit log with inject stubbed out."""
     orchestrator = ChaosOrchestrator()
     store = AuditStore(tmp_path / "audit_events.jsonl")
@@ -40,6 +46,15 @@ def orch(tmp_path: Path) -> ChaosOrchestrator:
     orchestrator.translator.translate = lambda _exp: []
     orchestrator._start_dead_mans_switch = lambda: None
     orchestrator.inject_gc = lambda: {"success": True}
+    # MODIFIED: These audit sequence tests assume an injectable target; isolate
+    # the audit FSM from the independent live readiness probe.
+    monkeypatch.setattr(
+        "chaosgen.ucal.capability.annotate_experiments_readiness",
+        lambda experiments, **_kwargs: [
+            setattr(experiment, "readiness_state", "ready")
+            for experiment in experiments
+        ],
+    )
     if orchestrator._cg_settings is not None:
         orchestrator._cg_settings.inject.dry_run = True
         orchestrator._cg_settings.inject.context = "kind-lab"
@@ -56,7 +71,7 @@ def _sequence(orchestrator: ChaosOrchestrator):
 class TestA1AiHitl:
     def test_queue_approve_inject_sequence(self, orch: ChaosOrchestrator):
         orch.run_ai_experiment(
-            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment()])
+            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment(with_baseline=True)])
         )
         orch.approve_and_run(0)
 
@@ -72,7 +87,7 @@ class TestA1AiHitl:
 
     def test_inject_events_share_run_id_with_approval(self, orch: ChaosOrchestrator):
         orch.run_ai_experiment(
-            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment()])
+            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment(with_baseline=True)])
         )
         orch.approve_and_run(0)
 
@@ -111,7 +126,10 @@ class TestA2OperatorDirect:
 
         events = _sequence(orch)
         assert events[0] == ("hatch_used", "operator_direct", None)
-        assert events.count(("inject_finished", "operator_direct", "dry_run")) == 2
+        # MODIFIED: no target-specific criteria leaves the first member
+        # inconclusive, so the suite stops before injecting another target.
+        assert events.count(("inject_finished", "operator_direct", "dry_run")) == 1
+        assert orch.suite_results[0]["outcome"] == "INCONCLUSIVE"
 
 
 class TestA4ApproveAllForce:

@@ -201,7 +201,13 @@ class TestSignalAndEntityRules:
             [2.0, 2.0, 2.0],
         )
         annotated = TelemetryCollector._annotate_pack_series([raw], query)
-        assert annotated[0].labels == {}
+        # MODIFIED: Pack normalization preserves provenance labels even when
+        # the signal is intentionally scoped to the synthetic _system entity.
+        assert annotated[0].labels == {
+            "deployment": "checkoutservice",
+            "namespace": "boutique",
+            "job": "ksm",
+        }
         assert resolve_entity_key(annotated[0].labels) == SYSTEM_ENTITY
 
     def test_frontend_health_lands_on_system_end_to_end(self):
@@ -393,3 +399,17 @@ class TestLayoutCompatibility:
         assert reloaded.feature_layout == ENTITY_KEYED_LAYOUT
         assert reloaded._feature_names == ENTITY_FEATURE_COLUMNS
         assert isinstance(reloaded.detect(features), list)
+
+    def test_old_entity_semantics_require_refit(self, tmp_path):
+        # MODIFIED: equal columns are insufficient when Guided signal meaning changed.
+        import joblib
+
+        features = FeatureEngineer(window_size=300, step=60).transform(_boutique_dataset())
+        detector = AnomalyDetector(contamination=0.15).fit(features)
+        path = str(tmp_path / "old-guided.joblib")
+        detector.save_model(path)
+        state = joblib.load(path)
+        state.pop("feature_semantics_version")
+        joblib.dump(state, path)
+        with pytest.raises(FeatureLayoutMismatchError, match="semantics"):
+            AnomalyDetector().load_model(path, expected_layout=ENTITY_KEYED_LAYOUT)

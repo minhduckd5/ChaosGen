@@ -13,6 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { VerdictReport, verdictDisplay, verdictRunId } from '../lib/verdict';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { matchesInfraFilter } from '../lib/connectedEnvironments';
@@ -156,11 +157,10 @@ export const DashboardPage: React.FC = () => {
     !active || filterId === 'all' || matchesInfraFilter(active.infra_id, activeTarget);
   const showActiveDetail = showActive && activeMatches;
 
-  const verdict = verdictData as Record<string, unknown> | undefined;
-  const verdictLabel = verdict
-    ? String(verdict.verdict || verdict.outcome || 'recorded')
-    : null;
-  const verdictRunId = verdict?.run_id != null ? String(verdict.run_id) : null;
+  // MODIFIED: use the Evaluation verdict semantics for the Dashboard summary.
+  const verdict = verdictData as VerdictReport | undefined;
+  const verdictSummary = verdict ? verdictDisplay(verdict) : null;
+  const verdictRunIdValue = verdict ? verdictRunId(verdict) : null;
   // --- END MODIFICATION ---
 
   const isActiveNonIdle = state !== 'idle' && state !== 'pending_approval';
@@ -476,11 +476,11 @@ export const DashboardPage: React.FC = () => {
       >
         <div className="flex items-center gap-2 text-[11px] text-zinc-300">
           <Scale className="h-3.5 w-3.5 text-blue-400" />
-          {verdictLabel ? (
+          {verdictSummary ? (
             <span>
-              Last verdict: <span className="font-semibold text-emerald-400">{verdictLabel}</span>
-              {verdictRunId ? (
-                <span className="text-zinc-500"> · run_id {verdictRunId}</span>
+              Last verdict: <span className={`font-semibold ${verdictSummary.tone === 'success' ? 'text-emerald-400' : verdictSummary.tone === 'warning' ? 'text-amber-400' : verdictSummary.tone === 'danger' ? 'text-rose-400' : 'text-zinc-400'}`}>{verdictSummary.label}</span>
+              {verdictRunIdValue ? (
+                <span className="text-zinc-500"> · run_id {verdictRunIdValue}</span>
               ) : null}
             </span>
           ) : (

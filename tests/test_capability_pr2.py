@@ -306,6 +306,8 @@ def test_approve_fresh_probe_blocks_capability_drift():
             NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY, duration="30s", latency="200ms")
         ],
     )
+    # MODIFIED: drift test enters the Arm gate with a valid target baseline.
+    exp.steady_state_check = {"http_health": {"url": "http://cartservice/health"}}
     calls = {"n": 0}
     original = cap.annotate_experiments_readiness
 
@@ -349,6 +351,8 @@ def test_approve_blocks_when_target_probe_fails():
             NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY, duration="30s", latency="200ms")
         ],
     )
+    # MODIFIED: selector drift is evaluated after baseline authorization.
+    exp.steady_state_check = {"http_health": {"url": "http://cartservice/health"}}
     calls = {"n": 0}
     original = cap.annotate_experiments_readiness
 
@@ -387,7 +391,14 @@ def test_target_probe_strips_pr4_pin_metadata_from_label_selector(monkeypatch):
     captured: dict[str, str] = {}
 
     class _Items:
-        items = [object()]
+        # MODIFIED: selector match is actionable only for a Running, Ready pod.
+        items = [SimpleNamespace(
+            metadata=SimpleNamespace(deletion_timestamp=None),
+            status=SimpleNamespace(
+                phase="Running",
+                conditions=[SimpleNamespace(type="Ready", status="True")],
+            ),
+        )]
 
     class _ClientMod:
         class CoreV1Api:
@@ -412,8 +423,9 @@ def test_target_probe_strips_pr4_pin_metadata_from_label_selector(monkeypatch):
     )
     import sys
 
-    sys.modules["kubernetes"] = SimpleNamespace(client=_ClientMod)  # type: ignore
-    sys.modules["kubernetes.client"] = _ClientMod  # type: ignore
+    # MODIFIED: Keep the fake Kubernetes modules scoped to this test.
+    monkeypatch.setitem(sys.modules, "kubernetes", SimpleNamespace(client=_ClientMod))
+    monkeypatch.setitem(sys.modules, "kubernetes.client", _ClientMod)
 
     settings = SimpleNamespace(
         inject=SimpleNamespace(
@@ -442,3 +454,65 @@ def test_target_probe_strips_pr4_pin_metadata_from_label_selector(monkeypatch):
     assert "pinned_pod" not in captured["label_selector"]
     assert "pod_uid" not in captured["label_selector"]
     assert "pod_ip" not in captured["label_selector"]
+
+
+def test_target_probe_rejects_pending_pod(monkeypatch):
+    # MODIFIED: a Pending loadgenerator pod must not satisfy target inventory.
+    from types import SimpleNamespace
+    import sys
+    import chaosgen.ucal.capability as cap
+
+    class _ClientMod:
+        class CoreV1Api:
+            def __init__(self, _api_client):
+                pass
+
+            def list_namespaced_pod(self, *_args, **_kwargs):
+                pod = SimpleNamespace(
+                    metadata=SimpleNamespace(deletion_timestamp=None),
+                    status=SimpleNamespace(phase="Pending", conditions=[]),
+                )
+                return SimpleNamespace(items=[pod])
+
+    class _Backend:
+        def __init__(self, **_kwargs):
+            pass
+
+        def _client(self):
+            return object()
+
+    monkeypatch.setattr("chaosgen.modules.k8s_native.NativeK8sBackend", _Backend)
+    monkeypatch.setitem(sys.modules, "kubernetes", SimpleNamespace(client=_ClientMod))
+    monkeypatch.setitem(sys.modules, "kubernetes.client", _ClientMod)
+    settings = SimpleNamespace(inject=SimpleNamespace(
+        enabled=True, kubeconfig=None, context=None,
+        default_namespace="default", label_key="app",
+    ))
+    target = TargetSpec(type=TargetType.SERVICE, name="loadgenerator", namespace="default")
+    probe = cap.default_target_probe_from_settings(settings, target)
+    assert probe is not None
+    assert probe() is False
+
+
+def test_live_readiness_rejects_unclassified_target_even_with_healthy_mesh():
+    # MODIFIED: selector and Mesh health do not imply permission to Arm.
+    from chaosgen.config.settings import ChaosGenSettings
+
+    settings = ChaosGenSettings()
+    settings.inject.enabled = True
+    experiment = ChaosExperiment(
+        name="ai-resource_exhaustion-loadgenerator",
+        target=TargetSpec(type=TargetType.SERVICE, name="loadgenerator", namespace="default"),
+        faults=[NetworkFaultSpec(
+            fault_type=FaultType.NETWORK_LATENCY, duration="30s", latency="200ms",
+        )],
+    )
+    annotate_experiments_readiness(
+        [experiment], settings=settings,
+        list_crds=lambda: ["networkchaos.chaos-mesh.org"],
+        check_controller=lambda: True,
+        check_run_rbac=lambda: True,
+        target_resolvable=True,
+    )
+    assert experiment.readiness_state == "requires_setup"
+    assert any("target_roles" in reason for reason in experiment.readiness_reasons)

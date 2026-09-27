@@ -127,37 +127,36 @@ class ScenarioGenerator:
 
     @staticmethod
     def _map_hypothesis_to_fault(hyp: FaultHypothesis) -> FaultSpec:
-        """Convert a FaultHypothesis into the appropriate FaultSpec subclass."""
-        params = hyp.suggested_parameters
-        duration = hyp.suggested_duration
+        """Compile a declarative hypothesis with bounded policy defaults."""
+        duration = "30s"
 
         if hyp.fault_type == FaultType.NETWORK_LATENCY:
             return NetworkFaultSpec(
                 fault_type=hyp.fault_type,
                 duration=duration,
-                latency=params.get("latency", "100ms"),
-                jitter=params.get("jitter", "10ms"),
-                loss_percentage=float(params.get("loss_percentage", 0)),
+                latency="100ms",
+                jitter="10ms",
+                loss_percentage=0,
             )
         elif hyp.fault_type == FaultType.PACKET_LOSS:
             return NetworkFaultSpec(
                 fault_type=hyp.fault_type,
                 duration=duration,
-                loss_percentage=float(params.get("loss_percentage", 10)),
+                loss_percentage=10,
             )
         elif hyp.fault_type == FaultType.RESOURCE_EXHAUSTION:
             return ResourceFaultSpec(
                 fault_type=hyp.fault_type,
                 duration=duration,
-                cpu_percent=int(params.get("cpu_percent", 80)),
-                memory_percent=int(params.get("memory_percent", 0)) or None,
+                cpu_percent=80,
+                memory_percent=None,
             )
         elif hyp.fault_type in (FaultType.PROCESS_KILL, FaultType.SERVICE_FAILURE):
             return ProcessFaultSpec(
                 fault_type=hyp.fault_type,
                 duration=duration,
-                signal=params.get("signal", "SIGKILL"),
-                grace_period=int(params.get("grace_period", 0)),
+                signal="SIGKILL",
+                grace_period=0,
             )
         else:
             return FaultSpec(fault_type=hyp.fault_type, duration=duration)

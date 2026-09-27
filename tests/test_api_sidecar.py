@@ -203,6 +203,14 @@ class TestApiApproveHonesty:
         assert "invalid experiment index" in str(body.get("reason") or "")
 
     def test_approve_sets_api_hitl_and_runs(self, client: TestClient, orch: ChaosOrchestrator):
+        # MODIFIED: successful Arm fixtures provide a target-specific baseline.
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        infra_id = resolve_infra_id_from_settings(orch._cg_settings)
+        orch._cg_settings.safety.target_roles[f"{infra_id}|default/test-svc" if infra_id else "default/test-svc"] = "application"
+        orch._cg_settings.evaluation.target_criteria["default/test-svc"] = {
+            "http_health": {"url": "http://test-svc.default.svc.cluster.local/health"}
+        }
         orch.run_ai_experiment(
             AdvisorReport(
                 anomalies_found=1,
@@ -221,6 +229,14 @@ class TestApiApproveHonesty:
         assert orch._audit_actor == "api-tester"
 
     def test_concurrent_double_approve_one_winner(self, orch: ChaosOrchestrator):
+        # MODIFIED: concurrency behavior is tested behind a valid Arm contract.
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        infra_id = resolve_infra_id_from_settings(orch._cg_settings)
+        orch._cg_settings.safety.target_roles[f"{infra_id}|default/test-svc" if infra_id else "default/test-svc"] = "application"
+        orch._cg_settings.evaluation.target_criteria["default/test-svc"] = {
+            "http_health": {"url": "http://test-svc.default.svc.cluster.local/health"}
+        }
         orch.run_ai_experiment(
             AdvisorReport(
                 anomalies_found=1,
@@ -264,6 +280,16 @@ class TestApiApproveHonesty:
             or "run claim" in loser_reason
             or "arm blocked" in loser_reason
         )
+
+    def test_direct_approve_rejects_missing_target_baseline(self, client: TestClient, orch: ChaosOrchestrator):
+        # MODIFIED: direct API approval must enforce the UI's steady-state gate.
+        orch.run_ai_experiment(
+            AdvisorReport(anomalies_found=1, generated_experiments=[_make_experiment("no-baseline")])
+        )
+        response = client.post("/v1/pending/0/approve", headers={"X-Operator-Name": "api-tester"})
+        assert response.status_code == 200
+        assert response.json()["ran"] is False
+        assert "steady-state criteria missing" in response.json()["reason"]
 
 
 class TestApiRejectHalt:
@@ -406,6 +432,48 @@ class TestApiAuditVerdict:
         )
         resp = client.get("/v1/verdict/last")
         assert resp.status_code == 404
+
+    # MODIFIED: the API must preserve the report and expose truthful legacy GUI labels.
+    def test_verdict_last_presentation_and_inconclusive(self, client: TestClient, monkeypatch):
+        from chaosgen.evaluation.expectation_verdict import (
+            ExpectationCheckResult,
+            ExpectationVerdictReport,
+        )
+
+        from chaosgen.schemas.scenarios import ExperimentVerdict
+
+        report = ExpectationVerdictReport(
+            claim="Checkout recovers after latency",
+            verdict=ExperimentVerdict.FAIL,
+            rationale="Required health check failed",
+            checks=[ExpectationCheckResult(
+                id="http_health", check_type="http_health", passed=False,
+                message="health endpoint failed",
+            )],
+            experiment_name="checkout-latency",
+        )
+        monkeypatch.setattr("chaosgen.api.routes.verdict.load_verdict_report", lambda: report)
+
+        failure = client.get("/v1/verdict/last")
+        assert failure.status_code == 200
+        assert failure.json()["verdict"] == "fail"
+        assert failure.json()["checks"][0]["id"] == "http_health"
+        assert failure.json()["presentation"]["status_label"] == "FAILED — IMPROVE"
+        assert failure.json()["presentation"]["improvement_notes"]
+
+        report.verdict = ExperimentVerdict.PARTIAL
+        report.metadata["run_outcome"] = "INCONCLUSIVE"
+        inconclusive = client.get("/v1/verdict/last")
+        assert inconclusive.status_code == 200
+        assert inconclusive.json()["presentation"]["status_label"] == "INCONCLUSIVE"
+        assert "partly met" not in inconclusive.json()["presentation"]["headline"]
+
+        report.verdict = ExperimentVerdict.PASS
+        report.metadata.clear()
+        report.checks.clear()
+        unverified = client.get("/v1/verdict/last")
+        assert unverified.status_code == 200
+        assert unverified.json()["presentation"]["status_label"] == "UNVERIFIED"
 
     def test_audit_summary_aggregation(self, client: TestClient, tmp_path: Path, monkeypatch):
         path = tmp_path / "audit_summary.jsonl"

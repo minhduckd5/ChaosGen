@@ -29,6 +29,7 @@ from chaosgen.ml.anomaly_detector import AnomalyDetector
 from chaosgen.ml.canonical_features import apply_canonical_features
 from chaosgen.ml.cluster_labels import ClusterLabelStore
 from chaosgen.schemas.scenarios import AdvisorReport, AnomalyCluster, AnomalySummary
+from chaosgen.schemas.telemetry import TelemetryQualityEnvelope
 from chaosgen.telemetry.guided_discovery import (
     discovered_from_dicts,
     discovered_to_pack_queries,
@@ -80,6 +81,13 @@ class AnalysisResult:
     report: AdvisorReport = field(default_factory=lambda: AdvisorReport(anomalies_found=0))
     plot_path: str | None = None
     timeline_df: pd.DataFrame | None = None
+    telemetry_quality: TelemetryQualityEnvelope = field(
+        default_factory=TelemetryQualityEnvelope
+    )
+    model_requested: str | None = None
+    model_effective: str = "not_run"
+    model_fallback_reason: str | None = None
+    ingest_mode: str = "default"
 
 
 def check_telemetry_endpoints(prom_url: str, loki_url: str) -> dict[str, str]:
@@ -217,10 +225,16 @@ def run_gui_analysis_pipeline(
         f"Telemetry collected: metrics={len(dataset.metrics)} samples={dataset.total_samples} "
         f"logs={len(dataset.logs)}"
     )
-    _progress("Engineering features…")
-    fe = FeatureEngineer(settings=settings.features)
-    features = fe.transform(dataset)
-    features = apply_canonical_features(features, settings.features)
+    quality = dataset.quality
+    quality_enforced = bool(dataset.provenance)
+    if quality_enforced and not quality.passed:
+        _progress(f"Telemetry quality blocked analysis: {quality.reason}")
+        features = pd.DataFrame()
+    else:
+        _progress("Engineering features…")
+        fe = FeatureEngineer(settings=settings.features)
+        features = fe.transform(dataset)
+        features = apply_canonical_features(features, settings.features)
 
     clustering_label = (
         f"fixed-k={settings.anomaly.n_clusters}"
@@ -232,12 +246,15 @@ def run_gui_analysis_pipeline(
     plot_path = None
     feature_rows = 0
     timeline_df = None
+    model_requested = request.model_path or settings.anomaly.default_model_path
+    model_effective = "not_run"
+    model_fallback_reason = None
 
     if not features.empty:
         _progress(f"Features ready: rows={len(features)} — anomaly detection…")
         # MODIFIED: pass AnomalySettings so GUI auto/fixed mode actually applies
         detector = AnomalyDetector(settings=settings.anomaly)
-        model_path = request.model_path or settings.anomaly.default_model_path
+        model_path = model_requested
         label_store = None
         if model_path and os.path.exists(model_path):
             # --- START MODIFICATION ---
@@ -246,6 +263,7 @@ def run_gui_analysis_pipeline(
             _progress(f"Loading ML model: {model_path}")
             try:
                 detector.load_model(model_path, expected_layout=settings.features.layout)
+                model_effective = str(model_path)
                 label_store = ClusterLabelStore.sidecar_for_model(model_path)
                 if label_store.path.exists():
                     label_store.load()
@@ -253,11 +271,16 @@ def run_gui_analysis_pipeline(
                 _progress(f"{exc}")
                 detector = AnomalyDetector(settings=settings.anomaly)
                 detector.fit(features)
+                model_effective = "dynamic_fit"
+                model_fallback_reason = str(exc)
                 label_store = None
             # --- END MODIFICATION ---
         else:
             _progress("Fitting anomaly model (dynamic)…")
             detector.fit(features)
+            model_effective = "dynamic_fit"
+            if model_path:
+                model_fallback_reason = f"Requested model path does not exist: {model_path}"
 
         clusters, summaries = detector.detect_and_summarize(features)
         if label_store is not None:
@@ -344,6 +367,11 @@ def run_gui_analysis_pipeline(
         report=report,
         plot_path=plot_path,
         timeline_df=timeline_df,
+        telemetry_quality=quality,
+        model_requested=model_requested,
+        model_effective=model_effective,
+        model_fallback_reason=model_fallback_reason,
+        ingest_mode=request.ingest_mode,
     )
 
 

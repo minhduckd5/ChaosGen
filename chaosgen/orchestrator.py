@@ -106,6 +106,9 @@ class ChaosOrchestrator:
         self._current_experiment_db_id: Optional[int] = None
         self._experiment_db_ids: Dict[str, int] = {}
         self.last_verdict_report = None
+        # MODIFIED: Keep the measured hypothesis separate from the overall run.
+        self.last_hypothesis_outcome: Optional[str] = None
+        self.last_recovery_status: Optional[str] = None
         self.current_experiment: Optional[ChaosExperiment] = None
 
         self.pending_experiments: List[ChaosExperiment] = []
@@ -644,7 +647,10 @@ class ChaosOrchestrator:
         return outcome
 
     def cancellation_requested(self) -> bool:
-        return self._cancel_requested.is_set()
+        # MODIFIED: Test doubles and recovered legacy instances may be created
+        # without __init__; absence of the flag means no cancellation request.
+        flag = getattr(self, "_cancel_requested", None)
+        return bool(flag is not None and flag.is_set())
 
     def halt_active_experiment(self) -> Dict[str, Any]:
         """
@@ -859,6 +865,8 @@ class ChaosOrchestrator:
             self._active_run_started_at = time.time()
             self.last_rollback_status = None
             self.last_outcome = None
+            self.last_hypothesis_outcome = None
+            self.last_recovery_status = None
         else:
             self.active_manifests = []
             self.last_outcome = None
@@ -908,6 +916,8 @@ class ChaosOrchestrator:
         self._active_run_started_at = time.time()
         self.last_rollback_status = None
         self.last_outcome = None
+        self.last_hypothesis_outcome = None
+        self.last_recovery_status = None
 
         self.logger.info(
             "Starting experiment suite: %d target(s), run_id=%s, delay=%ss",
@@ -982,7 +992,8 @@ class ChaosOrchestrator:
                     "ABANDONED",
                     "FAIL",
                 ):
-                    self.last_outcome = "PARTIAL"
+                    # MODIFIED: suite cleanup uncertainty cannot yield success.
+                    self.last_outcome = "INCONCLUSIVE"
             self._suite_abort = False
 
         return {
@@ -1179,6 +1190,49 @@ class ChaosOrchestrator:
         self._active_run_started_at = None
         self._requeue_pending_after_run()
 
+    # --- START MODIFICATION ---
+    # CR creation is only intent; report success after Chaos Mesh confirms effect.
+    def _await_chaos_injected(self, item: Dict[str, Any], *, timeout_s: float = 15.0) -> Dict[str, Any]:
+        kube = self.get_module("kubectl-chaos")
+        if kube is None:
+            return {"success": False, "error": "kubectl-chaos module unavailable"}
+        try:
+            native = getattr(kube, "_native", None) or kube._native_backend()
+        except Exception as exc:
+            return {"success": False, "error": f"Chaos Mesh status probe unavailable: {exc}"}
+        deadline = time.monotonic() + timeout_s
+        last_error = "Chaos Mesh did not confirm AllInjected"
+        while time.monotonic() < deadline:
+            try:
+                obj = native.get_chaos_object(
+                    str(item["kind"]), str(item["name"]), str(item["namespace"])
+                )
+            except Exception as exc:
+                return {"success": False, "error": f"Chaos Mesh status GET failed: {exc}"}
+            if obj is None:
+                return {"success": False, "error": "Chaos Mesh CR disappeared before injection"}
+            meta = obj.get("metadata") or {}
+            if str(meta.get("uid") or "") != str(item.get("uid") or ""):
+                return {"success": False, "error": "Chaos Mesh CR UID changed during injection"}
+            if not native.ownership_matches(obj, run_id=item.get("run_id")):
+                return {"success": False, "error": "Chaos Mesh CR ownership changed during injection"}
+            status = obj.get("status") or {}
+            conditions = {c.get("type"): c.get("status") for c in status.get("conditions") or []}
+            records = (status.get("experiment") or {}).get("containerRecords") or []
+            if conditions.get("AllInjected") == "True" and records and all(
+                int(rec.get("injectedCount") or 0) > 0 for rec in records
+            ):
+                return {"success": True, "injected_records": len(records)}
+            for rec in records:
+                for event in rec.get("events") or []:
+                    if event.get("operation") == "Apply" and event.get("type") == "Failed":
+                        last_error = str(event.get("message") or "Chaos Mesh Apply failed")
+            if meta.get("deletionTimestamp") or (status.get("experiment") or {}).get("desiredPhase") == "Stop":
+                return {"success": False, "error": last_error}
+            time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+        return {"success": False, "timeout": True, "error": last_error}
+    # --- END MODIFICATION ---
+
     def _execute_injection(self):
         """Translate faults → ActionPlans → kubectl apply / delete_pod."""
         self.logger.info("Injecting faults...")
@@ -1352,6 +1406,15 @@ class ChaosOrchestrator:
                         "probe_owned",
                     ):
                         self.active_manifests.append(tracked)
+                        # MODIFIED: A successful API apply cannot stand in for a
+                        # confirmed Chaos Mesh fault on the selected container.
+                        if result.get("success") and not (inject and inject.dry_run):
+                            result = self._await_chaos_injected(tracked)
+                    elif result.get("success") and not (inject and inject.dry_run):
+                        result = {
+                            "success": False,
+                            "error": "Chaos Mesh CR ownership or UID could not be verified",
+                        }
                 # --- END MODIFICATION ---
                 if not result.get("success", False):
                     self.logger.error("Injection failed: %s", result)
@@ -1431,9 +1494,21 @@ class ChaosOrchestrator:
 
         criteria = self.current_experiment.steady_state_check or {}
         report = None
-        success = True
+        # --- START MODIFICATION ---
+        # An empty check or the global operator liveness probe is not evidence
+        # for a target-specific resilience claim. Keep hypothesis and cleanup
+        # outcomes separate until both have been evaluated.
+        prom_query = str((criteria.get("prometheus") or {}).get("query") or "")
+        weak_default = (
+            prom_query.replace(" ", "") == 'up{job=~".+"}'
+            and not criteria.get("expectations")
+            and not criteria.get("http_health")
+        )
+        meaningful_criteria = bool(criteria) and not weak_default
+        self.last_hypothesis_outcome = None
+        self.last_recovery_status = None
 
-        if criteria:
+        if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
             from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
@@ -1450,73 +1525,105 @@ class ChaosOrchestrator:
                     prometheus_url=prom_url,
                 )
                 self.last_verdict_report = report
-                success = report.verdict.value in ("pass", "partial")
-                self.last_outcome = report.verdict.value.upper()
+                self.last_hypothesis_outcome = report.verdict.value.upper()
+                self.last_outcome = self.last_hypothesis_outcome
                 if report.verdict.value == "pass":
                     self.logger.info("Verification PASS: %s", report.rationale)
-                    # MODIFIED: blunt depth note when criteria is the weak Prom default
-                    prom = (criteria or {}).get("prometheus") or {}
-                    q = str(prom.get("query") or "")
-                    if 'up{job=~".+"}' in q.replace(" ", "") or "up{job=~\".+\"}" in q:
-                        self.logger.info(
-                            "Verification depth: operator-side Prom default "
-                            'up{job=~".+"} (any series) — not target-health SLA.'
-                        )
                 elif report.verdict.value == "partial":
                     self.logger.warning("Verification PARTIAL: %s", report.rationale)
                 else:
                     self.logger.warning("Verification FAIL: %s", report.rationale)
-                    success = False
             except Exception as exc:
                 self.logger.error(
                     "Verification inconclusive (telemetry unreachable): %s", exc
                 )
                 self.last_outcome = "INCONCLUSIVE"
                 self.last_verdict_report = None
-                success = False
 
-            try:
-                from chaosgen.advisor.report_store import save_verdict_report
-
-                if report is not None:
-                    save_verdict_report(report)
-            except Exception as exc:
-                self.logger.debug("Could not persist verdict report: %s", exc)
         else:
             self.last_verdict_report = None
-            self.last_outcome = self.last_outcome or "PASS"
-            self.logger.info(
-                "No steady_state_check / expectations configured; "
-                "skipping probes (Verification PASS by absence of criteria)."
-            )
+            self.last_outcome = "INCONCLUSIVE"
+            self.logger.warning("Target-specific verification criteria unavailable; outcome INCONCLUSIVE")
 
-        if self.history_store and self._current_experiment_db_id is not None:
-            from datetime import datetime, timezone
-            from chaosgen.schemas.scenarios import ExperimentVerdict
-
-            if report is not None:
-                verdict = report.verdict
-                rationale = report.rationale
+        # Cleanup is part of the run result. A successful measurement cannot
+        # override an unverified or failed cleanup.
+        if self._suite_mode:
+            # Defer delete until suite end so cascading faults stay active
+            self.suite_manifests.extend(self.active_manifests)
+            self.active_manifests = []
+            self.last_recovery_status = "deferred"
+        else:
+            cleanup = self._rollback_manifests(best_effort=True)
+            if cleanup != "pass":
+                self.last_recovery_status = "inconclusive"
+                self.last_outcome = "INCONCLUSIVE"
+            elif meaningful_criteria and report is not None:
+                try:
+                    recovery = evaluate_acceptance_detailed(
+                        criteria,
+                        experiment_name=self.current_experiment.name,
+                        poll=True,
+                        prometheus_url=prom_url,
+                    )
+                    self.last_recovery_status = recovery.verdict.value
+                    if recovery.verdict.value != "pass":
+                        self.last_outcome = "FAIL" if recovery.verdict.value == "fail" else "INCONCLUSIVE"
+                except Exception as exc:
+                    self.logger.error("Recovery verification inconclusive: %s", exc)
+                    self.last_recovery_status = "inconclusive"
+                    self.last_outcome = "INCONCLUSIVE"
             else:
-                verdict = ExperimentVerdict.PASS if success else ExperimentVerdict.FAIL
-                rationale = None
+                self.last_recovery_status = "inconclusive"
+
+        # MODIFIED: persist the overall run only after cleanup/recovery, with
+        # the measured hypothesis retained separately for diagnosis.
+        from chaosgen.schemas.scenarios import ExperimentVerdict
+
+        if report is None:
+            from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+            report = ExpectationVerdictReport(
+                claim=self.current_experiment.description or self.current_experiment.name,
+                verdict=ExperimentVerdict.PARTIAL,
+                rationale="Target-specific verification unavailable or inconclusive",
+                experiment_name=self.current_experiment.name,
+            )
+        if hasattr(report, "metadata"):
+            report.metadata.update(
+                {
+                    "run_outcome": self.last_outcome,
+                    "hypothesis_outcome": self.last_hypothesis_outcome,
+                    "cleanup_status": self.last_rollback_status,
+                    "recovery_status": self.last_recovery_status,
+                }
+            )
+        if self.last_outcome == "INCONCLUSIVE":
+            report.verdict = ExperimentVerdict.PARTIAL
+            report.rationale = f"{report.rationale}; run inconclusive after cleanup/recovery"
+        elif self.last_outcome == "FAIL":
+            report.verdict = ExperimentVerdict.FAIL
+        self.last_verdict_report = report
+        try:
+            from chaosgen.advisor.report_store import save_verdict_report
+
+            save_verdict_report(report)
+        except Exception as exc:
+            self.logger.debug("Could not persist verdict report: %s", exc)
+
+        if self.history_store and self._current_experiment_db_id is not None and report is not None:
+            from datetime import datetime, timezone
+
+            verdict = report.verdict
             try:
                 self.history_store.update_verdict(
                     self._current_experiment_db_id,
                     verdict,
                     datetime.now(timezone.utc),
-                    rationale=rationale,
+                    rationale=f"{report.rationale}; cleanup={self.last_rollback_status}; recovery={self.last_recovery_status}",
                 )
             except Exception as exc:
                 self.logger.warning("History update_verdict failed: %s", exc)
-
-        # Best-effort cleanup of remaining CRs after verify window
-        if self._suite_mode:
-            # Defer delete until suite end so cascading faults stay active
-            self.suite_manifests.extend(self.active_manifests)
-            self.active_manifests = []
-        elif self.active_manifests:
-            self._rollback_manifests(best_effort=True)
+        # --- END MODIFICATION ---
 
         self.verification_complete()
 
@@ -1880,8 +1987,36 @@ class ChaosOrchestrator:
             self.logger.warning("inject_gc during rollback: %s", exc)
 
         status = self._rollback_manifests(best_effort=False)
-        if status != "pass" and not self.last_outcome:
-            self.last_outcome = "PARTIAL"
+        # MODIFIED: a failed cleanup invalidates any apparent run success.
+        self.last_recovery_status = "inconclusive"
+        if status != "pass" and self.last_outcome in (None, "PASS", "PARTIAL"):
+            self.last_outcome = "INCONCLUSIVE"
+        elif status == "pass" and self.current_experiment is not None:
+            criteria = self.current_experiment.steady_state_check or {}
+            prom_query = str((criteria.get("prometheus") or {}).get("query") or "")
+            weak_default = (
+                prom_query.replace(" ", "") == 'up{job=~".+"}'
+                and not criteria.get("expectations")
+                and not criteria.get("http_health")
+            )
+            if criteria and not weak_default:
+                try:
+                    from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+
+                    report = evaluate_acceptance_detailed(
+                        criteria,
+                        experiment_name=self.current_experiment.name,
+                        poll=True,
+                    )
+                    self.last_recovery_status = report.verdict.value
+                    if report.verdict.value == "fail":
+                        self.last_outcome = "FAIL"
+                    elif report.verdict.value != "pass" and self.last_outcome == "PASS":
+                        self.last_outcome = "INCONCLUSIVE"
+                except Exception as exc:
+                    self.logger.error("Rollback recovery verification inconclusive: %s", exc)
+                    if self.last_outcome == "PASS":
+                        self.last_outcome = "INCONCLUSIVE"
         self._audit_emit(
             "rollback",
             outcome="success" if status == "pass" else "failure",
@@ -1936,6 +2071,13 @@ class ChaosOrchestrator:
             pinned = None
         stamped: List[ChaosExperiment] = []
         for exp in report.generated_experiments:
+            # MODIFIED: reports loaded from disk get the same target contract as
+            # freshly generated scenarios before the HITL readiness probe.
+            if not exp.steady_state_check and self._cg_settings is not None:
+                exp.steady_state_check = self._cg_settings.evaluation.criteria_for(
+                    namespace=exp.target.namespace or self._cg_settings.inject.default_namespace,
+                    name=exp.target.name,
+                )
             if getattr(exp, "pinned_infra_id", None):
                 stamped.append(exp)
             else:
@@ -2020,6 +2162,15 @@ class ChaosOrchestrator:
                 self.logger.warning(reason)
                 return {"ran": False, "outcome": None, "reason": reason}
         # --- END MODIFICATION ---
+
+        # MODIFIED: enforce the same target-specific baseline contract in the
+        # execution path as in GET /pending; direct callers cannot bypass UI.
+        from chaosgen.evaluation.target_contract import has_target_verification
+
+        if not has_target_verification(getattr(candidate, "steady_state_check", None)):
+            reason = "Arm blocked: target-specific steady-state criteria missing"
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
 
         # --- START MODIFICATION ---
         # Lab Mesh PR2: recheck capability immediately before inject; refuse if not ready.

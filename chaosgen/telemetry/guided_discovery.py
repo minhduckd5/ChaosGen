@@ -121,7 +121,34 @@ class DiscoveredQuery:
 
     @property
     def metric_name(self) -> str:
-        return f"pack__{self.id}"
+        # MODIFIED: retain raw query identity while mapping Guided Discovery
+        # into the fixed feature schema instead of pooling everything as other.
+        return f"pack__{guided_signal_stem(self)}__guided__{self.id}"
+
+
+def guided_signal_stem(query: DiscoveredQuery) -> str:
+    """Map a discovered query's declared bucket to an existing feature signal."""
+    if query.bucket == "traffic":
+        return "request_rate"
+    if query.bucket == "errors":
+        return "error_rate"
+    if query.bucket == "latency":
+        return "latency_p95"
+    if query.bucket == "logs":
+        return "log_error_rate" if re.search(r"error|fail|fatal|panic", query.metric, re.I) else "log_volume"
+    if query.bucket == "saturation":
+        name = query.metric.lower()
+        if "memory" in name or "working_set" in name:
+            return "memory_usage"
+        if "receive" in name or "network_rx" in name:
+            return "network_rx_bytes"
+        if "transmit" in name or "network_tx" in name:
+            return "network_tx_bytes"
+        if "throttl" in name or "cfs" in name:
+            return "saturation_cpu"
+        if "cpu" in name:
+            return "cpu_usage"
+    return "other"
 
 
 @dataclass

@@ -148,7 +148,10 @@ def test_reconcile_release_alone_not_ready(tmp_path: Path):
         MeshSessionRecord(
             session_id=str(uuid.uuid4()),
             fingerprint_key=fp.key(),
-            fingerprint={"api_server": fp.api_server, "kube_system_uid": fp.kube_system_uid},
+            fingerprint={
+                "api_server": fp.api_server,
+                "kube_system_uid": fp.kube_system_uid,
+            },
             state="preparing",
             intent_written_at=_utcnow(),
         )
@@ -176,7 +179,10 @@ def test_reconcile_ready_requires_full_contract(tmp_path: Path):
         MeshSessionRecord(
             session_id=str(uuid.uuid4()),
             fingerprint_key=fp.key(),
-            fingerprint={"api_server": fp.api_server, "kube_system_uid": fp.kube_system_uid},
+            fingerprint={
+                "api_server": fp.api_server,
+                "kube_system_uid": fp.kube_system_uid,
+            },
             state="preparing",
             intent_written_at=_utcnow(),
         )
@@ -190,6 +196,72 @@ def test_reconcile_ready_requires_full_contract(tmp_path: Path):
     )
     rec = sess.reconcile()
     assert rec.state == "ready"
+
+
+def test_reconcile_installed_release_after_missing_probe_and_restart(tmp_path: Path):
+    store = MeshSessionStore(tmp_path / "mesh_lab_session.json")
+    fp = _fp()
+    session_id = str(uuid.uuid4())
+    store.save(
+        MeshSessionRecord(
+            session_id=session_id,
+            fingerprint_key=fp.key(),
+            fingerprint={
+                "api_server": fp.api_server,
+                "kube_system_uid": fp.kube_system_uid,
+            },
+            state="needs_recovery",
+            intent_written_at=_utcnow(),
+            error="install reported success but not ready: release not present",
+        )
+    )
+    installs: list[str] = []
+    sess = MeshLabSession(
+        store=store,
+        resolve_fingerprint=_fp,
+        helm_install=lambda r: installs.append(r.session_id) or {"success": True},
+        helm_uninstall=lambda r: {"success": True},
+        inventory_scan=lambda r: _ok_inventory(recovery_identity_verified=True),
+    )
+    rec = sess.reconcile()
+    assert rec.state == "ready"
+    assert rec.session_id == session_id
+    assert rec.error is None
+    assert installs == []
+    assert sess.reconcile().state == "ready"
+
+
+def test_reconcile_installed_release_refuses_unverified_identity(tmp_path: Path):
+    store = MeshSessionStore(tmp_path / "mesh_lab_session.json")
+    fp = _fp()
+    store.save(
+        MeshSessionRecord(
+            session_id=str(uuid.uuid4()),
+            fingerprint_key=fp.key(),
+            fingerprint={
+                "api_server": fp.api_server,
+                "kube_system_uid": fp.kube_system_uid,
+            },
+            state="needs_recovery",
+            intent_written_at=_utcnow(),
+            error="install reported success but not ready: release not present",
+        )
+    )
+    sess = MeshLabSession(
+        store=store,
+        resolve_fingerprint=_fp,
+        helm_install=lambda r: pytest.fail("reconcile must not install"),
+        helm_uninstall=lambda r: pytest.fail("reconcile must not uninstall"),
+        inventory_scan=lambda r: _ok_inventory(
+            recovery_identity_verified=False,
+            recovery_identity_error=(
+                "lab session label mismatch: Deployment/chaos-controller-manager"
+            ),
+        ),
+    )
+    rec = sess.reconcile()
+    assert rec.state == "needs_recovery"
+    assert "lab session label mismatch" in (rec.error or "")
 
 
 def test_reconcile_ready_allowed_helper():

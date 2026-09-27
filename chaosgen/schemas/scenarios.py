@@ -2,7 +2,7 @@ import re
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from chaosgen.schemas.faults import ChaosExperiment, FaultType
 from chaosgen.schemas.incidents import IncidentCandidate
@@ -68,16 +68,16 @@ class FaultHypothesis(BaseModel):
     LLM-generated hypothesis mapping an anomaly cluster to a chaos fault.
     This is the schema enforced via instructor at inference time.
     """
+    model_config = ConfigDict(extra="forbid")
+
     fault_type: FaultType
     target_hint: str = Field(description="Service or component name to target")
     rationale: str = Field(description="Why this fault type matches the observed anomaly")
     confidence: float = Field(ge=0.0, le=1.0, description="Model confidence 0-1")
     source_cluster_id: int
-    suggested_duration: str = Field("30s", description="Recommended fault duration")
-    suggested_parameters: Dict[str, str] = Field(
-        default_factory=dict,
-        description="Tool-agnostic fault parameters, e.g. latency=200ms"
-    )
+    expected_effect: str = ""
+    sli_reference: str = ""
+    rollback_intent: str = "restore the target to its pre-experiment state"
 
 
 class ScenarioComplexityIndex(BaseModel):
@@ -144,6 +144,31 @@ class ExperimentVerdict(str, Enum):
     FAIL = "fail"
 
 
+class CompileStatus(str, Enum):
+    READY = "ready"
+    UNRESOLVED_TARGET = "unresolved_target"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    UNSUPPORTED_FAULT = "unsupported_fault"
+    UNSUPPORTED_CAPABILITY = "unsupported_capability"
+    OPERATOR_ACTION_REQUIRED = "operator_action_required"
+    REQUIRES_SETUP = "requires_setup"
+    SETUP_VERIFICATION_FAILED = "setup_verification_failed"
+
+
+class ScenarioCompileResult(BaseModel):
+    """Auditable compiler decision for one eligible anomaly candidate."""
+
+    candidate_id: int
+    status: CompileStatus
+    reason: str
+    scenario_name: str | None = None
+    target_name: str | None = None
+    target_namespace: str | None = None
+    fault_type: FaultType | None = None
+    source_fingerprint: str | None = None
+    setup_requirement_id: str | None = None
+
+
 class UnknownScenarioDescription(BaseModel):
     """
     Structured description of a gatekeeper-confirmed incident (P2).
@@ -153,6 +178,8 @@ class UnknownScenarioDescription(BaseModel):
     a retry. Separate from FaultHypothesis: this models knowledge refinement, not
     chaos execution.
     """
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=5)
     root_cause_hypothesis: str = Field(min_length=10)
     repro_steps: List[str] = Field(min_length=2)
@@ -200,6 +227,11 @@ class AdvisorReport(BaseModel):
         description="Structured describe output for REAL/CHRONIC incidents (P2)",
     )
     hypotheses: List[FaultHypothesis] = Field(default_factory=list)
+    candidate_hypotheses: List[FaultHypothesis] = Field(
+        default_factory=list,
+        description="Declarative hypotheses retained for compile retry; never executable",
+    )
+    compile_results: List[ScenarioCompileResult] = Field(default_factory=list)
     dropped_hypotheses: int = Field(0, description="Hypotheses below confidence threshold")
     generated_experiments: List[ChaosExperiment] = Field(default_factory=list)
     manifest_paths: List[str] = Field(default_factory=list)

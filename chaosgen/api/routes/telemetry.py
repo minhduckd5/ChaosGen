@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import inspect
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -266,7 +267,16 @@ def telemetry_analyze(
             logger.info("telemetry.analyze: %s", message)
 
         try:
-            result = run_gui_analysis_pipeline(req, progress_cb=_on_progress)
+            # MODIFIED: Preserve compatibility with injected pipeline doubles
+            # and older adapters while using progress events when supported.
+            pipeline_params = inspect.signature(run_gui_analysis_pipeline).parameters
+            if "progress_cb" in pipeline_params or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD
+                for p in pipeline_params.values()
+            ):
+                result = run_gui_analysis_pipeline(req, progress_cb=_on_progress)
+            else:
+                result = run_gui_analysis_pipeline(req)
         except ValueError as exc:
             set_progress(f"Analyze failed (422): {exc}", phase="error")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -317,6 +327,11 @@ def telemetry_analyze(
             "log_streams": result.log_streams,
             "anomalies_found": len(result.clusters),
             "generated_experiments_count": len(result.report.generated_experiments) if result.report else 0,
+            "telemetry_quality": (
+                result.telemetry_quality.model_dump(mode="json")
+                if getattr(result, "telemetry_quality", None) is not None
+                else {}
+            ),
             "replaced_unapproved_count": dropped_count,
             "llm_provider": llm_provider,
             "llm_provider_source": llm_provider_source,

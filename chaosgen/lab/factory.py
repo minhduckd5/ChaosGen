@@ -5,7 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from chaosgen.lab.helm_adapter import HelmAdapter, HelmClusterBinding, HelmPin
+from chaosgen.lab.helm_adapter import (
+    HelmAdapter,
+    HelmClusterBinding,
+    HelmPin,
+    chart_ref_is_local,
+)
 from chaosgen.lab.mesh_session import (
     ClusterFingerprint,
     MeshLabSession,
@@ -34,7 +39,10 @@ def build_mesh_lab_session(
     pin: Optional[HelmPin] = None,
     cluster: Optional[HelmClusterBinding] = None,
     post_install_probe: Optional[Callable[[MeshSessionRecord], dict[str, Any]]] = None,
+    runtime_probe: Optional[Callable[[], tuple[str, str]]] = None,
     require_cluster_binding: bool = True,
+    chart_preflight: Optional[Callable[[], Path]] = None,
+    release_preflight: Optional[Callable[[], dict[str, Any]]] = None,
 ) -> MeshLabSession:
     """
     Build a session.
@@ -64,16 +72,18 @@ def build_mesh_lab_session(
         runner=helm_runner,
         cluster=_cluster(),
         post_install_probe=post_install_probe,
+        runtime_probe=runtime_probe,
         require_cluster_binding=require_cluster_binding,
     )
     store = MeshSessionStore(ledger_path or default_ledger_path())
 
     def _install(rec: MeshSessionRecord) -> dict[str, Any]:
-        # Stamp pin identity onto ledger record fields before mutate.
-        rec.chart = resolved_pin.chart
-        rec.chart_version = resolved_pin.chart_version
-        rec.release_name = resolved_pin.release_name
-        rec.namespace = resolved_pin.namespace
+        # Keep a verified local chart. A repo/chart pin must not replace it.
+        if not chart_ref_is_local(rec.chart or ""):
+            rec.chart = resolved_pin.chart
+        rec.chart_version = rec.chart_version or resolved_pin.chart_version
+        rec.release_name = rec.release_name or resolved_pin.release_name
+        rec.namespace = rec.namespace or resolved_pin.namespace
         return adapter.install(rec)
 
     def _uninstall(rec: MeshSessionRecord) -> dict[str, Any]:
@@ -101,4 +111,6 @@ def build_mesh_lab_session(
         active_run_check=active_run_check,
         mesh_crds_present=mesh_crds_present,
         session_pin=resolved_pin,
+        chart_preflight=chart_preflight,
+        release_preflight=release_preflight,
     )

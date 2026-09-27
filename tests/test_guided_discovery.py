@@ -8,6 +8,7 @@ import pytest
 
 from chaosgen.config.settings import ChaosGenSettings, IngestSettings
 from chaosgen.gui.analysis_pipeline import AnalysisRequest, run_gui_analysis_pipeline
+from chaosgen.ml.feature_engineering import resolve_signal_stem
 from chaosgen.schemas.telemetry import TelemetryDataset
 from chaosgen.telemetry.guided_discovery import (
     DiscoveredQuery,
@@ -129,11 +130,36 @@ def test_discovered_to_pack_queries_and_empty_guard():
     ]
     resolved = discovered_to_pack_queries(rows)
     assert resolved.pack_ids == ["guided"]
-    assert resolved.queries[0].metric_name == "pack__http_requests_total"
+    # MODIFIED: Guided traffic enters the fixed request_rate feature column.
+    assert resolved.queries[0].metric_name == "pack__request_rate__guided__http_requests_total"
     assert resolved.prometheus
 
     with pytest.raises(ValueError, match="at least one"):
         discovered_to_pack_queries([])
+
+
+@pytest.mark.parametrize(
+    ("bucket", "metric", "expected"),
+    [
+        ("traffic", "http_requests_total", "request_rate"),
+        ("errors", "http_errors_total", "error_rate"),
+        ("latency", "http_request_duration_seconds_bucket", "latency_p95"),
+        ("saturation", "container_cpu_usage_seconds_total", "cpu_usage"),
+        ("saturation", "container_memory_working_set_bytes", "memory_usage"),
+        ("saturation", "container_network_receive_bytes_total", "network_rx_bytes"),
+        ("saturation", "container_network_transmit_bytes_total", "network_tx_bytes"),
+        ("logs", "loki_error_rate", "log_error_rate"),
+    ],
+)
+def test_guided_queries_use_semantic_feature_stems(bucket, metric, expected):
+    # MODIFIED: raw metric IDs remain traceable without collapsing into other__*.
+    query = DiscoveredQuery(
+        id=metric, bucket=bucket, metric=metric, query="up",
+        source="loki" if bucket == "logs" else "prometheus",
+        suggested=False, service_label="service",
+    )
+    assert query.metric_name.endswith(f"__guided__{metric}")
+    assert resolve_signal_stem(query.metric_name) == expected
 
 
 def test_discovered_from_dicts_roundtrip():

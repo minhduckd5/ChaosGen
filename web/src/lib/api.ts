@@ -8,6 +8,7 @@ import {
   TelemetryCheckResponse,
 } from '../types';
 import type { GuidedCatalogResponse } from './guidedSignals';
+import type { VerdictReport } from './verdict';
 
 const OPERATOR_STORAGE_KEY = 'chaosgen_operator_name';
 const GATEWAY_SECRET_STORAGE_KEY = 'chaosgen_gateway_secret';
@@ -156,8 +157,9 @@ export const api = {
     request<{ count: number; events: AuditEvent[] }>(`/v1/audit/recent?limit=${limit}`),
   getAuditSummary: () =>
     request<AuditSummary>('/v1/audit/summary'),
+  // MODIFIED: use the persisted operational verdict contract across web views.
   getLastVerdict: () =>
-    request<Record<string, unknown>>('/v1/verdict/last'),
+    request<VerdictReport>('/v1/verdict/last'),
 
   // Telemetry
   getTelemetryReady: () =>

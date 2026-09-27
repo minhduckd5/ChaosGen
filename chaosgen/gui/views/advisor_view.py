@@ -951,12 +951,12 @@ class AdvisorView(QWidget):
         self._analyze_btn.setEnabled(ok and not analyzing)
 
     def _refresh_ml_models(self):
+        # MODIFIED: use the same cwd-independent registry as the Web API.
+        from chaosgen.ml.model_registry import discover_ml_models
+
         self._ml_model_combo.clear()
-        self._ml_model_combo.addItem("None (Dynamic Fit)", "")
-        models_dir = Path("./models")
-        if models_dir.exists() and models_dir.is_dir():
-            for f in sorted(models_dir.glob("*.joblib")):
-                self._ml_model_combo.addItem(f.name, str(f.resolve()))
+        for model in discover_ml_models():
+            self._ml_model_combo.addItem(model["label"], model["path"])
 
     def _refresh_credential_status(self):
         from chaosgen.config.secrets import provider_credential_status

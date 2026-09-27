@@ -40,25 +40,31 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
     const lines: string[] = [];
     if (a) {
       lines.push(
-        `Anomaly — ${a.service_name}`,
+        // MODIFIED: _system is a reserved unattributed entity, not a Service.
+        `Anomaly — ${a.service_name === '_system' ? 'System-wide / unattributed' : a.service_name}`,
         `Severity: ${a.severity.toFixed(2)}`,
         `Window: ${a.time_window}`,
         `Cluster: ${a.source_cluster_id}`,
         `Top signals: ${a.top_features.map((f) => `${f.name} (z=${f.z.toFixed(2)})`).join(', ') || '—'}`,
       );
       if (a.error_pattern) lines.push(`Error pattern: ${a.error_pattern}`);
+      if (a.top_features.some((feature) => feature.name.startsWith('other__'))) {
+        lines.push('Signal mapping: other__* pools discovered metrics without a declared signal name.');
+      }
     }
     if (g) {
       lines.push(
         '',
         `Gatekeeper — ${g.verdict}`,
         `Freq/h: ${g.frequency}  Severity: ${g.severity}`,
-        `Service: ${g.service}  Log: ${g.log}`,
+        `Entity: ${g.service === '_system' ? 'System-wide / unattributed' : g.service}  Log evidence: ${g.log}`,
         `Describe: ${g.describe}  Downstream: ${g.downstream}`,
         '',
         'Rationale:',
         g.rationale || '—',
       );
+      // MODIFIED: show the exact target evidence gap alongside REAL/CHRONIC.
+      if (g.actionability_reason) lines.push('', `Actionability: ${g.actionability_reason}`);
     }
     setDetail(lines.join('\n') || 'No detail for this cluster.');
   }
@@ -97,6 +103,16 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             windows: {s.feature_rows}  |  Clusters: {s.anomalies_found}
             {s.clustering_label ? ` (${s.clustering_label})` : ''}  |  {s.gatekeeper_line}
           </p>
+          <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
+            Model: {s.model_effective || 'unknown'}
+            {s.model_requested ? ` · requested ${s.model_requested}` : ''}
+            {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
+          </p>
+          {s.model_fallback_reason ? (
+            <p className="text-[11px] text-amber-300 mt-1" data-testid="review-model-fallback">
+              Model fallback: {s.model_fallback_reason}
+            </p>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <button
@@ -128,6 +144,36 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
         </pre>
       ) : null}
 
+      {/* MODIFIED: Make the exact G1 quality gate visible to the end user. */}
+      {s.telemetry_quality && s.telemetry_quality.policy_id !== 'unassessed' ? (
+        <div
+          data-testid="telemetry-quality"
+          className={`rounded border p-2 text-[11px] ${
+            s.telemetry_quality.passed
+              ? 'border-emerald-900 bg-emerald-950/30 text-emerald-300'
+              : 'border-amber-800 bg-amber-950/40 text-amber-200'
+          }`}
+        >
+          Telemetry quality: {s.telemetry_quality.passed ? 'PASS' : 'BLOCKED'} · coverage{' '}
+          {(s.telemetry_quality.coverage_ratio * 100).toFixed(1)}% · failed{' '}
+          {s.telemetry_quality.failed_queries}/{s.telemetry_quality.query_count} · partial{' '}
+          {s.telemetry_quality.partial_queries} · truncated {s.telemetry_quality.truncated_queries} ·{' '}
+          {s.telemetry_quality.reason}
+          {/* MODIFIED: Explain causal blockers without implying resilient/fail. */}
+          {s.telemetry_quality.causal_passed !== undefined ? (
+            <div className="mt-1">
+              Causal evidence: {s.telemetry_quality.causal_passed ? 'VERIFIED' : 'NOT VERIFIED'}
+              {s.telemetry_quality.causal_reasons?.length ? (
+                <details>
+                  <summary>Evidence requirements ({s.telemetry_quality.causal_reasons.length})</summary>
+                  <ul>{s.telemetry_quality.causal_reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex gap-1 border-b border-industrial-800">
         {tabs.map((t) => (
           <button
@@ -153,7 +199,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             <table className="w-full text-left">
               <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
                 <tr>
-                  <th className="px-2 py-1.5">Service</th>
+                  <th className="px-2 py-1.5">Entity</th>
                   <th className="px-2 py-1.5">Severity</th>
                   <th className="px-2 py-1.5">Top signals</th>
                   <th className="px-2 py-1.5">Window</th>
@@ -176,7 +222,9 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                       }`}
                       onClick={() => showAnomalyDetail(a.source_cluster_id)}
                     >
-                      <td className="px-2 py-1.5 text-zinc-200">{a.service_name}</td>
+                      <td className="px-2 py-1.5 text-zinc-200">
+                        {a.service_name === '_system' ? 'System-wide / unattributed' : a.service_name}
+                      </td>
                       <td className="px-2 py-1.5 text-zinc-300">{a.severity.toFixed(2)}</td>
                       <td className="px-2 py-1.5 text-zinc-400 truncate max-w-md">
                         {a.top_features.map((f) => `${f.name} (${f.z.toFixed(2)})`).join(', ') || '—'}
@@ -201,8 +249,8 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                   <th className="px-2 py-1.5">Verdict</th>
                   <th className="px-2 py-1.5">Freq/h</th>
                   <th className="px-2 py-1.5">Severity</th>
-                  <th className="px-2 py-1.5">Log</th>
-                  <th className="px-2 py-1.5">Service</th>
+                  <th className="px-2 py-1.5">Log evidence</th>
+                  <th className="px-2 py-1.5">Entity</th>
                   <th className="px-2 py-1.5">Describe</th>
                   <th className="px-2 py-1.5">Downstream</th>
                 </tr>
@@ -226,7 +274,9 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                       <td className="px-2 py-1.5 text-zinc-400">{g.frequency}</td>
                       <td className="px-2 py-1.5 text-zinc-400">{g.severity}</td>
                       <td className="px-2 py-1.5 text-zinc-400">{g.log}</td>
-                      <td className="px-2 py-1.5 text-zinc-300">{g.service}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">
+                        {g.service === '_system' ? 'System-wide / unattributed' : g.service}
+                      </td>
                       <td className="px-2 py-1.5 text-zinc-400">{g.describe}</td>
                       <td className="px-2 py-1.5 text-zinc-500">{g.downstream}</td>
                     </tr>
@@ -235,6 +285,34 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               </tbody>
             </table>
           </div>
+
+          {/* MODIFIED: G4 compiler failures remain visible without entering Pending. */}
+          {(review.compile_results || []).length > 0 ? (
+            <div className="overflow-x-auto rounded border border-industrial-800" data-testid="compile-results">
+              <table className="w-full text-left">
+                <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
+                  <tr>
+                    <th className="px-2 py-1.5">Candidate</th>
+                    <th className="px-2 py-1.5">Compile status</th>
+                    <th className="px-2 py-1.5">Target</th>
+                    <th className="px-2 py-1.5">Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(review.compile_results || []).map((result) => (
+                    <tr key={`${result.candidate_id}-${result.status}`} className="border-t border-industrial-800">
+                      <td className="px-2 py-1.5 text-zinc-200">{result.candidate_id}</td>
+                      <td className="px-2 py-1.5 text-amber-300">{result.status}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">
+                        {result.target_name || '—'}{result.target_namespace ? ` · ${result.target_namespace}` : ''}
+                      </td>
+                      <td className="px-2 py-1.5 text-zinc-400">{result.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
 
           <div className="flex items-center gap-2">
             <span className="text-zinc-500">Filter:</span>

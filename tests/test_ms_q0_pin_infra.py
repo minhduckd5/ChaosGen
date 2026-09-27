@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from unittest.mock import patch
 
 import pytest
 
@@ -62,6 +63,8 @@ def _make_report(n: int = 2) -> AdvisorReport:
         ChaosExperiment(
             name=f"ai-pin-{i}",
             target=TargetSpec(type=TargetType.SERVICE, name="frontend", namespace="default"),
+            # MODIFIED: pin behavior is tested after the baseline gate.
+            steady_state_check={"http_health": {"url": "http://frontend.default/health"}},
             faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")],
         )
         for i in range(n)
@@ -149,9 +152,14 @@ class TestApproveMismatchBlock:
         orch = ChaosOrchestrator()
         orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
         _stub_approve_no_inject(orch)
-        orch.run_ai_experiment(_make_report(1))
+        # MODIFIED: isolate the pin contract from live Mesh and pod probes.
+        def _ready(experiments, **_kwargs):
+            for experiment in experiments:
+                experiment.readiness_state = "ready"
 
-        result = orch.approve_and_run(0)
+        with patch("chaosgen.ucal.capability.annotate_experiments_readiness", side_effect=_ready):
+            orch.run_ai_experiment(_make_report(1))
+            result = orch.approve_and_run(0)
         assert result["ran"] is True
         assert result.get("reason") is None or result["ran"]
 

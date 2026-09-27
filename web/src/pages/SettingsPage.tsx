@@ -405,6 +405,8 @@ export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [rail, setRail] = useState<RailId>('session');
   const [formSettings, setFormSettings] = useState<SettingsDoc>({});
+  // MODIFIED: keep invalid role edits local until Save validates the full map.
+  const [targetRolesDraft, setTargetRolesDraft] = useState('{}');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [checkMsg, setCheckMsg] = useState<string | null>(null);
@@ -440,7 +442,10 @@ export const SettingsPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (settingsData?.settings) setFormSettings(settingsData.settings);
+    if (settingsData?.settings) {
+      setFormSettings(settingsData.settings);
+      setTargetRolesDraft(JSON.stringify((settingsData.settings as SettingsDoc).safety?.target_roles || {}, null, 2));
+    }
   }, [settingsData]);
 
   useEffect(() => {
@@ -524,7 +529,27 @@ export const SettingsPage: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const next = mirrorInjectFromConnect(formSettings);
+    // MODIFIED: reject malformed or unscoped role mappings before persisting.
+    let roles: Record<string, string>;
+    try {
+      const parsed: unknown = JSON.parse(targetRolesDraft);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Target roles must be a JSON object.');
+      }
+      roles = parsed as Record<string, string>;
+      for (const [key, role] of Object.entries(roles)) {
+        if (!key.trim() || !['application', 'experiment_subject', 'traffic_source', 'observability', 'infrastructure'].includes(role)) {
+          throw new Error(`Invalid target role entry: ${key}`);
+        }
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Invalid target roles JSON');
+      return;
+    }
+    const next = mirrorInjectFromConnect({
+      ...formSettings,
+      safety: { ...formSettings.safety, target_roles: roles },
+    });
     setFormSettings(next);
     updateMutation.mutate(next);
   };
@@ -1100,6 +1125,20 @@ export const SettingsPage: React.FC = () => {
                       />
                     </label>
                   </div>
+                  <label className="block text-zinc-400">
+                    Workload roles for chaos targets
+                    <textarea
+                      value={targetRolesDraft}
+                      onChange={(event) => setTargetRolesDraft(event.target.value)}
+                      rows={5}
+                      spellCheck={false}
+                      className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-2 font-mono text-xs text-zinc-200"
+                      aria-label="Workload roles for chaos targets"
+                    />
+                    <span className="mt-1 block text-xs text-zinc-500">
+                      Use JSON keys like {primaryInfraId && primaryInfraId !== 'all' ? primaryInfraId : 'connect-kubernetes:profile-id'}|default/cartservice. Application and explicit experiment_subject roles can enter live chaos approval.
+                    </span>
+                  </label>
                 </section>
               )}
 

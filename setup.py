@@ -19,6 +19,8 @@ setup(
     author_email="minhduckd5@users.noreply.github.com",
     url="https://github.com/minhduckd5/ChaosGen",
     packages=find_packages(exclude=["aio_chaos_tool*"]),
+    package_data={"chaosgen.lab": ["assets/*.tgz"]},
+    include_package_data=True,
     install_requires=[
         "PyYAML>=6.0",
         "pydantic>=2.0.0",

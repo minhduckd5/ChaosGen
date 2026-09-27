@@ -703,7 +703,7 @@ def default_run_rbac_probe_from_settings(
 def default_target_probe_from_settings(
     settings: Any, target: Any
 ) -> Optional[Callable[[], bool]]:
-    """List pods by inject.label_key=target.name in target namespace; True if any match."""
+    """Resolve a selector only when at least one matching pod is Running and Ready."""
     try:
         inject = getattr(settings, "inject", None)
         if inject is None or not getattr(inject, "enabled", False):
@@ -757,7 +757,23 @@ def default_target_probe_from_settings(
                 ).items
                 or []
             )
-            return len(items) > 0
+            # MODIFIED: a Pending, terminating, or unready pod is not an
+            # executable target even when its labels match the selector.
+            for pod in items:
+                metadata = getattr(pod, "metadata", None)
+                status = getattr(pod, "status", None)
+                if getattr(metadata, "deletion_timestamp", None) is not None:
+                    continue
+                if getattr(status, "phase", None) != "Running":
+                    continue
+                conditions = getattr(status, "conditions", None) or []
+                if any(
+                    getattr(condition, "type", None) == "Ready"
+                    and getattr(condition, "status", None) == "True"
+                    for condition in conditions
+                ):
+                    return True
+            return False
 
         return _check
     except Exception as exc:
@@ -835,6 +851,18 @@ def annotate_experiments_readiness(
             target_resolvable=resolvable,
             blocked_namespaces=blocked,
         )
+        # MODIFIED: live Arm requires an operator-classified application
+        # workload; anomaly attribution or pod labels alone do not grant it.
+        if settings is not None and getattr(getattr(settings, "inject", None), "enabled", False):
+            from chaosgen.advisor.chaos_eligibility import target_role_block_reason
+            from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+            role_error = target_role_block_reason(
+                tname, tns, getattr(getattr(settings, "safety", None), "target_roles", None),
+                resolve_infra_id_from_settings(settings),
+            )
+            if role_error:
+                target_ok, target_err = False, role_error
         if target_err is None and probe_err and target_ok is not True:
             target_err = probe_err
 

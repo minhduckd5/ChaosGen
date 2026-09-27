@@ -18,6 +18,8 @@ Design notes:
 from __future__ import annotations
 
 import logging
+import re
+from statistics import median
 from typing import Dict, List, Optional, Protocol, Tuple
 
 from chaosgen.config.settings import GatekeeperSettings
@@ -77,7 +79,7 @@ class InMemoryLookbackStateStore:
 
 
 class IncidentGatekeeper:
-    """Routes anomaly clusters into NOISE / TRANSIENT / REAL / CHRONIC verdicts."""
+    """Routes anomaly clusters into NOISE / TRANSIENT / ELIGIBLE states."""
 
     def __init__(self, settings: Optional[GatekeeperSettings] = None):
         self.settings = settings or GatekeeperSettings()
@@ -116,6 +118,7 @@ class IncidentGatekeeper:
             metric_error = self._has_metric_error_signal(cluster)
             severe_log = self._has_severe_log_signal(summary)
             log_correlated = metric_error and severe_log
+            log_derived = self._has_log_derived_signal(cluster)
 
             verdict, rationale = self._evaluate_verdict(
                 frequency,
@@ -142,9 +145,11 @@ class IncidentGatekeeper:
                 metadata={
                     "metric_error_signal": metric_error,
                     "severe_log_signal": severe_log,
+                    "log_derived_signal": log_derived,
                     "sample_count": cluster.sample_count,
                     "window_hours": window_hours,
                     "error_pattern": summary.error_pattern if summary else None,
+                    "provisional_chronic": self._is_chronic(frequency, severity),
                 },
                 verdict=verdict,
                 rationale=rationale,
@@ -175,9 +180,9 @@ class IncidentGatekeeper:
             and self._has_service_attribution(cluster, summary)
         ):
             service = self._resolve_service_target(cluster, summary) or "unknown"
-            return IncidentVerdict.REAL, (
+            return IncidentVerdict.ELIGIBLE, (
                 f"Service-specific error signal on {service} "
-                f"(freq={freq:.2f}/h, sev={sev:.2f}) -> real."
+                f"(freq={freq:.2f}/h, sev={sev:.2f}) -> eligible for compile."
             )
 
         if freq_low and sev_low:
@@ -185,26 +190,38 @@ class IncidentGatekeeper:
                 f"Low frequency ({freq:.2f}/h) and low severity ({sev:.2f}) -> noise."
             )
 
+        if cluster is not None and cluster.sample_count < s.min_cluster_samples:
+            return IncidentVerdict.TRANSIENT, (
+                f"Insufficient cluster support ({cluster.sample_count} samples; "
+                f"minimum={s.min_cluster_samples}) -> transient pending more evidence."
+            )
+
         if freq_high and sev_high:
             if freq > s.frequency_high_threshold * 2:
-                return IncidentVerdict.CHRONIC, (
+                return IncidentVerdict.ELIGIBLE, (
                     f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}); "
-                    f"recurring -> chronic (predictive maintenance candidate)."
+                    f"recurring -> eligible with chronicity evidence."
                 )
-            return IncidentVerdict.REAL, (
-                f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}) -> real."
+            return IncidentVerdict.ELIGIBLE, (
+                f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}) -> eligible."
             )
 
         # Gray / partial-high zone defaults to TRANSIENT.
         boost_enabled = s.log_correlation_boost and s.strict_log_boost
         if freq_high and log_correlated and boost_enabled:
-            return IncidentVerdict.REAL, (
-                f"Transient (freq={freq:.2f}/h, sev={sev:.2f}) boosted to REAL: "
+            return IncidentVerdict.ELIGIBLE, (
+                f"Transient (freq={freq:.2f}/h, sev={sev:.2f}) promoted to ELIGIBLE: "
                 f"metric error signal + severe log correlation."
             )
 
         return IncidentVerdict.TRANSIENT, (
             f"Transient behavior (freq={freq:.2f}/h, sev={sev:.2f}); monitor only."
+        )
+
+    def _is_chronic(self, freq: float, severity: float) -> bool:
+        return (
+            freq > self.settings.frequency_high_threshold * 2
+            and severity >= self.settings.severity_high_threshold
         )
 
     # -- signal helpers -----------------------------------------------------
@@ -216,25 +233,79 @@ class IncidentGatekeeper:
         service_target: Optional[str],
         state_store: Optional[LookbackStateStore],
     ) -> float:
-        """Events per hour. Accumulates across batches when a state store is given."""
-        if state_store is None:
-            return cluster.sample_count / window_hours
+        """Distinct anomaly episodes per hour with overlap-safe lookback accumulation."""
+        timestamps = sorted(float(ts) for ts in (cluster.sample_timestamps or []))
+        current_events = self._episode_count(timestamps) if timestamps else cluster.sample_count
+        if state_store is None or cluster.sample_count < self.settings.min_cluster_samples:
+            return current_events / window_hours
 
-        key = service_target or f"cluster:{cluster.cluster_id}"
+        key = self._lookback_key(cluster, service_target)
         prev = state_store.get(key) or {"samples": 0.0, "window_hours": 0.0}
-        total_samples = prev.get("samples", 0.0) + cluster.sample_count
-        total_window = prev.get("window_hours", 0.0) + window_hours
-        state_store.put(key, {"samples": total_samples, "window_hours": total_window})
+        previous_latest = float(prev.get("latest_timestamp", 0.0) or 0.0)
+        if timestamps and previous_latest:
+            unseen = [ts for ts in timestamps if ts > previous_latest]
+            new_events = self._episode_count(unseen, previous_timestamp=previous_latest)
+            start = max(timestamps[0], previous_latest)
+            new_window = max(0.0, timestamps[-1] - start) / 3600.0
+        else:
+            new_events = current_events
+            new_window = window_hours
+        total_samples = prev.get("samples", 0.0) + new_events
+        total_window = prev.get("window_hours", 0.0) + new_window
+        latest = max(timestamps[-1] if timestamps else 0.0, previous_latest)
+        state_store.put(
+            key,
+            {
+                "samples": total_samples,
+                "window_hours": total_window,
+                "latest_timestamp": latest,
+            },
+        )
         return total_samples / total_window if total_window > 0 else 0.0
+
+    @staticmethod
+    def _episode_count(
+        timestamps: List[float], *, previous_timestamp: float | None = None
+    ) -> int:
+        if not timestamps:
+            return 0
+        deltas = [b - a for a, b in zip(timestamps, timestamps[1:]) if b > a]
+        cadence = median(deltas) if deltas else 60.0
+        gap = max(300.0, cadence * 3.0)
+        episodes = 1
+        if previous_timestamp and timestamps[0] - previous_timestamp <= gap:
+            episodes = 0
+        episodes += sum(1 for a, b in zip(timestamps, timestamps[1:]) if b - a > gap)
+        return episodes
+
+    @staticmethod
+    def _lookback_key(cluster: AnomalyCluster, service_target: Optional[str]) -> str:
+        stems = []
+        for name, _ in cluster.dominant_features[:3]:
+            stem = re.sub(r"__(mean|p95|std|roc)$", "", name.lower())
+            if stem not in stems:
+                stems.append(stem)
+        signature = ",".join(sorted(stems)) or f"cluster:{cluster.cluster_id}"
+        return f"{service_target or 'unknown'}|{signature}"
 
     @staticmethod
     def _has_metric_error_signal(cluster: AnomalyCluster) -> bool:
         """True when an error_rate/error_count feature dominates the cluster."""
         for feat_name, _ in cluster.dominant_features:
             lowered = feat_name.lower()
+            if lowered.startswith("logline_") or lowered.startswith("pack__log_"):
+                continue
             if any(token in lowered for token in _METRIC_ERROR_TOKENS):
                 return True
         return False
+
+    @staticmethod
+    def _has_log_derived_signal(cluster: AnomalyCluster) -> bool:
+        return any(
+            name.lower().startswith("logline_")
+            or name.lower().startswith("pack__log_")
+            for name, _ in cluster.dominant_features
+        )
 
     @staticmethod
     def _has_service_attribution(
