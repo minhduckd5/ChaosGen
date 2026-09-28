@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import sys
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -106,7 +107,11 @@ def audit_public(output: Path) -> dict:
     from train_each_dataset import TRAIN_DATASETS
 
     from chaosgen.evaluation.corpus_audit import stratified_audit_files
-    from chaosgen.evaluation.corpus_contract import predeclare_source_holdouts
+    from chaosgen.evaluation.corpus_contract import (
+        SourceCertificationPolicy,
+        evaluate_source_certification,
+        predeclare_source_holdouts,
+    )
     from chaosgen.ingestion.export_loader import ExportLoader
     # MODIFIED: Assign holdouts before any source is opened or classified.
     source_assignment = predeclare_source_holdouts(
@@ -115,6 +120,26 @@ def audit_public(output: Path) -> dict:
         selection_salt="runnable-scenario-contract-v3",
     )
     holdout_sources = set(source_assignment["holdout_sources"])
+    certification_policy = SourceCertificationPolicy()
+
+    # MODIFIED: Every source, including a missing source, carries the same fail-closed evidence shape.
+    def empty_certification_evidence() -> dict:
+        return {
+            "manual_review_status": "pending",
+            "manual_review_evidence_hash": None,
+            "v2_transform_verified": False,
+            "deterministic_transform_verified": False,
+            "timestamp_mapping_verified": False,
+            "entity_mapping_verified": False,
+            "fault_label_mapping_verified": False,
+            "accepted_healthy_rows": 0,
+            "accepted_healthy_evaluation_windows": 0,
+            "signal_families": [],
+            "application_signal_families": [],
+            "evaluation_families": [],
+            "fault_episodes_by_family": {},
+        }
+
     results = []
     for slug, (folder, subfolder) in TRAIN_DATASETS.items():
         root = ROOT / "data/public-datasets" / folder
@@ -131,7 +156,21 @@ def audit_public(output: Path) -> dict:
             telemetry_readable = 0
             for path, classification in selected:
                 size = path.stat().st_size
-                item = {"path": str(path), "bytes": size, **classification.as_dict()}
+                # MODIFIED: File evidence remains reviewable without relying on host-specific paths.
+                item = {
+                    "path": str(path),
+                    "relative_path": path.relative_to(root).as_posix() if root.is_dir() else path.name,
+                    "bytes": size,
+                    "reason_code": re.sub(
+                        r"[^a-z0-9]+", "_", classification.reason.lower()
+                    ).strip("_"),
+                    "parser": None,
+                    "adapter_version": None,
+                    "timestamp_fields": [],
+                    "entity_fields": [],
+                    "schema_mapping_status": "unverified",
+                    **classification.as_dict(),
+                }
                 semantic_counts[classification.kind] = semantic_counts.get(classification.kind, 0) + 1
                 if size > 32 * 1024 * 1024:
                     item.update(status="budget_exceeded",
@@ -152,6 +191,7 @@ def audit_public(output: Path) -> dict:
                             loader.max_csv_total_bytes = 32 * 1024 * 1024
                             loader.max_log_lines = 1000
                             dataset = loader.load()
+                            item["parser"] = "ExportLoader.resolve_bundle"
                             item.update(series=len(dataset.metrics), samples=dataset.total_samples,
                                         status="readable" if dataset.total_samples else "empty")
                             if dataset.total_samples:
@@ -160,17 +200,37 @@ def audit_public(output: Path) -> dict:
                         # bounded audit continues across independent public sources.
                         except Exception as exc:  # noqa: BLE001
                             item.update(status="unsupported", audit_reason=type(exc).__name__)
+                item["read_status"] = item["status"]
                 row["files"].append(item)
             row["semantic_counts_selected"] = dict(sorted(semantic_counts.items()))
             row["telemetry_files_readable"] = telemetry_readable
+            # MODIFIED: Inventory never self-certifies; adapters and human semantic review add proof later.
+            evidence = empty_certification_evidence()
+            evidence["signal_families"] = sorted({
+                item["signal_family"] for item in row["files"]
+                if item["kind"] == "telemetry" and item["signal_family"] != "other"
+            })
+            evidence["application_signal_families"] = sorted({
+                item["signal_family"] for item in row["files"]
+                if item["kind"] == "telemetry" and item["scope_hint"] == "application"
+                and item["signal_family"] != "other"
+            })
             row["reason"] = (
                 "Semantic bounded audit only; source remains partial until entity mapping, labels, "
                 "signal-family coverage and Entity v2 transformation are certified"
             )
+        else:
+            evidence = empty_certification_evidence()
+            row["reason"] = "Pinned public corpus source is missing"
+        row["certification_evidence"] = evidence
+        row["eligibility"] = evaluate_source_certification(
+            evidence, policy=certification_policy,
+        )
         results.append(row)
         print(f"{slug}: {row['status']} ({len(row['files'])} files audited)", flush=True)
-    payload = {"schema": "entity-public-audit/3", "training_started": False,
-               "source_assignment": source_assignment, "sources": results}
+    payload = {"schema": "entity-public-audit/4", "training_started": False,
+               "source_assignment": source_assignment,
+               "source_certification_policy": certification_policy.as_dict(), "sources": results}
     path = persist_json(output, "public-audit", payload)
     return {"manifest": str(path), "sources": len(results)}
 

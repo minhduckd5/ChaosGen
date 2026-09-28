@@ -21,6 +21,7 @@ from chaosgen.telemetry.guided_discovery import (
     probe_guided_catalog,
     resolve_scope_namespace,
     wrap_loki_log_error,
+    wrap_loki_log_volume,
     wrap_promql,
 )
 
@@ -94,7 +95,8 @@ def test_wrap_promql_uses_5m_window():
 def test_wrap_loki_and_catalog_suggested():
     loki = wrap_loki_log_error("staging", ["frontend", "cart"])
     assert 'namespace="staging"' in loki
-    assert "[5m]" in loki
+    assert "[60s]" in loki
+    assert "[60s]" in wrap_loki_log_volume("staging", ["frontend", "cart"])
 
     catalog = build_catalog_from_names(
         [
@@ -112,6 +114,9 @@ def test_wrap_loki_and_catalog_suggested():
     assert catalog.queries
     assert any(q.suggested for q in catalog.queries)
     assert any(q.source == "loki" for q in catalog.queries)
+    assert {q.id for q in catalog.queries if q.source == "loki"} == {
+        "log_error_rate", "log_volume",
+    }
     # noise dropped
     assert all(q.metric != "go_goroutines" for q in catalog.queries)
 

@@ -12,6 +12,7 @@ import pandas as pd
 
 from chaosgen.schemas.entities import identity_from_labels
 from chaosgen.schemas.telemetry import TelemetryDataset
+from chaosgen.telemetry.log_signal_contract import log_signal_contract
 
 
 # --- START MODIFICATION ---
@@ -21,7 +22,7 @@ SIGNALS = ("cpu", "memory", "disk", "network", "latency", "errors", "request_rat
 STATS = ("mean", "std", "roc", "p95")
 VALUE_COLUMNS = tuple(f"{signal}__{stat}" for signal in SIGNALS for stat in STATS)
 FEATURE_COLUMNS = VALUE_COLUMNS + tuple(f"{name}__missing" for name in VALUE_COLUMNS)
-CONTRACT_VERSION = "entity-corpus-v2/1"
+CONTRACT_VERSION = "entity-corpus-v2/2"
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,8 @@ class EntityCorpusTransformer:
                    "dependency_horizon_seconds": self.cadence * self.window,
                    "mapping": {name: vars(item) for name, item in sorted(self.mapping.items())},
                    "pooling": "equal-series-mean-after-unit-conversion",
-                   "missing_values": "nan plus explicit mask; train-only imputer required"}
+                   "missing_values": "nan plus explicit mask; train-only imputer required",
+                   "log_signal_contract": log_signal_contract()}
         return {**payload, "hash": hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()}
 
     def transform(self, dataset: TelemetryDataset) -> tuple[pd.DataFrame, dict]:
