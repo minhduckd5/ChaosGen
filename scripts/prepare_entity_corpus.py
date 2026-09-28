@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
-from datetime import datetime, timezone, timedelta
 import hashlib
 import json
-from itertools import islice
 import math
-from pathlib import Path
 import sys
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -34,14 +33,16 @@ def persist_json(directory: Path, name: str, payload: dict) -> Path:
 
 
 def collect_live(output: Path, hours: int) -> dict:
-    from chaosgen.config.settings import load_settings
-    from chaosgen.config.infra_id import resolve_infra_id_from_settings
     from chaosgen.advisor.target_inventory import KubernetesInventory
-    from chaosgen.ingestion.telemetry_factory import build_telemetry_collector
+    from chaosgen.config.infra_id import resolve_infra_id_from_settings
+    from chaosgen.config.settings import load_settings
     from chaosgen.evaluation.corpus_contract import CorpusBoundaryPolicy
+    from chaosgen.ingestion.telemetry_factory import build_telemetry_collector
     from chaosgen.ml.entity_corpus_features import EntityCorpusTransformer
     from chaosgen.telemetry.guided_discovery import (
-        probe_guided_catalog, discovered_to_pack_queries, resolve_scope_namespace,
+        discovered_to_pack_queries,
+        probe_guided_catalog,
+        resolve_scope_namespace,
     )
     settings = load_settings()
     profile = settings.connect.kubernetes
@@ -101,30 +102,10 @@ def collect_live(output: Path, hours: int) -> dict:
             "samples": dataset.total_samples, "baseline_status": "quarantined"}
 
 
-def bounded_files(root: Path, limit: int = 32, depth: int = 6):
-    from chaosgen.ingestion.trainable_filter import is_noise_filename, SKIP_DIRS, matches_extension, DEFAULT_TRAINABLE_EXTENSIONS
-    if root.is_file():
-        return [root]
-    found, pending, visited = [], [(root, 0)], 0
-    while pending and len(found) < limit and visited < 2000:
-        directory, level = pending.pop(0)
-        for path in sorted(islice(directory.iterdir(), max(0, 2000 - visited))):
-            visited += 1
-            if visited > 2000:
-                break
-            if path.is_symlink():
-                continue
-            if path.is_dir() and level < depth and path.name.lower() not in SKIP_DIRS:
-                pending.append((path, level + 1))
-            elif path.is_file() and not is_noise_filename(path.name) and matches_extension(path, DEFAULT_TRAINABLE_EXTENSIONS):
-                found.append(path)
-                if len(found) == limit:
-                    break
-    return found
-
-
 def audit_public(output: Path) -> dict:
     from train_each_dataset import TRAIN_DATASETS
+
+    from chaosgen.evaluation.corpus_audit import stratified_audit_files
     from chaosgen.evaluation.corpus_contract import predeclare_source_holdouts
     from chaosgen.ingestion.export_loader import ExportLoader
     # MODIFIED: Assign holdouts before any source is opened or classified.
@@ -144,29 +125,51 @@ def audit_public(output: Path) -> dict:
                "corpus_role": "whole_source_holdout" if slug in holdout_sources else "fit_candidate"}
         if root.exists():
             row["status"] = "partial"
-            for path in bounded_files(root, limit=3):
+            selected, scan = stratified_audit_files(root, limit=12)
+            row["scan"] = scan
+            semantic_counts: dict[str, int] = {}
+            telemetry_readable = 0
+            for path, classification in selected:
                 size = path.stat().st_size
-                item = {"path": str(path), "bytes": size}
+                item = {"path": str(path), "bytes": size, **classification.as_dict()}
+                semantic_counts[classification.kind] = semantic_counts.get(classification.kind, 0) + 1
                 if size > 32 * 1024 * 1024:
-                    item["reason"] = "sample exceeds bounded audit byte budget"
+                    item.update(status="budget_exceeded",
+                                audit_reason="sample exceeds bounded audit byte budget")
+                elif classification.sensitive:
+                    # MODIFIED: Never hash or parse credential-shaped metadata during audit.
+                    item.update(status="classified_non_telemetry", content_hash="suppressed_sensitive")
                 else:
                     item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-                    try:
-                        loader = ExportLoader.resolve_bundle(path)
-                        loader.max_csv_files = 3
-                        loader.max_csv_total_bytes = 32 * 1024 * 1024
-                        loader.max_log_lines = 1000
-                        dataset = loader.load()
-                        item.update(series=len(dataset.metrics), samples=dataset.total_samples,
-                                    log_entries=sum(len(s.entries) for s in dataset.logs),
-                                    status="readable" if dataset.total_samples or dataset.logs else "empty")
-                    except Exception as exc:
-                        item.update(status="unsupported", reason=type(exc).__name__)
+                    if classification.kind != "telemetry":
+                        item["status"] = "classified_non_telemetry"
+                    elif classification.requires_adapter:
+                        item["status"] = "adapter_required"
+                    else:
+                        try:
+                            loader = ExportLoader.resolve_bundle(path)
+                            loader.max_csv_files = 3
+                            loader.max_csv_total_bytes = 32 * 1024 * 1024
+                            loader.max_log_lines = 1000
+                            dataset = loader.load()
+                            item.update(series=len(dataset.metrics), samples=dataset.total_samples,
+                                        status="readable" if dataset.total_samples else "empty")
+                            if dataset.total_samples:
+                                telemetry_readable += 1
+                        # A malformed third-party export must quarantine this sample while the
+                        # bounded audit continues across independent public sources.
+                        except Exception as exc:  # noqa: BLE001
+                            item.update(status="unsupported", audit_reason=type(exc).__name__)
                 row["files"].append(item)
-            row["reason"] = "Bounded loader audit only; entity mapping, labels and v2 transformation require verification"
+            row["semantic_counts_selected"] = dict(sorted(semantic_counts.items()))
+            row["telemetry_files_readable"] = telemetry_readable
+            row["reason"] = (
+                "Semantic bounded audit only; source remains partial until entity mapping, labels, "
+                "signal-family coverage and Entity v2 transformation are certified"
+            )
         results.append(row)
         print(f"{slug}: {row['status']} ({len(row['files'])} files audited)", flush=True)
-    payload = {"schema": "entity-public-audit/2", "training_started": False,
+    payload = {"schema": "entity-public-audit/3", "training_started": False,
                "source_assignment": source_assignment, "sources": results}
     path = persist_json(output, "public-audit", payload)
     return {"manifest": str(path), "sources": len(results)}
@@ -194,8 +197,13 @@ def main():
 
 def audit_live(manifest_path: Path, output: Path) -> dict:
     from collections import Counter
+
+    from chaosgen.evaluation.corpus_contract import (
+        CorpusBoundaryPolicy,
+        Window,
+        reconcile_baseline,
+    )
     from chaosgen.storage.audit import default_audit_path
-    from chaosgen.evaluation.corpus_contract import CorpusBoundaryPolicy, Window, reconcile_baseline
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     start = datetime.fromisoformat(manifest["requested_start"])
     end = datetime.fromisoformat(manifest["requested_end"])

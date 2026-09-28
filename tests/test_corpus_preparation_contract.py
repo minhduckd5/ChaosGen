@@ -4,8 +4,8 @@ from chaosgen.evaluation.corpus_contract import (
     chronological_split,
     predeclare_source_holdouts,
     reconcile_baseline,
+    resolve_source_holdouts,
 )
-
 
 BOUNDARY_POLICY = CorpusBoundaryPolicy(
     policy_id="test-boundary/1", dependency_horizon_seconds=5, settling_seconds=5,
@@ -20,8 +20,9 @@ def test_empty_audit_does_not_certify_healthy_baseline():
 
 
 def test_late_mutation_reconciles_and_duplicate_events_are_idempotent():
-    args = dict(windows=[Window(10, 20), Window(40, 50)], audit_coverage=[Window(0, 100)],
-                healthy_windows=[Window(0, 100)], boundary_policy=BOUNDARY_POLICY)
+    args = {"windows": [Window(10, 20), Window(40, 50)],
+            "audit_coverage": [Window(0, 100)], "healthy_windows": [Window(0, 100)],
+            "boundary_policy": BOUNDARY_POLICY}
     before = reconcile_baseline(**args, mutation_windows=[])
     after = reconcile_baseline(**args, mutation_windows=[Window(12, 15)])
     duplicate = reconcile_baseline(**args, mutation_windows=[Window(12, 15), Window(12, 15)])
@@ -83,5 +84,44 @@ def test_whole_source_holdouts_are_predeclared_deterministically():
     )
     assert first == reordered
     assert len(first["holdout_sources"]) == 2
+    assert set(first["holdout_priority"][:2]) == set(first["holdout_sources"])
+    assert first["reserve_holdout_sources"] == first["holdout_priority"][2:]
     assert set(first["holdout_sources"]).isdisjoint(first["fit_candidate_sources"])
     assert set(first["holdout_sources"] + first["fit_candidate_sources"]) == set(sources)
+
+
+def test_holdout_fallback_uses_only_predeclared_priority():
+    assignment = predeclare_source_holdouts(
+        ["alpha", "beta", "gamma", "delta"], holdout_count=2,
+        policy_id="holdout/1", selection_salt="frozen-v3",
+    )
+    primary = assignment["holdout_priority"][:2]
+    certified = [source for source in assignment["holdout_priority"] if source != primary[0]]
+    result = resolve_source_holdouts(assignment, certified)
+    expected = [source for source in assignment["holdout_priority"] if source in certified][:2]
+    assert result["status"] == "resolved"
+    assert result["holdout_sources"] == sorted(expected)
+    assert result["uncertified_primary_holdouts"] == [primary[0]]
+
+
+def test_holdout_resolution_fails_closed_when_two_sources_are_not_certified():
+    assignment = predeclare_source_holdouts(
+        ["alpha", "beta", "gamma"], holdout_count=2,
+        policy_id="holdout/1", selection_salt="frozen-v3",
+    )
+    result = resolve_source_holdouts(assignment, ["alpha"])
+    assert result["status"] == "blocked_insufficient_holdouts"
+
+
+def test_holdout_resolution_rejects_tampered_priority():
+    assignment = predeclare_source_holdouts(
+        ["alpha", "beta", "gamma"], holdout_count=1,
+        policy_id="holdout/1", selection_salt="frozen-v3",
+    )
+    assignment["holdout_priority"] = list(reversed(assignment["holdout_priority"]))
+    try:
+        resolve_source_holdouts(assignment, ["alpha", "beta"])
+    except ValueError as exc:
+        assert "integrity" in str(exc)
+    else:
+        raise AssertionError("Tampered assignment must fail closed")
