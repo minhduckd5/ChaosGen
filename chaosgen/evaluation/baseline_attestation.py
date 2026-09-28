@@ -77,6 +77,34 @@ def assess_source_exclusivity(
     return {**report, "content_hash": _digest(report)}
 
 
+# MODIFIED: The residual PodNetworkChaos requires a read-only namespace rule check.
+def assess_kernel_network_rules(
+    iptables_save: str, ipset_names: str, tc_qdisc: str,
+) -> dict:
+    iptables_rules = [line for line in iptables_save.splitlines()
+                      if line.startswith("-A CHAOS-")]
+    ipsets = [line.strip() for line in ipset_names.splitlines() if line.strip()]
+    qdisc_rules = [line for line in tc_qdisc.splitlines()
+                   if line.startswith("qdisc ") and not any(
+                       line.startswith(f"qdisc {normal} ")
+                       for normal in ("noqueue", "pfifo_fast", "fq_codel")
+                   )]
+    report = {
+        "policy_id": "chaos-mesh-pod-network-kernel/1",
+        "chaos_iptables_rule_count": len(iptables_rules),
+        "ipset_count": len(ipsets),
+        "unexpected_qdisc_count": len(qdisc_rules),
+        "status": "clear" if (
+            iptables_save.strip() and tc_qdisc.strip()
+            and not iptables_rules and not ipsets and not qdisc_rules
+        ) else "unverified_or_active",
+        "iptables_sha256": hashlib.sha256(iptables_save.encode()).hexdigest(),
+        "ipset_sha256": hashlib.sha256(ipset_names.encode()).hexdigest(),
+        "tc_sha256": hashlib.sha256(tc_qdisc.encode()).hexdigest(),
+    }
+    return {**report, "content_hash": _digest(report)}
+
+
 def _verified(record: dict) -> bool:
     body = {key: value for key, value in record.items() if key != "content_hash"}
     return (record.get("schema") == SCHEMA

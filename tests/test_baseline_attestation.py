@@ -8,6 +8,7 @@ import json
 import pytest
 
 from chaosgen.evaluation.baseline_attestation import (
+    assess_kernel_network_rules,
     assess_source_exclusivity,
     reconcile_observations,
     seal_observation,
@@ -88,6 +89,20 @@ def test_chaos_resource_probe_allows_only_empty_reconciled_pod_object():
     active = deepcopy(empty)
     active["spec"] = {"tcs": [{"source": "networkchaos/default/fault"}]}
     assert _chaos_state([active], {"cartservice-1": "pod-1"})[0] == "active_or_unverified_chaos_resource"
+
+
+def test_kernel_namespace_probe_blocks_residual_rules():
+    base = "*filter\n:CHAOS-INPUT - [0:0]\n-A INPUT -j CHAOS-INPUT\nCOMMIT\n"
+    assert assess_kernel_network_rules(base, "", "qdisc noqueue 0: dev eth0 root\n")["status"] == "clear"
+    assert assess_kernel_network_rules(
+        base + "-A CHAOS-INPUT -j DROP\n", "", "qdisc noqueue 0: dev eth0 root\n",
+    )["status"] == "unverified_or_active"
+    assert assess_kernel_network_rules(
+        base, "chaos-ipset\n", "qdisc noqueue 0: dev eth0 root\n",
+    )["status"] == "unverified_or_active"
+    assert assess_kernel_network_rules(
+        base, "", "qdisc netem 1: dev eth0 root delay 100ms\n",
+    )["status"] == "unverified_or_active"
 
 
 def test_traffic_proxy_requires_recent_nonzero_frontend_completions():
