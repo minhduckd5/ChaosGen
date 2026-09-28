@@ -8,6 +8,7 @@ from datetime import datetime, timezone, timedelta
 import hashlib
 import json
 from itertools import islice
+import math
 from pathlib import Path
 import sys
 
@@ -37,6 +38,8 @@ def collect_live(output: Path, hours: int) -> dict:
     from chaosgen.config.infra_id import resolve_infra_id_from_settings
     from chaosgen.advisor.target_inventory import KubernetesInventory
     from chaosgen.ingestion.telemetry_factory import build_telemetry_collector
+    from chaosgen.evaluation.corpus_contract import CorpusBoundaryPolicy
+    from chaosgen.ml.entity_corpus_features import EntityCorpusTransformer
     from chaosgen.telemetry.guided_discovery import (
         probe_guided_catalog, discovered_to_pack_queries, resolve_scope_namespace,
     )
@@ -64,6 +67,18 @@ def collect_live(output: Path, hours: int) -> dict:
     # MODIFIED: JSON null preserves non-finite Prometheus values as missing, never zero.
     # Per-query invalid_samples records retain the count for quality/audit consumers.
     data_path = persist_json(output, "live-raw", json.loads(dataset.model_dump_json()))
+    # MODIFIED: Freeze one dependency horizon for reconciliation and future split embargoes.
+    cadence = settings.features.resample_step_seconds
+    window_samples = max(2, math.ceil(settings.features.rolling_window_seconds / cadence))
+    feature_contract = EntityCorpusTransformer(
+        {}, cadence_seconds=cadence, window_samples=window_samples,
+        minimum_samples=min(3, window_samples),
+    ).contract
+    boundary_policy = CorpusBoundaryPolicy(
+        policy_id="entity-v2-boundary/1",
+        dependency_horizon_seconds=feature_contract["dependency_horizon_seconds"],
+        settling_seconds=0,
+    )
     manifest = {
         "schema": "entity-corpus-preparation/1", "hours": hours,
         "requested_start": start.isoformat(), "requested_end": end.isoformat(),
@@ -75,6 +90,8 @@ def collect_live(output: Path, hours: int) -> dict:
         "raw_path": str(data_path.resolve()), "raw_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(),
         "raw_logs": "excluded diagnostic samples; LogQL metric queries retained",
         "nonfinite_encoding": "null; invalid_samples retained in query provenance",
+        "entity_feature_contract": feature_contract,
+        "boundary_policy": boundary_policy.as_dict(),
         "audit_coverage": "unverified", "baseline_status": "quarantined",
         "baseline_reason": "Historical audit completeness and healthy-window certification are required",
         "training_started": False,
@@ -108,14 +125,23 @@ def bounded_files(root: Path, limit: int = 32, depth: int = 6):
 
 def audit_public(output: Path) -> dict:
     from train_each_dataset import TRAIN_DATASETS
+    from chaosgen.evaluation.corpus_contract import predeclare_source_holdouts
     from chaosgen.ingestion.export_loader import ExportLoader
+    # MODIFIED: Assign holdouts before any source is opened or classified.
+    source_assignment = predeclare_source_holdouts(
+        list(TRAIN_DATASETS), holdout_count=2,
+        policy_id="entity-v2-whole-source-holdout/1",
+        selection_salt="runnable-scenario-contract-v3",
+    )
+    holdout_sources = set(source_assignment["holdout_sources"])
     results = []
     for slug, (folder, subfolder) in TRAIN_DATASETS.items():
         root = ROOT / "data/public-datasets" / folder
         if subfolder:
             root /= subfolder
         row = {"slug": slug, "input": str(root), "status": "missing", "files": [],
-               "v2_transform_verified": False, "training_started": False}
+               "v2_transform_verified": False, "training_started": False,
+               "corpus_role": "whole_source_holdout" if slug in holdout_sources else "fit_candidate"}
         if root.exists():
             row["status"] = "partial"
             for path in bounded_files(root, limit=3):
@@ -140,7 +166,8 @@ def audit_public(output: Path) -> dict:
             row["reason"] = "Bounded loader audit only; entity mapping, labels and v2 transformation require verification"
         results.append(row)
         print(f"{slug}: {row['status']} ({len(row['files'])} files audited)", flush=True)
-    payload = {"schema": "entity-public-audit/1", "training_started": False, "sources": results}
+    payload = {"schema": "entity-public-audit/2", "training_started": False,
+               "source_assignment": source_assignment, "sources": results}
     path = persist_json(output, "public-audit", payload)
     return {"manifest": str(path), "sources": len(results)}
 
@@ -168,7 +195,7 @@ def main():
 def audit_live(manifest_path: Path, output: Path) -> dict:
     from collections import Counter
     from chaosgen.storage.audit import default_audit_path
-    from chaosgen.evaluation.corpus_contract import Window, reconcile_baseline
+    from chaosgen.evaluation.corpus_contract import CorpusBoundaryPolicy, Window, reconcile_baseline
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     start = datetime.fromisoformat(manifest["requested_start"])
     end = datetime.fromisoformat(manifest["requested_end"])
@@ -184,16 +211,31 @@ def audit_live(manifest_path: Path, output: Path) -> dict:
                                ("event_id", "timestamp", "event_type", "run_id", "outcome")})
         except (ValueError, KeyError, TypeError):
             malformed += 1
+    # MODIFIED: Reuse the exact collection-time policy; legacy manifests remain unverified.
+    policy_payload = manifest.get("boundary_policy")
+    if isinstance(policy_payload, dict):
+        boundary_policy = CorpusBoundaryPolicy(
+            policy_id=policy_payload["policy_id"],
+            dependency_horizon_seconds=policy_payload["dependency_horizon_seconds"],
+            settling_seconds=policy_payload["settling_seconds"],
+        )
+        boundary_policy_status = "verified_from_source_manifest"
+    else:
+        boundary_policy = CorpusBoundaryPolicy(
+            policy_id="legacy-unverified", dependency_horizon_seconds=0, settling_seconds=0,
+        )
+        boundary_policy_status = "unverified"
     # Legacy event streams have no completeness or healthy/recovery attestation.
     # Quarantine is mandatory until external/run evidence supplies those intervals.
     reconciled = reconcile_baseline([Window(start.timestamp(), end.timestamp())],
                                     audit_coverage=[], mutation_windows=[], healthy_windows=[],
-                                    lookback_seconds=0, settling_seconds=0)
+                                    boundary_policy=boundary_policy)
     result = {"schema": "entity-live-audit/1", "source_manifest": str(manifest_path.resolve()),
               "source_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
               "audit_sha256": hashlib.sha256(raw).hexdigest(), "audit_exists": audit_path.exists(),
               "window_event_counts": dict(Counter(event["event_type"] for event in events)),
               "events": events, "malformed_rows": malformed,
+              "boundary_policy_status": boundary_policy_status,
               "coverage_status": "unverified", "recovery_intervals": "not established by this audit",
               "baseline": reconciled, "split_status": "blocked_no_certified_baseline",
               "training_started": False}
