@@ -32,6 +32,13 @@ CHAOS_TYPES = (
     "networkchaos,podchaos,stresschaos,iochaos,timechaos,blockchaos,"
     "httpchaos,dnschaos,podnetworkchaos,podiochaos,podhttpchaos"
 )
+TRAFFIC_POLICY_ID = "online-boutique-frontend-log-traffic/3"
+TRAFFIC_QUERY = (
+    'sum(rate({namespace="default",pod=~"frontend-.*"} '
+    '|~ "(?i)request complete" [5m]))'
+)
+MIN_TRAFFIC_PROXY_RATE = 0.1
+MAX_TRAFFIC_SAMPLE_AGE_SECONDS = 120.0
 
 
 def _sha256(raw: bytes) -> str:
@@ -122,6 +129,23 @@ def _chaos_state(items: list[dict], pod_uids: dict[str, str]) -> tuple[str, str,
     return status, _sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode()), residual_empty
 
 
+# MODIFIED: A fresh frontend completion log rate proves nonzero baseline traffic.
+def _traffic_proxy(series: list, now: float) -> dict:
+    samples = [sample for item in series for sample in item.samples
+               if sample.timestamp <= now]
+    latest = max(samples, key=lambda sample: sample.timestamp) if samples else None
+    rate = latest.value if latest is not None else None
+    age = now - latest.timestamp if latest is not None else None
+    verified = (rate is not None and age is not None
+                and 0 <= age <= MAX_TRAFFIC_SAMPLE_AGE_SECONDS
+                and rate >= MIN_TRAFFIC_PROXY_RATE)
+    return {"policy_id": TRAFFIC_POLICY_ID, "rate_lines_per_second": rate,
+            "sample_age_seconds": age, "minimum_rate": MIN_TRAFFIC_PROXY_RATE,
+            "maximum_age_seconds": MAX_TRAFFIC_SAMPLE_AGE_SECONDS,
+            "future_aligned_samples": "ignored",
+            "verified": verified}
+
+
 def _audit_watermark(previous: dict | None) -> tuple[dict, int]:
     path = default_audit_path()
     raw = path.read_bytes() if path.exists() else b""
@@ -177,11 +201,17 @@ def capture_once(journal: Path) -> dict:
         )
         loki_pods, loki_error = collector.loki.label_values("pod")
         loki_match = loki_error is None and all(name in loki_pods for name in monitored)
+        traffic_series = collector.loki.query_metric_range(
+            TRAFFIC_QUERY, time.time() - 120, time.time(), "60s",
+        )
+        traffic = _traffic_proxy(traffic_series, time.time())
         cluster_after = inventory.fingerprint()
         if cluster_before != cluster_after:
             health = "unhealthy"
-        if not prom_match or not loki_match:
+        if health == "healthy" and (not prom_match or not loki_match):
             health = "unverified_telemetry"
+        if health == "healthy" and not traffic["verified"]:
+            health = "unverified_traffic"
         audit, mutation_count = _audit_watermark(previous)
         captured_at = time.time()
         if captured_at - probe_started > 60:
@@ -200,6 +230,7 @@ def capture_once(journal: Path) -> dict:
             "empty_reconciled_podnetworkchaos": residual_empty,
             "prometheus_uid_match": prom_match,
             "loki_pod_match": loki_match,
+            "traffic_proxy": traffic,
             "audit": audit,
             "mutation_event_count": mutation_count,
         })

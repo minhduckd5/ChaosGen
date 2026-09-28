@@ -14,6 +14,8 @@ from chaosgen.evaluation.baseline_attestation import (
 )
 from scripts.prepare_entity_corpus import audit_live
 from scripts.baseline_attest import _chaos_state
+from scripts.baseline_attest import _traffic_proxy
+from chaosgen.schemas.telemetry import MetricSample, TimeSeries
 
 
 CONNECT = "connect-kubernetes:baseline"
@@ -86,6 +88,21 @@ def test_chaos_resource_probe_allows_only_empty_reconciled_pod_object():
     active = deepcopy(empty)
     active["spec"] = {"tcs": [{"source": "networkchaos/default/fault"}]}
     assert _chaos_state([active], {"cartservice-1": "pod-1"})[0] == "active_or_unverified_chaos_resource"
+
+
+def test_traffic_proxy_requires_recent_nonzero_frontend_completions():
+    series = [TimeSeries(metric_name="frontend_completion_logs", samples=[
+        MetricSample(timestamp=100, value=1.2),
+    ])]
+    assert _traffic_proxy(series, 160)["verified"] is True
+    series[0].samples.append(MetricSample(timestamp=180, value=0))
+    assert _traffic_proxy(series, 160)["verified"] is True
+    assert _traffic_proxy(series, 90)["verified"] is False
+    assert _traffic_proxy(series, 60)["verified"] is False
+    assert _traffic_proxy(series, 240)["verified"] is False
+    assert _traffic_proxy([], 160)["verified"] is False
+    series[0].samples[0].value = 0
+    assert _traffic_proxy(series, 160)["verified"] is False
 
 
 @pytest.mark.parametrize("change,reason", [
