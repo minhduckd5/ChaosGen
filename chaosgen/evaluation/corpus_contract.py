@@ -54,6 +54,7 @@ class SourceCertificationPolicy:
     minimum_holdout_fault_episodes: int = 5
     minimum_holdout_episodes_per_family: int = 5
     minimum_holdout_healthy_windows: int = 500
+    minimum_log_metric_match_ratio: float = 0.95
 
     def __post_init__(self):
         if not self.policy_id or len(set(self.required_signal_families)) != len(
@@ -68,6 +69,8 @@ class SourceCertificationPolicy:
         )
         if any(not isinstance(value, int) or value < 1 for value in values):
             raise ValueError("Source certification thresholds must be positive integers")
+        if not 0 < self.minimum_log_metric_match_ratio <= 1:
+            raise ValueError("Log-to-metric match ratio must be in (0, 1]")
 
     def as_dict(self) -> dict:
         return {
@@ -77,6 +80,7 @@ class SourceCertificationPolicy:
             "minimum_holdout_fault_episodes": self.minimum_holdout_fault_episodes,
             "minimum_holdout_episodes_per_family": self.minimum_holdout_episodes_per_family,
             "minimum_holdout_healthy_windows": self.minimum_holdout_healthy_windows,
+            "minimum_log_metric_match_ratio": self.minimum_log_metric_match_ratio,
         }
 
 
@@ -84,6 +88,26 @@ class SourceCertificationPolicy:
 def evaluate_source_certification(evidence: dict, *, policy: SourceCertificationPolicy) -> dict:
     families = set(evidence.get("signal_families", []))
     application_families = set(evidence.get("application_signal_families", []))
+    alignment = evidence.get("log_metric_alignment") or {}
+    log_total = alignment.get("total_log_events", 0)
+    log_matched = alignment.get("matched_log_events", 0)
+    if any(not isinstance(value, int) or value < 0 for value in (log_total, log_matched)):
+        raise ValueError("Log-to-metric alignment counts must be non-negative integers")
+    if log_matched > log_total:
+        raise ValueError("Matched log events cannot exceed total log events")
+    alignment_payload = {key: value for key, value in alignment.items() if key != "content_hash"}
+    alignment_hash = hashlib.sha256(
+        json.dumps(alignment_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    log_alignment_verified = (
+        log_total > 0 and log_matched / log_total >= policy.minimum_log_metric_match_ratio
+        and alignment.get("status") == "accepted"
+        and alignment.get("minimum_match_ratio") == policy.minimum_log_metric_match_ratio
+        and alignment.get("content_hash") == alignment_hash
+    )
+    if not log_alignment_verified:
+        families.discard("logs")
+        application_families.discard("logs")
     required = set(policy.required_signal_families)
     episodes_by_family = evidence.get("fault_episodes_by_family", {})
     if not isinstance(episodes_by_family, dict) or any(
@@ -142,7 +166,45 @@ def evaluate_source_certification(evidence: dict, *, policy: SourceCertification
         "fit_reason_codes": fit_reasons,
         "evaluation_reason_codes": evaluation_reasons,
         "holdout_reason_codes": holdout_reasons,
+        "effective_signal_families": sorted(families & required),
+        "log_family_certified": log_alignment_verified,
     }
+
+
+# MODIFIED: Count matched log events only when canonical entity and metric time overlap.
+def assess_log_metric_alignment(
+    log_events: list[tuple[str, float]], metric_windows: dict[str, list[Window]],
+    *, minimum_match_ratio: float,
+) -> dict:
+    if not 0 < minimum_match_ratio <= 1:
+        raise ValueError("Minimum match ratio must be in (0, 1]")
+    matched = 0
+    unmapped = 0
+    outside_window = 0
+    for entity, timestamp in log_events:
+        if not entity or entity == "_system" or not math.isfinite(timestamp):
+            unmapped += 1
+        elif entity not in metric_windows:
+            unmapped += 1
+        elif any(window.start <= timestamp < window.end for window in metric_windows[entity]):
+            matched += 1
+        else:
+            outside_window += 1
+    total = len(log_events)
+    ratio = matched / total if total else 0.0
+    result = {
+        "total_log_events": total,
+        "matched_log_events": matched,
+        "unmapped_entity_events": unmapped,
+        "outside_metric_window_events": outside_window,
+        "match_ratio": ratio,
+        "minimum_match_ratio": minimum_match_ratio,
+        "status": "accepted" if total and ratio >= minimum_match_ratio else "blocked",
+    }
+    result["content_hash"] = hashlib.sha256(
+        json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return result
 
 
 # MODIFIED: Holdout membership is fixed by source identity before audit outcomes exist.
@@ -262,6 +324,55 @@ def reconcile_baseline(windows: list[Window], *, audit_coverage: list[Window],
     result = {"accepted": accepted, "quarantined": quarantine,
               "boundary_policy": boundary_policy.as_dict()}
     result["content_hash"] = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+    return result
+
+
+# MODIFIED: Partition a live corpus at proof and mutation boundaries before certification.
+def reconcile_baseline_segments(
+    requested: Window, *, audit_coverage: list[Window], mutation_windows: list[Window],
+    healthy_windows: list[Window], boundary_policy: CorpusBoundaryPolicy,
+) -> dict:
+    def merge_adjacent(windows: list[Window]) -> list[Window]:
+        merged: list[Window] = []
+        for current in sorted(set(windows)):
+            if merged and current.start <= merged[-1].end:
+                previous = merged.pop()
+                merged.append(Window(previous.start, max(previous.end, current.end)))
+            else:
+                merged.append(current)
+        return merged
+
+    audit_coverage = merge_adjacent(audit_coverage)
+    healthy_windows = merge_adjacent(healthy_windows)
+    mutation_windows = merge_adjacent(mutation_windows)
+    horizon = boundary_policy.dependency_horizon_seconds
+    settling = boundary_policy.settling_seconds
+    cut_points = {requested.start, requested.end}
+    for window in (*audit_coverage, *healthy_windows):
+        cut_points.update((window.start, window.start + horizon, window.end))
+    for window in mutation_windows:
+        cut_points.update((window.start, window.end + settling,
+                           window.end + settling + horizon))
+    bounded = sorted(point for point in cut_points if requested.start <= point <= requested.end)
+    segments = [Window(start, end) for start, end in zip(bounded, bounded[1:]) if end > start]
+    proof = reconcile_baseline(
+        segments, audit_coverage=audit_coverage, mutation_windows=mutation_windows,
+        healthy_windows=healthy_windows, boundary_policy=boundary_policy,
+    )
+    accepted = proof["accepted"]
+    quarantined = proof["quarantined"]
+    result = {
+        "schema": "entity-baseline-segments/1",
+        "requested": {"start": requested.start, "end": requested.end},
+        "accepted": accepted,
+        "quarantined": quarantined,
+        "accepted_seconds": sum(item["end"] - item["start"] for item in accepted),
+        "quarantined_seconds": sum(item["end"] - item["start"] for item in quarantined),
+        "boundary_policy": boundary_policy.as_dict(),
+    }
+    result["content_hash"] = hashlib.sha256(
+        json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     return result
 
 
