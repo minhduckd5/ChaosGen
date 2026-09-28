@@ -2,10 +2,12 @@ from chaosgen.evaluation.corpus_contract import (
     CorpusBoundaryPolicy,
     SourceCertificationPolicy,
     Window,
+    assess_log_metric_alignment,
     chronological_split,
     evaluate_source_certification,
     predeclare_source_holdouts,
     reconcile_baseline,
+    reconcile_baseline_segments,
     resolve_source_holdouts,
 )
 
@@ -32,6 +34,53 @@ def test_late_mutation_reconciles_and_duplicate_events_are_idempotent():
     assert len(after["accepted"]) == 1
     assert after == duplicate
     assert before["content_hash"] != after["content_hash"]
+
+
+# MODIFIED: A late mutation quarantines its support and leaves proved clean segments usable.
+def test_segmented_reconciliation_preserves_clean_time_around_a_mutation():
+    requested = Window(100, 500)
+    args = {
+        "requested": requested,
+        "audit_coverage": [Window(90, 510)],
+        "healthy_windows": [Window(90, 510)],
+        "boundary_policy": BOUNDARY_POLICY,
+    }
+    before = reconcile_baseline_segments(**args, mutation_windows=[])
+    after = reconcile_baseline_segments(**args, mutation_windows=[Window(200, 220)])
+    duplicate = reconcile_baseline_segments(
+        **args, mutation_windows=[Window(200, 220), Window(200, 220)],
+    )
+    assert before["accepted_seconds"] == 400
+    assert after["accepted_seconds"] == 370
+    assert after["quarantined_seconds"] == 30
+    assert after == duplicate
+    assert before["content_hash"] != after["content_hash"]
+
+
+# MODIFIED: Incomplete watermark or health proof quarantines only the unsupported interval.
+def test_segmented_reconciliation_quarantines_gap_and_feature_lookback():
+    result = reconcile_baseline_segments(
+        Window(100, 300),
+        audit_coverage=[Window(90, 180), Window(220, 310)],
+        healthy_windows=[Window(90, 310)],
+        mutation_windows=[], boundary_policy=BOUNDARY_POLICY,
+    )
+    assert result["accepted_seconds"] == 155
+    assert result["quarantined_seconds"] == 45
+    assert any("audit_coverage_unverified" in item["reasons"]
+               for item in result["quarantined"])
+
+
+# MODIFIED: Adjacent attestation records form continuous proof without artificial gaps.
+def test_segmented_reconciliation_merges_adjacent_proof_windows():
+    result = reconcile_baseline_segments(
+        Window(100, 300),
+        audit_coverage=[Window(90, 200), Window(200, 310)],
+        healthy_windows=[Window(90, 200), Window(200, 310)],
+        mutation_windows=[], boundary_policy=BOUNDARY_POLICY,
+    )
+    assert result["accepted_seconds"] == 200
+    assert result["quarantined_seconds"] == 0
 
 
 def test_crossing_episode_and_rolling_support_are_quarantined():
@@ -227,3 +276,64 @@ def test_holdout_eligibility_requires_frozen_episode_and_healthy_support():
     assert result["fit_eligible"]
     assert result["evaluation_eligible"]
     assert result["holdout_eligible"]
+
+
+# MODIFIED: Log family is excluded until canonical entities overlap metric evidence.
+def test_log_family_requires_metric_entity_alignment():
+    policy = SourceCertificationPolicy()
+    evidence = {
+        "manual_review_status": "accepted",
+        "manual_review_evidence_hash": "a" * 64,
+        "v2_transform_verified": True,
+        "deterministic_transform_verified": True,
+        "timestamp_mapping_verified": True,
+        "entity_mapping_verified": True,
+        "accepted_healthy_rows": 100,
+        "signal_families": ["logs"],
+        "application_signal_families": ["logs"],
+    }
+    unaligned = evaluate_source_certification(evidence, policy=policy)
+    assert not unaligned["fit_eligible"]
+    assert not unaligned["log_family_certified"]
+
+    events = [("source/default/cart", float(index)) for index in range(20)]
+    windows = {"source/default/cart": [Window(0, 20)]}
+    alignment = assess_log_metric_alignment(
+        events, windows, minimum_match_ratio=policy.minimum_log_metric_match_ratio,
+    )
+    evidence["log_metric_alignment"] = alignment
+    aligned = evaluate_source_certification(evidence, policy=policy)
+    assert alignment["matched_log_events"] == 20
+    assert aligned["fit_eligible"]
+    assert aligned["effective_signal_families"] == ["logs"]
+
+
+# MODIFIED: Temporal mismatch cannot be hidden by a matching service name.
+def test_log_metric_alignment_rejects_missing_metric_time_support():
+    events = [("source/default/cart", float(index)) for index in range(20)]
+    result = assess_log_metric_alignment(
+        events, {"source/default/cart": [Window(0, 18)]}, minimum_match_ratio=0.95,
+    )
+    assert result["matched_log_events"] == 18
+    assert result["outside_metric_window_events"] == 2
+    assert result["status"] == "blocked"
+
+
+# MODIFIED: An altered alignment summary cannot certify the log family.
+def test_log_alignment_rejects_tampered_evidence_hash():
+    policy = SourceCertificationPolicy()
+    evidence = {
+        "manual_review_status": "accepted", "manual_review_evidence_hash": "a" * 64,
+        "v2_transform_verified": True, "deterministic_transform_verified": True,
+        "timestamp_mapping_verified": True, "entity_mapping_verified": True,
+        "accepted_healthy_rows": 20, "signal_families": ["logs"],
+        "application_signal_families": ["logs"],
+    }
+    alignment = assess_log_metric_alignment(
+        [("source/default/cart", 1.0)],
+        {"source/default/cart": [Window(0, 2)]},
+        minimum_match_ratio=policy.minimum_log_metric_match_ratio,
+    )
+    alignment["total_log_events"] = 2
+    evidence["log_metric_alignment"] = alignment
+    assert not evaluate_source_certification(evidence, policy=policy)["log_family_certified"]

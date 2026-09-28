@@ -138,6 +138,7 @@ def audit_public(output: Path) -> dict:
             "application_signal_families": [],
             "evaluation_families": [],
             "fault_episodes_by_family": {},
+            "log_metric_alignment": None,
         }
 
     results = []
@@ -261,7 +262,7 @@ def audit_live(manifest_path: Path, output: Path) -> dict:
     from chaosgen.evaluation.corpus_contract import (
         CorpusBoundaryPolicy,
         Window,
-        reconcile_baseline,
+        reconcile_baseline_segments,
     )
     from chaosgen.storage.audit import default_audit_path
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -295,16 +296,19 @@ def audit_live(manifest_path: Path, output: Path) -> dict:
         boundary_policy_status = "unverified"
     # Legacy event streams have no completeness or healthy/recovery attestation.
     # Quarantine is mandatory until external/run evidence supplies those intervals.
-    reconciled = reconcile_baseline([Window(start.timestamp(), end.timestamp())],
-                                    audit_coverage=[], mutation_windows=[], healthy_windows=[],
-                                    boundary_policy=boundary_policy)
-    result = {"schema": "entity-live-audit/1", "source_manifest": str(manifest_path.resolve()),
+    reconciled = reconcile_baseline_segments(
+        Window(start.timestamp(), end.timestamp()),
+        audit_coverage=[], mutation_windows=[], healthy_windows=[],
+        boundary_policy=boundary_policy,
+    )
+    result = {"schema": "entity-live-audit/2", "source_manifest": str(manifest_path.resolve()),
               "source_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
               "audit_sha256": hashlib.sha256(raw).hexdigest(), "audit_exists": audit_path.exists(),
               "window_event_counts": dict(Counter(event["event_type"] for event in events)),
               "events": events, "malformed_rows": malformed,
               "boundary_policy_status": boundary_policy_status,
               "coverage_status": "unverified", "recovery_intervals": "not established by this audit",
+              "attestation_status": "missing_audit_watermark_and_health_proof",
               "baseline": reconciled, "split_status": "blocked_no_certified_baseline",
               "training_started": False}
     path = persist_json(output, "live-audit", result)
