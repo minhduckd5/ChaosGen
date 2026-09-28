@@ -33,6 +33,14 @@ def persist_json(directory: Path, name: str, payload: dict) -> Path:
     return path
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def collect_live(output: Path, hours: int) -> dict:
     from chaosgen.advisor.target_inventory import KubernetesInventory
     from chaosgen.config.infra_id import resolve_infra_id_from_settings
@@ -89,11 +97,12 @@ def collect_live(output: Path, hours: int) -> dict:
         "queries": [asdict(q) for q in catalog.queries], "discovery_warnings": catalog.warnings,
         "query_count": len(catalog.queries), "series": len(dataset.metrics),
         "samples": dataset.total_samples, "quality": dataset.quality.model_dump(mode="json"),
-        "raw_path": str(data_path.resolve()), "raw_sha256": hashlib.sha256(data_path.read_bytes()).hexdigest(),
+        "raw_path": str(data_path.resolve()), "raw_sha256": file_sha256(data_path),
         "raw_logs": "excluded diagnostic samples; LogQL metric queries retained",
         "nonfinite_encoding": "null; invalid_samples retained in query provenance",
         "entity_feature_contract": feature_contract,
         "boundary_policy": boundary_policy.as_dict(),
+        "source_binding_verified": dataset.source_binding_verified,
         "audit_coverage": "unverified", "baseline_status": "quarantined",
         "baseline_reason": "Historical audit completeness and healthy-window certification are required",
         "training_started": False,
@@ -240,6 +249,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["public-audit", "live-snapshot", "audit-live"])
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--attestations", type=Path)
     parser.add_argument("--output", type=Path, default=ROOT / "scratch/entity-v2-pretrain")
     parser.add_argument("--hours", type=int, default=168)
     args = parser.parse_args()
@@ -248,7 +258,7 @@ def main():
     if args.mode == "audit-live":
         if args.manifest is None:
             parser.error("audit-live requires --manifest")
-        result = audit_live(args.manifest, args.output)
+        result = audit_live(args.manifest, args.output, attestations_path=args.attestations)
     elif args.mode == "public-audit":
         result = audit_public(args.output)
     else:
@@ -256,7 +266,7 @@ def main():
     print(json.dumps(result), flush=True)
 
 
-def audit_live(manifest_path: Path, output: Path) -> dict:
+def audit_live(manifest_path: Path, output: Path, *, attestations_path: Path | None = None) -> dict:
     from collections import Counter
 
     from chaosgen.evaluation.corpus_contract import (
@@ -264,6 +274,7 @@ def audit_live(manifest_path: Path, output: Path) -> dict:
         Window,
         reconcile_baseline_segments,
     )
+    from chaosgen.evaluation.baseline_attestation import MUTATING_EVENTS, reconcile_observations
     from chaosgen.storage.audit import default_audit_path
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     start = datetime.fromisoformat(manifest["requested_start"])
@@ -294,22 +305,79 @@ def audit_live(manifest_path: Path, output: Path) -> dict:
             policy_id="legacy-unverified", dependency_horizon_seconds=0, settling_seconds=0,
         )
         boundary_policy_status = "unverified"
-    # Legacy event streams have no completeness or healthy/recovery attestation.
-    # Quarantine is mandatory until external/run evidence supplies those intervals.
+    # MODIFIED: Only a sealed, source-matched observation chain supplies intervals.
+    attestation = None
+    audit_coverage: list[Window] = []
+    healthy_windows: list[Window] = []
+    mutation_windows: list[Window] = []
+    if attestations_path is not None:
+        try:
+            rows = [json.loads(line) for line in attestations_path.read_text(encoding="utf-8").splitlines()]
+            if not rows:
+                raise ValueError("Empty attestation journal")
+            final_audit = rows[-1].get("audit") or {}
+            final_size = final_audit.get("size")
+            if (not isinstance(final_size, int) or final_size > len(raw)
+                    or hashlib.sha256(raw[:final_size]).hexdigest() != final_audit.get("sha256")):
+                raise ValueError("Current audit file does not extend the final attested watermark")
+            attestation = reconcile_observations(
+                rows, connect_id=manifest["connect_id"],
+                cluster_fingerprint=manifest["cluster_fingerprint"],
+                source_fingerprint=manifest["source_fingerprint"],
+            )
+            audit_coverage = [Window(**row) for row in attestation["audit_coverage"]]
+            healthy_windows = [Window(**row) for row in attestation["healthy_windows"]]
+            mutation_windows = [Window(**row) for row in attestation["mutation_windows"]]
+            # Late audit rows cannot silently preserve an earlier accepted segment.
+            for event in events:
+                if event["event_type"] not in MUTATING_EVENTS:
+                    continue
+                stamp = datetime.fromisoformat(event["timestamp"]).timestamp()
+                mutation_windows.extend(
+                    Window(row["start"], row["end"])
+                    for row in attestation["intervals"]
+                    if row["start"] <= stamp < row["end"]
+                )
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            attestation = {"status": "invalid", "reason": type(exc).__name__}
+    # Legacy manifests do not prove source binding, quality or the feature horizon.
+    feature_contract = manifest.get("entity_feature_contract") or {}
+    raw_path = Path(manifest.get("raw_path", ""))
+    raw_hash = manifest.get("raw_sha256")
+    raw_verified = (bool(raw_hash) and raw_path.is_file()
+                    and file_sha256(raw_path) == raw_hash)
+    manifest_proof_ok = (
+        manifest.get("source_binding_verified") is True
+        and (manifest.get("quality") or {}).get("passed") is True
+        and raw_verified
+        and boundary_policy_status == "verified_from_source_manifest"
+        and feature_contract.get("dependency_horizon_seconds")
+        == boundary_policy.dependency_horizon_seconds
+    )
+    if not manifest_proof_ok:
+        audit_coverage = []
+        healthy_windows = []
     reconciled = reconcile_baseline_segments(
         Window(start.timestamp(), end.timestamp()),
-        audit_coverage=[], mutation_windows=[], healthy_windows=[],
+        audit_coverage=audit_coverage, mutation_windows=mutation_windows,
+        healthy_windows=healthy_windows,
         boundary_policy=boundary_policy,
     )
+    accepted = reconciled["accepted_seconds"] > 0
     result = {"schema": "entity-live-audit/2", "source_manifest": str(manifest_path.resolve()),
               "source_manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
               "audit_sha256": hashlib.sha256(raw).hexdigest(), "audit_exists": audit_path.exists(),
               "window_event_counts": dict(Counter(event["event_type"] for event in events)),
               "events": events, "malformed_rows": malformed,
               "boundary_policy_status": boundary_policy_status,
-              "coverage_status": "unverified", "recovery_intervals": "not established by this audit",
-              "attestation_status": "missing_audit_watermark_and_health_proof",
-              "baseline": reconciled, "split_status": "blocked_no_certified_baseline",
+              "coverage_status": "verified_segments" if accepted else "unverified",
+              "recovery_intervals": "represented_by_quarantined_mutation_intervals",
+              "attestation_status": ("verified_segments" if accepted else "missing_or_invalid_proof"),
+              "manifest_proof_ok": manifest_proof_ok,
+              "raw_verified": raw_verified,
+              "attestation": attestation,
+              "baseline": reconciled,
+              "split_status": "segmented_evidence_only" if accepted else "blocked_no_certified_baseline",
               "training_started": False}
     path = persist_json(output, "live-audit", result)
     return {"manifest": str(path), "event_counts": result["window_event_counts"],
