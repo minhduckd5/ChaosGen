@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
 import math
+from dataclasses import dataclass
 
 
 # --- START MODIFICATION ---
@@ -63,13 +63,50 @@ def predeclare_source_holdouts(source_ids: list[str], *, holdout_count: int,
         "selection": "sha256(policy_id, selection_salt, source_id)",
         "selection_salt": selection_salt,
         "holdout_count": holdout_count,
+        "holdout_priority": ranked,
         "holdout_sources": holdouts,
+        "reserve_holdout_sources": ranked[holdout_count:],
         "fit_candidate_sources": sorted(set(normalized) - set(holdouts)),
     }
     payload["content_hash"] = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     return payload
+
+
+# MODIFIED: Resolve failed primary holdouts only through the priority frozen before audit.
+def resolve_source_holdouts(assignment: dict, certified_sources: list[str]) -> dict:
+    hashed_assignment = {key: value for key, value in assignment.items() if key != "content_hash"}
+    expected_hash = hashlib.sha256(
+        json.dumps(hashed_assignment, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if assignment.get("content_hash") != expected_hash:
+        raise ValueError("Holdout assignment integrity verification failed")
+    priority = assignment.get("holdout_priority")
+    holdout_count = assignment.get("holdout_count")
+    if not isinstance(priority, list) or len(priority) != len(set(priority)):
+        raise ValueError("Holdout assignment lacks a valid predeclared priority")
+    if not isinstance(holdout_count, int) or not 0 < holdout_count < len(priority):
+        raise ValueError("Holdout assignment has an invalid holdout count")
+    certified = set(certified_sources)
+    if len(certified) != len(certified_sources) or not certified.issubset(priority):
+        raise ValueError("Certified sources must be unique members of the assignment")
+    holdouts = [source_id for source_id in priority if source_id in certified][:holdout_count]
+    status = "resolved" if len(holdouts) == holdout_count else "blocked_insufficient_holdouts"
+    result = {
+        "policy_id": assignment.get("policy_id"),
+        "assignment_content_hash": assignment.get("content_hash"),
+        "status": status,
+        "holdout_sources": sorted(holdouts),
+        "fit_sources": sorted(certified - set(holdouts)),
+        "uncertified_primary_holdouts": sorted(
+            set(assignment.get("holdout_sources", [])) - certified
+        ),
+    }
+    result["content_hash"] = hashlib.sha256(
+        json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return result
 
 
 def reconcile_baseline(windows: list[Window], *, audit_coverage: list[Window],
