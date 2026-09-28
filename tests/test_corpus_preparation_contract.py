@@ -1,7 +1,9 @@
 from chaosgen.evaluation.corpus_contract import (
     CorpusBoundaryPolicy,
+    SourceCertificationPolicy,
     Window,
     chronological_split,
+    evaluate_source_certification,
     predeclare_source_holdouts,
     reconcile_baseline,
     resolve_source_holdouts,
@@ -92,16 +94,22 @@ def test_whole_source_holdouts_are_predeclared_deterministically():
 
 def test_holdout_fallback_uses_only_predeclared_priority():
     assignment = predeclare_source_holdouts(
-        ["alpha", "beta", "gamma", "delta"], holdout_count=2,
+        [f"source-{index}" for index in range(10)], holdout_count=2,
         policy_id="holdout/1", selection_salt="frozen-v3",
     )
     primary = assignment["holdout_priority"][:2]
-    certified = [source for source in assignment["holdout_priority"] if source != primary[0]]
-    result = resolve_source_holdouts(assignment, certified)
-    expected = [source for source in assignment["holdout_priority"] if source in certified][:2]
+    eligibility = {
+        source: {"fit_eligible": True, "evaluation_eligible": True,
+                 "holdout_eligible": source != primary[0]}
+        for source in assignment["holdout_priority"]
+    }
+    result = resolve_source_holdouts(assignment, eligibility)
+    expected = [source for source in assignment["holdout_priority"]
+                if eligibility[source]["holdout_eligible"]][:2]
     assert result["status"] == "resolved"
     assert result["holdout_sources"] == sorted(expected)
     assert result["uncertified_primary_holdouts"] == [primary[0]]
+    assert len(result["fit_sources"]) == 8
 
 
 def test_holdout_resolution_fails_closed_when_two_sources_are_not_certified():
@@ -109,7 +117,10 @@ def test_holdout_resolution_fails_closed_when_two_sources_are_not_certified():
         ["alpha", "beta", "gamma"], holdout_count=2,
         policy_id="holdout/1", selection_salt="frozen-v3",
     )
-    result = resolve_source_holdouts(assignment, ["alpha"])
+    result = resolve_source_holdouts(assignment, {
+        "alpha": {"fit_eligible": True, "evaluation_eligible": True,
+                  "holdout_eligible": True},
+    })
     assert result["status"] == "blocked_insufficient_holdouts"
 
 
@@ -120,8 +131,99 @@ def test_holdout_resolution_rejects_tampered_priority():
     )
     assignment["holdout_priority"] = list(reversed(assignment["holdout_priority"]))
     try:
-        resolve_source_holdouts(assignment, ["alpha", "beta"])
+        resolve_source_holdouts(assignment, {})
     except ValueError as exc:
         assert "integrity" in str(exc)
     else:
         raise AssertionError("Tampered assignment must fail closed")
+
+
+# MODIFIED: A reserve promoted to holdout must not leave fewer than six fit sources.
+def test_holdout_fallback_blocks_when_fit_pool_is_too_small():
+    assignment = predeclare_source_holdouts(
+        [f"source-{index}" for index in range(8)], holdout_count=2,
+        policy_id="holdout/1", selection_salt="frozen-v3",
+    )
+    priority = assignment["holdout_priority"]
+    eligibility = {
+        source: {"fit_eligible": True, "evaluation_eligible": True,
+                 "holdout_eligible": source in priority[1:3]}
+        for source in priority[:7]
+    }
+    result = resolve_source_holdouts(assignment, eligibility)
+    assert result["holdout_sources"] == sorted(priority[1:3])
+    assert len(result["fit_sources"]) == 5
+    assert result["status"] == "blocked_insufficient_fit_sources"
+
+
+# MODIFIED: A metric-only reserve cannot stand in for a labeled whole-source holdout.
+def test_holdout_fallback_skips_fit_only_sources():
+    assignment = predeclare_source_holdouts(
+        [f"source-{index}" for index in range(10)], holdout_count=2,
+        policy_id="holdout/1", selection_salt="frozen-v3",
+    )
+    priority = assignment["holdout_priority"]
+    eligibility = {
+        source: {"fit_eligible": True, "evaluation_eligible": index >= 3,
+                 "holdout_eligible": index >= 3}
+        for index, source in enumerate(priority)
+    }
+    result = resolve_source_holdouts(assignment, eligibility)
+    assert result["holdout_sources"] == sorted(priority[3:5])
+    assert result["status"] == "resolved"
+
+
+# MODIFIED: Inventory evidence cannot become trainable without review and transform proof.
+def test_source_certification_inventory_fails_closed():
+    result = evaluate_source_certification({}, policy=SourceCertificationPolicy())
+    assert not result["fit_eligible"]
+    assert not result["evaluation_eligible"]
+    assert not result["holdout_eligible"]
+    assert "manual_semantic_review_missing" in result["fit_reason_codes"]
+    assert "fault_label_mapping_unverified" in result["evaluation_reason_codes"]
+
+
+# MODIFIED: Fit-only metric sources remain unavailable for recall and holdout evaluation.
+def test_metric_only_source_can_be_fit_eligible_without_labels():
+    evidence = {
+        "manual_review_status": "accepted",
+        "manual_review_evidence_hash": "a" * 64,
+        "v2_transform_verified": True,
+        "deterministic_transform_verified": True,
+        "timestamp_mapping_verified": True,
+        "entity_mapping_verified": True,
+        "fault_label_mapping_verified": False,
+        "accepted_healthy_rows": 1000,
+        "accepted_healthy_evaluation_windows": 1000,
+        "signal_families": ["resource_saturation"],
+        "application_signal_families": ["resource_saturation"],
+        "evaluation_families": [],
+        "fault_episodes_by_family": {},
+    }
+    result = evaluate_source_certification(evidence, policy=SourceCertificationPolicy())
+    assert result["fit_eligible"]
+    assert not result["evaluation_eligible"]
+    assert not result["holdout_eligible"]
+
+
+# MODIFIED: Holdout admission uses frozen quantitative support, including application scope.
+def test_holdout_eligibility_requires_frozen_episode_and_healthy_support():
+    evidence = {
+        "manual_review_status": "accepted",
+        "manual_review_evidence_hash": "b" * 64,
+        "v2_transform_verified": True,
+        "deterministic_transform_verified": True,
+        "timestamp_mapping_verified": True,
+        "entity_mapping_verified": True,
+        "fault_label_mapping_verified": True,
+        "accepted_healthy_rows": 1000,
+        "accepted_healthy_evaluation_windows": 500,
+        "signal_families": ["errors", "latency"],
+        "application_signal_families": ["errors", "latency"],
+        "evaluation_families": ["errors", "latency"],
+        "fault_episodes_by_family": {"errors": 5, "latency": 5},
+    }
+    result = evaluate_source_certification(evidence, policy=SourceCertificationPolicy())
+    assert result["fit_eligible"]
+    assert result["evaluation_eligible"]
+    assert result["holdout_eligible"]

@@ -43,6 +43,108 @@ class CorpusBoundaryPolicy:
         }
 
 
+# MODIFIED: Freeze public-source certification thresholds before adapter outcomes exist.
+@dataclass(frozen=True)
+class SourceCertificationPolicy:
+    policy_id: str = "entity-v2-source-certification/1"
+    required_signal_families: tuple[str, ...] = (
+        "traffic", "errors", "latency", "resource_saturation", "availability", "logs",
+    )
+    minimum_holdout_application_families: int = 2
+    minimum_holdout_fault_episodes: int = 5
+    minimum_holdout_episodes_per_family: int = 5
+    minimum_holdout_healthy_windows: int = 500
+
+    def __post_init__(self):
+        if not self.policy_id or len(set(self.required_signal_families)) != len(
+            self.required_signal_families
+        ):
+            raise ValueError("Source certification policy requires a stable id and unique families")
+        values = (
+            self.minimum_holdout_application_families,
+            self.minimum_holdout_fault_episodes,
+            self.minimum_holdout_episodes_per_family,
+            self.minimum_holdout_healthy_windows,
+        )
+        if any(not isinstance(value, int) or value < 1 for value in values):
+            raise ValueError("Source certification thresholds must be positive integers")
+
+    def as_dict(self) -> dict:
+        return {
+            "policy_id": self.policy_id,
+            "required_signal_families": list(self.required_signal_families),
+            "minimum_holdout_application_families": self.minimum_holdout_application_families,
+            "minimum_holdout_fault_episodes": self.minimum_holdout_fault_episodes,
+            "minimum_holdout_episodes_per_family": self.minimum_holdout_episodes_per_family,
+            "minimum_holdout_healthy_windows": self.minimum_holdout_healthy_windows,
+        }
+
+
+# MODIFIED: Derive fit/evaluation/holdout eligibility from evidence instead of a reviewer label.
+def evaluate_source_certification(evidence: dict, *, policy: SourceCertificationPolicy) -> dict:
+    families = set(evidence.get("signal_families", []))
+    application_families = set(evidence.get("application_signal_families", []))
+    required = set(policy.required_signal_families)
+    episodes_by_family = evidence.get("fault_episodes_by_family", {})
+    if not isinstance(episodes_by_family, dict) or any(
+        not isinstance(name, str) or not isinstance(count, int) or count < 0
+        for name, count in episodes_by_family.items()
+    ):
+        raise ValueError("Fault episode support must be a non-negative count by family")
+    evaluation_families = set(evidence.get("evaluation_families", episodes_by_family))
+    healthy_rows = evidence.get("accepted_healthy_rows", 0)
+    healthy_windows = evidence.get("accepted_healthy_evaluation_windows", 0)
+    if any(not isinstance(value, int) or value < 0 for value in (healthy_rows, healthy_windows)):
+        raise ValueError("Accepted healthy support must use non-negative integer counts")
+
+    fit_checks = {
+        "manual_semantic_review_missing": evidence.get("manual_review_status") != "accepted",
+        "manual_review_evidence_missing": not bool(evidence.get("manual_review_evidence_hash")),
+        "entity_v2_transform_unverified": not bool(evidence.get("v2_transform_verified")),
+        "transform_determinism_unverified": not bool(evidence.get("deterministic_transform_verified")),
+        "timestamp_mapping_unverified": not bool(evidence.get("timestamp_mapping_verified")),
+        "entity_mapping_unverified": not bool(evidence.get("entity_mapping_verified")),
+        "healthy_fit_rows_missing": healthy_rows < 1,
+        "required_signal_family_missing": not bool(families & required),
+    }
+    fit_reasons = sorted(reason for reason, failed in fit_checks.items() if failed)
+    fit_eligible = not fit_reasons
+
+    evaluation_checks = {
+        "fit_not_certified": not fit_eligible,
+        "fault_label_mapping_unverified": not bool(evidence.get("fault_label_mapping_verified")),
+        "timestamped_fault_episodes_missing": sum(episodes_by_family.values()) < 1,
+    }
+    evaluation_reasons = sorted(reason for reason, failed in evaluation_checks.items() if failed)
+    evaluation_eligible = not evaluation_reasons
+
+    supported_evaluation_families = evaluation_families & required
+    holdout_checks = {
+        "evaluation_not_certified": not evaluation_eligible,
+        "application_family_support_insufficient": len(application_families & required)
+        < policy.minimum_holdout_application_families,
+        "fault_episode_support_insufficient": sum(episodes_by_family.values())
+        < policy.minimum_holdout_fault_episodes,
+        "per_family_episode_support_insufficient": not supported_evaluation_families or any(
+            episodes_by_family.get(family, 0) < policy.minimum_holdout_episodes_per_family
+            for family in supported_evaluation_families
+        ),
+        "healthy_evaluation_windows_insufficient": healthy_windows
+        < policy.minimum_holdout_healthy_windows,
+    }
+    holdout_reasons = sorted(reason for reason, failed in holdout_checks.items() if failed)
+    holdout_eligible = not holdout_reasons
+    return {
+        "policy_id": policy.policy_id,
+        "fit_eligible": fit_eligible,
+        "evaluation_eligible": evaluation_eligible,
+        "holdout_eligible": holdout_eligible,
+        "fit_reason_codes": fit_reasons,
+        "evaluation_reason_codes": evaluation_reasons,
+        "holdout_reason_codes": holdout_reasons,
+    }
+
+
 # MODIFIED: Holdout membership is fixed by source identity before audit outcomes exist.
 def predeclare_source_holdouts(source_ids: list[str], *, holdout_count: int,
                                policy_id: str, selection_salt: str) -> dict:
@@ -74,8 +176,8 @@ def predeclare_source_holdouts(source_ids: list[str], *, holdout_count: int,
     return payload
 
 
-# MODIFIED: Resolve failed primary holdouts only through the priority frozen before audit.
-def resolve_source_holdouts(assignment: dict, certified_sources: list[str]) -> dict:
+# MODIFIED: Resolve only eligible holdouts and preserve the minimum independent fit pool.
+def resolve_source_holdouts(assignment: dict, source_eligibility: dict[str, dict]) -> dict:
     hashed_assignment = {key: value for key, value in assignment.items() if key != "content_hash"}
     expected_hash = hashlib.sha256(
         json.dumps(hashed_assignment, sort_keys=True, separators=(",", ":")).encode()
@@ -88,19 +190,42 @@ def resolve_source_holdouts(assignment: dict, certified_sources: list[str]) -> d
         raise ValueError("Holdout assignment lacks a valid predeclared priority")
     if not isinstance(holdout_count, int) or not 0 < holdout_count < len(priority):
         raise ValueError("Holdout assignment has an invalid holdout count")
-    certified = set(certified_sources)
-    if len(certified) != len(certified_sources) or not certified.issubset(priority):
-        raise ValueError("Certified sources must be unique members of the assignment")
-    holdouts = [source_id for source_id in priority if source_id in certified][:holdout_count]
-    status = "resolved" if len(holdouts) == holdout_count else "blocked_insufficient_holdouts"
+    if not isinstance(source_eligibility, dict) or not set(source_eligibility).issubset(priority):
+        raise ValueError("Source eligibility must name members of the assignment")
+    for source_id, eligibility in source_eligibility.items():
+        if not isinstance(eligibility, dict) or not all(
+            isinstance(eligibility.get(key), bool)
+            for key in ("fit_eligible", "evaluation_eligible", "holdout_eligible")
+        ):
+            raise ValueError(f"Source {source_id} has incomplete certification flags")
+        if eligibility["holdout_eligible"] and not (
+            eligibility["fit_eligible"] and eligibility["evaluation_eligible"]
+        ):
+            raise ValueError(f"Source {source_id} has inconsistent certification flags")
+    holdouts = [source_id for source_id in priority if source_eligibility.get(
+        source_id, {}
+    ).get("holdout_eligible")][:holdout_count]
+    fit_sources = sorted(source_id for source_id in priority
+                         if source_id not in holdouts and source_eligibility.get(
+                             source_id, {}
+                         ).get("fit_eligible"))
+    minimum_fit_sources = 6
+    if len(holdouts) < holdout_count:
+        status = "blocked_insufficient_holdouts"
+    elif len(fit_sources) < minimum_fit_sources:
+        status = "blocked_insufficient_fit_sources"
+    else:
+        status = "resolved"
     result = {
         "policy_id": assignment.get("policy_id"),
         "assignment_content_hash": assignment.get("content_hash"),
         "status": status,
         "holdout_sources": sorted(holdouts),
-        "fit_sources": sorted(certified - set(holdouts)),
+        "fit_sources": fit_sources,
+        "minimum_fit_sources": minimum_fit_sources,
         "uncertified_primary_holdouts": sorted(
-            set(assignment.get("holdout_sources", [])) - certified
+            source_id for source_id in assignment.get("holdout_sources", [])
+            if not source_eligibility.get(source_id, {}).get("holdout_eligible")
         ),
     }
     result["content_hash"] = hashlib.sha256(

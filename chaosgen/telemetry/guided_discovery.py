@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal, Sequence
 
+from chaosgen.telemetry.log_signal_contract import build_loki_line_rate_query
 from chaosgen.telemetry.pack_loader import PackQuery, ResolvedPackQueries
 
 logger = logging.getLogger(__name__)
@@ -343,10 +344,18 @@ def wrap_loki_log_error(namespace: str, apps: Sequence[str]) -> str:
         selector = f'{{namespace="{ns}", app=~"{joined}"}}'
     else:
         selector = f'{{namespace="{ns}", app=~".+"}}'
-    return (
-        f"sum by (app) (rate({selector} "
-        f'|~ "(?i)error|fatal|panic|critical" [{RATE_WINDOW}]))'
-    )
+    return build_loki_line_rate_query(selector, errors_only=True)
+
+
+# MODIFIED: Guided Discovery exposes the same paired line-rate signals as the Loki pack.
+def wrap_loki_log_volume(namespace: str, apps: Sequence[str]) -> str:
+    ns = namespace or "default"
+    if apps:
+        joined = "|".join(re.escape(a) for a in list(apps)[:40])
+        selector = f'{{namespace="{ns}", app=~"{joined}"}}'
+    else:
+        selector = f'{{namespace="{ns}", app=~".+"}}'
+    return build_loki_line_rate_query(selector, errors_only=False)
 
 
 def build_catalog_from_names(
@@ -415,6 +424,16 @@ def build_catalog_from_names(
             display_name="Loki log error rate",
         )
         queries.append(loki_q)
+        queries.append(DiscoveredQuery(
+            id="log_volume",
+            bucket="logs",
+            metric="loki_log_volume",
+            query=wrap_loki_log_volume(namespace, apps),
+            source="loki",
+            suggested=True,
+            service_label="app",
+            display_name="Loki log volume",
+        ))
 
     queries = finalize_suggested(queries, max_suggested=_MAX_SUGGESTED)
 
