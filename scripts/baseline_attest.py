@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -17,6 +19,7 @@ from chaosgen.config.infra_id import resolve_infra_id_from_settings
 from chaosgen.config.settings import load_settings
 from chaosgen.evaluation.baseline_attestation import (
     MUTATING_EVENTS,
+    assess_kernel_network_rules,
     reconcile_observations,
     seal_observation,
 )
@@ -146,6 +149,58 @@ def _traffic_proxy(series: list, now: float) -> dict:
             "verified": verified}
 
 
+# MODIFIED: Inspect the pod network namespace through its node's Chaos daemon.
+def _kernel_rule_proofs(inventory: KubernetesInventory, chaos_items: list[dict],
+                        workload_items: list[dict]) -> list[dict]:
+    residuals = [item for item in chaos_items if item.get("kind") == "PodNetworkChaos"]
+    if not residuals:
+        return []
+    daemon_items = inventory._get(["get", "pods", "--namespace", "chaos-mesh", "-o", "json"])["items"]
+    daemons = {item.get("spec", {}).get("nodeName"): item["metadata"]["name"]
+               for item in daemon_items if item.get("metadata", {}).get("name", "").startswith("chaos-daemon-")}
+    pods = {item["metadata"]["name"]: item for item in workload_items
+            if item.get("kind") == "Pod"}
+    proofs = []
+    for resource in residuals:
+        owners = resource.get("metadata", {}).get("ownerReferences", [])
+        owner = next((item for item in owners if item.get("kind") == "Pod"), {})
+        pod = pods.get(owner.get("name"))
+        uid = owner.get("uid", "")
+        if (not pod or pod.get("metadata", {}).get("uid") != uid
+                or not re.fullmatch(r"[a-f0-9-]{36}", uid)):
+            proofs.append({"pod": owner.get("name"), "status": "owner_unverified"})
+            continue
+        daemon = daemons.get(pod.get("spec", {}).get("nodeName"))
+        if not daemon:
+            proofs.append({"pod": owner["name"], "status": "daemon_unavailable"})
+            continue
+        base = inventory.base + ["exec", "--namespace", "chaos-mesh", daemon, "--"]
+        cgroup_uid = uid.replace("-", "_")
+        find_pid = (
+            'for path in /proc/[0-9]*/cgroup; do '
+            f'if grep -Fq "pod{cgroup_uid}" "$path"; then '
+            'pid=${path#/proc/}; printf "%s\\n" "${pid%/cgroup}"; break; fi; done'
+        )
+        try:
+            found = subprocess.run(base + ["sh", "-c", find_pid], capture_output=True,
+                                   text=True, timeout=30, check=True).stdout.strip()
+            pid = found.splitlines()[0] if found else ""
+            if not pid.isdigit():
+                raise ValueError("No matching pod network namespace process")
+            outputs = []
+            for command in (["iptables-save"], ["ipset", "list", "-name"],
+                            ["tc", "qdisc", "show"]):
+                outputs.append(subprocess.run(
+                    base + ["nsenter", "-t", pid, "-n", *command],
+                    capture_output=True, text=True, timeout=30, check=True,
+                ).stdout)
+            result = assess_kernel_network_rules(*outputs)
+            proofs.append({"pod": owner["name"], **result})
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, IndexError):
+            proofs.append({"pod": owner["name"], "status": "kernel_probe_failed"})
+    return proofs
+
+
 def _audit_watermark(previous: dict | None) -> tuple[dict, int]:
     path = default_audit_path()
     raw = path.read_bytes() if path.exists() else b""
@@ -185,8 +240,11 @@ def capture_once(journal: Path) -> dict:
         health, inventory_hash, pod_uids = _inventory_health(data.get("items", []))
         chaos_rows = inventory._get(["get", CHAOS_TYPES, "--all-namespaces", "-o", "json"])
         chaos_status, chaos_hash, residual_empty = _chaos_state(chaos_rows.get("items", []), pod_uids)
+        kernel_proofs = _kernel_rule_proofs(inventory, chaos_rows.get("items", []), data.get("items", []))
         if chaos_status != "clear":
             health = chaos_status
+        if any(proof.get("status") != "clear" for proof in kernel_proofs):
+            health = "kernel_network_unverified"
         inventory_hash = _sha256(f"{inventory_hash}|{chaos_hash}".encode())
         collector = build_telemetry_collector(settings)
         prometheus_rows = collector.prometheus.query(
@@ -228,6 +286,7 @@ def capture_once(journal: Path) -> dict:
             "inventory_hash": inventory_hash,
             "chaos_status": chaos_status,
             "empty_reconciled_podnetworkchaos": residual_empty,
+            "kernel_network_proofs": kernel_proofs,
             "prometheus_uid_match": prom_match,
             "loki_pod_match": loki_match,
             "traffic_proxy": traffic,
