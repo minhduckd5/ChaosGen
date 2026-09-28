@@ -30,6 +30,7 @@ def test_identity_is_outside_features_and_namespace_is_preserved():
     b, _ = transformer.transform(dataset("b"))
     assert set(a.index.get_level_values("entity")) != set(b.index.get_level_values("entity"))
     assert not any("cart" in column for column in a.columns)
+    assert transformer.contract["dependency_horizon_seconds"] == 300
 
 
 def test_unmapped_signals_are_reported_and_mixed_units_rejected():

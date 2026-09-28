@@ -52,9 +52,11 @@ class EntityCorpusTransformer:
 
     @property
     def contract(self) -> dict:
+        # MODIFIED: Publish the raw dependency horizon used by reconciliation and holdout embargoes.
         payload = {"version": CONTRACT_VERSION, "layout": "entity_keyed",
                    "columns": FEATURE_COLUMNS, "cadence_seconds": self.cadence,
                    "window_samples": self.window, "minimum_samples": self.minimum,
+                   "dependency_horizon_seconds": self.cadence * self.window,
                    "mapping": {name: vars(item) for name, item in sorted(self.mapping.items())},
                    "pooling": "equal-series-mean-after-unit-conversion",
                    "missing_values": "nan plus explicit mask; train-only imputer required"}
