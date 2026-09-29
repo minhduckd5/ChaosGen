@@ -1,0 +1,13 @@
+[Unit]
+Description=ChaosGen baseline observability ingress guard
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/chaosgen-baseline-ingress-guard apply
+ExecStop=/usr/local/sbin/chaosgen-baseline-ingress-guard remove
+
+[Install]
+WantedBy=multi-user.target

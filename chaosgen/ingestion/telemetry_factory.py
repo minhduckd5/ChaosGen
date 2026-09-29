@@ -92,26 +92,36 @@ def build_telemetry_collector(
         except ValueError as exc:
             logger.warning("Telemetry pack resolve failed (%s); legacy golden only", exc)
             collector.pack_queries = None
+    # MODIFIED: Source identity is the Connect and endpoint binding. Query selection
+    # has separate provenance and must not invalidate the same physical source.
     fingerprint_parts = [
+        "telemetry-source-v2",
         collector.connect_profile_id or "unbound",
         prom.base_url,
         loki.base_url,
-        ",".join(collector.pack_queries.pack_ids) if collector.pack_queries else "legacy",
     ]
     collector.source_fingerprint = hashlib.sha256(
         "|".join(fingerprint_parts).encode("utf-8")
     ).hexdigest()
-    # MODIFIED: Match an operator-declared exclusive source binding to live cluster identity.
+    # MODIFIED: Re-probe the pinned VM ingress boundary as well as Kubernetes identity.
     if settings is not None:
         binding = settings.telemetry.source_bindings.get(collector.connect_profile_id or "")
         if binding and binding.source_fingerprint == collector.source_fingerprint and binding.exclusive:
             from chaosgen.advisor.target_inventory import KubernetesInventory
+            from chaosgen.evaluation.source_boundary import verify_boundary
             try:
                 profile = settings.connect.kubernetes
                 inventory = KubernetesInventory(kubeconfig=profile.kubeconfig, context=profile.context,
                                                 connect_id=collector.connect_profile_id)
-                collector.source_binding_verified = inventory.fingerprint() == binding.cluster_fingerprint
-                collector.binding_probe = lambda: inventory.fingerprint() == binding.cluster_fingerprint
+                def binding_probe() -> bool:
+                    proof = verify_boundary(settings)
+                    collector.boundary_proof = proof
+                    return (inventory.fingerprint() == binding.cluster_fingerprint
+                            and proof.get("status") == "verified"
+                            and proof.get("boundary_fingerprint") == binding.boundary_fingerprint)
+
+                collector.source_binding_verified = binding_probe()
+                collector.binding_probe = binding_probe
                 collector.allowed_cluster_labels = frozenset(binding.cluster_labels)
             except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError):
                 collector.source_binding_verified = False

@@ -196,6 +196,18 @@ def test_factory_attaches_packs_from_settings():
     assert "cadvisor" in collector.pack_queries.pack_ids
 
 
+def test_source_fingerprint_is_stable_across_query_packs():
+    # MODIFIED: Guided Discovery and pack changes retain the same Connect source.
+    boutique = ChaosGenSettings(ingest=IngestSettings(telemetry_profile="boutique"))
+    expanded = ChaosGenSettings(ingest=IngestSettings(
+        telemetry_profile="boutique", extra_packs=["cadvisor", "loki_system"],
+    ))
+    first = build_telemetry_collector(settings=boutique)
+    second = build_telemetry_collector(settings=expanded)
+    assert first.pack_queries.pack_ids != second.pack_queries.pack_ids
+    assert first.source_fingerprint == second.source_fingerprint
+
+
 def test_format_pack_status_line():
     from chaosgen.telemetry.pack_loader import format_pack_status_line
 

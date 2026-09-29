@@ -106,9 +106,11 @@ class GatekeeperSettings(BaseModel):
 
 
 class TelemetrySourceBinding(BaseModel):
-    # MODIFIED: Explicit operator attestation; hashes are compared with live observations.
+    # MODIFIED: Require a pinned ingress/config proof in addition to cluster identity.
     source_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     cluster_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # MODIFIED: Historical bindings deserialize, but cannot verify without a boundary pin.
+    boundary_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     exclusive: bool = False
     cluster_labels: list[str] = Field(default_factory=list)
 

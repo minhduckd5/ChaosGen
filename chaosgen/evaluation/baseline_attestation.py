@@ -41,7 +41,7 @@ def seal_observation(payload: dict) -> dict:
     return {**record, "content_hash": _digest(record)}
 
 
-# MODIFIED: Bind an observed Prometheus/Loki source only when every visible pod belongs here.
+# MODIFIED: Pod matches prove observed scope, while ingress proof is a separate gate.
 def assess_source_exclusivity(
     cluster_pods: dict[tuple[str, str], str],
     prometheus_pods: dict[tuple[str, str], str],
@@ -64,7 +64,7 @@ def assess_source_exclusivity(
                 for key, uid in prometheus_pods.items()
             ) for name in required_pod_names
         ),
-        "status": "observed_exclusive" if (
+        "status": "observed_pod_scope" if (
             cluster_pods and prometheus_pods and loki_pod_names and required_pod_names
             and matched == len(prometheus_pods)
             and loki_matched == len(loki_pod_names)
@@ -146,6 +146,17 @@ def reconcile_observations(
                 reasons.append("source_identity_mismatch")
             if record.get("source_binding_verified") is not True:
                 reasons.append("source_binding_unverified")
+            boundary = record.get("source_boundary")
+            if (not isinstance(boundary, dict) or boundary.get("status") != "verified"
+                    or not isinstance(boundary.get("boundary_fingerprint"), str)
+                    or not boundary.get("manifest_hash")):
+                reasons.append("source_boundary_unverified")
+        prior_boundary = previous.get("source_boundary") or {}
+        next_boundary = current.get("source_boundary") or {}
+        if (prior_boundary.get("boundary_fingerprint")
+                != next_boundary.get("boundary_fingerprint")
+                or prior_boundary.get("manifest_hash") != next_boundary.get("manifest_hash")):
+            reasons.append("source_boundary_drift")
         prior_audit = previous.get("audit") or {}
         next_audit = current.get("audit") or {}
         prior_size, next_size = prior_audit.get("size"), next_audit.get("size")

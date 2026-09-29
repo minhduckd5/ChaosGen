@@ -22,6 +22,9 @@ from chaosgen.schemas.telemetry import MetricSample, TimeSeries
 CONNECT = "connect-kubernetes:baseline"
 CLUSTER = "a" * 64
 SOURCE = "b" * 64
+BOUNDARY = "c" * 64
+BOUNDARY_PROOF = {"status": "verified", "boundary_fingerprint": BOUNDARY,
+                  "manifest_hash": "d" * 64}
 
 
 def _sha(raw: bytes) -> str:
@@ -34,6 +37,7 @@ def _pair(*, second_time=160, audit_after=b"first\n", binding=True,
         "timestamp": 100, "previous_hash": None, "connect_id": CONNECT,
         "cluster_fingerprint": CLUSTER, "source_fingerprint": SOURCE,
         "source_binding_verified": True, "health": "healthy",
+        "source_boundary": BOUNDARY_PROOF,
         "inventory_hash": "inventory-1", "mutation_event_count": 0,
         "audit": {"exists": True, "size": 6, "sha256": _sha(b"first\n"),
                   "prefix_sha256": None, "malformed_delta": 0},
@@ -42,6 +46,7 @@ def _pair(*, second_time=160, audit_after=b"first\n", binding=True,
         "timestamp": second_time, "previous_hash": first["content_hash"],
         "connect_id": CONNECT, "cluster_fingerprint": CLUSTER,
         "source_fingerprint": SOURCE, "source_binding_verified": binding,
+        "source_boundary": BOUNDARY_PROOF,
         "health": health, "inventory_hash": inventory_hash,
         "mutation_event_count": mutation_count,
         "audit": {"exists": True, "size": len(audit_after), "sha256": _sha(audit_after),
@@ -70,7 +75,7 @@ def test_source_exclusivity_requires_uid_and_log_pod_matches():
     accepted = assess_source_exclusivity(
         cluster, prometheus, loki, required_pod_names=set(loki),
     )
-    assert accepted["status"] == "observed_exclusive"
+    assert accepted["status"] == "observed_pod_scope"
     assert assess_source_exclusivity(
         cluster, {**prometheus, ("other", "pod"): "uid-3"}, loki,
         required_pod_names=set(loki),
