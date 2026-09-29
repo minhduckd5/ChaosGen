@@ -259,6 +259,16 @@ def capture_once(journal: Path) -> dict:
         )
         loki_pods, loki_error = collector.loki.label_values("pod")
         loki_match = loki_error is None and all(name in loki_pods for name in monitored)
+        # MODIFIED: A newly visible cluster label invalidates the pinned source scope.
+        prom_clusters, prom_cluster_error = collector.prometheus.label_values("cluster")
+        loki_clusters, loki_cluster_error = collector.loki.label_values("cluster")
+        bound_source = settings.telemetry.source_bindings.get(connect_id)
+        expected_clusters = sorted(bound_source.cluster_labels) if bound_source else []
+        cluster_labels_match = (
+            prom_cluster_error is None and loki_cluster_error is None
+            and bool(expected_clusters)
+            and prom_clusters == expected_clusters and loki_clusters == expected_clusters
+        )
         traffic_series = collector.loki.query_metric_range(
             TRAFFIC_QUERY, time.time() - 120, time.time(), "60s",
         )
@@ -270,6 +280,10 @@ def capture_once(journal: Path) -> dict:
             health = "unverified_telemetry"
         if health == "healthy" and not traffic["verified"]:
             health = "unverified_traffic"
+        try:
+            final_binding = bool(collector.binding_probe()) if collector.binding_probe else False
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+            final_binding = False
         audit, mutation_count = _audit_watermark(previous)
         captured_at = time.time()
         if captured_at - probe_started > 60:
@@ -281,7 +295,10 @@ def capture_once(journal: Path) -> dict:
             "cluster_fingerprint": cluster_after,
             "source_fingerprint": collector.source_fingerprint,
             "source_binding_verified": bool(collector.source_binding_verified
-                                            and prom_match and loki_match),
+                                            and final_binding and prom_match and loki_match
+                                            and cluster_labels_match),
+            "source_boundary": collector.boundary_proof,
+            "observed_cluster_labels": {"prometheus": prom_clusters, "loki": loki_clusters},
             "health": health,
             "inventory_hash": inventory_hash,
             "chaos_status": chaos_status,

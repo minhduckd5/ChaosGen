@@ -62,6 +62,7 @@ class TelemetryCollector:
         self.connect_profile_id: str | None = None
         self.source_fingerprint: str | None = None
         self.source_binding_verified = False
+        self.boundary_proof: dict | None = None
         self.binding_probe = None
         self.allowed_cluster_labels = frozenset()
         self._provenance: List[TelemetryQueryProvenance] = []
