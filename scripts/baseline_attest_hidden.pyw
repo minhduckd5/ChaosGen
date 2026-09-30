@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import subprocess
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,8 +16,26 @@ ERROR_LOG = ROOT / "scratch/entity-v2-baseline-attestation/task-errors.log"
 sys.path.insert(0, str(ROOT))
 
 
+def _hide_child_consoles() -> None:
+    # MODIFIED: kubectl and ssh are console programs; pythonw alone does not hide them.
+    if sys.platform != "win32":
+        return
+    original_run = subprocess.run
+
+    def run_hidden(*args, **kwargs):
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        startupinfo = kwargs.get("startupinfo") or subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+        kwargs["startupinfo"] = startupinfo
+        return original_run(*args, **kwargs)
+
+    subprocess.run = run_hidden
+
+
 def main() -> int:
     try:
+        _hide_child_consoles()
         from scripts.baseline_attest import DEFAULT_JOURNAL, capture_once
 
         capture_once(DEFAULT_JOURNAL)
