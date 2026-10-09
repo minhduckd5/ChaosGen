@@ -21,6 +21,7 @@ from chaosgen.api.routes import (
     events,
     experiments,
     health,
+    lab_domain,
     lab_mesh,
     ml_models,
     modules,
@@ -100,6 +101,7 @@ def create_app(
     app.include_router(audit.router)
     app.include_router(verdict.router)
     app.include_router(telemetry.router)
+    app.include_router(lab_domain.router)
     app.include_router(ml_models.router)
     app.include_router(modules.router)
     app.include_router(catalog.router)
