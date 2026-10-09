@@ -154,9 +154,43 @@ def score_frame(frame, spec, scalers, thresholds, models):
     ) if golden_scores else pd.DataFrame()
 
 
-def analyze_validation(*, synthetic=False):
+def analyze_validation(*, synthetic=False, input_mode="features", bundle_id=None):
+    if input_mode not in ("features", "raw_bundle"):
+        raise ValueError("Unsupported offline input mode")
+    if input_mode == "features" and bundle_id is not None:
+        raise ValueError("Bundle ID is only valid for cached raw mode")
+    if input_mode == "raw_bundle" and (
+        synthetic or bundle_id != "historical-v2-train-validation"
+    ):
+        raise ValueError("Only the fixed non-synthetic raw bundle is admitted")
     spec, scalers, thresholds, models = load_candidate()
-    frame = validation_features()
+    raw_proof = None
+    if input_mode == "raw_bundle":
+        from chaosgen.ml.lab_domain_cached_raw import rebuild_validation
+
+        report = verified_json(
+            {
+                "path": str(
+                    ROOT / "scratch/shared-v2-replay-20261009/final/report.json"
+                ),
+                "sha256": REPLAY_HASH,
+            }
+        )
+        if report.get("status") != "pass":
+            raise ValueError("Golden raw replay has not passed")
+        fitted = verified_json(
+            {
+                "path": str(
+                    ROOT
+                    / "scratch/lab-domain-fit-A-20261008"
+                    / f"fitted-manifest-{MANIFEST_HASH}.json"
+                ),
+                "sha256": MANIFEST_HASH,
+            }
+        )
+        frame, raw_proof = rebuild_validation(ROOT, report, fitted)
+    else:
+        frame = validation_features()
     if synthetic:
         # Preregistered diagnostic only; feature-level perturbation, no raw claim.
         chosen = (frame.entity == "frontend") & (
@@ -214,6 +248,34 @@ def analyze_validation(*, synthetic=False):
                 "timestamps": part.timestamp.tolist(),
             }
         )
+    if raw_proof is not None:
+        # Recheck source and frozen artifacts after both reconstruction and
+        # scoring. This detects drift; it does not claim OS-level file locking.
+        refs = [
+            fitted["prefit_spec"],
+            fitted["scalers"],
+            fitted["thresholds"],
+            *fitted["models"].values(),
+        ]
+        hashes = {
+            **raw_proof.pop("verified_source_hashes"),
+            **{ref["path"]: ref["sha256"] for ref in refs},
+            str(
+                ROOT / "scratch/shared-v2-replay-20261009/final/report.json"
+            ): REPLAY_HASH,
+            str(
+                ROOT
+                / "scratch/lab-domain-fit-A-20261008"
+                / f"fitted-manifest-{MANIFEST_HASH}.json"
+            ): MANIFEST_HASH,
+            str(
+                ROOT / "scratch/lab-domain-fit-A-20261008/validation-scores.parquet"
+            ): "9e16527e51375a3791c0585c2bec3a54f46a5f129d6215d029f404569990f966",
+        }
+        for name, expected in hashes.items():
+            if digest(Path(name)) != expected:
+                raise ValueError("Pinned source or model changed during raw scoring")
+        raw_proof["artifacts_rechecked_after_scoring"] = True
     return {
         "scope": "synthetic feature diagnostic, not recall"
         if synthetic
@@ -227,4 +289,6 @@ def analyze_validation(*, synthetic=False):
         "synthetic": synthetic,
         "runtime_default_changed": False,
         "execution_authorized": False,
+        "input_mode": input_mode,
+        "raw_proof": raw_proof,
     }
