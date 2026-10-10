@@ -154,12 +154,17 @@ def correct_resource_frame(base, sid, entity, resource, expected, capacities):
     return base, support
 
 
-def segment_features(base, support, lower):
+def segment_features(base, support, lower, *, evaluation_context=None):
     """Six-bin statistics remain within one approved raw segment and split."""
     if base["segment_id"].nunique() != 1 or base["entity_uid"].nunique() != 1:
         raise ValueError("One UID-bound segment required")
-    if set(base["split"]) - {"train", "validation"}:
-        raise ValueError("Replay permits train/validation only")
+    if evaluation_context is None:
+        if set(base["split"]) - {"train", "validation"}:
+            raise ValueError("Replay permits train/validation only")
+    elif evaluation_context not in ("fixture", "read_only_demo", "demo_fault") or set(
+        base["split"]
+    ) != {"evaluation"}:
+        raise ValueError("Explicit registered evaluation context required")
     feature = rolling_features(base[list(SIGNALS)])
     for signal in support:
         earliest = support[signal].rolling(6, min_periods=3).min()
