@@ -31,6 +31,26 @@ def file_digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def read_hashed_json(path, expected, *, maximum_bytes):
+    """Hash and parse the same bounded bytes; never hash then reopen input."""
+    with Path(path).open("rb") as handle:
+        payload = handle.read(maximum_bytes + 1)
+    if len(payload) > maximum_bytes:
+        raise ValueError("Pinned artifact byte budget mismatch")
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError("Pinned artifact hash mismatch")
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON object key")
+            result[key] = value
+        return result
+
+    return json.loads(payload, object_pairs_hook=unique)
+
+
 PROTECTED = ((1791522000.0, 1791781200.0),)  # Oct 9 noon--Oct 12 noon +07
 ROLES = {
     "resource_raw",
@@ -256,12 +276,13 @@ def validate_matrix(response, request):
 class AggregateHTTPTransport:
     """GET numeric aggregates only; no SDK retry, redirects, raw log or auth discovery."""
 
-    def __init__(self, registration, approval_hash):
+    def __init__(self, registration, approval_hash, *, expires_at=None):
         validate_registration(registration, approval_hash)
         if registration["context"] == "fixture":
             raise PermissionError("Fixture cannot open real HTTP transport")
         self.endpoints = registration["endpoints"]
         self.support_end = registration["support_end"]
+        self.expires_at = expires_at
         self.allowed_requests = {digest(r): r for r in plan_requests(registration)}
         self.session = requests.Session()
         self.session.trust_env = False
@@ -275,6 +296,10 @@ class AggregateHTTPTransport:
         if time.time() < self.support_end:
             raise PermissionError("Batch window must finish before HTTP collection")
         deadline = time.monotonic() + 30
+        remaining = 30 if self.expires_at is None else self.expires_at - time.time()
+        if remaining <= 0:
+            raise PermissionError("Collection approval expired before request")
+        deadline = min(deadline, time.monotonic() + remaining)
         service = request["service"]
         endpoint = (
             "/api/v1/query_range"
@@ -290,7 +315,7 @@ class AggregateHTTPTransport:
         with self.session.get(
             self.endpoints[service].rstrip("/") + endpoint,
             params=params,
-            timeout=(4, 25),
+            timeout=(min(4, remaining), min(25, remaining)),
             allow_redirects=False,
             stream=True,
         ) as response:
@@ -311,12 +336,24 @@ def write_new(path, payload):
     """Exclusive immutable write; an existing identical file is an idempotent retry."""
     import os
 
-    if path.exists():
-        if path.read_bytes() != payload:
+    def compare_existing():
+        with path.open("rb") as handle:
+            observed = handle.read(len(payload) + 1)
+        if observed != payload:
             raise ValueError("Immutable artifact collision")
+
+    if path.exists():
+        compare_existing()
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as handle:
+    try:
+        handle = path.open("xb")
+    except FileExistsError:
+        # Another writer may have won the exclusive-create race. Never open it
+        # for overwrite or allocate an unbounded existing artifact to compare.
+        compare_existing()
+        return
+    with handle:
         handle.write(payload)
         handle.flush()
         os.fsync(handle.fileno())
@@ -327,29 +364,18 @@ def mirrored_write(primary, backup, name, value):
     for root in (primary, backup):
         write_new(root / name, payload)
     expected = hashlib.sha256(payload).hexdigest()
-    if any(file_digest(root / name) != expected for root in (primary, backup)):
-        raise ValueError("Backup hash mismatch")
+    for root in (primary, backup):
+        with (root / name).open("rb") as handle:
+            observed = handle.read(len(payload) + 1)
+        if (
+            len(observed) != len(payload)
+            or hashlib.sha256(observed).hexdigest() != expected
+        ):
+            raise ValueError("Backup hash mismatch")
     return {"name": name, "sha256": expected}
 
 
-def collect_bundle(
-    registration,
-    approval_hash,
-    transport,
-    source_proof,
-    primary,
-    backup,
-    *,
-    clock=time.monotonic,
-):
-    """One finite pull; unknown identity/quality never becomes a CLEAN declaration.
-
-    source_proof is an explicit approved non-secret metadata reader. Its proof must
-    contain the exact registration source fingerprint and immutable ownership map.
-    New-window numeric ownership and completeness are independently checked later.
-    """
-    validate_registration(registration, approval_hash)
-    planned = plan_requests(registration)
+def validate_roots(registration, primary, backup):
     primary, backup = safe_folder(primary), safe_folder(backup)
     if (
         primary == backup
@@ -362,17 +388,33 @@ def collect_bundle(
         and primary.drive.lower() == backup.drive.lower()
     ):
         raise ValueError("Live evidence requires different volumes")
+    return primary, backup
+
+
+def capture_payloads(
+    registration,
+    approval_hash,
+    transport,
+    before,
+    primary,
+    backup,
+    *,
+    clock=time.monotonic,
+):
+    """Capture the exact admitted inventory without emitting a sealed manifest."""
+    validate_registration(registration, approval_hash)
+    planned = plan_requests(registration)
+    primary, backup = validate_roots(registration, primary, backup)
     if registration["context"] == "fixture" and isinstance(
         transport, AggregateHTTPTransport
     ):
         raise PermissionError("Fixture transport boundary")
+    if before != registration["source_proof"]:
+        raise ValueError("Source/ownership before-proof mismatch")
     started = clock()
     registration_ref = mirrored_write(
         primary, backup, "registration.json", registration
     )
-    before = source_proof()
-    if before != registration["source_proof"]:
-        raise ValueError("Source/ownership before-proof mismatch")
     proof_ref = mirrored_write(primary, backup, "source-before.json", before)
     responses, total_bytes = [], 0
     for request in planned:
@@ -393,33 +435,21 @@ def collect_bundle(
             "response_sha256": digest(response),
             "registration_sha256": approval_hash,
         }
-        ref = mirrored_write(
-            primary, backup, "responses/" + digest(request) + ".json", item
+        responses.append(
+            mirrored_write(
+                primary, backup, "responses/" + digest(request) + ".json", item
+            )
         )
-        responses.append(ref)
-    after = source_proof()
-    if after != before or digest(registration) != approval_hash:
-        raise ValueError("Source identity/ownership changed during pull")
-    after_ref = mirrored_write(primary, backup, "source-after.json", after)
-    manifest = {
-        "schema": "lab-domain-new-window/1",
+    if digest(registration) != approval_hash:
+        raise ValueError("Registration changed during capture")
+    return {
         "registration": registration_ref,
         "source_before": proof_ref,
-        "source_after": after_ref,
         "responses": responses,
-        "status": "captured_not_certified",
-        "fit_certified": False,
-        "attempts": len(planned),
-        "scoring_permitted": False,
     }
-    ref = mirrored_write(primary, backup, "manifest.json", manifest)
-    return {**ref, "attempts": len(planned), "status": manifest["status"]}
 
 
-def load_bundle(primary, backup, expected_manifest):
-    """No glob, fallback, stale quality reuse, or arbitrary feature-file admission."""
-    primary, backup = safe_folder(primary), safe_folder(backup)
-
+def _mirror_reader(primary, backup):
     def read(ref):
         name = Path(ref["name"])
         if name.is_absolute() or ".." in name.parts:
@@ -427,22 +457,29 @@ def load_bundle(primary, backup, expected_manifest):
         values = []
         for root in (primary, backup):
             path = (root / name).resolve()
-            if not path.is_relative_to(root) or file_digest(path) != ref["sha256"]:
+            if not path.is_relative_to(root):
                 raise ValueError("Bundle/mirror hash mismatch")
-            values.append(json.loads(path.read_bytes()))
+            limit = 18 * 2**20 if name.parts[0] == "responses" else 2**20
+            values.append(read_hashed_json(path, ref["sha256"], maximum_bytes=limit))
         if values[0] != values[1]:
             raise ValueError("Mirror divergence")
         return values[0]
 
-    manifest = read({"name": "manifest.json", "sha256": expected_manifest})
-    registration = read(manifest["registration"])
-    validate_registration(registration, manifest["registration"]["sha256"])
-    before, after = read(manifest["source_before"]), read(manifest["source_after"])
-    if before != after or before != registration["source_proof"]:
+    return read
+
+
+def _verify_payload(payload, primary, backup):
+    """Shared complete-inventory verification for both old and staged APIs."""
+    read = _mirror_reader(primary, backup)
+    registration = read(payload["registration"])
+    validate_registration(registration, payload["registration"]["sha256"])
+    validate_roots(registration, primary, backup)
+    before = read(payload["source_before"])
+    if before != registration["source_proof"]:
         raise ValueError("Immutable source proof mismatch")
     expected = {digest(request): request for request in plan_requests(registration)}
-    responses, found = [], set()
-    for ref in manifest["responses"]:
+    responses, found, total_bytes = [], set(), 0
+    for ref in payload["responses"]:
         item = read(ref)
         key = digest(item["request"])
         if key not in expected or key in found or item["request"] != expected[key]:
@@ -452,8 +489,75 @@ def load_bundle(primary, backup, expected_manifest):
         ] != digest(item["response"]):
             raise ValueError("Response source/hash binding mismatch")
         validate_matrix(item["response"], item["request"])
+        total_bytes += len(canonical(item["response"]))
+        if total_bytes > 128 * 2**20:
+            raise ValueError("Bundle byte budget exceeded")
         found.add(key)
         responses.append(item)
     if found != set(expected):
         raise ValueError("Incomplete bundle query inventory")
+    return registration, responses
+
+
+def finalize_payloads(registration, payload, after, primary, backup):
+    """Finalize only immutable, mirrored responses with unchanged source proof."""
+    primary, backup = validate_roots(registration, primary, backup)
+    stored, responses = _verify_payload(payload, primary, backup)
+    if stored != registration or after != stored["source_proof"]:
+        raise ValueError("Source identity/ownership changed during pull")
+    after_ref = mirrored_write(primary, backup, "source-after.json", after)
+    manifest = {
+        "schema": "lab-domain-new-window/1",
+        **payload,
+        "source_after": after_ref,
+        "status": "captured_not_certified",
+        "fit_certified": False,
+        "attempts": len(responses),
+        "scoring_permitted": False,
+    }
+    ref = mirrored_write(primary, backup, "manifest.json", manifest)
+    return {**ref, "attempts": len(responses), "status": manifest["status"]}
+
+
+def collect_bundle(
+    registration,
+    approval_hash,
+    transport,
+    source_proof,
+    primary,
+    backup,
+    *,
+    clock=time.monotonic,
+):
+    """Compatibility API sharing capture/finalization with the staged runner."""
+    validate_registration(registration, approval_hash)
+    payload = capture_payloads(
+        registration,
+        approval_hash,
+        transport,
+        source_proof(),
+        primary,
+        backup,
+        clock=clock,
+    )
+    return finalize_payloads(registration, payload, source_proof(), primary, backup)
+
+
+def load_bundle(primary, backup, expected_manifest):
+    """No glob, fallback, stale quality reuse, or arbitrary feature admission."""
+    primary, backup = safe_folder(primary), safe_folder(backup)
+    read = _mirror_reader(primary, backup)
+    manifest = read({"name": "manifest.json", "sha256": expected_manifest})
+    if (
+        manifest["schema"] != "lab-domain-new-window/1"
+        or manifest["status"] != "captured_not_certified"
+        or manifest["fit_certified"] is not False
+        or manifest["scoring_permitted"] is not False
+    ):
+        raise ValueError("Closed bundle manifest schema/status required")
+    registration, responses = _verify_payload(manifest, primary, backup)
+    if read(manifest["source_after"]) != registration["source_proof"]:
+        raise ValueError("Immutable source proof mismatch")
+    if manifest["attempts"] != len(responses):
+        raise ValueError("Manifest request count mismatch")
     return registration, responses
