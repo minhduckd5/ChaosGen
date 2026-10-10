@@ -261,10 +261,19 @@ class AggregateHTTPTransport:
         if registration["context"] == "fixture":
             raise PermissionError("Fixture cannot open real HTTP transport")
         self.endpoints = registration["endpoints"]
+        self.support_end = registration["support_end"]
+        self.allowed_requests = {digest(r): r for r in plan_requests(registration)}
         self.session = requests.Session()
         self.session.trust_env = False
 
     def __call__(self, request):
+        if (
+            digest(request) not in self.allowed_requests
+            or self.allowed_requests[digest(request)] != request
+        ):
+            raise PermissionError("Unregistered aggregate HTTP request")
+        if time.time() < self.support_end:
+            raise PermissionError("Batch window must finish before HTTP collection")
         deadline = time.monotonic() + 30
         service = request["service"]
         endpoint = (

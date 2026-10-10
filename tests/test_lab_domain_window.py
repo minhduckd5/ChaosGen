@@ -387,3 +387,22 @@ def test_chunked_window_keeps_first_grid(tmp_path):
     frame, proof = build_features(*b.load_bundle(a, d, ref["sha256"]))
     assert proof["slots"] == 55
     assert frame.timestamp.min() == reg["support_start"] + 300
+
+
+def test_http_transport_rejects_unregistered_or_future_queries(monkeypatch):
+    reg = fixture_registration()
+    reg.update(
+        context="read_only_demo",
+        collection_approved=True,
+        collector_sha256=b.file_digest(b.__file__),
+    )
+    transport = b.AggregateHTTPTransport(reg, b.digest(reg))
+    monkeypatch.setattr(
+        transport.session, "get", lambda *a, **k: pytest.fail("Unexpected network")
+    )
+    request = b.plan_requests(reg)[0]
+    with pytest.raises(PermissionError, match="Unregistered"):
+        transport({**request, "query": "unregistered_query"})
+    monkeypatch.setattr(b.time, "time", lambda: reg["support_end"] - 1)
+    with pytest.raises(PermissionError, match="finish"):
+        transport(request)
