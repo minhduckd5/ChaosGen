@@ -152,3 +152,16 @@ def test_readiness_rule_kept_separate(tmp_path):
     )
     assert len(result["readiness_rule"]) == 1
     assert result["readiness_rule"][0]["availability"] == 0
+
+
+def test_real_candidate_not_read_on_code_binding_mismatch(tmp_path, monkeypatch):
+    reg = fixture_registration()
+    reg["context"] = "read_only_demo"
+    monkeypatch.setattr(batch, "load_bundle", lambda *a: (reg, []))
+    monkeypatch.setattr(batch, "load_candidate", lambda: pytest.fail("Candidate read"))
+    permit = approval({"sha256": "bundle"})
+    permit["context"] = reg["context"]
+    with pytest.raises(ValueError, match="code differs"):
+        batch.score_bundle(
+            tmp_path, tmp_path, "bundle", permit, b.digest(permit), tmp_path, tmp_path
+        )

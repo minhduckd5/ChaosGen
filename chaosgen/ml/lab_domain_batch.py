@@ -1,11 +1,13 @@
 """Frozen batch scoring of an explicitly admitted new-window bundle; no fitting."""
 
 import math
+from pathlib import Path
 
 import numpy as np
 
 from chaosgen.ingestion.lab_domain_bundle import (
     digest,
+    file_digest,
     load_bundle,
     mirrored_write,
     safe_folder,
@@ -93,6 +95,16 @@ def score_bundle(
     else:
         if fixture_candidate is not None:
             raise PermissionError("Live scoring cannot substitute a fixture model")
+        expected_code = {
+            name: file_digest(Path(__file__).with_name(filename))
+            for name, filename in (
+                ("scorer", "lab_domain_batch.py"),
+                ("transform", "lab_domain_transform.py"),
+                ("window_adapter", "lab_domain_window.py"),
+            )
+        }
+        if approval.get("code_sha256") != expected_code:
+            raise ValueError("Scoring code differs from exact approved revision")
         candidate = load_candidate()
     frame, quality = build_features(registration, items)
     spec, scalers, thresholds, models = candidate
