@@ -79,9 +79,48 @@ def read_text_with_retry(
     raise last
 
 
+# --- START MODIFICATION ---
+# Windows closes this exclusive handle even when a writer is forcibly terminated.
+def _open_windows_lock(path: Path) -> int:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel.CreateFileW
+    create_file.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    create_file.restype = wintypes.HANDLE
+    close_handle = kernel.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
+    handle = create_file(
+        str(path.resolve()),
+        0xC0010000,  # GENERIC_READ | GENERIC_WRITE | DELETE
+        0,  # No sharing: ownership is established by the kernel, never a PID check.
+        None,
+        4,  # OPEN_ALWAYS also accepts an abandoned legacy lock file.
+        0x04000080,  # FILE_FLAG_DELETE_ON_CLOSE | FILE_ATTRIBUTE_NORMAL
+        None,
+    )
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # CRT descriptors must not keep ownership alive in an unrelated child.
+        return msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        close_handle(handle)
+        raise
+# --- END MODIFICATION ---
+
+
 class ExclusiveFileLock:
     """
-    Cross-process advisory lock via ``O_CREAT|O_EXCL`` lockfile.
+    Cross-process lock with exclusive, delete-on-close Windows handles.
+
+    Other platforms use ``O_CREAT|O_EXCL`` lockfiles.
 
     Never proceeds unlocked: on timeout raises ``TimeoutError``.
     """
@@ -97,11 +136,17 @@ class ExclusiveFileLock:
         deadline = time.monotonic() + self.timeout
         while True:
             try:
-                self._fd = os.open(
-                    str(self.lock_path),
-                    os.O_CREAT | os.O_EXCL | os.O_RDWR,
+                # MODIFIED: Windows kernel ownership survives neither kill nor shutdown.
+                self._fd = (
+                    _open_windows_lock(self.lock_path) if os.name == "nt"
+                    else os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
                 )
-                os.write(self._fd, str(os.getpid()).encode("ascii"))
+                try:
+                    os.ftruncate(self._fd, 0)
+                    os.write(self._fd, str(os.getpid()).encode("ascii"))
+                except BaseException:
+                    self.__exit__()
+                    raise
                 return self
             except FileExistsError:
                 pass
@@ -125,6 +170,9 @@ class ExclusiveFileLock:
             except OSError:
                 pass
             self._fd = None
+        # MODIFIED: Closing the Windows handle deletes it atomically; never unlink a successor.
+        if os.name == "nt":
+            return
         # A failed unlink would strand every other writer until its timeout.
         for attempt in range(5):
             try:
