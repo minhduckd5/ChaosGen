@@ -42,3 +42,32 @@ These are pending; fixture passes do not promote them to ready.
 No hosting decision, service exposure, billing, capacity claim or infrastructure
 change is made. Recovery depends on retaining evidence and reverting/stopping
 local code; real cluster/state recovery remains owner controlled.
+
+## Repository-wide synthetic gate
+
+Scope extension is local source/tests in `codex/lab-domain-full-synthetic` only.
+No real data, lab probes, dependency acquisition or live privileges are admitted.
+The full runner and negative boundary tests are tracked, not hidden in scratch.
+Fresh run evidence retains failures; final results must be read from that run's
+`verification.json`, coverage JSON, JUnit and output plus external commit binding.
+
+| Case | Expected result | Evidence / status | Severity / owner |
+| --- | --- | --- | --- |
+| SYN-01 socket/DNS and arbitrary child | Deny before dispatch | `test_repository_synthetic_boundary.py`; final full gate pending | High; Codex offline harness |
+| SYN-02 unknown export/secret/SQLite/rename/write escape | Deny outside generated run | Negative fixture cases; no real target used | High; Codex offline harness |
+| SYN-03 copied export/journal dependence | Generate invented records instead | `synthetic_fixtures.py`, fixture-only conftest mapping | High; Codex tests |
+| SYN-04 runtime tool autodetection | Exact kubectl/Docker version probes report absent fixture, never launch | Explicit process fixture; all other real calls denied | High; Codex tests |
+| SYN-05 killed Windows lock owner | Real owned child is guarded, killed, reaped; lock can be reacquired | Existing owner-death regression retained; final gate pending | High; Codex local verification |
+| SYN-06 source closure and coverage | Entire chaosgen, unchanged 70% minimum, all skips declared | Final clean-commit receipt required; subsets are insufficient | High; Codex verification |
+| SYN-07 native bypass / browser / live semantics | Do not claim OS isolation, browser acceptance or source proof | Python audit limitation documented; owner browser/live review pending | High; project operator |
+
+The first full diagnostic run retained 1203 passed, 147 failed, 113 errors,
+5 skipped and 60.3722% coverage; it failed the gate. It exposed external-tool
+startup probes, untracked scenario source dependencies, copied export/journal
+reads and writes to fixed paths. Those are remediated at the fixture boundary,
+without allowing real operations or changing production lock behavior. Re-test
+evidence must establish the final result; this paragraph is not a pass claim.
+
+Package 5b remains the proposal in `docs/lab-domain-observer-5b-plan.md`.
+Its signed identity/source-side projection/deadline acceptance is pending;
+this synthetic gate grants no deployment, collection, scheduler or injection power.

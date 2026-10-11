@@ -19,7 +19,8 @@ class TestCliEvaluateAndStatus:
         assert result.exit_code == 0
         assert "Orchestrator" in result.output or "Module" in result.output
 
-    def test_generate_from_catalog(self):
+    def test_generate_from_catalog(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
         runner = CliRunner()
         result = runner.invoke(
             main,

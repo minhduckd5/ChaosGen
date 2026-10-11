@@ -37,6 +37,10 @@ def _stub_target_selector_ready(monkeypatch):
         "default_target_probe_from_settings",
         lambda _settings, _target: (lambda: True),
     )
+    monkeypatch.setattr(cap, "default_crd_lister_from_settings",
+                        lambda _settings: (lambda: ["podchaos.chaos-mesh.org"]))
+    monkeypatch.setattr(cap, "default_controller_probe_from_settings",
+                        lambda _settings: (lambda: True))
 
 
 def _make_experiment(name: str = "api-exp-0", namespace: str = "default") -> ChaosExperiment:
@@ -70,7 +74,13 @@ def orch() -> ChaosOrchestrator:
 
 
 @pytest.fixture
-def client(orch: ChaosOrchestrator) -> TestClient:
+def client(orch: ChaosOrchestrator, tmp_path, monkeypatch) -> TestClient:
+    # Test static mounting with generated assets, independently of a Vite build.
+    import importlib
+    api_module = importlib.import_module("chaosgen.api.app")
+    monkeypatch.setattr(api_module, "__file__", str(tmp_path / "chaosgen/api/app.py"))
+    (tmp_path / "web/dist/assets").mkdir(parents=True)
+    (tmp_path / "web/dist/index.html").write_text("<title>ChaosGen synthetic SPA fixture</title>", encoding="utf-8")
     app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
     with TestClient(app) as test_client:
         yield test_client
