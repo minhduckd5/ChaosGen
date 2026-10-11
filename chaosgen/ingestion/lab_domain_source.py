@@ -35,6 +35,7 @@ LABELS = {
     "job",
     "instance",
     "service_name",
+    "service_namespace",
     "service",
     "namespace",
     "cluster",

@@ -77,6 +77,34 @@ def test_duplicate_json_and_sensitive_paths_are_closed(tmp_path):
             s.safe_input_path(tmp_path / name)
 
 
+def test_service_namespace_is_bound_to_registered_source():
+    registration, _, approval, _ = inputs()
+    registration["source_proof"]["http_source"]["labels"]["service_namespace"] = "default"
+    value = observation(registration, approval, "before", registration["support_end"])
+    assert validate(value, registration, approval) == value
+    value["proof"]["http_source"]["labels"]["service_namespace"] = "other"
+    with pytest.raises(ValueError, match="observation mismatch"):
+        validate(value, registration, approval)
+
+
+@pytest.mark.parametrize("label", ["service_namespac", "service_namespace_extra", "token"])
+def test_namespace_extension_does_not_allow_unregistered_labels(label):
+    registration, _, approval, _ = inputs()
+    value = observation(registration, approval, "before", registration["support_end"])
+    value["proof"]["http_source"]["labels"][label] = "synthetic"
+    with pytest.raises(ValueError, match="Bounded source labels"):
+        validate(value, registration, approval)
+
+
+@pytest.mark.parametrize("namespace", ["", False, "a" * 129, "default\n"])
+def test_service_namespace_rejects_unbounded_values(namespace):
+    registration, _, approval, _ = inputs()
+    value = observation(registration, approval, "before", registration["support_end"])
+    value["proof"]["http_source"]["labels"]["service_namespace"] = namespace
+    with pytest.raises(ValueError, match="bounded metadata"):
+        validate(value, registration, approval)
+
+
 def test_hashed_reader_parses_single_buffer_without_second_path_read(
     tmp_path, monkeypatch
 ):
