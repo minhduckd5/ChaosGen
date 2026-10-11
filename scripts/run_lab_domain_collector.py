@@ -32,6 +32,10 @@ def main(argv=None):
     parser.add_argument("--before-sha256")
     parser.add_argument("--after", type=Path)
     parser.add_argument("--after-sha256")
+    parser.add_argument("--observer-before", type=Path)
+    parser.add_argument("--observer-before-sha256")
+    parser.add_argument("--observer-after", type=Path)
+    parser.add_argument("--observer-after-sha256")
     parser.add_argument("--primary", type=Path)
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--capture-sha256")
@@ -43,10 +47,19 @@ def main(argv=None):
         if any(getattr(args, name) is None for name in names):
             parser.error("Required explicit arguments: " + ", ".join(names))
 
+    def observer_document(phase):
+        path = getattr(args, "observer_" + phase)
+        digest = getattr(args, "observer_" + phase + "_sha256")
+        if path is None and digest is None:
+            return None
+        required("observer_" + phase, "observer_" + phase + "_sha256")
+        return runner.checked_json(path, digest, maximum_bytes=9 * 2**20)
+
     if args.mode == "seal":
         required("primary", "backup", "capture_sha256", "after", "after_sha256")
         after = runner.checked_json(args.after, args.after_sha256)
-        result = runner.seal(args.primary, args.backup, args.capture_sha256, after)
+        result = runner.seal(args.primary, args.backup, args.capture_sha256, after,
+                             observer_after=observer_document("after"), now=time.time)
     else:
         required(
             "registration",
@@ -107,6 +120,8 @@ def main(argv=None):
                 args.primary,
                 args.backup,
                 transport=transport,
+                observer_before=observer_document("before"),
+                now=time.time,
             )
     print(json.dumps(result, sort_keys=True, allow_nan=False))
     return 0

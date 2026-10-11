@@ -38,7 +38,9 @@ CODE = (
     "chaosgen/ingestion/lab_domain_source.py",
     "chaosgen/ingestion/lab_domain_bundle.py",
     "chaosgen/ingestion/lab_domain_metadata.py",
-    "scripts/observe_lab_domain_source.py"
+    "scripts/observe_lab_domain_source.py",
+    "chaosgen/ingestion/lab_domain_contract.py",
+    "chaosgen/ml/lab_domain_quality.py"
 )
 SELECTOR = re.compile(
     r'(?:[a-zA-Z_:][a-zA-Z0-9_:]*)?\{[a-zA-Z_][a-zA-Z0-9_]*="[A-Za-z0-9_.:/-]+"(?:,[a-zA-Z_][a-zA-Z0-9_]*="[A-Za-z0-9_.:/-]+")*\}\Z'

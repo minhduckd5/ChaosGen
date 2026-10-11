@@ -25,7 +25,7 @@ def points(items, role):
     return rows
 
 
-def quality_evidence(registration, items, slots):
+def quality_evidence(registration, items, slots, *, typed_evidence=None):
     """Window-specific pipeline and pod->RS->Deployment evidence, never old flags."""
     proof = registration["source_proof"]
     owners = proof["ownership"]
@@ -39,6 +39,17 @@ def quality_evidence(registration, items, slots):
             "pipeline_export_failures",
         )
     }
+    # MODIFIED: a validated v2 configuration absence role is a typed condition;
+    # no numeric zero is synthesized for the omitted query.
+    typed = registration.get("source_contract") is not None
+    if typed:
+        from chaosgen.ingestion.lab_domain_contract import validate_profile
+        from chaosgen.ingestion.lab_domain_bundle import digest
+
+        profile = validate_profile(registration)
+        if not isinstance(typed_evidence, dict) or typed_evidence.get("profile_sha256") != digest(profile) or typed_evidence.get("mode") != "configured_metric_filtering_absence":
+            raise ValueError("Validated typed pipeline evidence required for features")
+        pipeline.pop("pipeline_drop")
     pod_ids, pod_owners, rs_owners = (
         points(items, "pod_identity"),
         points(items, "pod_owner"),
@@ -116,7 +127,7 @@ def quality_evidence(registration, items, slots):
     return complete, valid_owners, desired, ready
 
 
-def build_features(registration, items):
+def build_features(registration, items, *, typed_evidence=None):
     """Return features plus diagnostic masks; healthy/fault labels are never inferred."""
     proof = registration["source_proof"]
     ownership = proof["ownership"]
@@ -148,7 +159,7 @@ def build_features(registration, items):
     }
     sid = segment["id"]
     slots = {round((lower + i * 60) * 1000) for i in range(round((upper - lower) / 60))}
-    complete, owner_slots, desired, ready = quality_evidence(registration, items, slots)
+    complete, owner_slots, desired, ready = quality_evidence(registration, items, slots, typed_evidence=typed_evidence)
     numeric, clocks, http_refs = [], [], []
     for item in items:
         role = item["request"]["role"]

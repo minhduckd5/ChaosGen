@@ -71,8 +71,10 @@ ROLES = {
     "pipeline_drop",
     "pipeline_refuse",
     "pipeline_export_failures",
+    "quality_clock",
+    "quality_epoch",
 }
-REQUIRED = ROLES - {"log_volume", "log_error_rate"}
+REQUIRED = ROLES - {"log_volume", "log_error_rate", "quality_clock", "quality_epoch"}
 BLOCKED_PATHS = (
     "prospective-holdout",
     "lab-domain-test-b",
@@ -136,9 +138,22 @@ def validate_registration(registration, expected_hash):
         raise ValueError("Protected holdout overlap")
     queries = registration["queries"]
     roles = [q["role"] for q in queries]
+    # MODIFIED: v2 keeps pipeline_drop as typed semantic evidence, never a
+    # fabricated zero query. Existing registrations retain the numeric v1 role.
+    typed = registration.get("source_contract") is not None
+    required = REQUIRED
+    if typed:
+        from chaosgen.ingestion.lab_domain_contract import validate_profile
+        from chaosgen.ml.lab_domain_quality import validate_policy
+
+        validate_profile(registration)
+        validate_policy(registration)
+        required = (REQUIRED - {"pipeline_drop"}) | {"quality_clock", "quality_epoch"}
+        if "pipeline_drop" in roles:
+            raise ValueError("Typed pipeline_drop cannot also be a numeric role")
     if (
         len(roles) != len(set(roles))
-        or not REQUIRED.issubset(roles)
+        or not required.issubset(roles)
         or set(roles) - ROLES
     ):
         raise ValueError("Incomplete or duplicate query inventory")
@@ -400,9 +415,19 @@ def capture_payloads(
     backup,
     *,
     clock=time.monotonic,
+    observer_before=None,
 ):
     """Capture the exact admitted inventory without emitting a sealed manifest."""
     validate_registration(registration, approval_hash)
+    if registration.get("source_contract") is not None:
+        from chaosgen.ingestion.lab_domain_contract import validate_observer
+
+        if observer_before is None:
+            raise ValueError("Typed source requires independently acquired before evidence")
+        validate_observer(registration, observer_before["observation"], observer_before,
+                          phase="before", now=observer_before["observation"]["captured_at"])
+    elif observer_before is not None:
+        raise ValueError("Unexpected typed before evidence")
     planned = plan_requests(registration)
     primary, backup = validate_roots(registration, primary, backup)
     if registration["context"] == "fixture" and isinstance(
@@ -460,6 +485,8 @@ def _mirror_reader(primary, backup):
             if not path.is_relative_to(root):
                 raise ValueError("Bundle/mirror hash mismatch")
             limit = 18 * 2**20 if name.parts[0] == "responses" else 2**20
+            if name.as_posix() in {"typed-observer-before.json", "typed-observer-after.json"}:
+                limit = 9 * 2**20
             values.append(read_hashed_json(path, ref["sha256"], maximum_bytes=limit))
         if values[0] != values[1]:
             raise ValueError("Mirror divergence")
@@ -496,6 +523,15 @@ def _verify_payload(payload, primary, backup):
         responses.append(item)
     if found != set(expected):
         raise ValueError("Incomplete bundle query inventory")
+    if registration.get("source_contract") is not None:
+        from chaosgen.ingestion.lab_domain_contract import validate_pair
+
+        if not {"typed_observer_before", "typed_observer_after"} <= set(payload):
+            raise ValueError("Typed source evidence missing from bundle")
+        before_result = read(payload["typed_observer_before"])
+        after_result = read(payload["typed_observer_after"])
+        validate_pair(registration, before_result["observation"], after_result["observation"],
+                      before_result, after_result, now=after_result["observation"]["captured_at"])
     return registration, responses
 
 
@@ -531,6 +567,8 @@ def collect_bundle(
 ):
     """Compatibility API sharing capture/finalization with the staged runner."""
     validate_registration(registration, approval_hash)
+    if registration.get("source_contract") is not None:
+        raise PermissionError("Typed source contract requires the staged observer runner")
     payload = capture_payloads(
         registration,
         approval_hash,
