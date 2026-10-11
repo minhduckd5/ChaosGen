@@ -1,0 +1,33 @@
+{
+  "schema": "lab-domain-offline-verification/1",
+  "stage": "package5-observer",
+  "base_commit": "f0df518fc43804b8db7d0463b598a1afc1f6b946",
+  "branch": "codex/lab-domain-offline-implementation",
+  "provenance": "synthetic_only",
+  "target_passed": 42,
+  "isolated_suite_passed": 176,
+  "last_run": "scratch/lab-domain-synthetic-g1q_8ix4",
+  "tests_executed": "observer/source/metadata/runner/window/transform",
+  "guard": "python -I -S, no plugins/network/subprocess/protected data; not an OS sandbox",
+  "no_dependencies_acquired": true,
+  "live_proof": false,
+  "scoring_allowed": false,
+  "amendments_signed": false,
+  "source_artifact_sha256": {
+    "chaosgen/ingestion/lab_domain_observer.py": "a3e65f5bdba02b82cf8730bb0e88ec8e0afc185c96a525bf94f2e76e34841014",
+    "chaosgen/ingestion/lab_domain_source.py": "b6ecbc32e2487541df88b307289efb9a16ff6e91860b9624f928265229f14aa1",
+    "scripts/observe_lab_domain_source.py": "e626f1f6fbec765c12ad26bb0b190eb03926e750376f15a0c47ee0e16f06eec3",
+    "scripts/verify_lab_domain_synthetic.py": "2c9f3cfe134f087bd03a209ccdd82297179000ba243f509eaa0efe2c6b71921e",
+    "scripts/replay_lab_domain_v2.py": "2c71e46b081fb35f7497d2fce947ebbd478c41d97d49830004e791b87456e880",
+    "tests/test_lab_domain_observer.py": "0d32ca00f54c0e4e1a4f59dd9ce3303c44e0cba6811ffd55b286391669fdb638",
+    "tests/test_lab_domain_source.py": "e843d4e1bdf0cfb9c2c0035c9a28f537495365e4f9c5518603b17aea37a35ebd",
+    "docs/lab-domain-observer.md": "2d027f60487d4b9a76113989849d98299ef59f5f0993b2ee84d5e460a902ea38",
+    ".codex/plans/security-verification.md": "0306228cbeff38bb469085683b02d1b59c342a82a6b1606197ebbc18424b5be8",
+    "scratch/format_observer_source.py": "d749639eebbceab52ed17d5f514dbd92096cb1c064a61a2e62e55897cd1d6bcd"
+  },
+  "synthetic_output_count": 3365,
+  "synthetic_hash_index": {
+    "path": "scratch/package5-synthetic-hashes.json",
+    "sha256": "9ad7a500b8c70d60b6c421acff23e0e79eba8f3ed41f69a9e1bb3495f15c3549"
+  }
+}

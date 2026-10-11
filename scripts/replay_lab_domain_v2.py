@@ -24,13 +24,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
-import joblib
-import pandas as pd
-import psutil
-import pyarrow as pa
-from sklearn.cluster import KMeans
-from sklearn.ensemble import IsolationForest
-from threadpoolctl import threadpool_limits
 
 from chaosgen.ml.lab_domain_transform import (
     capacities as capacities,  # noqa: PLC0414 - retained public replay helper
@@ -142,6 +135,16 @@ class EvidenceReader:
 
 
 def run(output):
+    # MODIFIED: pure synthetic contract imports must not require replay-only
+    # packages or activate the historical model/data execution path.
+    import joblib
+    import pandas as pd
+    import psutil
+    import pyarrow as pa
+    from sklearn.cluster import KMeans
+    from sklearn.ensemble import IsolationForest
+    from threadpoolctl import threadpool_limits
+
     output.mkdir(parents=True, exist_ok=True)
     boundary = ReplayBoundary(output)
     sys.addaudithook(boundary.hook)
