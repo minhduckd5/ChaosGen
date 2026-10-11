@@ -60,6 +60,9 @@ def test_arbitrary_child_and_shell_are_denied(boundary):
     child = [sys.executable, "-I", "-S", str(boundary.root / "scripts/verify_repository_synthetic.py"),
              "--lock-child", str(boundary.run), str(boundary.run / "lock"), str(boundary.run / "ready")]
     boundary.hook("subprocess.Popen", (sys.executable, child, None, None))
+    boundary.hook("subprocess.Popen", (None, child, None, None))
+    with pytest.raises(PermissionError):
+        boundary.hook("subprocess.Popen", (None, child, None, {"UNREVIEWED": "fixture"}))
     with pytest.raises(PermissionError):
         boundary.hook("subprocess.Popen", ("cmd.exe", child, None, None))
     child[-1] = str(boundary.run / "../escape")

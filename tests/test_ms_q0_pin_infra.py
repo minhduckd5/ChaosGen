@@ -83,7 +83,7 @@ def _stub_approve_no_inject(orch: ChaosOrchestrator) -> None:
 
     orch._execute_injection = _fast
     orch._run_verification = lambda: orch.verification_complete()
-    orch._execute_steady_state_check = lambda: orch.check_passed()
+    orch.get_module("kubectl-chaos").execute = lambda action, params: {"success": True, "count": 1}
 
 
 class TestPinAtStage:

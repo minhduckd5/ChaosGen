@@ -20,6 +20,12 @@ def _stub_target_selector_ready(monkeypatch):
         "default_target_probe_from_settings",
         lambda _settings, _target: (lambda: True),
     )
+    monkeypatch.setattr(cap, "default_crd_lister_from_settings",
+                        lambda _settings: (lambda: ["podchaos.chaos-mesh.org"]))
+    monkeypatch.setattr(cap, "default_controller_probe_from_settings",
+                        lambda _settings: (lambda: True))
+    monkeypatch.setattr(cap, "default_run_rbac_probe_from_settings",
+                        lambda _settings, **_kwargs: (lambda: True))
 
 
 def _make_experiment(name="test-exp"):
@@ -49,6 +55,11 @@ def _authorize_test_target(orch: ChaosOrchestrator) -> None:
     infra_id = resolve_infra_id_from_settings(orch._cg_settings)
     key = f"{infra_id}|default/test-svc" if infra_id else "default/test-svc"
     orch._cg_settings.safety.target_roles[key] = "application"
+    orch.validator.validate = lambda _check: True
+    orch._start_dead_mans_switch = lambda: None
+    orch.get_module("kubectl-chaos").execute = lambda action, params: {"success": True, "count": 1}
+    # Approval lifecycle tests stop at FSM entry; effect tests have separate fixtures.
+    orch._execute_injection = lambda: None
 
 
 class TestHITLApprovalGate:
