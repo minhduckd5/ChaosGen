@@ -1,0 +1,21 @@
+{
+  "schema": "lab-domain-offline-verification/1",
+  "stage": "package2-static-advisor",
+  "base_commit": "adcba91ef38637417021e68f3c5166c1ba5f58e8",
+  "provenance": "synthetic_only",
+  "local_state_dto_dom_checks": "passed",
+  "real_browser_checks": "blocked_file_protocol_policy",
+  "package2_acceptance": "pending",
+  "replay_viewer": "not_started_stop_at_blocker",
+  "network_dispatches": 0,
+  "external_resources": 0,
+  "amendments_signed": false,
+  "live_proof": false,
+  "source_artifact_sha256": {
+    "web/demo-offline/advisor.html": "02a745bb0294b082fe0af293060f4eb6aa337488cff9ea36c7aaa2ef68385608",
+    "tests/test_lab_domain_static_ui.cjs": "f1536504fa38579978c9575650ff8a90ccddfaed5afc6491ebbd15df19345f84",
+    "docs/lab-domain-static-advisor.md": "3f9c445314e5e67f63791b017f99ad678fa333bf4b0a77d65aa7ed9bc6c0d49f",
+    ".codex/plans/security-verification.md": "110c1236d1e71513ca074f0fe7046d6f088ef072157253d7dfaf88bb6dc34d7f",
+    "scratch/advisor-static-verification.txt": "092d6f8e6ec01813f1d11d3abb1a38e342bde163beab4f2424481eaa2c618d86"
+  }
+}

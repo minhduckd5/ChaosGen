@@ -28,6 +28,10 @@ observation envelope and immutable mirrors. No production role is granted.
 | DEMO-02 silent scorer/crash/repeated attempt | Keep silent curve; burn claim on crash; deny rescore | Synthetic callback and immutable mirror cases | High; never accept based on alarm |
 | DEMO-03 retry after scores/ambiguous cause/unsafe cleanup/A3 | Deny | Synthetic retry matrix | High; operator cause/cleanup evidence pending |
 | DEMO-04 A2 policy drift or reuse across roots | Frozen new window; globally consume retry once at A1 mirrors | Synthetic isolated attempt-controller regression | High; no capture/fault authority |
+| UI-01 queue/card/audit labels and execution denial | Exact synthetic/bypass scope survives rendering and JSON | Local Node state/DTO/synthetic DOM assertions passed | High; no backend authority exists |
+| UI-02 wrong ID/action/conflicting final decision | Deny; repeated identical actions idempotent | Local Node state assertions passed | Medium; bounded one-row queue/two-event audit |
+| UI-03 network/external asset/storage/HTML injection | No dispatch; closed static source/CSP | Local denial counters and static checks passed | High; actual browser security behavior not tested |
+| UI-04 browser label visibility/focus/responsiveness/export | Verify in actual browser | BLOCKED: Browser Use disallows file protocol; no workaround attempted | Medium; human browser review pending, viewer not started |
 
 Completion evidence is recorded with exact code hashes, test counts and local
 commit in `docs/lab-domain-observer-verification.json`. Remaining rollout gates:
