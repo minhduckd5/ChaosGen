@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock
+import pytest
 
 from chaosgen.modules.k8s_native import OwnershipConflict, NativeK8sBackend
 from chaosgen.orchestrator import ChaosOrchestrator
+
+
+@pytest.fixture(autouse=True)
+def _generated_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
 
 
 def _owned(uid: str, run_id: str = "run-1") -> dict:

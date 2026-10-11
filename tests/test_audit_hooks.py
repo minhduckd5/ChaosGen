@@ -46,6 +46,12 @@ def orch(tmp_path: Path, monkeypatch) -> ChaosOrchestrator:
     orchestrator.translator.translate = lambda _exp: []
     orchestrator._start_dead_mans_switch = lambda: None
     orchestrator.inject_gc = lambda: {"success": True}
+    kube = orchestrator.get_module("kubectl-chaos")
+    kubeconfig = tmp_path / "invented-kubeconfig.yaml"
+    kubeconfig.write_text("apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n", encoding="utf-8")
+    kube.kubeconfig = str(kubeconfig)  # Existence precondition only; never loaded.
+    kube.execute = lambda action, params: {"success": True, "count": 1}
+    monkeypatch.chdir(tmp_path)
     # MODIFIED: These audit sequence tests assume an injectable target; isolate
     # the audit FSM from the independent live readiness probe.
     monkeypatch.setattr(

@@ -117,6 +117,9 @@ def test_all_injected_with_record_confirms_effect():
 def test_apply_ack_without_injection_emits_failure_and_rolls_back(tmp_path, monkeypatch):
     """The operator path must not turn a created CR into a success audit row."""
     orch = ChaosOrchestrator()
+    monkeypatch.chdir(tmp_path)
+    kubeconfig = tmp_path / "invented-kubeconfig.yaml"
+    kubeconfig.write_text("apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n", encoding="utf-8")
     orch.set_audit_context(actor="test-operator", audit_store=AuditStore(tmp_path / "audit.jsonl"))
     orch.current_experiment = ChaosExperiment(
         name="fallback-cartservice-c2",
@@ -132,7 +135,7 @@ def test_apply_ack_without_injection_emits_failure_and_rolls_back(tmp_path, monk
     orch.translator.translate = lambda _exp: [ActionPlan(
         tool_name="kubectl-chaos", action="apply_manifest", params={"fault_index": 0}
     )]
-    orch.get_module = lambda _name: SimpleNamespace(kubeconfig=None)
+    orch.get_module = lambda _name: SimpleNamespace(kubeconfig=str(kubeconfig))
     orch.execute_action = lambda *_args: {"success": True, "uid": "uid-1"}
     orch._resolve_manifest_tracking = lambda declared, _result: {
         **declared, "uid": "uid-1", "ownership": "apply_verified"

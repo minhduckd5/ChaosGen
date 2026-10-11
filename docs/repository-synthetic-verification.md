@@ -54,6 +54,12 @@ hidden by ignore rules in the original checkout. Their exact reviewed text is
 tracked here under `architecture/phase2`; no scenario command is executed. Other
 fixed output-path tests now use generated temporary paths, and native backend tests
 mock their client factory rather than relying on a workstation kubeconfig.
+API approval fixtures provide explicit invented readiness/RBAC and one-pod inventory;
+audit effect fixtures satisfy the config-file existence check with a generated empty
+Kubernetes Config that is never loaded. Approval lifecycle tests stop at FSM entry,
+while separate effect tests retain their mocked failure/no-target/timeout results.
+The orphan ledger uses generated working directories. Production authorization,
+lock, effect and cleanup algorithms are unchanged.
 
 Arbitrary subprocesses, shell commands and Helm execution are denied. The sole
 process exception is the exact runner `--lock-child` command, same interpreter,

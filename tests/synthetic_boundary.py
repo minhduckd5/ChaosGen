@@ -72,7 +72,8 @@ class SyntheticBoundary:
             runner = str(self.root / "scripts/verify_repository_synthetic.py")
             allowed = (
                 isinstance(command, (list, tuple)) and len(command) == 8
-                and Path(args[0]).resolve() == Path(sys.executable).resolve()
+                and (args[0] is None or Path(args[0]).resolve() == Path(sys.executable).resolve())
+                and (args[3] is None or args[3] == dict(os.environ))
                 and Path(command[0]).resolve() == Path(sys.executable).resolve()
                 and list(command[1:4]) == ["-I", "-S", runner]
                 and command[4] == "--lock-child" and Path(command[5]).resolve() == self.run

@@ -58,6 +58,8 @@ def _make_experiment(name: str = "api-exp-0", namespace: str = "default") -> Cha
 def _stub_fast_inject(orch: ChaosOrchestrator) -> None:
     orch.validator.validate = lambda _c: True
     orch._start_dead_mans_switch = lambda: None
+    # Steady-state pod inventory is invented; no kubectl invocation is admitted.
+    orch.get_module("kubectl-chaos").execute = lambda action, params: {"success": True, "count": 1}
 
     def _fast_inject():
         orch.last_outcome = "PASS"
