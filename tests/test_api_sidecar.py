@@ -41,6 +41,8 @@ def _stub_target_selector_ready(monkeypatch):
                         lambda _settings: (lambda: ["podchaos.chaos-mesh.org"]))
     monkeypatch.setattr(cap, "default_controller_probe_from_settings",
                         lambda _settings: (lambda: True))
+    monkeypatch.setattr(cap, "default_run_rbac_probe_from_settings",
+                        lambda _settings, **_kwargs: (lambda: True))
 
 
 def _make_experiment(name: str = "api-exp-0", namespace: str = "default") -> ChaosExperiment:
