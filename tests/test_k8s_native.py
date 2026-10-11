@@ -114,11 +114,12 @@ def test_native_mode_does_not_fallback():
     assert "missing package" in result["error"]
 
 
-def test_native_delete_pod_zero_match_fails():
+def test_native_delete_pod_zero_match_fails(monkeypatch):
     """P0: 0 pods matched must not report inject success (invalid_target_false_pass)."""
     import kubernetes.client as k8s_client
 
     backend = NativeK8sBackend(dry_run=False)
+    monkeypatch.setattr(backend, "_client", MagicMock())
     v1 = MagicMock()
     listed = MagicMock()
     listed.items = []
@@ -143,11 +144,12 @@ def test_native_delete_pod_zero_match_fails():
     v1.delete_collection_namespaced_pod.assert_not_called()
 
 
-def test_native_delete_pod_named_404_fails():
+def test_native_delete_pod_named_404_fails(monkeypatch):
     from kubernetes.client.rest import ApiException
     import kubernetes.client as k8s_client
 
     backend = NativeK8sBackend(dry_run=False)
+    monkeypatch.setattr(backend, "_client", MagicMock())
     v1 = MagicMock()
     v1.delete_namespaced_pod.side_effect = ApiException(status=404, reason="Not Found")
     orig = k8s_client.CoreV1Api

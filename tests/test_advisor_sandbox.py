@@ -26,7 +26,7 @@ def fixture_bytes():
     # Registered invented software fixture, no telemetry or secret values.
     return (
         Path(__file__).resolve().parents[1]
-        / "scratch/lab-domain-backend-diagnostic-20261009/followup-drafts/advisor-fixture-v1.json"
+        / "tests/fixtures/advisor/eligible-synthetic.json"
     ).read_bytes()
 
 

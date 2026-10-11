@@ -1,0 +1,67 @@
+scenario_id: pr4-network-latency-cartservice-v1
+title: Boutique cartservice NetworkChaos delay with gRPC GetCart RTT
+end_lab_separate: true
+
+target:
+  namespace: default
+  workload: cartservice
+  label_selectors:
+    app: cartservice
+  endpoint_policy: pin_pod_before_baseline_then_verify_mesh_selected
+  require_ready_replicas: 1
+  why_measure_matches_inject: >-
+    Resolve a single ready cartservice pod (UID+IP) and pin it before baseline.
+    NetworkChaos selector.pods targets that pod name (not mode=one lottery).
+    Probe GetCart on pinned pod IP:7070 for baseline/during/recovery. After
+    inject, Mesh-selected pod must equal the pre-baseline pin; mismatch is
+    inconclusive. readyReplicas==1 is a precondition only. direction=to delays
+    ALL egress from that pod (no externalTargets — not Redis-only).
+
+fault:
+  kind: NetworkChaos
+  action: delay
+  latency: 200ms
+  jitter: 0ms
+  correlation: "0"
+  duration: 60s
+  duration_s: 60.0
+  mode: all
+  direction: to
+  name: aio-pr4-cartservice-latency
+  destination_scoped: false
+
+probe:
+  protocol: grpc
+  grpc_service: hipstershop.CartService
+  grpc_method: GetCart
+  grpc_request_json: '{"user_id":"chaosgen-pr4-probe"}'
+  service_host: cartservice.default.svc.cluster.local
+  service_port: 7070
+  tls_mode: plaintext
+  proto_path: architecture/phase2/pr4-cart.proto
+  prefer_server_reflection: false
+  metric: mean_rtt_ms
+  min_samples_per_window: 20
+  sample_interval_s: 0.5
+  request_timeout_s: 5.0
+  window_baseline_s: 30.0
+  window_during_s: 30.0
+  window_recovery_s: 30.0
+  impact_min_delta_ms: 100.0
+  recovery_max_delta_ms: 50.0
+  max_error_rate: 0.10
+  min_fault_remaining_at_during_start_s: 35.0
+
+flow:
+  - prepare_mesh
+  - resolve_and_pin_pod
+  - measure_baseline
+  - hitl_arm
+  - hitl_approve
+  - inject
+  - await_injected_verify_pin
+  - measure_during
+  - cleanup
+  - await_cleanup_verified
+  - measure_recovery
+  - evaluate

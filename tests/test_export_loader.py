@@ -1,6 +1,7 @@
 """Tests for offline observability export loading."""
 
 import io
+import json
 import tarfile
 from pathlib import Path
 
@@ -9,34 +10,36 @@ import pytest
 from chaosgen.ingestion.analysis import analyze_dataset
 from chaosgen.ingestion.export_loader import ExportLoader
 
-FIXTURE = Path(__file__).parent / "fixtures" / "export_bundle"
-REAL_EXPORT = Path(r"H:\Project\microservices-demo-1\local\observability-fetch\exports")
+@pytest.fixture
+def fixture_export(tmp_path):
+    """Generate invented values here; never read copied lab export fixtures."""
+    from tests.synthetic_fixtures import write_export
+    return write_export(tmp_path / "synthetic-export")
 
 
 class TestExportLoader:
-    def test_load_fixture_bundle(self):
-        loader = ExportLoader(FIXTURE)
+    def test_load_fixture_bundle(self, fixture_export):
+        loader = ExportLoader(fixture_export)
         dataset = loader.load()
         assert len(dataset.metrics) == 1
         assert dataset.total_samples == 4
         assert len(dataset.logs) == 1
         assert sum(len(s.entries) for s in dataset.logs) == 2
 
-    def test_resolve_parent_exports_dir(self):
-        loader = ExportLoader.resolve_bundle(FIXTURE)
-        assert loader.export_root == FIXTURE
+    def test_resolve_parent_exports_dir(self, fixture_export, monkeypatch):
+        # Exercise parent-bundle discovery, independently of mixed-file discovery.
+        monkeypatch.setattr("chaosgen.ingestion.export_loader._discover_trainable_files", lambda path: [])
+        loader = ExportLoader.resolve_bundle(fixture_export.parent)
+        assert loader.export_root == fixture_export
 
-    def test_analyze_fixture_export(self):
-        dataset = ExportLoader(FIXTURE).load()
+    def test_analyze_fixture_export(self, fixture_export):
+        dataset = ExportLoader(fixture_export).load()
         clusters, summaries, rows = analyze_dataset(dataset)
         assert rows >= 0  # small fixture may yield few windows
 
-    @pytest.mark.skipif(not REAL_EXPORT.is_dir(), reason="microservices-demo export not present")
+    @pytest.mark.skip(reason="Real export excluded by synthetic-only data policy")
     def test_load_real_export_if_available(self):
-        loader = ExportLoader.resolve_bundle(REAL_EXPORT)
-        dataset = loader.load()
-        assert dataset.metrics
-        assert dataset.collection_start < dataset.collection_end
+        pytest.fail("Real exports must not be read by the repository synthetic suite")
 
 
 class TestCsvAndArchiveExport:

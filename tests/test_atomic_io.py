@@ -145,8 +145,13 @@ def test_windows_lock_released_after_writer_is_killed(tmp_path: Path):
         "lock = ExclusiveFileLock(Path(sys.argv[1])); lock.__enter__(); "
         "Path(sys.argv[2]).write_text('ready'); time.sleep(60)"
     )
+    command = [sys.executable, "-c", code, str(lock_path), str(ready)]
+    if getattr(sys, "_repository_synthetic_guard", False):
+        command = [sys.executable, "-I", "-S",
+                   str(Path(__file__).resolve().parents[1] / "scripts/verify_repository_synthetic.py"),
+                   "--lock-child", sys._repository_synthetic_run, str(lock_path), str(ready)]
     process = subprocess.Popen(
-        [sys.executable, "-c", code, str(lock_path), str(ready)],
+        command,
         cwd=Path(__file__).resolve().parents[1],
         creationflags=subprocess.CREATE_NO_WINDOW,
     )

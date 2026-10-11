@@ -1,0 +1,59 @@
+{
+  "allowed_fault_family": "cpu_stress",
+  "allowed_fault_family_scope": "semantic family; implementation must bind to the current stress schema before approval",
+  "allowed_logical_target": "frontend",
+  "clock_scope": "invented fixture timestamps; no dataset or live window",
+  "cluster": {
+    "affected_services": [
+      "frontend"
+    ],
+    "cluster_id": 9001,
+    "dominant_features": [
+      [
+        "cpu__mean",
+        1.0
+      ]
+    ],
+    "sample_count": 10,
+    "sample_timestamps": [
+      1791514800.0,
+      1791514860.0,
+      1791514920.0,
+      1791514980.0,
+      1791515040.0,
+      1791515100.0,
+      1791515160.0,
+      1791515220.0,
+      1791515280.0,
+      1791515340.0
+    ],
+    "severity": "high"
+  },
+  "execution_authorized": false,
+  "expected_gate": {
+    "episode_count": 1,
+    "frequency_per_hour": 2.0,
+    "sample_count": 10,
+    "severity": 0.75,
+    "verdict": "ELIGIBLE"
+  },
+  "generated_by_lab_model": false,
+  "history_enabled": false,
+  "lookback_hours": 0.5,
+  "runnable_target_scope": "fake inventory only; no real cluster UID",
+  "schema": "advisor-sandbox-fixture/1",
+  "skip_gatekeeper": false,
+  "summary": {
+    "service_name": "frontend",
+    "severity": 0.75,
+    "source_cluster_id": 9001,
+    "time_window": "Synthetic software fixture: 2026-10-09 03:00..03:30 UTC; one ten-bin episode. Feature weight is declared fixture evidence, not measured z-score or cause.",
+    "top_features": [
+      [
+        "cpu__mean",
+        1.0
+      ]
+    ]
+  },
+  "synthetic": true
+}
