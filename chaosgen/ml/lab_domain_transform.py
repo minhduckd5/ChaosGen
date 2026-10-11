@@ -184,16 +184,7 @@ def segment_features(base, support, lower, *, evaluation_context=None):
     feature["timestamp"] = feature.index
     feature["fit_certified"] = False
     entity = base.entity.iloc[0]
-    required = [
-        s
-        for s in SIGNALS
-        if s != "disk"
-        and (entity == "frontend" or s not in ("latency", "errors", "request_rate"))
-        and (
-            entity not in ("productcatalogservice", "redis-cart")
-            or not s.startswith("log_")
-        )
-    ]
+    required = required_signals(entity)
     feature["retained_features_qualified"] = (
         feature[
             [
@@ -206,6 +197,20 @@ def segment_features(base, support, lower, *, evaluation_context=None):
         .all(axis=1)
     )
     return feature.reset_index(drop=True)
+
+
+def required_signals(entity):
+    """Pinned entity projection shared with the independent raw validity gate."""
+    return [
+        s
+        for s in SIGNALS
+        if s != "disk"
+        and (entity == "frontend" or s not in ("latency", "errors", "request_rate"))
+        and (
+            entity not in ("productcatalogservice", "redis-cart")
+            or not s.startswith("log_")
+        )
+    ]
 
 
 # MODIFIED: Extract pinned v2 numerical semantics for reuse by offline replay and serving adapters.

@@ -20,6 +20,14 @@ observation envelope and immutable mirrors. No production role is granted.
 | OBS-05 raw receipt tamper / copied BEFORE as AFTER | Reject; AFTER reacquires independently | Target tests exercised separate receipt sets | High; bound envelope and receipt hashes |
 | OBS-06 network/process/secret/data access in fixtures | Deny and retain isolated test output | Audit guard deny probes and synthetic suite | High; Python audit boundary only, no OS isolation claim |
 | OBS-07 POST/config/list/watch/arbitrary shell | Unrepresentable in admitted request plan | Closed request planner and negative selector/kind tests | High; client allowlist is not source ACL evidence |
+| NAR-01 typed/config signature/version/ancestry drift | Refuse capture/seal/transform; no synthetic numeric zero | Typed positive capture/seal and negative contract tests | High; live authentication pending |
+| NAR-02..04 stale clocks/whole-series absence/raw histogram drift | Reject independently of model outcome | Synthetic counters, gauges, missing series and bucket offsets | High; independent live clocks pending |
+| NAR-05..07 invalid raw rolling support/reset/epoch drift | Mark UNKNOWN; reject invalid bundle before scores | Zero-traffic, NaN, gaps, resets and restart regression cases | High; quality consumer gate |
+| NAR-08a type/temporality mismatch | Refuse admission | Unsupported and role-inconsistent synthetic descriptors | High; runtime type review pending |
+| DEMO-01 missing/rebound approval/model/threshold | No callback or score claim | Synthetic negative admission cases | High; real signer/model adapter absent |
+| DEMO-02 silent scorer/crash/repeated attempt | Keep silent curve; burn claim on crash; deny rescore | Synthetic callback and immutable mirror cases | High; never accept based on alarm |
+| DEMO-03 retry after scores/ambiguous cause/unsafe cleanup/A3 | Deny | Synthetic retry matrix | High; operator cause/cleanup evidence pending |
+| DEMO-04 A2 policy drift or reuse across roots | Frozen new window; globally consume retry once at A1 mirrors | Synthetic isolated attempt-controller regression | High; no capture/fault authority |
 
 Completion evidence is recorded with exact code hashes, test counts and local
 commit in `docs/lab-domain-observer-verification.json`. Remaining rollout gates:

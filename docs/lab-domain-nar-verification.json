@@ -1,0 +1,37 @@
+{
+  "schema": "lab-domain-offline-verification/1",
+  "stage": "shared-NAR-consumer-audit",
+  "base_commit": "39f758000e58671c3a561b0d3ca16a176a0924cd",
+  "branch": "codex/lab-domain-offline-implementation",
+  "provenance": "synthetic_only",
+  "isolated_suite_passed": 228,
+  "last_run": "scratch/lab-domain-synthetic-1z8juwly",
+  "tests": "NAR/demo-consumer/observer/source/metadata/runner/window/transform",
+  "guard": "Python -I -S audit guard; no network/process/protected data; not OS isolation",
+  "live_proof": false,
+  "real_model_adapter_implemented": false,
+  "amendments_signed": false,
+  "strict_scoring_permitted": false,
+  "source_artifact_sha256": {
+    "chaosgen/ingestion/lab_domain_bundle.py": "720a3c1194a1c697d6c27a51269abc9bb858958398a026e29ee2d47b0f2f2466",
+    "chaosgen/ingestion/lab_domain_runner.py": "d7604066f77d69d6d7b38f8d035461bacb9a0c8c97e1c35201e15d16882e24df",
+    "chaosgen/ingestion/lab_domain_observer.py": "f793229334df2ad17478c1e063a5c756de26d66eed52fc9e0d9a500c427b54fe",
+    "chaosgen/ingestion/lab_domain_contract.py": "5d8d0583bd0a96db80ea4223d6e3154d86a6ddd31abc10494783a4a207453704",
+    "chaosgen/ml/lab_domain_quality.py": "edae8d14d142973885156cc1536af29910050b762a7c4c36b98da202281f5b4d",
+    "chaosgen/ml/lab_domain_transform.py": "5b0aea2c34af2d229f8d2e7fc90cc1c828da8e037a7c17f716e913e7d0be7bc2",
+    "chaosgen/ml/lab_domain_window.py": "c937aa353d90a8de7721f24a27a54dffa69794bb3af5f477de91c3349218fdeb",
+    "chaosgen/evaluation/lab_domain_demo.py": "b87f730d8856a28f5364c85e112aedcb734a898b9711c539c2b287bf89a8b4f6",
+    "scripts/run_lab_domain_collector.py": "8a0964149b6b3726d722e846ed142e17ea6d440617a4a61c8b77917284bbb4a5",
+    "scripts/verify_lab_domain_synthetic.py": "70a209b7286e08d97c28b3c1351a44119397b82184e5cac3bcb35cff7730d31f",
+    "tests/test_lab_domain_nar.py": "a19044c9ab2ec773f451a2e4704d6a4dcf55a67c195472d231bbc71b6c5ee826",
+    "tests/test_lab_domain_demo_consumer.py": "71f72fb275c0e4d7544e54e308f020410ce720f461e50dc3a43eca42cedfc069",
+    "docs/lab-domain-nar-demo.md": "ead5bc3a6afb3eb9aba2c7632a83664c664bfb8c28dd2515242971ed8c599923",
+    ".codex/plans/security-verification.md": "6a7c6fdc5b76214c25a75d0a9d92cbe9f8bca1461b7e1e1ed50bfb2dc033b0f5",
+    "scratch/record_nar_verification.py": "f6091e49aa02b3d0394b37d646b9a445ac487cf269110c1ea858c4f849b28791"
+  },
+  "synthetic_output_count": 13265,
+  "synthetic_hash_index": {
+    "path": "scratch/nar-synthetic-hashes.json",
+    "sha256": "bf82bb9e9513ca920c66e87c3263f383f836404c9889b3d9fc8e2ffba3ac2580"
+  }
+}

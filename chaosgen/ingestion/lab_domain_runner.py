@@ -18,6 +18,12 @@ CODE = (
     "chaosgen/ingestion/lab_domain_runner.py",
     "chaosgen/storage/atomic_io.py",
     "scripts/run_lab_domain_collector.py",
+    "chaosgen/ingestion/lab_domain_contract.py",
+    "chaosgen/ingestion/lab_domain_observer.py",
+    "chaosgen/ml/lab_domain_quality.py",
+    "chaosgen/ml/lab_domain_window.py",
+    "chaosgen/ml/lab_domain_transform.py",
+    "chaosgen/ml/entity_corpus_features.py",
 )
 APPROVAL_FIELDS = {
     "schema",
@@ -58,15 +64,15 @@ def versions():
         "python": platform.python_version(),
         **{
             name: version(name)
-            for name in ("requests", "urllib3", "certifi", "idna", "charset-normalizer")
+            for name in ("requests", "urllib3", "certifi", "idna", "charset-normalizer", "numpy", "pandas")
         },
     }
 
 
-def checked_json(path, expected):
+def checked_json(path, expected, *, maximum_bytes=2**20):
     path = s.safe_input_path(path)
     s.sha256(expected)
-    return b.read_hashed_json(path, expected, maximum_bytes=2**20)
+    return b.read_hashed_json(path, expected, maximum_bytes=maximum_bytes)
 
 
 def admit(
@@ -187,7 +193,7 @@ def validate_inputs(registration, catalogue, approval, hashes, *, now):
     }
 
 
-def _read_mirror(primary, backup, ref):
+def _read_mirror(primary, backup, ref, *, maximum_bytes=2**20):
     name = Path(ref["name"])
     if name.is_absolute() or ".." in name.parts:
         raise ValueError("Unsafe capture reference")
@@ -196,7 +202,7 @@ def _read_mirror(primary, backup, ref):
         path = (root / name).resolve()
         if not path.is_relative_to(root):
             raise ValueError("Capture/mirror hash mismatch")
-        values.append(b.read_hashed_json(path, ref["sha256"], maximum_bytes=2**20))
+        values.append(b.read_hashed_json(path, ref["sha256"], maximum_bytes=maximum_bytes))
     if values[0] != values[1]:
         raise ValueError("Capture mirror divergence")
     return values[0]
@@ -214,6 +220,7 @@ def capture(
     transport=None,
     now=time.time,
     clock=time.monotonic,
+    observer_before=None,
 ):
     dispatch = now()
     admit(
@@ -243,6 +250,14 @@ def capture(
     )
     if before["configuration_evidence"] != approval["configuration_evidence"]:
         raise ValueError("Source configuration evidence differs from owner approval")
+    if registration.get("source_contract") is not None:
+        from chaosgen.ingestion.lab_domain_contract import validate_observer
+
+        if observer_before is None:
+            raise ValueError("Typed before observer result required")
+        validate_observer(registration, before, observer_before, phase="before", now=dispatch)
+    elif observer_before is not None:
+        raise ValueError("Unexpected typed observer result for legacy registration")
     primary, backup = b.validate_roots(registration, primary, backup)
     if approval["output_roots"] != {"primary": str(primary), "backup": str(backup)}:
         raise ValueError("Output roots differ from one-attempt approval")
@@ -295,7 +310,12 @@ def capture(
             primary,
             backup,
             clock=clock,
+            observer_before=observer_before,
         )
+        if observer_before is not None:
+            payload["typed_observer_before"] = b.mirrored_write(
+                primary, backup, "typed-observer-before.json", observer_before
+            )
     finally:
         if isinstance(client, b.AggregateHTTPTransport):
             client.session.close()
@@ -317,7 +337,7 @@ def capture(
     return b.mirrored_write(primary, backup, "capture-index.json", index)
 
 
-def seal(primary, backup, capture_hash, after, *, now=time.time):
+def seal(primary, backup, capture_hash, after, *, now=time.time, observer_after=None):
     primary, backup = b.safe_folder(primary), b.safe_folder(backup)
     index = _read_mirror(
         primary, backup, {"name": "capture-index.json", "sha256": capture_hash}
@@ -381,6 +401,18 @@ def seal(primary, backup, capture_hash, after, *, now=time.time):
         & {r["sha256"] for r in before["observations"]}
     ):
         raise ValueError("Copied observation or source revision changed")
+    if registration.get("source_contract") is not None:
+        from chaosgen.ingestion.lab_domain_contract import validate_pair
+
+        if observer_after is None:
+            raise ValueError("Typed after observer result required")
+        observer_before = _read_mirror(primary, backup, index["payload"]["typed_observer_before"], maximum_bytes=9 * 2**20)
+        validate_pair(registration, before, after, observer_before, observer_after, now=current)
+        index["payload"]["typed_observer_after"] = b.mirrored_write(
+            primary, backup, "typed-observer-after.json", observer_after
+        )
+    elif observer_after is not None:
+        raise ValueError("Unexpected typed observer result for legacy registration")
     b.mirrored_write(primary, backup, "after-envelope.json", after)
     # Shared finalization checks every planned response and both mirrors before
     # creating the same manifest consumed by the established bundle adapter.
