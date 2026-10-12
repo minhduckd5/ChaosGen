@@ -125,3 +125,14 @@ def test_actual_same_volume_and_ntfs_stream_filename_refused(tmp_path):
     policy["run_id"] = "A1:stream"; files[0].write_bytes(b.canonical(policy))
     with pytest.raises(ValueError, match="filename"):
         i.import_files(files[0], b.file_digest(files[0]), *files[1:], tmp_path / "one", tmp_path / "two", now=now, allow_synthetic_same_volume=True)
+
+
+def test_combined_pair_budget_and_ancestor_authority_cannot_be_relaxed(tmp_path):
+    policy, plan, result, vm, now = inputs(tmp_path); before = i.admit(policy, plan, result, vm, now=now)
+    policy, plan, result, vm, now = inputs(tmp_path, "after", before)
+    large = copy.deepcopy(before); large["raw_bytes"] = 8 * 2**20
+    policy["previous_sha256"] = b.digest(large)
+    with pytest.raises(ValueError, match="Combined"): i.admit(policy, plan, result, vm, now=now, previous=large)
+    elevated = copy.deepcopy(before); elevated["capture_authorized"] = True
+    policy["previous_sha256"] = b.digest(elevated)
+    with pytest.raises(ValueError, match="ancestor"): i.admit(policy, plan, result, vm, now=now, previous=elevated)

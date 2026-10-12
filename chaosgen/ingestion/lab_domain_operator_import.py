@@ -148,6 +148,11 @@ def admit(policy, plan, result, vm, *, now, previous=None):
     else:
         if not isinstance(previous, dict) or previous.get("schema") != SCHEMA or previous.get("phase") != "before" or previous.get("run_id") != policy["run_id"] or previous.get("challenge") != policy["challenge"] or previous.get("identity_sha256") != identity or policy["previous_sha256"] != b.digest(previous) or earliest <= previous.get("latest_read", float("inf")) or set(receipt_ids) & set(previous.get("receipt_sha256", [])):
             raise ValueError("AFTER ancestry/identity/config/copied receipt rejected")
+        if previous.get("scope") != "metadata_only" or previous.get("provenance") != p.PROVENANCE or previous.get("reader_code_sha256") != r.code_hashes() or any(previous.get(key) is not False for key in ("capture_authorized", "scoring_allowed", "fit_certified", "source_independently_authenticated", "effective_loaded_config_verified")):
+            raise ValueError("Invalid metadata-only ancestor authority/code")
+        prior_bytes = previous.get("raw_bytes")
+        if type(prior_bytes) is not int or not 0 < prior_bytes <= o.TOTAL_BYTES or prior_bytes + total > o.TOTAL_BYTES:
+            raise ValueError("Combined BEFORE/AFTER raw byte limit")
     return {"schema": SCHEMA, "provenance": p.PROVENANCE, "scope": "metadata_only", "run_id": policy["run_id"], "phase": policy["phase"], "challenge": policy["challenge"],
             "policy_sha256": b.digest(policy), "plan_sha256": b.digest(plan), "reader_code_sha256": r.code_hashes(),
             "importer_code_sha256": {name: b.file_digest(p.ROOT / name) for name in ("chaosgen/ingestion/lab_domain_operator_import.py", "scripts/import_lab_domain_operator_metadata.py", "chaosgen/storage/atomic_io.py")},
