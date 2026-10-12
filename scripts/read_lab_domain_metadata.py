@@ -38,6 +38,8 @@ def main(argv=None):
                       "code_sha256": r.code_hashes(), "code_binding_sha256": b.digest(r.code_hashes()),
                       "requests": requests, "execution_authorized": False}
         elif args.mode == "operator":
+            if args.plan_sha256 != b.digest(plan):
+                raise ValueError("Canonical JSON plan bytes required for immutable import")
             if not args.operator_read_authorized or not args.operator_approval or not args.code_sha256 or not args.output:
                 raise ValueError("Separate operator authority, code pin and new output required")
             import sys
