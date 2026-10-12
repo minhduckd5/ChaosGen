@@ -1,0 +1,279 @@
+{
+  "schema": "lab-domain-operator-offline-verification/1",
+  "date": "2026-10-12",
+  "timezone": "Asia/Saigon",
+  "scope": "Approved offline 5b OPERATOR-RUN source and synthetic verification only",
+  "proposal_sha256": "b6377ffe3cb3e0c3ba8e7fa71041c6583cb5f47804557ce1e48dafdadae26b95",
+  "branch": "codex/lab-domain-full-synthetic",
+  "worktree": "C:/Users/A/.codex/worktrees/lab-domain-full-synthetic/AIO-Chaos-Tool",
+  "tested_code_commit": "a2cf80847aef990762ad9ea47c0adbacb0f5ee66",
+  "full_gate": {
+    "path": "scratch/repo-synthetic-trt3ntg2",
+    "passed": 1555,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 5,
+    "coverage_percent": 73.93345908415941,
+    "full_gate_passed": true,
+    "receipt_sha256": "a4be60e9e32681d02a70c139df01d221b470a653e97708fa25a19e244d3f49be",
+    "coverage_sha256": "ece10876aed4f62b1fc052aa8b6634ab4f078df45c127b9fc6dbc3c8408a5a6c",
+    "junit_sha256": "e1667edb8c80566263d266a8000cb6557407b1dc817ec106365fea0040851d3e",
+    "source_files_verified_unchanged": 365,
+    "skip_reasons": [
+      {
+        "nodeid": "tests/environments/monolith/test_monolith.py::TestMonolithChaos::test_process_kill",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\environments\\\\monolith\\\\test_monolith.py', 28, 'Skipped: Synthetic mode: service/process/network integration excluded')"
+      },
+      {
+        "nodeid": "tests/test_export_loader.py::TestExportLoader::test_load_real_export_if_available",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_export_loader.py', 40, 'Skipped: Real export excluded by synthetic-only data policy')"
+      },
+      {
+        "nodeid": "tests/test_helm_adapter_honesty_pr3.py::test_official_chart_2_6_3_ownership_on_inventory_resources",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_helm_adapter_honesty_pr3.py', 302, 'Skipped: helm binary missing — chart contract UNVERIFIED (not evidence)')"
+      },
+      {
+        "nodeid": "tests/test_secrets.py::TestPermissions::test_unsafe_permissions_emit_warning",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 120, 'Skipped: Permission checks skipped on Windows')"
+      },
+      {
+        "nodeid": "tests/test_secrets.py::TestPermissions::test_safe_permissions_no_warning",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 137, 'Skipped: Permission checks skipped on Windows')"
+      }
+    ]
+  },
+  "validation_history": [
+    {
+      "path": "scratch/repo-synthetic-js7ve8yr",
+      "receipt_sha256": "e9f8b7d2c9c063365d46c7222a5dc7404e4ad530e4777f9e971102d0466c418e",
+      "passed": 1518,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.84043769394088,
+      "full_gate_passed": false,
+      "diagnostic_targets": null
+    },
+    {
+      "path": "scratch/repo-synthetic-uxw4a8qw",
+      "receipt_sha256": "b19240c0c1c10e25bdd9f07b29fa2403a7a47d4b3dd97a4913b0306a793867ef",
+      "passed": 23,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 8.527416101228681,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_repository_synthetic_boundary.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-gzbq5i5z",
+      "receipt_sha256": "70e864b14015fed270b19d4e71730abf551373898508cc0f5feb75a6ad21dcbd",
+      "passed": 1518,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.84043769394088,
+      "full_gate_passed": false,
+      "diagnostic_targets": []
+    },
+    {
+      "path": "scratch/repo-synthetic-_kq1a5jl",
+      "receipt_sha256": "407159b549da4416c1aad4a4069ba790b3e6435deb70ef5168cb77ad578d3c16",
+      "passed": 23,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 8.49750340444848,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_repository_synthetic_boundary.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-sb2jkfzf",
+      "receipt_sha256": "3a51261a84a8108cb9297388996666d295f6f50802508f41c0efe3af234be1d1",
+      "passed": 24,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 8.531773030344265,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_repository_synthetic_boundary.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-hmg9hit6",
+      "receipt_sha256": "a1ccb30c07737f651f7139e5f4225faa0fe24313943993dc5206b8ade31f5a9e",
+      "passed": 47,
+      "failed": 10,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 10.999228920034472,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_reader_runtime.py",
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_lab_domain_read_policy.py",
+        "tests\\test_lab_vm_metadata.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-8nmkq8w4",
+      "receipt_sha256": "6e1e62d63dceb08a214c1ce3741e5e61efd64514fface402610aa7ddd571c0f4",
+      "passed": 57,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 11.294053612736427,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_reader_runtime.py",
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_lab_domain_read_policy.py",
+        "tests\\test_lab_vm_metadata.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-9r2paelu",
+      "receipt_sha256": "de48f7447f3bf45b45dd1cdf6698793437836f56eac58348694490351ab21d5d",
+      "passed": 1532,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.79787277065556,
+      "full_gate_passed": true,
+      "diagnostic_targets": []
+    },
+    {
+      "path": "scratch/repo-synthetic-epvhyqua",
+      "receipt_sha256": "1f31c5b6aebdaf09cc9c15c1cac7f15ab5bbb09a487838c5c6a49cc2a653bf25",
+      "passed": 31,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 11.820884764393188,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_operator_import.py",
+        "tests\\test_lab_domain_reader_runtime.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-j2sqf7uh",
+      "receipt_sha256": "435a1facebe73845bd38bc4dbdbf311988f38adb291a3f069850adebf50ccd28",
+      "passed": 1551,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.935935050842,
+      "full_gate_passed": true,
+      "diagnostic_targets": []
+    },
+    {
+      "path": "scratch/repo-synthetic-js24kcq4",
+      "receipt_sha256": "c4ae7fcfc5a6fe6a0f32dbec3c9ec84c25a7b4f6fc647b5677975c03b8f100b0",
+      "passed": 79,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 12.504498020870816,
+      "full_gate_passed": false,
+      "diagnostic_targets": [
+        "tests\\test_lab_domain_operator_import.py",
+        "tests\\test_lab_domain_reader_runtime.py",
+        "tests\\test_lab_domain_reader_deadline.py",
+        "tests\\test_lab_domain_read_policy.py",
+        "tests\\test_lab_vm_metadata.py"
+      ]
+    },
+    {
+      "path": "scratch/repo-synthetic-trt3ntg2",
+      "receipt_sha256": "a4be60e9e32681d02a70c139df01d221b470a653e97708fa25a19e244d3f49be",
+      "passed": 1555,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.93345908415941,
+      "full_gate_passed": true,
+      "diagnostic_targets": []
+    }
+  ],
+  "commit_notes": [
+    "547ee8f: earlier reader policy gate 1491 passed; 5de2a0f: VM projector gate 1508 passed, already reviewed before outage.",
+    "f841d31 and 85693bc: retained failed full runs; descendant startup and Windows exit-state verification were corrected.",
+    "dd9c351 + b32272c: corrected supervisor and operator runtime; full gate 1532 passed. Fix commits did not each receive an independent passing full run.",
+    "9388342: separate importer; full gate 1551 passed.",
+    "a2cf808: source-pin, failure-retention and paired budget closure; final full gate 1555 passed.",
+    "Documentation-only commit follows the final tested code commit; no further code changes or repeated suite required."
+  ],
+  "artifacts_sha256": {
+    "chaosgen/ingestion/lab_domain_operator_import.py": "b4b5042294ed237a2adc4da66f2115674e5e223e76f5df195a747f7e443526e3",
+    "chaosgen/ingestion/lab_domain_read_policy.py": "e6c131b83cbee8595e80df2aba1a88053bffe5ae67249675dcf1175a252385dc",
+    "chaosgen/ingestion/lab_domain_reader_deadline.py": "f300b1c803e18f9a0f2e18259364e2e909609547e456c65f3d2c74fd46953dd1",
+    "chaosgen/ingestion/lab_domain_reader_runtime.py": "b2cf2be362875086d75d7fad52d4353c82c8ffc497d6ea396c9e2cec37320e96",
+    "chaosgen/ingestion/lab_domain_vm_reader.py": "00f631eaa4fd73e7f1426b22d08920181cc4a7a911c7c786712656463d9c2365",
+    "scripts/import_lab_domain_operator_metadata.py": "6a8c6881dd587564be1b6b873d0bd8467637b4874558a990eb1a635b041687b2",
+    "scripts/lab_domain_reader_worker.py": "39b29c5420cbcd76e026c272fde0bf33adabab008267e484e1be0ce3ce45b409",
+    "scripts/read_lab_domain_metadata.py": "39d0666d69f3cfae0a202eb0957e54807c5347cfdb246c668a5f76bc910f65ac",
+    "scripts/read_lab_vm_metadata.py": "b612db81ec1259fa0616775459d576dd6c62914f76f3eb19bc43d9921b953b3a",
+    "scripts/reader_deadline_fixture.py": "a5c619a193fc3296662d6287ccdcfbd40c2ca7c6bf82e08105282874cfcca1b4",
+    "scripts/verify_repository_synthetic.py": "dcd948effee6010acf0627dc9f4716be1320bdf0f45628703516a0e439c3dc1b",
+    "tests/synthetic_boundary.py": "c61a632fe2a9e53d168d03bdfc19231d2f96b2dfabf2c6011d59e3f517630702",
+    "tests/test_lab_domain_operator_import.py": "d028b841ae8f64f2450cd9d930272e1f4ddeb9b7c77084a9f74925e76af19d80",
+    "tests/test_lab_domain_read_policy.py": "5126437e9b03315856bca21aee2bafc5922a8cd7d655a195d297b295b1dda95f",
+    "tests/test_lab_domain_reader_deadline.py": "11d65a4cd52cef1836923654e463806e062acaa6acb4455725fd48e39bc703b7",
+    "tests/test_lab_domain_reader_runtime.py": "7d425c15c42e24432625467412717247d3e7292178a773b709e587c896d74319",
+    "tests/test_lab_vm_metadata.py": "18342ee363614b944a0d160f9cf04f8c12b7ec99b12103a77a4ced4e159bca7a",
+    "docs/lab-domain-observer-5b-operator-handoff.md": "96f0d7a522fa162b87780c248bf51301ebcfa7b89f5621e876773bbe2d04d3fc",
+    "docs/lab-domain-operator-source-thesis-limitation.md": "9c5b70d5a66a0de9694f1c25d16e151c537890e9b11774189d942cc2ed29ff4a",
+    ".codex/plans/security-verification.md": "04810357bb227976c131a70032e0f1613457afdec9745f3405ceb358867c6113",
+    "pytest.ini": "1406049bba3cb3943979f60d467c9ef1b03b2a9b2d75f2de36a96a5bfa6ada7b"
+  },
+  "graph": {
+    "indexed_at": "2026-10-10T08:44:25Z",
+    "signal": "best_effort",
+    "new_files": "missing",
+    "older_files": "metadata_changed",
+    "fallback": "Direct current source and synthetic tests, not graph completeness"
+  },
+  "runtime_measurement": {
+    "windows_owned_children": "Success, hang, descendant, flood, failure and unread stdin; job active count zero and exit state tested",
+    "deadline_overshoot_test_limit_seconds": 1,
+    "posix_vm_binary_network_and_browser": "Not executed or measured",
+    "os_security_sandbox": false
+  },
+  "limitations": [
+    "operator_supplied_projection and operator_supplied_review assert source; SHA256 is not actor/origin authentication.",
+    "Disk/mount/image hashing does not prove effective loaded configuration.",
+    "Interpreter, external libraries, bytecode caches and VM prerequisites are operator controlled and unverified here.",
+    "Metadata-only admission remains disconnected from existing non-fixture capture and scorer guards; A1 is not ready from this code gate.",
+    "Catalogue, final amendments/H1-H5, manual cleanup Z, attestation, freeze release and real-source/runtime acceptance remain pending."
+  ],
+  "preserved": {
+    "original_checkout": "H:/Project/AIO-Chaos-Tool",
+    "original_branch": "codex/lab-domain-backend-offline",
+    "existing_two_modified_and_29_untracked_files": "Unchanged inventory; contents of unknown exports were not read",
+    "reviewed_reports_proposal_and_advisor": "Unmodified"
+  },
+  "not_performed": [
+    "push",
+    "dependency_download",
+    "LLM_provider_call",
+    "lab_or_cluster_access",
+    "real_metadata_reader",
+    "live_or_holdout_read",
+    "scheduler_query_or_write",
+    "restart",
+    "fault_injection",
+    "thesis_edit",
+    "browser_acceptance",
+    "backup_bundle"
+  ],
+  "attestation": "No sanitized diff received; nominal expiry from old documents remains unverified. No continuity or outage duration inferred from reported power loss."
+}

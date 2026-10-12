@@ -68,6 +68,34 @@ reads and writes to fixed paths. Those are remediated at the fixture boundary,
 without allowing real operations or changing production lock behavior. Re-test
 evidence must establish the final result; this paragraph is not a pass claim.
 
-Package 5b remains the proposal in `docs/lab-domain-observer-5b-plan.md`.
-Its signed identity/source-side projection/deadline acceptance is pending;
-this synthetic gate grants no deployment, collection, scheduler or injection power.
+The earlier full 5b design remains unchanged in `docs/lab-domain-observer-5b-plan.md`.
+The owner subsequently approved offline OPERATOR-RUN source work only. Current
+handoff is `docs/lab-domain-observer-5b-operator-handoff.md`; its metadata-only
+admission retains source-authentication, loaded-config, certification, capture
+and scoring authority as false. No real reader, lab, scheduler or injection was run.
+
+## Operator-run 5b security verification
+
+Actor: project owner supplies projections/hashes; Codex writes source and tests on
+fabricated data only. Source/network trust is weaker than signed acquisition;
+JSON approval references are not authenticated actors. State stores are generated
+test directories and prospective immutable metadata mirrors, not business data.
+
+| Case | Expected / exercised evidence | Severity / remediation owner |
+| --- | --- | --- |
+| OR-01 exact source/path/GET/context/selector | Policy negative cases; no POST/config/list/watch/shell route | High / Codex source |
+| OR-02 credential plugins/proxy/insecure TLS | Invented JSON kubeconfig accepts embedded token/cert only; wrong context/plugin/key path denied | High / Codex source; real owner runtime pending |
+| OR-03 raw secret/config/annotation retention | Synthetic canaries absent from projection and partial failure audit; VM returns hashes only | High / Codex source |
+| OR-04 hang/flood/descendant/unread stdin | Fixed fabricated child; Windows active job count zero, worker reap, output caps, measured overshoot <1s | High / Codex source; POSIX and real tools unmeasured |
+| OR-05 code/binary binding | Complete package map + fixed scripts verified before worker package import; named binary byte pin; drift refused | High / Codex source; external interpreter/libs owner-controlled |
+| OR-06 publication/hash/schema/phase/UID/config | Separate metadata admission rejects stale publication, malformed/extra fields, identity drift, copied receipt | High / Codex importer |
+| OR-07 pair budget / source promotion | Combined 64 reads / 8MiB raw, bounded source spans; ancestor cannot assert certification/capture/score | High / Codex importer |
+| OR-08 immutable roots/claim/concurrency | Two roots locked in fixed order; partial/fail/consumed phases cannot retry; NTFS stream filename refused | High / Codex importer; physical backup independence owner-controlled |
+| OR-09 synthetic boundary | Actual reader/HTTP/process acquisition denied; only fixed audited fixture children admitted | High / Codex harness; Python audit is not OS sandbox |
+| OR-10 A1 readiness / browser / scheduler | No automatic promotion; signed gates, browser acceptance, actual task diff and freeze release pending | High / project owner |
+
+Target diagnostics retain unchanged repository coverage configuration and mark
+full gate false. The current clean-code full receipt and 5b report/index determine
+final pass counts and coverage; do not substitute the earlier 228-test subset or
+successful callback fixtures for that gate. Existing shared atomic_io code and
+strict certification/scoring admission are not weakened by this route.
