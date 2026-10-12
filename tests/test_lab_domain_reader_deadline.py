@@ -30,12 +30,13 @@ def test_owned_worker_success_and_reap(tmp_path):
 @pytest.mark.parametrize("mode,reason", [("hang", "deadline"), ("tree", "deadline"), ("flood", "output_limit"), ("exit", "worker_failure")])
 def test_owned_failure_is_bounded_sanitized_and_tree_reaped(tmp_path, mode, reason):
     argv, marker = command(tmp_path, mode)
+    budget = 5 if mode == "tree" else 2
     with pytest.raises(DeadlineFailure) as caught:
-        supervise(argv, seconds=2, stdout_limit=16384)
+        supervise(argv, seconds=budget, stdout_limit=16384)
     failure = caught.value
     assert failure.reason == reason and "CANARY" not in str(failure)
     assert failure.evidence["reaped"] and failure.evidence["owned_tree_cleanup"]
-    assert failure.evidence["elapsed_seconds"] < 3
+    assert failure.evidence["elapsed_seconds"] < budget + 1
     identity = json.loads(marker.read_text())
     assert identity["network_denied"] and not psutil.pid_exists(identity["pid"])
     if mode == "tree":

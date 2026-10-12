@@ -184,9 +184,14 @@ def main():
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--dependencies", type=Path, action="append", required=True)
         parser.add_argument("--collect-only", action="store_true")
+        parser.add_argument("--target", type=Path, action="append", default=[],
+                            help="Diagnostic source tests only; cannot count as a full repository gate")
         parser.add_argument("--diagnostic-maxfail", type=int, default=0,
                             help="Stop a diagnostic run early; never counts as a full gate")
         args = parser.parse_args()
+        targets = [path.resolve() for path in args.target]
+        if any(not path.is_relative_to(ROOT / "tests") or path.suffix != ".py" or not path.is_file() for path in targets):
+            raise SystemExit("Explicit repository Python test source required")
         dependencies = [path.resolve() for path in args.dependencies]
         if any(not path.is_dir() or path.name != "site-packages" for path in dependencies):
             raise SystemExit("Existing site-packages directory required")
@@ -216,7 +221,7 @@ def main():
     command = ["-c", str(ROOT / "pytest.ini"), "-p", "pytest_cov.plugin", "-p", "anyio.pytest_plugin",
                "-p", "no:cacheprovider", "-q", "--tb=short",
                "--basetemp", str(run / "pytest"), "--cov-report=json:" + str(run / "coverage.json"),
-               "--junitxml=" + str(run / "junit.xml"), str(ROOT / "tests")]
+               "--junitxml=" + str(run / "junit.xml"), *[str(path) for path in (targets or [ROOT / "tests"])]]
     if args.collect_only:
         command.append("--collect-only")
     if args.diagnostic_maxfail:
@@ -251,8 +256,9 @@ def main():
                    if coverage_path.exists() else None)
         receipt.update({
             "collect_only": args.collect_only, "diagnostic_maxfail": args.diagnostic_maxfail,
+            "diagnostic_targets": [str(path.relative_to(ROOT)) for path in targets],
             "coverage_percent": percent,
-            "full_gate_passed": not args.collect_only and not args.diagnostic_maxfail
+            "full_gate_passed": not args.collect_only and not args.diagnostic_maxfail and not targets
             and int(result) == 0 and percent is not None and percent >= 70,
             "python": sys.version, "interpreter": sys.executable,
             "dependencies": [str(path) for path in dependencies], "pytest_version": pytest.__version__,
