@@ -70,15 +70,21 @@ class SyntheticBoundary:
                 import shlex
                 command = [part.strip('"') for part in shlex.split(command, posix=False)]
             runner = str(self.root / "scripts/verify_repository_synthetic.py")
-            allowed = (
+            common = (
                 isinstance(command, (list, tuple)) and len(command) == 8
                 and (args[0] is None or Path(args[0]).resolve() == Path(sys.executable).resolve())
                 and (args[3] is None or args[3] == dict(os.environ))
                 and Path(command[0]).resolve() == Path(sys.executable).resolve()
-                and list(command[1:4]) == ["-I", "-S", runner]
-                and command[4] == "--lock-child" and Path(command[5]).resolve() == self.run
-                and all(Path(x).resolve().is_relative_to(self.run) for x in command[6:])
+                and list(command[1:3]) == ["-I", "-S"]
+                and Path(command[5]).resolve() == self.run
             )
+            allowed = common and (
+                (command[3] == runner and command[4] == "--lock-child"
+                 and all(Path(x).resolve().is_relative_to(self.run) for x in command[6:]))
+                or (command[3] == str(self.root / "scripts/reader_deadline_fixture.py")
+                    and command[4] == "--fixture-child"
+                    and command[6] in {"ok", "hang", "flood", "exit", "tree", "descendant"}
+                    and Path(command[7]).resolve().is_relative_to(self.run)))
             if not allowed:
                 self.deny(event, "network/process: unapproved process")
             return
