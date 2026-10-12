@@ -12,6 +12,7 @@ from scripts.read_lab_domain_metadata import main
 from scripts.read_lab_vm_metadata import main as vm_main
 from tests.test_lab_domain_read_policy import operator_fixture
 from tests.test_lab_vm_metadata import vm_fixture
+from scripts.lab_domain_reader_worker import validate_source_pin
 
 
 def credentials(plan):
@@ -110,3 +111,41 @@ def test_binary_pin_binds_named_regular_fixture_bytes(tmp_path):
     r.pinned_binary(path, b.file_digest(path), "kubectl")
     with pytest.raises(ValueError): r.pinned_binary(path, "a" * 64, "kubectl")
     with pytest.raises(ValueError): r.pinned_binary(path, b.file_digest(path), "docker")
+
+
+def test_worker_checks_complete_source_pin_before_package_import():
+    assert "chaosgen/ingestion/__init__.py" in r.code_hashes()
+    validate_source_pin({"code_sha256": r.code_hashes()})
+    missing = r.code_hashes(); missing.pop("chaosgen/ingestion/__init__.py")
+    with pytest.raises(ValueError): validate_source_pin({"code_sha256": missing})
+    wrong = r.code_hashes(); wrong["chaosgen/ingestion/__init__.py"] = "a" * 64
+    with pytest.raises(ValueError): validate_source_pin({"code_sha256": wrong})
+
+
+def test_deadline_failure_retains_only_valid_partial_receipts(tmp_path):
+    from chaosgen.ingestion.lab_domain_reader_deadline import DeadlineFailure
+    from scripts.read_lab_domain_metadata import retain_failure
+    plan, raw, _ = operator_fixture(tmp_path); calls = []
+    def supervisor(argv, *, payload, seconds):
+        packet = json.loads(payload); calls.append(packet)
+        evidence = {"elapsed_seconds": 0.01, "deadline_seconds": seconds, "pid": 123,
+                    "reaped": True, "owned_tree_cleanup": True, "stdout_bytes": 256, "stderr_bytes": 0, "mechanism": "windows_job"}
+        if len(calls) == 2: raise DeadlineFailure("deadline", evidence)
+        return b.canonical({"value": p.project_response(plan, packet["entry"], b.canonical(raw[packet["entry"]["name"]])), "raw_bytes": 512}), evidence
+    with pytest.raises(r.CollectionFailure) as caught:
+        r.collect(plan, local=dict.fromkeys(("kubectl", "kubectl_sha256", "kubeconfig", "kubeconfig_sha256"), None), dependencies=[],
+                  expected_code=b.digest(r.code_hashes()), operator_approval="synthetic", supervisor=supervisor, clock=lambda: plan["support_start"] + 1)
+    failure = caught.value
+    assert len(calls) == 2 and len(failure.evidence["receipts"]) == 1
+    assert failure.evidence["reason"] == "deadline" and b"DO-NOT-RETAIN" not in b.canonical(failure.evidence)
+    assert retain_failure(str(tmp_path / "output.json"), failure) == 2
+    assert not (tmp_path / "output.json").exists() and (tmp_path / "output.json.failure.json").exists()
+
+
+def test_invalid_vm_binding_is_never_copied_into_failure_audit():
+    spec, _ = vm_fixture()
+    binding = {"run_id": "synthetic", "phase": "before", "challenge": {"secret": "SYNTHETIC-CANARY"},
+               "support_start": b.PROTECTED[-1][1] + 1, "support_end": b.PROTECTED[-1][1] + 120}
+    with pytest.raises(ValueError) as caught:
+        r.collect_vm(spec, binding)
+    assert not isinstance(caught.value, r.CollectionFailure) and "CANARY" not in str(caught.value)

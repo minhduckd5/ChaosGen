@@ -1,7 +1,19 @@
 """GO-gated operator worker; never invoke directly or from synthetic tests."""
 import json
+import hashlib
 from pathlib import Path
 import sys
+
+
+def validate_source_pin(packet):
+    root = Path(__file__).resolve().parents[1]
+    names = {path.relative_to(root).as_posix() for path in (root / "chaosgen").rglob("*.py")} | {
+        "scripts/lab_domain_reader_worker.py", "scripts/read_lab_domain_metadata.py", "scripts/read_lab_vm_metadata.py"}
+    expected = packet.get("code_sha256")
+    if not isinstance(expected, dict) or set(expected) != names:
+        raise ValueError("Complete reader package source inventory required")
+    if any(hashlib.sha256((root / name).read_bytes()).hexdigest() != expected[name] for name in names):
+        raise ValueError("Reader package source changed before import")
 
 
 def main():
@@ -15,6 +27,7 @@ def main():
     sys.dont_write_bytecode = True
     try:
         packet = json.loads(payload)
+        validate_source_pin(packet)
         dependencies = packet["dependencies"]
         if not isinstance(dependencies, list) or len(dependencies) > 4 or any(not isinstance(path, str) or not Path(path).is_absolute() or Path(path).name != "site-packages" or not Path(path).is_dir() for path in dependencies):
             return 2

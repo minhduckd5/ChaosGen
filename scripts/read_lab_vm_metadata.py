@@ -58,6 +58,9 @@ def main(argv=None):
             result = v.fixture_document(spec, raw["responses"])
         print(json.dumps(result, sort_keys=True, allow_nan=False))
         return 0
+    except r.CollectionFailure as failure:
+        from scripts.read_lab_domain_metadata import retain_failure
+        return retain_failure(args.output, failure)
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
         print('{"status":"rejected","execution_authorized":false}')
         return 2

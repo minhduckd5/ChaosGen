@@ -66,9 +66,22 @@ def main(argv=None):
             result = p.projected_document(plan, payloads)
         print(json.dumps(result, sort_keys=True, allow_nan=False))
         return 0
+    except r.CollectionFailure as failure:
+        return retain_failure(args.output, failure)
     except (ValueError, TypeError, KeyError, OSError):
         print('{"status":"rejected","execution_authorized":false}')
         return 2
+
+
+def retain_failure(output, failure):
+    reference = None
+    try:
+        path = Path(output).with_name(Path(output).name + ".failure.json")
+        b.write_new(path, b.canonical(failure.evidence)); reference = b.file_digest(path)
+    except (OSError, ValueError, TypeError):
+        pass
+    print(json.dumps({"status": "rejected", "failure_sha256": reference, "capture_authorized": False, "scoring_allowed": False}))
+    return 2
 
 
 if __name__ == "__main__":

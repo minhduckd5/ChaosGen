@@ -29,8 +29,25 @@ CODE = (*p.CODE, "chaosgen/ingestion/lab_domain_vm_reader.py",
         "scripts/lab_domain_reader_worker.py", "scripts/read_lab_domain_metadata.py", "scripts/read_lab_vm_metadata.py")
 
 
+class CollectionFailure(ValueError):
+    def __init__(self, evidence):
+        super().__init__("Operator read rejected; partial sanitized receipts retained")
+        self.evidence = evidence
+
+
+def failure_document(binding, reference, receipts, error):
+    result = {"schema": "lab-domain-operator-read-failure/1", "provenance": p.PROVENANCE,
+              "run_id": binding["run_id"], "phase": binding["phase"], "challenge": binding["challenge"],
+              "input_sha256": reference, "code_sha256": code_hashes(), "receipts": receipts,
+              "reason": error.reason if isinstance(error, d.DeadlineFailure) else "read_rejected",
+              "execution_success": False, "capture_authorized": False, "scoring_allowed": False}
+    if isinstance(error, d.DeadlineFailure): result["deadline"] = error.evidence
+    return result
+
+
 def code_hashes():
-    return {name: b.file_digest(p.ROOT / name) for name in CODE}
+    names = set(CODE) | {path.relative_to(p.ROOT).as_posix() for path in (p.ROOT / "chaosgen").rglob("*.py")}
+    return {name: b.file_digest(p.ROOT / name) for name in sorted(names)}
 
 
 def bounded_file(path, maximum=o.MAX_BYTES, *, nofollow=False):
@@ -197,7 +214,18 @@ def worker_argv():
     return [sys.executable, "-I", "-S", str(p.ROOT / "scripts/lab_domain_reader_worker.py")]
 
 
-def collect(plan, *, local, dependencies, expected_code, operator_approval, supervisor=None, clock=time.time, monotonic=time.monotonic):
+def collect(plan, **kwargs):
+    p.planned_requests(plan)
+    receipts = []
+    try:
+        return _collect(plan, _receipts=receipts, **kwargs)
+    except PermissionError:
+        raise
+    except (ValueError, TypeError, KeyError, OSError, d.DeadlineFailure) as error:
+        raise CollectionFailure(failure_document(plan, b.digest(plan), receipts, error)) from None
+
+
+def _collect(plan, *, local, dependencies, expected_code, operator_approval, supervisor=None, clock=time.time, monotonic=time.monotonic, _receipts):
     p.planned_requests(plan); s.bounded_name(operator_approval)
     o.closed(local, {"kubectl", "kubectl_sha256", "kubeconfig", "kubeconfig_sha256"})
     if len(plan["reads"]) * 2 + 10 > o.MAX_READS:
@@ -207,7 +235,7 @@ def collect(plan, *, local, dependencies, expected_code, operator_approval, supe
     if getattr(sys, "_repository_synthetic_guard", False) and supervisor is None:
         raise PermissionError("Real reader execution forbidden in synthetic runner")
     supervisor = supervisor or d.supervise
-    started = monotonic(); receipts = []; total = 0
+    started = monotonic(); receipts = _receipts; total = 0
     for entry in plan["reads"]:
         budget = min(o.REQUEST_SECONDS, o.PASS_SECONDS - (monotonic() - started))
         if budget <= 0:
@@ -236,7 +264,22 @@ def collect(plan, *, local, dependencies, expected_code, operator_approval, supe
     return result
 
 
-def collect_vm(spec, binding, *, dependencies, expected_code, operator_approval, supervisor=None, clock=time.time):
+def collect_vm(spec, binding, **kwargs):
+    v.validate_spec(spec); o.closed(binding, {"run_id", "phase", "challenge", "support_start", "support_end"})
+    for key in ("run_id", "challenge"):
+        s.bounded_name(binding[key])
+    start, end = s.timestamp(binding["support_start"]), s.timestamp(binding["support_end"])
+    if binding["phase"] not in {"before", "after"} or not b.PROTECTED[-1][1] <= start < end or end - start > 86400:
+        raise ValueError("Valid public VM binding required before failure retention")
+    try:
+        return _collect_vm(spec, binding, **kwargs)
+    except PermissionError:
+        raise
+    except (ValueError, TypeError, KeyError, OSError, d.DeadlineFailure) as error:
+        raise CollectionFailure(failure_document(binding, b.digest(spec), [], error)) from None
+
+
+def _collect_vm(spec, binding, *, dependencies, expected_code, operator_approval, supervisor=None, clock=time.time):
     v.validate_spec(spec); o.closed(binding, {"run_id", "phase", "challenge", "support_start", "support_end"})
     for key in ("run_id", "challenge"):
         s.bounded_name(binding[key])
