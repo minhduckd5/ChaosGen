@@ -32,11 +32,15 @@ class WindowsJob:
         class Extended(ctypes.Structure):
             _fields_ = [("basic", Basic), ("io", IO), ("process_memory", ctypes.c_size_t),
                         ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+        class Accounting(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_longlong) for name in ("user", "kernel", "period_user", "period_kernel")] + [(name, w.DWORD) for name in ("faults", "total", "active", "terminated")]
+        self.accounting = Accounting
         self.api = ctypes.WinDLL("kernel32", use_last_error=True)
         signatures = {"CreateJobObjectW": ([ctypes.c_void_p, w.LPCWSTR], w.HANDLE),
                       "SetInformationJobObject": ([w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD], w.BOOL),
                       "AssignProcessToJobObject": ([w.HANDLE, w.HANDLE], w.BOOL),
                       "TerminateJobObject": ([w.HANDLE, w.UINT], w.BOOL),
+                      "QueryInformationJobObject": ([w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.c_void_p], w.BOOL),
                       "CloseHandle": ([w.HANDLE], w.BOOL)}
         for name, (arguments, result) in signatures.items():
             function = getattr(self.api, name)
@@ -54,6 +58,16 @@ class WindowsJob:
             try:
                 if not self.api.TerminateJobObject(self.handle, 1):
                     raise OSError("Owned job termination failed")
+                end = time.monotonic() + 1
+                while True:
+                    state = self.accounting()
+                    if not self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(state), ctypes.sizeof(state), None):
+                        raise OSError("Owned job accounting failed")
+                    if state.active == 0:
+                        break
+                    if time.monotonic() >= end:
+                        raise OSError("Owned tree termination unproven")
+                    time.sleep(0.001)
             finally:
                 self.api.CloseHandle(self.handle); self.handle = None
 
@@ -74,6 +88,7 @@ def supervise(argv, *, payload=b"", seconds=10.0, stdout_limit=2**20, stderr_lim
         raise ValueError("Bounded output budgets required")
     start = time.monotonic(); process = None; job = None; threads = []
     overflow = threading.Event(); buffers = [bytearray(), bytearray()]; eof = [False, False]
+    input_failed = threading.Event()
     reason = None; cleanup_ok = True
     def drain(stream, index, limit):
         try:
@@ -96,8 +111,21 @@ def supervise(argv, *, payload=b"", seconds=10.0, stdout_limit=2**20, stderr_lim
         for index, (stream, limit) in enumerate(((process.stdout, stdout_limit), (process.stderr, stderr_limit))):
             thread = threading.Thread(target=drain, args=(stream, index, limit), daemon=True)
             threads.append(thread); thread.start()
-        process.stdin.write(b"GO\n" + payload + b"\n"); process.stdin.close()
+        def release_worker():
+            try:
+                process.stdin.write(b"GO\n" + payload + b"\n")
+            except (OSError, ValueError):
+                input_failed.set()
+            finally:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    input_failed.set()
+        writer = threading.Thread(target=release_worker, daemon=True)
+        threads.append(writer); writer.start()
         while True:
+            if input_failed.is_set():
+                reason = "worker_input_failure"; break
             if overflow.is_set():
                 reason = "output_limit"; break
             if time.monotonic() - start >= seconds:
@@ -122,6 +150,10 @@ def supervise(argv, *, payload=b"", seconds=10.0, stdout_limit=2**20, stderr_lim
                 elif process.poll() is None:
                     process.kill()  # GO was never released if job assignment failed
                 process.wait(timeout=1)
+                if os.name == "nt":
+                    # wait() caches exit status but retains the native handle.
+                    # Release it so a traceback cannot retain an exited PID.
+                    process._handle.Close()
             except (OSError, subprocess.TimeoutExpired):
                 cleanup_ok = False
             for thread in threads:

@@ -83,7 +83,7 @@ class SyntheticBoundary:
                  and all(Path(x).resolve().is_relative_to(self.run) for x in command[6:]))
                 or (command[3] == str(self.root / "scripts/reader_deadline_fixture.py")
                     and command[4] == "--fixture-child"
-                    and command[6] in {"ok", "hang", "flood", "exit", "tree", "descendant"}
+                    and command[6] in {"ok", "hang", "flood", "exit", "tree", "descendant", "noinput"}
                     and Path(command[7]).resolve().is_relative_to(self.run)))
             if not allowed:
                 self.deny(event, "network/process: unapproved process")
