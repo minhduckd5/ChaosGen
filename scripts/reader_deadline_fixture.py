@@ -13,8 +13,11 @@ def main():
     mode, marker = sys.argv[3], Path(sys.argv[4]).resolve()
     if run.parent != root / "scratch" or not run.name.startswith("repo-synthetic-") or not run.is_dir() or not marker.is_relative_to(run):
         raise SystemExit("Generated synthetic run required")
-    if mode not in {"ok", "hang", "flood", "exit", "tree", "descendant"}:
+    if mode not in {"ok", "hang", "flood", "exit", "tree", "descendant", "noinput"}:
         raise SystemExit("Fixed synthetic mode required")
+    if mode == "noinput":
+        time.sleep(60)
+        return 0
     if sys.stdin.buffer.readline(4) != b"GO\n" or len(sys.stdin.buffer.readline(2**20 + 2)) > 2**20 + 1:
         raise SystemExit("Owned supervisor handshake required")
     sys.path.insert(0, str(root))
