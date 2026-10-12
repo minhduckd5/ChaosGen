@@ -105,6 +105,8 @@ def planned_requests(plan):
 
 def kubectl_argv(plan, entry, *, binary, kubeconfig):
     validate_plan(plan)
+    if entry not in plan["reads"]:
+        raise ValueError("Unregistered Kubernetes read entry")
     request = request_for(entry, plan)
     if request["service"] != "kubernetes":
         raise ValueError("Named Kubernetes GET required")

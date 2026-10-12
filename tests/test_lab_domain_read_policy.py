@@ -76,7 +76,8 @@ def test_kubectl_has_fixed_argv_no_shell(tmp_path):
         p.kubectl_argv(plan, entry, binary="kubectl", kubeconfig="ambient")
 
 
-@pytest.mark.parametrize("payload", [b'{"x":1,"x":2}', b'{"x":NaN}', b'raw-secret-invalid', b'x' * (2**20 + 1)])
+@pytest.mark.parametrize("payload", [b'{"x":1,"x":2}', b'{"x":NaN}', b'raw-secret-invalid', b'x' * (2**20 + 1)],
+                         ids=["duplicate", "nonfinite", "invalid", "oversize"])
 def test_bad_raw_errors_do_not_echo_input(payload):
     with pytest.raises(ValueError) as error:
         p.parse_raw(payload)
