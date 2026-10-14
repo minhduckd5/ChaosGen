@@ -1,0 +1,161 @@
+{
+  "schema": "lab-domain-stdlib-vm-offline-verification/1",
+  "client_date": "2026-10-14",
+  "branch": "codex/lab-domain-full-synthetic",
+  "scope": "owner-approved offline part (a): stdlib VM reader, closed metadata bridge v2, framed SSH stdin fixtures",
+  "approval": {
+    "direct_owner_answer": "Tôi trực tiếp duyệt phạm vi này",
+    "proposal_commit": "48b20bc8235a839824813ab977c1ed6fa0e789c5",
+    "proposal_sha256": "2548abea960c5a9e37f63edb02173bbb0b78f4f2ef3886b261df139e6afc0f6e",
+    "amendment_signed": false
+  },
+  "commits": [
+    {
+      "commit": "b488e1ad971e79b6c20a6c3f06c64aae69a47fcc",
+      "change": "stdlib reader and sealed SSH-stdin preparation",
+      "full_gate_passed": false,
+      "receipt": "scratch/repo-synthetic-03beovlj/verification.json"
+    },
+    {
+      "commit": "adfe4754af8fabf5014f4dc7045b28ec2fb1d69f",
+      "change": "closed v2 bridge, remaining worker timer/no-bytecode, fixture import-hook correction",
+      "full_gate_passed": true,
+      "receipt": "scratch/repo-synthetic-ygam8xwk/verification.json"
+    }
+  ],
+  "final_full": {
+    "tested_code_commit": "adfe4754af8fabf5014f4dc7045b28ec2fb1d69f",
+    "receipt": "scratch/repo-synthetic-ygam8xwk/verification.json",
+    "receipt_sha256": "d90346b3f26d8d6508c9c77815bb44cde404b1033b334ee96b07c01c5e23d89b",
+    "passed": 1652,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 5,
+    "coverage_percent": 73.97989829015337,
+    "coverage_threshold": 70,
+    "coverage_source": "entire chaosgen package (existing pytest configuration)",
+    "full_gate_passed": true,
+    "source_files_checked": 369,
+    "source_hash_mismatches": 0,
+    "pytest_ini_sha256": "1406049bba3cb3943979f60d467c9ef1b03b2a9b2d75f2de36a96a5bfa6ada7b",
+    "duration_seconds": 479.22
+  },
+  "diagnostics": [
+    {
+      "receipt": "scratch/repo-synthetic-187l7yao/verification.json",
+      "passed": 54,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 9.065971129199083,
+      "full_gate_passed": false
+    },
+    {
+      "receipt": "scratch/repo-synthetic-4bbsgjga/verification.json",
+      "passed": 64,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 9.065971129199083,
+      "full_gate_passed": false
+    },
+    {
+      "receipt": "scratch/repo-synthetic-pspjl4_e/verification.json",
+      "passed": 65,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 9.065971129199083,
+      "full_gate_passed": false
+    },
+    {
+      "receipt": "scratch/repo-synthetic-03beovlj/verification.json",
+      "passed": 1614,
+      "failed": 6,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.93345908415941,
+      "full_gate_passed": false
+    },
+    {
+      "receipt": "scratch/repo-synthetic-f5_1vkn7/verification.json",
+      "passed": 117,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "coverage_percent": 11.653359648335876,
+      "full_gate_passed": false
+    },
+    {
+      "receipt": "scratch/repo-synthetic-ygam8xwk/verification.json",
+      "passed": 1652,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "coverage_percent": 73.97989829015337,
+      "full_gate_passed": true
+    }
+  ],
+  "diagnostic_binding_note": "117-test diagnostics precede final unused-import cleanup. The exact committed source is verified by the final full gate. Target runs cannot establish the repository coverage gate.",
+  "failures_retained": [
+    {
+      "receipt": "scratch/repo-synthetic-4bbsgjga/verification.json",
+      "cause": "partial-write fake clock exhausted 10s budget",
+      "remediation": "calibrated fabricated short-write time; kept timeout negative case"
+    },
+    {
+      "receipt": "scratch/repo-synthetic-03beovlj/verification.json",
+      "cause": "global os.name=posix mock collided with PySide import hook/pathlib on Windows",
+      "remediation": "closed fixture module injection leaves global os.name/import hook unchanged"
+    }
+  ],
+  "skips": [
+    "service/process/network integration excluded",
+    "real export prohibited by synthetic data policy",
+    "Helm binary missing; chart contract unverified",
+    "POSIX unsafe file-permission warning unsupported on Windows",
+    "POSIX safe file-permission test unsupported on Windows"
+  ],
+  "handoff": "docs/lab-domain-stdlib-vm-handoff-20261014.md",
+  "handoff_sha256": "af277ace4faa515ea39ef538b4e206e8313f116b1d57e9469b4154d3a2ee3adf",
+  "source_sha256": {
+    "scripts/read_lab_vm_metadata_stdlib.py": "c15a335564d3a2755ba958fc367497267efc5ca313e291e90be0e65da11473b8",
+    "chaosgen/ingestion/lab_domain_vm_bridge.py": "323cd85f80b8ce18ee3ad5887567bb314ac2b610cdbb993456c21c3b62f78a32",
+    "chaosgen/ingestion/lab_domain_operator_import.py": "3f8453be9548a9f3459c553ad71d556beab96b866701a35e51ce84d96ee7cf2a",
+    "tests/test_lab_vm_stdlib.py": "31fb20ec24c575a6d6bb829721f6c6f2a51992c549866a9aa518a23b4f3b3208",
+    "tests/test_lab_vm_bridge.py": "e1f1c9f061ea2d47ce5ddc4b3d01dc480bdfbcabcf30aa4128623d2bfa434741"
+  },
+  "provenance": "operator_supplied_projection",
+  "os_sandbox": false,
+  "linux_containment_measured": false,
+  "vm_prerequisites_verified": false,
+  "source_independently_authenticated": false,
+  "effective_loaded_config_verified": false,
+  "capture_authorized": false,
+  "scoring_allowed": false,
+  "fit_certified": false,
+  "freeze_unchanged": true,
+  "push_performed": false,
+  "dependency_download_performed": false,
+  "llm_called": false,
+  "network_or_live_read_performed": false,
+  "lab_or_vm_touched": false,
+  "scheduler_accessed": false,
+  "ssh_or_docker_dispatched": false,
+  "injection_performed": false,
+  "remaining_blockers": {
+    "part_b": "final A1 coverage/identity/event contract not signed; no capture bridge implementation",
+    "part_c": "frozen candidate/model/scaler/features/threshold not supplied or confirmed; no scorer implementation",
+    "viewer": "deferred",
+    "attestation": "UNKNOWN: no actual task metadata/diff received",
+    "runtime": "separate permission, prerequisites and isolated Linux measurements required",
+    "operator": "manual Z stop, browser acceptance and D: backup/evidence remain pending"
+  },
+  "limitations": [
+    "Owner-published hashes/evidence do not independently authenticate source or execution.",
+    "Linux process-group control only uses mocked fixture IO on Windows; previous Windows Job measurements do not qualify this path.",
+    "Kernel uninterruptible IO, escaped sessions/groups and external Docker daemon remain outside proven cleanup.",
+    "Before/after disk hashes do not prove effective loaded configuration or defeat adversarial file replacement.",
+    "No reader file persistence is not proof of no SSH/OS/Docker writes or no source drift."
+  ]
+}

@@ -99,3 +99,28 @@ full gate false. The current clean-code full receipt and 5b report/index determi
 final pass counts and coverage; do not substitute the earlier 228-test subset or
 successful callback fixtures for that gate. Existing shared atomic_io code and
 strict certification/scoring admission are not weakened by this route.
+
+## VM stdlib / metadata bridge v2 (owner-approved offline part a, 2026-10-14)
+
+Scope: fixed .220 spec, source/metadata projection only; all executed data is
+newly fabricated. Codex has no VM/SSH/Docker/scheduler/capture/scoring authority.
+Operator supplies future hashes/projections and retains credentials/host trust.
+The VM script imports stdlib only; workstation importer dependencies are unchanged.
+
+| Case | Expected and fixture evidence | Severity / owner |
+| --- | --- | --- |
+| VM2-01 package boundary | AST verifies script/bootstrap/loader stdlib imports; no project/site import or VM self-file dependency | High / Codex source; VM prereqs owner |
+| VM2-02 frame/schema/input | Exact source and payload pins, EOF, caps, duplicated/nonfinite JSON, partial/trailing/hash mismatch reject before exec | High / Codex fixture; owner binary transport |
+| VM2-03 fixed source read | Named inspect, Unix socket, no Env/exec/shell mutation, read-only mount, before/after config/binary/container identity; canary not retained | High / Codex source; actual owner runtime unknown |
+| VM2-04 remote lifecycle | Bootstrap timer before frame; worker remaining timer before GO, own session/group, WNOWAIT, bounded stdout/stderr/backpressure and cleanup failure reject | High / Codex control-flow fixtures; Linux measurements pending |
+| VM2-05 bridge provenance | Actual script/bootstrap/loader pins separated from workstation code map and unsigned A1 design reference; no source authentication/promotion | High / Codex importer |
+| VM2-06 admission/ancestry | Closed v1/v2 branches; rehashed forgery/extra fields/promotion/timing rejected; reader version/pins fixed across pair | High / Codex fixtures |
+| VM2-07 immutable file evidence | Mirrored claim/failure, no overwrite/retry of consumed phase; independent backup remains owner obligation | High / Codex importer; physical backup owner |
+| VM2-08 fixture/global state regression | Full run found PySide import hook interaction with os.name mock; fixed using closed module injection, not weaker harness | Medium / Codex tests; failed run retained |
+
+Tests are fixture and Windows full-repository evidence, not Linux containment or
+live source proof. The verification report records original failures and retest.
+No production gate, network allowance, coverage threshold or strict capture/scoring
+guard is weakened. Syscalls blocked in uninterruptible kernel I/O, processes escaping
+the owned session/group, SSH/OS/Docker writes and adversarial file replacement between
+observations remain limits; do not derive cleanup Z or source CLEAN from these tests.
