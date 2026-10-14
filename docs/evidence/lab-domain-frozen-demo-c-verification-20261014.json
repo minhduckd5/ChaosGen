@@ -1,0 +1,90 @@
+{
+  "schema": "lab-domain-frozen-demo-c-verification/1",
+  "provenance": "newly_generated_synthetic_only",
+  "branch": "codex/lab-domain-full-synthetic",
+  "tested_code_commit": "190acb8bd0fff0eb75134c0aabf2de49db289b48",
+  "candidate_manifest_sha256": "527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c",
+  "candidate_confirmed_for_code": true,
+  "real_candidate_binaries_read_or_loaded": false,
+  "real_candidate_scored_or_fit": false,
+  "real_candidate_binary_refs_verified": false,
+  "capture_authorized": false,
+  "scoring_real_model_authorized": false,
+  "freeze_released": false,
+  "amendments_signed": false,
+  "source_files_rechecked": 371,
+  "source_mismatches": 0,
+  "pytest_ini_sha256": "1406049bba3cb3943979f60d467c9ef1b03b2a9b2d75f2de36a96a5bfa6ada7b",
+  "coverage_threshold": 70,
+  "runs": [
+    {
+      "path": "scratch/repo-synthetic-v_h52u4u/verification.json",
+      "sha256": "4b25da5d627074d8431bed35600769c1f537f3f4948da570eb4b8c65b446d738",
+      "kind": "initial_target_diagnostic",
+      "source_commit": null,
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "coverage_percent": 17.477788091765017,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-9dmlbchw/verification.json",
+      "sha256": "efee04f017ed41e6502d8a9bdd224304526622ab494968d003db3ac86134f44c",
+      "kind": "failed_full",
+      "source_commit": "5ad20ccee421609f7bc7d05eed0b810de0403ef8",
+      "passed": 1677,
+      "failed": 3,
+      "skipped": 5,
+      "errors": 0,
+      "coverage_percent": 74.08408169752842,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-dncsch0m/verification.json",
+      "sha256": "7feab3d686073ca73044668be5fa5db4121f6d027e96365e310b072ca63ec190",
+      "kind": "corrected_target_diagnostic",
+      "source_commit": null,
+      "passed": 61,
+      "failed": 0,
+      "skipped": 0,
+      "errors": 0,
+      "coverage_percent": 18.03763915886199,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-4loqkj_5/verification.json",
+      "sha256": "a2a3bb09fbab82cdc104155a9fcf92f92832840020692e5701d577e620a50018",
+      "kind": "passing_full",
+      "source_commit": "190acb8bd0fff0eb75134c0aabf2de49db289b48",
+      "passed": 1681,
+      "failed": 0,
+      "skipped": 5,
+      "errors": 0,
+      "coverage_percent": 74.10497874200341,
+      "full_gate_passed": true
+    }
+  ],
+  "owner_decisions": {
+    "D1": "HTTP only <=60s age and .001-120s gap; resource/pipeline blocked",
+    "D2": "Independent buckets/inventory/completeness blocked",
+    "D3": "0 holes; raw timestamp span360s; earliest source-clock horizon420s",
+    "D4": "660+660s direction only; unsigned",
+    "D5": "Max A1+A2, independent cause before score, retain attempts and nonoverlap",
+    "D6": "Candidate confirmed for c offline fixtures only",
+    "D7": "Session query-support through recovery; prefer240s gap, unsigned; baseline default300 unchanged"
+  },
+  "attestation_snapshot_path": "docs/evidence/lab-domain-attestation-task-projection-20261014.json",
+  "attestation_snapshot_sha256": "5d9721b8f6e54fb6f0295c76f283b1b62270266b75cec930c5803a989cf6788c",
+  "attestation_snapshot_checked_at": "2026-10-14T15:17:10.6086835+07:00",
+  "attestation_accepted_coverage_verified": false,
+  "scheduler_read_or_write_in_scorer_turn": false,
+  "limits": [
+    "Python audit is not OS sandbox",
+    "Joblib is executable serialization, hashes are not source authentication",
+    "Fixture manifest format does not import official owner model artifacts",
+    "Linux containment and real sources unmeasured",
+    "Typed operator admission b and A1 remain blocked"
+  ]
+}

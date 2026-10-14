@@ -124,3 +124,25 @@ No production gate, network allowance, coverage threshold or strict capture/scor
 guard is weakened. Syscalls blocked in uninterruptible kernel I/O, processes escaping
 the owned session/group, SSH/OS/Docker writes and adversarial file replacement between
 observations remain limits; do not derive cleanup Z or source CLEAN from these tests.
+
+## Frozen DEMO scorer c (2026-10-14, offline only)
+
+Scope: generated fixture files/estimators in the isolated runner; no real candidate,
+historical model/score data, network, lab, scheduler, deployment or injection.
+Consumer state stores are immutable generated mirrors; operator/source trust and
+physical D: independence remain unverified. Hashes do not authenticate pickle code.
+
+| Case | Exercised expectation | Severity / owner |
+| --- | --- | --- |
+| FZ-01 real candidate/root/lifetime | Real manifest and non-run roots denied before reads; fixture cannot outlive guard | High / Codex source; real runtime gate pending |
+| FZ-02 executable artifact integrity | Every model snapshot verified before deserialize; exact BytesIO used; tamper/version/path/JSON/byte-limit denial | High / Codex source; owner-trusted bytes only |
+| FZ-03 projection/quality isolation | Scaler dimension/columns/positive denominator checked before load; unqualified/duplicate rows denied; unknown UID/missing input retained UNKNOWN | High / Codex source; actual quality contract blocked |
+| FZ-04 frozen one-shot score | Strict tie negative; full per-group curve/abstentions retained; quality+mirrored claim before load; invalid/empty no load; failure burns claim/no rescore | High / Codex consumer; no signature/auth claim |
+| FZ-05 A2 policy retention | Candidate manifest pinned across retry along with model/source/threshold and nonoverlap; v1 callback path separate | High / Codex consumer; actual retry amendment unsigned |
+| FZ-06 fixed child bootstrap | Full run exposed cold-import deadline failures; direct same Python audit hook removes unused storage/history startup, with parent native-lock guard unchanged | Medium / Codex fixture; budgets/reap/caps unchanged |
+
+Passing clean-code receipt at `190acb8`: 1,681 passed,5 skipped,0 failures/errors,
+74.1049787420034% coverage, full_gate_passed=true. Earlier 3-failure full run and
+42/61-test diagnostic receipts are retained separately. Details, hashes and limits
+are in `docs/lab-domain-frozen-demo-c-verification-20261014.md` and its JSON report.
+No result opens (b), real load/scoring, A1, signatures, Linux qualification or freeze.
