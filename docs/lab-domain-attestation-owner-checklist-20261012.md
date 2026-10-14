@@ -15,6 +15,21 @@ ghi riêng. Owner ưu tiên xác minh sau mốc 12:00 ngày 12/10 theo kế ho�
 hoàn tất trước 18:00 nếu được duyệt và khả thi; mục tiêu này để còn 29h06m02s trước
 hạn dự kiến. Đây không phải quyền đọc live/lab hoặc lịch scheduler đã áp dụng.
 
+**Làm rõ thiết kế14/10: đích23/10 chỉ có điều kiện.** Trước chốt diff gia hạn,
+owner ghim support windows đầy đủ của A1 và latest A2 nếu giữ quyền retry, mỗi
+attempt gồm660s pre-support,660s recovery theo amendment D4 và toàn implicit
+query support. A2 support không chồng A1; không cộng660s hai lần vào boundary
+đã gồm nó. Đích phải phủ cả attempt cuối còn được phép và buffer owner chọn cho
+observation bao phủ boundary cuối, read-back/verify. Không chỉ so với cuối A1.
+Nếu latest A2 end/buffer chưa ghim, chưa chứng minh23/10 đủ; chọn đích muộn hơn
+qua quyết định owner trước áp dụng. Duration tính từ StartBoundary thật tới đích
+đã chọn: P24D dưới đây chỉ ứng với đích23/10 và Start29/09 cùng instant/offset.
+A2 trượt khỏi cửa sổ/accepted coverage đã đăng ký bị chặn, phải review/re-register
+trước thu; gia hạn tương lai không backfill gap. Chưa chọn lịch A1/A2, buffer,
+đích mới hoặc cấp quyền ghi. Trạng thái/snapshot task đã quan sát nằm trong
+`docs/lab-domain-bc-owner-decision-20261014.md`; checklist ngày12/10 không phải
+kiểm chứng scheduler hiện tại hay accepted interval coverage.
+
 ## 1. Xác minh bằng metadata, không chạy task
 
 - Owner chọn đúng task qua Task Scheduler UI hoặc tool read-only theo quyền đã

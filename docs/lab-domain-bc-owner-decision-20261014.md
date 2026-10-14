@@ -32,7 +32,8 @@ stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only
 **Task cần xử lý riêng:** đích đã đề xuất23/10 23:06:02 +07 tương ứng **P14D→P24D**,
 **End null→2026-10-23T23:06:02+07:00** từ Start thật. Chưa áp dụng/quyền ghi; owner giữ XML riêng,
 review diff hai trường, verify NextRun/run tự nhiên; không tự Run/bật-tắt/register lại. Gia hạn chỉ tương lai;
-nếu A1/recovery không nằm trong đích này cần chọn đích đủ trước đăng ký.
+**23/10 là đích có điều kiện, chưa phải đích đủ đã chứng minh.** Trước chọn end/duration, phải ghim cửa sổ support đầy đủ của A1 và latest A2 nếu giữ quyền retry: mỗi attempt gồm toàn660s pre-support,660s recovery theo D4 và mọi implicit query support sớm hơn/muộn hơn. A2 support không chồng A1. Đích gia hạn phải vượt boundary cuối của mọi attempt còn được phép, có buffer owner chọn cho observation bao phủ boundary cuối và read-back/verify; LastRunResult0 không thay accepted intervals. Không tự cộng660s lần nữa nếu boundary đã bao gồm nó.
+Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Chưa chọn đích mới, ngày A1/A2 hoặc buffer; chưa sửa scheduler.
 
 Summary HTTP là aggregate trước partition, không chứng minh train/validation riêng hoặc resource freshness;
 không dùng làm certification/tuning model. Thiếu bucket/resource/pipeline evidence giữ blocker.
