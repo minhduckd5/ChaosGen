@@ -149,10 +149,11 @@ class FrozenFixtureScorer:
             entities.extend(group["entities"])
         if len(entities) != len(set(entities)):
             raise ValueError("Overlapping frozen groups")
+        projection = {entity: group["ml_columns"] for group in spec["groups"].values() for entity in group["entities"]}
         for entry in scalers.values():
             columns = entry["columns"]
-            if entry["entity"] not in entities or not columns:
-                raise ValueError("Frozen scaler entity mismatch")
+            if entry["entity"] not in entities or columns != projection[entry["entity"]]:
+                raise ValueError("Frozen scaler entity/projection mismatch")
             for field in ("median", "denominator"):
                 if len(entry[field]) != len(columns):
                     raise ValueError("Frozen scaler dimensions mismatch")

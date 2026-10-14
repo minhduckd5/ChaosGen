@@ -168,6 +168,7 @@ def test_manifest_pin_version_path_json_budget_and_threshold_denials(tmp_path, m
 @pytest.mark.parametrize("change", [
     lambda x: x["scalers"]["entries"][next(iter(x["scalers"]["entries"]))].update(denominator=[0]),
     lambda x: x["scalers"]["entries"][next(iter(x["scalers"]["entries"]))].update(median=[1, 2]),
+    lambda x: x["scalers"]["entries"][next(iter(x["scalers"]["entries"]))].update(columns=["unchecked"]),
     lambda x: x["spec"]["groups"]["group0"].update(ml_columns=["unchecked"]),
 ])
 def test_frozen_projection_invalid_before_deserialize(tmp_path, monkeypatch, change):
