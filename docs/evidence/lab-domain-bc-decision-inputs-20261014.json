@@ -1,0 +1,133 @@
+{
+  "schema": "lab-domain-bc-decision-inputs/1",
+  "client_date": "2026-10-14",
+  "scope": "single owner decision page; source, existing aggregate baseline summaries and hash-pinned manifest metadata only",
+  "status": "proposed_not_signed_not_applied",
+  "scheduler": {
+    "read_authorization": "Cho phép Codex đọc đúng metadata task này, chỉ đọc",
+    "projection": "docs/evidence/lab-domain-attestation-task-projection-20261014.json",
+    "check": {
+      "schema": "lab-domain-owner-authorized-task-projection/1",
+      "checked_at": "2026-10-14T15:17:10.6086835+07:00",
+      "TaskName": "ChaosGen Baseline Attestation",
+      "TaskPath": "\\",
+      "State": "Ready",
+      "LastRunTime": "2026-10-13T23:04:03.0000000+07:00",
+      "LastTaskResult": 0,
+      "NextRunTime": null,
+      "NumberOfMissedRuns": 1,
+      "Triggers": [
+        {
+          "Enabled": true,
+          "StartBoundary": "2026-09-29T23:06:02+07:00",
+          "EndBoundary": null,
+          "Interval": "PT2M",
+          "Duration": "P14D",
+          "StopAtDurationEnd": true
+        }
+      ],
+      "write_performed": false,
+      "run_requested": false,
+      "actions_or_accounts_exported": false
+    },
+    "inferred_repetition_end": "2026-10-13T23:06:02+07:00",
+    "trigger_class_names_checked_separately": ["MSFT_TaskTimeTrigger"],
+    "repetition_end_basis": "One-time trigger; actual StartBoundary plus P14D. No NextRunTime and last task execution precedes the inferred end. Accepted coverage remains unverified.",
+    "accepted_coverage": "not_verified",
+    "write_performed": false,
+    "run_requested": false,
+    "initial_attempt": "projection failed with RuntimeException; no task payload exported; null-safe projection then succeeded"
+  },
+  "source_head": "35300a8a266beb63b4d905874bfee16fe139d7d3",
+  "tested_code_head": "adfe4754af8fabf5014f4dc7045b28ec2fb1d69f",
+  "full_receipt": "scratch/repo-synthetic-ygam8xwk/verification.json",
+  "source_mismatches_against_full_receipt": 0,
+  "tests_run_in_this_task": false,
+  "historical_inputs": [
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/scratch/live-clean-http-raw-20261008/http-support-assessment-8c4b6e4d7ee83e7581cbfca725805aa7df0dc931ba6bae42ea7b81013e40e328.json",
+      "sha256": "8c4b6e4d7ee83e7581cbfca725805aa7df0dc931ba6bae42ea7b81013e40e328",
+      "use": "aggregate source-clock/status summary only; not raw responses or partition records",
+      "scope_limitation": "historical prepartition summary; not proof of train-validation-only statistics"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/scratch/cadvisor-clock-full-20261008/clock-report.json",
+      "sha256": "343459cb1811939dbfb902f2b4b737f7fdfc1a64470d6320a00145c202c1fbff",
+      "use": "existing metrics summary only; relative-deviation statistics do not establish maximum source age/gap"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/scratch/shared-v2-replay-20261009/final/report.json",
+      "sha256": "e0d26fef82df165d963d75941ef541c906219b6fba32fa47567b242173d37efe",
+      "use": "metadata source references; no replay/feature/score partitions opened"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/scratch/lab-domain-fit-A-20261008/fitted-manifest-527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c.json",
+      "sha256": "527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c",
+      "use": "verified manifest bytes and metadata references only; binary models not opened"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/.codex/plans/lab-domain-campaign-presupport-amendment-20261009-draft.md",
+      "sha256": "ddf630c7ff3a384a9a99531eb092c3b05be4af359024fc95ac3382133c74bb45",
+      "use": "unsigned 660s proposal"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/.codex/plans/lab-domain-native-http-catalogue-20261010-review.md",
+      "sha256": "2193668de05c86c6b70e834360bb4e75446ede08027b42f94cf0c97e8abf043a",
+      "use": "source families/labels; current runtime not verified"
+    },
+    {
+      "path": "H:/Project/AIO-Chaos-Tool/.codex/plans/lab-domain-demo-only-v2-capture-retry-20261011-draft.md",
+      "sha256": "8bdf745b29d0e68934e87b837f222ee1eb640d4db450ed459b67fa8e15ce7c52",
+      "use": "unsigned independent-cause/no-score A2 rule"
+    }
+  ],
+  "http_summary": {
+    "status_series": [
+      "200",
+      "302",
+      "500"
+    ],
+    "actual_source_interval_seconds": {
+      "min": 59.9689998626709,
+      "max": 60.0310001373291
+    },
+    "grid_source_lag_seconds": {
+      "min": 18.876999855041504,
+      "max": 18.907999992370605
+    },
+    "candidate_slots": 3233,
+    "http_support_qualified_slots": 3233,
+    "not_a_universal_freshness_or_inventory_proof": true
+  },
+  "candidate_refs_from_manifest_not_reverified": {
+    "prefit_spec": "5399dea6096a2e80e8e39a845ee229221a9358d7673031627510d2ae40136da2",
+    "scalers": "5c351ada491b5b846ac50890f3df6dd42f1504dc69de8f2b70b2093fa6fec68c",
+    "thresholds": "9baf0122758c1bb5ba72dcdf703235d382368970ca3008815acfed751b1abce7",
+    "models": {
+      "frontend": "a25b270b1836166b377f9edb90b3c2171a9748fd9ff1393134c092025ee36275",
+      "resource_health": "6ad0a0e53ecd84268a355a72382427c28752b507b28b4fc4ac9cd77dc4fb4228",
+      "resource_health_log": "9ca263b2c8928bc7d9dd64325ec96080a33e5e6bba314ffad212c7b5d3343d32"
+    }
+  },
+  "missing": "No independently registered finite bucket list, complete current source inventory or resource/pipeline age/gap maxima found in reviewed summaries. Do not infer these from A1 surviving responses.",
+  "proposed_bounds_not_owner_selected": {
+    "maximum_source_age_seconds": 60,
+    "minimum_source_gap_seconds": 0.001,
+    "maximum_source_gap_seconds": 120,
+    "maximum_numeric_rolling_support_seconds": 420,
+    "quality_presupport_and_recovery_seconds": 660,
+    "maximum_attestation_observation_gap_seconds": 300
+  },
+  "bounds_basis": "Operational proposal grounded in existing HTTP lag/interval summary and fixed source grid/feature support; not measured all-role quantile or compliance proof. Owner choice plus independent source qualification required.",
+  "freeze_unchanged": true,
+  "push_performed": false,
+  "network_called": false,
+  "vm_or_cluster_accessed": false,
+  "llm_called": false,
+  "model_loaded": false,
+  "fit_or_score_performed": false,
+  "scheduler_metadata_read": true,
+  "scheduler_written": false,
+  "raw_historical_responses_read": false,
+  "a1_or_holdout_or_test_partitions_read": false
+}

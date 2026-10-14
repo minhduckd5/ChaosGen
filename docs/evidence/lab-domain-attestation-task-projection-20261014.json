@@ -1,0 +1,24 @@
+{
+  "schema": "lab-domain-owner-authorized-task-projection/1",
+  "checked_at": "2026-10-14T15:17:10.6086835+07:00",
+  "TaskName": "ChaosGen Baseline Attestation",
+  "TaskPath": "\\",
+  "State": "Ready",
+  "LastRunTime": "2026-10-13T23:04:03.0000000+07:00",
+  "LastTaskResult": 0,
+  "NextRunTime": null,
+  "NumberOfMissedRuns": 1,
+  "Triggers": [
+    {
+      "Enabled": true,
+      "StartBoundary": "2026-09-29T23:06:02+07:00",
+      "EndBoundary": null,
+      "Interval": "PT2M",
+      "Duration": "P14D",
+      "StopAtDurationEnd": true
+    }
+  ],
+  "write_performed": false,
+  "run_requested": false,
+  "actions_or_accounts_exported": false
+}
