@@ -21,9 +21,18 @@ def main():
     if sys.stdin.buffer.readline(4) != b"GO\n" or len(sys.stdin.buffer.readline(2**20 + 2)) > 2**20 + 1:
         raise SystemExit("Owned supervisor handshake required")
     sys.path.insert(0, str(root))
-    from scripts.verify_repository_synthetic import configure_environment, install_boundary
+    from scripts.verify_repository_synthetic import configure_environment
+    from tests.synthetic_boundary import SyntheticBoundary
     dependencies = [Path(x).resolve() for x in json.loads(os.environ["REPOSITORY_SYNTHETIC_DEPENDENCIES"])]
-    configure_environment(run, dependencies); install_boundary(run, dependencies)
+    configure_environment(run, dependencies)
+    # This fixed driver never uses native atomic_io locks. Install the same
+    # Python audit policy directly, avoiding storage/history dependencies on
+    # the cold-start path inside the unchanged two-second worker deadline.
+    boundary = SyntheticBoundary(root, run, dependencies)
+    sys.addaudithook(boundary.hook)
+    sys._lab_domain_synthetic_guard = True
+    sys._repository_synthetic_guard = True
+    sys._repository_synthetic_run = str(run)
     import socket
     try:
         socket.getaddrinfo("synthetic.invalid", 1)
