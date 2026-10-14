@@ -1,0 +1,46 @@
+{
+  "schema": "lab-domain-power-event-owner-claim-draft/1",
+  "record_id": "power-interruption-owner-claim-20261014",
+  "recorded_date": "2026-10-14",
+  "recorded_timezone": "Asia/Saigon",
+  "recording_kind": "post_event_draft_not_appended",
+  "source": {
+    "kind": "pasted_context_owner_claim_unverified",
+    "sha256": "efa864ac0d3ca25714b76bbef192a67f7d6f6a034e54cb672455fe4c948fd991",
+    "earlier_direct_chat_statement": "tiếp tục (hồi nãy cúp điện)",
+    "relayed_owner_assessment": "không sao cả vì không ảnh hưởng"
+  },
+  "event_started_at": null,
+  "event_ended_at": null,
+  "affected_machines": null,
+  "workstation_affected": null,
+  "proxmox_affected": null,
+  "cluster_affected": null,
+  "telemetry_vm_affected": null,
+  "restart_evidence": null,
+  "attestation": {
+    "status": "unknown_pending_owner_projection",
+    "nominal_expiry_from_old_document": "2026-10-13T23:06:02+07:00",
+    "actual_scheduler_observed_at": null,
+    "duration_end_diff_reference": null,
+    "last_run_time": null,
+    "last_run_result": null,
+    "next_run_time": null,
+    "number_of_missed_runs": null
+  },
+  "coverage": {
+    "continuous": null,
+    "gap_confirmed": null,
+    "gap_start": null,
+    "gap_end": null,
+    "gap_duration_seconds": null,
+    "accepted_interval_summary_reference": null,
+    "source_fingerprint_change": null
+  },
+  "owner_confirmation_reference": null,
+  "unknown_policy": "null means not provided or not verified, not no impact or zero duration",
+  "history_policy": "no backfill, no historical rewrite, no inference of gap duration from a power-loss report or scheduler snapshot",
+  "capture_authorized": false,
+  "scoring_allowed": false,
+  "lineage_append_authorized": false
+}
