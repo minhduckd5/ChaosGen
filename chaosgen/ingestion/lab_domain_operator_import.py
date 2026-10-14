@@ -17,6 +17,7 @@ from chaosgen.ingestion import lab_domain_read_policy as p
 from chaosgen.ingestion import lab_domain_reader_runtime as r
 from chaosgen.ingestion import lab_domain_source as s
 from chaosgen.ingestion import lab_domain_vm_reader as v
+from chaosgen.ingestion import lab_domain_vm_bridge as vb
 from chaosgen.storage.atomic_io import ExclusiveFileLock
 
 POLICY = "lab-domain-operator-import-policy/1"
@@ -28,6 +29,12 @@ RESULT_FIELDS = {"schema", "provenance", "plan_sha256", "code_sha256", "run_id",
 VM_FIELDS = {"schema", "provenance", "spec_sha256", "code_sha256", "run_id", "phase", "challenge", "support_start", "support_end", "operator_approval",
              "started_at", "ended_at", "raw_bytes", "deadline", "projection", "effective_loaded_config_verified", "source_independently_authenticated", "capture_authorized", "scoring_allowed"}
 RECEIPT = {"name", "kind", "request_sha256", "started_at", "ended_at", "projection_sha256", "raw_bytes", "deadline", "value"}
+
+
+def policy_shape(policy):
+    version_two = isinstance(policy, dict) and policy.get("schema") == vb.POLICY
+    o.closed(policy, POLICY_FIELDS | ({"vm_reader"} if version_two else set()))
+    return version_two
 
 
 def finite(value, limit):
@@ -82,9 +89,10 @@ def projected(entry, value, namespace):
 
 
 def admit(policy, plan, result, vm, *, now, previous=None):
-    o.closed(policy, POLICY_FIELDS); p.planned_requests(plan); v.validate_spec(policy["vm_spec"])
-    o.closed(result, RESULT_FIELDS); o.closed(vm, VM_FIELDS)
-    if policy["schema"] != POLICY or result["schema"] != r.SCHEMA or vm["schema"] != r.VM_SCHEMA or result["provenance"] != p.PROVENANCE or vm["provenance"] != p.PROVENANCE:
+    version_two = policy_shape(policy); p.planned_requests(plan); v.validate_spec(policy["vm_spec"])
+    o.closed(result, RESULT_FIELDS)
+    o.closed(vm, (VM_FIELDS - {"code_sha256"}) | vb.EXTRA_VM_FIELDS if version_two else VM_FIELDS)
+    if policy["schema"] != (vb.POLICY if version_two else POLICY) or result["schema"] != r.SCHEMA or vm["schema"] != (vb.VM_SCHEMA if version_two else r.VM_SCHEMA) or result["provenance"] != p.PROVENANCE or vm["provenance"] != p.PROVENANCE:
         raise ValueError("Separate operator provenance/schema required")
     for key in ("run_id", "phase", "challenge", "operator_approval"):
         if result[key] != policy[key] or vm[key] != policy[key]: raise ValueError("Operator run/phase/challenge/approval mismatch")
@@ -95,7 +103,8 @@ def admit(policy, plan, result, vm, *, now, previous=None):
     s.bounded_name(policy["operator_approval"])
     if result["plan_sha256"] != b.digest(plan) or policy["plan_sha256"] != b.digest(plan) or vm["spec_sha256"] != b.digest(policy["vm_spec"]):
         raise ValueError("Read plan/spec hash mismatch")
-    if any(value != r.code_hashes() for value in (policy["code_sha256"], result["code_sha256"], vm["code_sha256"])):
+    local_maps = (policy["code_sha256"], result["code_sha256"]) if version_two else (policy["code_sha256"], result["code_sha256"], vm["code_sha256"])
+    if any(value != r.code_hashes() for value in local_maps):
         raise ValueError("Reader source closure mismatch")
     if policy["metadata_sha256"] != b.digest(result) or policy["vm_sha256"] != b.digest(vm):
         raise ValueError("Owner-published document content mismatch")
@@ -118,6 +127,7 @@ def admit(policy, plan, result, vm, *, now, previous=None):
         if type(receipt["raw_bytes"]) is not int or not 0 < receipt["raw_bytes"] <= o.MAX_BYTES: raise ValueError("Raw response budget rejected")
         total += receipt["raw_bytes"]; values.append(projected(entry, receipt["value"], plan["namespace"])); receipt_ids.append(b.digest(receipt))
     deadline(vm["deadline"])
+    if version_two: vb.validate(policy["vm_reader"], vm)
     left, right = s.timestamp(vm["started_at"]), s.timestamp(vm["ended_at"])
     if not policy["support_start"] <= left <= right <= published: raise ValueError("VM read outside published support")
     earliest = min(earliest, left); latest = max(latest, right)
@@ -150,12 +160,15 @@ def admit(policy, plan, result, vm, *, now, previous=None):
             raise ValueError("AFTER ancestry/identity/config/copied receipt rejected")
         if previous.get("scope") != "metadata_only" or previous.get("provenance") != p.PROVENANCE or previous.get("reader_code_sha256") != r.code_hashes() or any(previous.get(key) is not False for key in ("capture_authorized", "scoring_allowed", "fit_certified", "source_independently_authenticated", "effective_loaded_config_verified")):
             raise ValueError("Invalid metadata-only ancestor authority/code")
+        if previous.get("vm_reader") != policy.get("vm_reader"):
+            raise ValueError("VM reader version/pins changed between phases")
         prior_bytes = previous.get("raw_bytes")
         if type(prior_bytes) is not int or not 0 < prior_bytes <= o.TOTAL_BYTES or prior_bytes + total > o.TOTAL_BYTES:
             raise ValueError("Combined BEFORE/AFTER raw byte limit")
     return {"schema": SCHEMA, "provenance": p.PROVENANCE, "scope": "metadata_only", "run_id": policy["run_id"], "phase": policy["phase"], "challenge": policy["challenge"],
+            **({"vm_reader": copy.deepcopy(policy["vm_reader"])} if version_two else {}),
             "policy_sha256": b.digest(policy), "plan_sha256": b.digest(plan), "reader_code_sha256": r.code_hashes(),
-            "importer_code_sha256": {name: b.file_digest(p.ROOT / name) for name in ("chaosgen/ingestion/lab_domain_operator_import.py", "scripts/import_lab_domain_operator_metadata.py", "chaosgen/storage/atomic_io.py")},
+            "importer_code_sha256": {name: b.file_digest(p.ROOT / name) for name in ("chaosgen/ingestion/lab_domain_operator_import.py", "chaosgen/ingestion/lab_domain_vm_bridge.py", "scripts/import_lab_domain_operator_metadata.py", "chaosgen/storage/atomic_io.py")},
             "identity_sha256": identity, "source_proof": copy.deepcopy(proof), "configuration_evidence": copy.deepcopy(review["configuration_evidence"]),
             "receipt_sha256": receipt_ids, "earliest_read": earliest, "latest_read": latest, "raw_bytes": total, "previous_sha256": policy["previous_sha256"],
             "source_independently_authenticated": False, "effective_loaded_config_verified": False, "fit_certified": False,
@@ -164,7 +177,7 @@ def admit(policy, plan, result, vm, *, now, previous=None):
 
 def import_files(policy_path, policy_sha256, plan_path, metadata_path, vm_path, primary, backup, *, now, previous_path=None, allow_synthetic_same_volume=False):
     policy = b.read_hashed_json(policy_path, policy_sha256, maximum_bytes=o.MAX_BYTES)
-    o.closed(policy, POLICY_FIELDS)
+    policy_shape(policy)
     roots = b.validate_roots({"context": "fixture" if allow_synthetic_same_volume else "read_only_demo"}, Path(primary), Path(backup))
     if allow_synthetic_same_volume:
         import sys

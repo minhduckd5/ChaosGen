@@ -38,7 +38,7 @@ IMAGE_FORMAT = "{{json .RepoDigests}}"
 # Fixed bootstrap is passed as one shell-quoted -c argument by the OWNER. Its
 # timer starts before any framing input, independently of local SSH lifetime.
 BOOTSTRAP = '''import os,sys,time,selectors,struct,json,hashlib,signal
-if os.name != "posix" or sys.version_info < (3,10) or not sys.flags.isolated or not sys.flags.no_site or len(sys.argv)!=3:
+if os.name != "posix" or sys.version_info < (3,10) or not sys.flags.isolated or not sys.flags.no_site or not sys.dont_write_bytecode or len(sys.argv)!=3:
     raise SystemExit(2)
 stop=time.monotonic()+10.0
 def interrupt(signum,frame): raise KeyboardInterrupt()
@@ -86,14 +86,17 @@ except (Exception,KeyboardInterrupt):
     raise SystemExit(2)
 '''
 
-WORKER_LOADER = '''import sys,struct,hashlib,signal,os
-if os.name!="posix" or not sys.flags.isolated or not sys.flags.no_site: raise SystemExit(2)
+WORKER_LOADER = '''import sys,struct,hashlib,signal,os,time,math
+if os.name!="posix" or not sys.flags.isolated or not sys.flags.no_site or not sys.dont_write_bytecode or len(sys.argv)!=3: raise SystemExit(2)
+if os.getpgrp()!=os.getpid() or os.getsid(0)!=os.getpid(): raise SystemExit(2)
 # Independent fallback even if SSH/bootstrap disappears. This group owns the
 # worker and ordinary Docker children; escaped sessions remain an explicit limit.
 def terminate(signum,frame): os.killpg(os.getpgrp(),signal.SIGKILL)
 signal.signal(signal.SIGHUP,signal.SIG_IGN)
 signal.signal(signal.SIGALRM,terminate); signal.signal(signal.SIGTERM,terminate)
-signal.setitimer(signal.ITIMER_REAL,10.0)
+remaining=float(sys.argv[2])-time.monotonic()
+if not math.isfinite(remaining) or not 0<remaining<=10.0: raise SystemExit(2)
+signal.setitimer(signal.ITIMER_REAL,remaining)
 def read(n):
     data=sys.stdin.buffer.read(n)
     if len(data)!=n: raise ValueError("partial worker input")
@@ -294,8 +297,8 @@ def projection(spec, before, after, image, configuration):
 def no_live():
     if getattr(sys, "_repository_synthetic_guard", False):
         raise PermissionError("Actual VM/SSH runtime forbidden in synthetic harness")
-    if os.name != "posix" or sys.version_info < (3, 10) or not sys.flags.isolated or not sys.flags.no_site:
-        raise PermissionError("Owner-run POSIX Python 3.10+ with -I -S required")
+    if os.name != "posix" or sys.version_info < (3, 10) or not sys.flags.isolated or not sys.flags.no_site or not sys.dont_write_bytecode:
+        raise PermissionError("Owner-run POSIX Python 3.10+ with -I -S -B required")
 
 
 def read_regular(path, limit):
@@ -386,7 +389,7 @@ def supervised_worker(source, payload, stop):
     no_live()
     input_bytes = b"GO\n" + struct.pack("!I", len(source)) + source + struct.pack("!I", len(payload)) + payload
     begun = time.monotonic(); output = bytearray(); errors = bytearray()
-    child = subprocess.Popen([sys.executable, "-I", "-S", "-c", WORKER_LOADER, sha(source)],
+    child = subprocess.Popen([sys.executable, "-I", "-S", "-B", "-c", WORKER_LOADER, sha(source), str(stop)],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              start_new_session=True, env={"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": "/nonexistent"}, shell=False)
     with selectors.DefaultSelector() as selector:
@@ -443,6 +446,7 @@ def document(packet, source, result, evidence, elapsed):
             "source_code": code_pins(source), "delivery": "ssh_stdin", **packet["binding"], "operator_approval": packet["operator_approval"],
             **result, "deadline": evidence, "remote_elapsed_seconds": elapsed,
             "python_version": list(sys.version_info[:3]), "isolated": bool(sys.flags.isolated), "no_site": bool(sys.flags.no_site),
+            "no_bytecode": bool(sys.dont_write_bytecode),
             "effective_loaded_config_verified": False, "source_independently_authenticated": False, "capture_authorized": False, "scoring_allowed": False}
 
 
@@ -474,7 +478,7 @@ def prepare(source, packet, *, python="/usr/bin/python3"):
     if PurePosixPath(python).name not in {"python3", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14"}:
         raise ValueError("Explicit supported Python executable required")
     sealed = frame(source, packet); payload_sha = sha(canonical(packet)); pins = code_pins(source)
-    remote = " ".join(shlex.quote(x) for x in [python, "-I", "-S", "-c", BOOTSTRAP, pins["script_sha256"], payload_sha])
+    remote = " ".join(shlex.quote(x) for x in [python, "-I", "-S", "-B", "-c", BOOTSTRAP, pins["script_sha256"], payload_sha])
     argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes",
             "-o", "ForwardAgent=no", "-o", "RequestTTY=no", "-o", "ConnectTimeout=10", "-o", "ControlMaster=no",
             "-o", "ControlPath=none", "-o", "PermitLocalCommand=no", "-o", "ProxyCommand=none", "-o", "ProxyJump=none",

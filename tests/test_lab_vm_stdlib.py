@@ -1,7 +1,6 @@
 """Fabricated VM bytes only. Never dispatches SSH, Docker or the remote reader."""
 import ast
 import builtins
-import copy
 from pathlib import Path
 import struct
 import sys
@@ -27,6 +26,18 @@ def source_bytes():
     return Path(x.__file__).read_bytes()
 
 
+def execute_fixture(program, modules):
+    """Closed module injection, leaving os.name and the suite import hook intact."""
+    imports = {key: sys.modules[key] for key in ("os", "sys", "time", "selectors", "struct", "json", "hashlib", "signal", "math", "builtins")}
+    imports.update(modules)
+    def imported(name, globals=None, locals=None, fromlist=(), level=0):
+        if level or name not in imports:
+            raise AssertionError("Only named stdlib fixture modules are admitted")
+        return imports[name]
+    namespace = {"__builtins__": {**vars(builtins), "__import__": imported}}
+    exec(compile(program, "<sealed-stdlib-fixture>", "exec"), namespace)
+
+
 def test_standalone_and_both_sealed_programs_import_only_stdlib():
     for source in (source_bytes(), x.BOOTSTRAP, x.WORKER_LOADER):
         tree = ast.parse(source)
@@ -47,7 +58,7 @@ def test_sealed_handoff_roundtrip_binds_actual_source_and_payload_without_dispat
     assert argv[-2] == "10.50.1.220" and "StrictHostKeyChecking=yes" in argv and "ForwardAgent=no" in argv and "-T" in argv
     import shlex
     decoded = shlex.split(argv[-1])
-    assert decoded == ["/usr/bin/python3", "-I", "-S", "-c", x.BOOTSTRAP, x.sha(source), x.sha(x.canonical(packet))]
+    assert decoded == ["/usr/bin/python3", "-I", "-S", "-B", "-c", x.BOOTSTRAP, x.sha(source), x.sha(x.canonical(packet))]
 
 
 @pytest.mark.parametrize("case", ["header-large", "zero-header", "truncated", "trailing", "source-tamper", "payload-tamper", "source-pin", "payload-pin", "source-length", "packet-length", "schema", "duplicate"])
@@ -171,27 +182,17 @@ def bootstrap_fixture(monkeypatch, data, source, payload, *, ready=True, fail_wr
         assert fd == 12345
         chunk = data[position:position + min(count, 7)]; position += len(chunk)
         return chunk
-    class Flags:
-        isolated = no_site = 1
-        def __getattr__(self, key): return getattr(original_flags, key)
-    original_flags = sys.flags
-    monkeypatch.setattr(sys, "flags", Flags())
-    monkeypatch.setattr(sys, "argv", ["-c", x.sha(source), x.sha(payload)])
-    monkeypatch.setattr(sys, "stdin", SimpleNamespace(fileno=lambda: 12345))
-    monkeypatch.setattr(x.os, "name", "posix")
-    monkeypatch.setattr(x.os, "set_blocking", lambda fd, enabled: None)
-    monkeypatch.setattr(x.os, "read", read)
     def write(fd, data):
         if fail_write: raise BrokenPipeError()
         stderr.append(data); return len(data)
-    monkeypatch.setattr(x.os, "write", write)
-    monkeypatch.setattr(x.selectors, "DefaultSelector", Selector)
-    monkeypatch.setattr(x.signal, "signal", lambda *args: None)
-    monkeypatch.setattr(x.signal, "setitimer", lambda *args: None, raising=False)
-    for key in ("SIGALRM", "SIGHUP", "ITIMER_REAL"):
-        monkeypatch.setattr(x.signal, key, 99, raising=False)
     monkeypatch.setattr(builtins, "VM_STDIN_FIXTURE", None, raising=False)
-    return stderr
+    modules = {"sys": SimpleNamespace(argv=["-c", x.sha(source), x.sha(payload)], version_info=sys.version_info,
+                    flags=SimpleNamespace(isolated=True, no_site=True), dont_write_bytecode=True, stdin=SimpleNamespace(fileno=lambda: 12345)),
+               "os": SimpleNamespace(name="posix", set_blocking=lambda *args: None, read=read, write=write),
+               "selectors": SimpleNamespace(DefaultSelector=Selector, EVENT_READ=1),
+               "signal": SimpleNamespace(SIGALRM=14, SIGHUP=1, SIGTERM=15, ITIMER_REAL=0,
+                                         signal=lambda *args: None, setitimer=lambda *args: None)}
+    return stderr, modules
 
 
 def test_exact_bootstrap_consumes_short_reads_and_requires_eof_before_exec(monkeypatch):
@@ -199,8 +200,8 @@ def test_exact_bootstrap_consumes_short_reads_and_requires_eof_before_exec(monke
     source = b"def remote_main(source,payload,stop):\n import builtins\n builtins.VM_STDIN_FIXTURE=(source,payload,stop)\n"
     payload = x.canonical(packet); data = x.frame(source, packet)
     with monkeypatch.context() as patch:
-        stderr = bootstrap_fixture(patch, data, source, payload)
-        exec(compile(x.BOOTSTRAP, "<synthetic-bootstrap>", "exec"), {})
+        stderr, modules = bootstrap_fixture(patch, data, source, payload)
+        execute_fixture(x.BOOTSTRAP, modules)
         assert builtins.VM_STDIN_FIXTURE[:2] == (source, payload) and not stderr
 
 
@@ -211,8 +212,8 @@ def test_exact_bootstrap_failures_never_exec_and_only_emit_sanitized_marker(monk
     elif case == "trailing": data += b"x"
     elif case == "wrong-source": data = data.replace(b"DO-NOT-RETAIN", b"TAMPERED----")
     with monkeypatch.context() as patch:
-        stderr = bootstrap_fixture(patch, data, source, payload, ready=case != "unready", fail_write=case == "stderr-disconnect")
-        with pytest.raises(SystemExit) as error: exec(compile(x.BOOTSTRAP, "<synthetic-bootstrap>", "exec"), {})
+        stderr, modules = bootstrap_fixture(patch, data, source, payload, ready=case != "unready", fail_write=case == "stderr-disconnect")
+        with pytest.raises(SystemExit) as error: execute_fixture(x.BOOTSTRAP, modules)
         assert error.value.code == 2 and builtins.VM_STDIN_FIXTURE is None
         assert not stderr or stderr == [b"VM_READER_REJECTED\n"]
 
@@ -250,7 +251,7 @@ def test_remote_supervisor_control_flow_uses_only_fabricated_process_and_fds(mon
             if case == "hang": return []
             return [(value, None) for value in list(streams.values())]
     def popen(argv, **kwargs):
-        assert argv == [sys.executable, "-I", "-S", "-c", x.WORKER_LOADER, x.sha(source)]
+        assert argv == [sys.executable, "-I", "-S", "-B", "-c", x.WORKER_LOADER, x.sha(source), "10"]
         assert kwargs["start_new_session"] is True and kwargs["shell"] is False
         assert kwargs["env"] == {"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": "/nonexistent"}
         return child
@@ -306,3 +307,36 @@ def test_publication_has_its_own_remaining_deadline(monkeypatch, case):
         x.publish_fd(123, b"invented-output", 10); assert written == b"invented-output"
     else:
         with pytest.raises((ValueError, BrokenPipeError)): x.publish_fd(123, b"invented-output", 10)
+
+
+@pytest.mark.parametrize("case", ["ok", "wrong-group", "expired", "long-deadline", "wrong-source", "partial", "trailing"])
+def test_exact_worker_loader_arms_remaining_timer_before_reading_sealed_input(monkeypatch, case):
+    import io
+    source = (b"import json\ndef parse(data,limit): return json.loads(data)\n"
+              b"def acquire(packet): return {'synthetic': True}\n"
+              b"def canonical(value): return json.dumps(value).encode()\n")
+    payload = b'{"invented":true}'
+    data = b"GO\n" + struct.pack("!I", len(source)) + source + struct.pack("!I", len(payload)) + payload
+    if case == "partial": data = data[:-1]
+    elif case == "trailing": data += b"x"
+    output = io.BytesIO(); handlers = {}; alarms = []
+    with monkeypatch.context() as patch:
+        stop = "99" if case == "expired" else "111" if case == "long-deadline" else "105"
+        fake_os = SimpleNamespace(name="posix", getpid=lambda: 123, getsid=lambda pid: 123, getpgrp=lambda: 124 if case == "wrong-group" else 123)
+        fake_signal = SimpleNamespace(SIGALRM=14, SIGHUP=1, SIGTERM=15, SIGKILL=9, SIG_IGN=1, ITIMER_REAL=0,
+                    signal=lambda number, handler: handlers.__setitem__(number, handler), setitimer=lambda number, duration: alarms.append(duration))
+        modules = {"sys": SimpleNamespace(argv=["-c", "a" * 64 if case == "wrong-source" else x.sha(source), stop],
+                          flags=SimpleNamespace(isolated=True, no_site=True), dont_write_bytecode=True,
+                          stdin=SimpleNamespace(buffer=io.BytesIO(data)), stdout=SimpleNamespace(buffer=output)),
+                   "os": fake_os, "signal": fake_signal, "time": SimpleNamespace(monotonic=lambda: 100)}
+        if case == "ok":
+            execute_fixture(x.WORKER_LOADER, modules)
+            assert alarms == [5, 0] and x.parse(output.getvalue()) == {"synthetic": True}
+            killed = []
+            fake_os.killpg = lambda group, signum: killed.append((group, signum))
+            handlers[fake_signal.SIGALRM](None, None)
+            assert killed == [(123, fake_signal.SIGKILL)]
+        else:
+            with pytest.raises((ValueError, SystemExit)): execute_fixture(x.WORKER_LOADER, modules)
+            assert not output.getvalue()
+            assert alarms == ([] if case in {"wrong-group", "expired", "long-deadline"} else [5])
