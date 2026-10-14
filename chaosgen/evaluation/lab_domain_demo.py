@@ -1,8 +1,8 @@
 """Isolated synthetic DEMO-ONLY consumer and audited attempt controller.
 
 The strict bundle stays captured_not_certified/scoring_permitted=false. This
-revision has no real model loader, live capture, signature verifier, LLM or fault
-capability. The injected scorer must explicitly be a synthetic fixture adapter.
+revision permits frozen arithmetic on fabricated model artifacts only. It has
+no real artifact loader, live capture, signature verifier, LLM or fault capability.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ CODE = (
     "chaosgen/ingestion/lab_domain_observer.py", "chaosgen/ingestion/lab_domain_runner.py",
     "chaosgen/ingestion/lab_domain_source.py", "chaosgen/storage/atomic_io.py",
     "chaosgen/ml/entity_corpus_features.py",
+    "chaosgen/ml/lab_domain_frozen_demo.py", "chaosgen/ml/lab_domain_backend.py",
 )
 LABEL = "DEMO-ONLY / synthetic fixture / captured_not_certified"
 
@@ -36,15 +37,19 @@ def closure():
 
 
 def admit(approval, expected_hash, registration, manifest_hash, primary, backup, scorer, *, now):
-    o.closed(approval, {"schema", "provenance", "action", "owner_confirmed", "session_id", "attempt",
+    fields = {"schema", "provenance", "action", "owner_confirmed", "session_id", "attempt",
                         "registration_sha256", "manifest_sha256", "amendment_sha256", "criteria_sha256",
                         "operator_checklist_sha256", "model_bindings", "threshold", "code_sha256",
-                        "approved_at", "expires_at", "output_roots", "retry_claim"})
+                        "approved_at", "expires_at", "output_roots", "retry_claim"}
+    frozen = approval.get("schema") == "lab-domain-demo-score-approval/2"
+    if frozen:
+        fields.add("candidate_manifest_sha256")
+    o.closed(approval, fields)
     if b.digest(approval) != s.sha256(expected_hash):
         raise ValueError("Demo approval immutable hash mismatch")
     if registration["context"] != "fixture" or approval["provenance"] != "synthetic_fixture" or getattr(scorer, "provenance", None) != "synthetic_fixture":
         raise PermissionError("Only synthetic scorer adapters are implemented")
-    if approval["schema"] != "lab-domain-demo-score-approval/1" or approval["action"] != "demo_score_once" or approval["owner_confirmed"] is not True or approval["attempt"] not in {"A1", "A2"}:
+    if approval["schema"] not in {"lab-domain-demo-score-approval/1", "lab-domain-demo-score-approval/2"} or approval["action"] != "demo_score_once" or approval["owner_confirmed"] is not True or approval["attempt"] not in {"A1", "A2"}:
         raise PermissionError("Direct synthetic DEMO-ONLY approval required")
     s.bounded_name(approval["session_id"])
     for key in ("amendment_sha256", "criteria_sha256", "operator_checklist_sha256"):
@@ -56,7 +61,16 @@ def admit(approval, expected_hash, registration, manifest_hash, primary, backup,
         s.sha256(value)
     if getattr(scorer, "bindings", None) != approval["model_bindings"] or getattr(scorer, "threshold", None) != approval["threshold"]:
         raise ValueError("Frozen synthetic model/threshold binding mismatch")
-    s.timestamp(approval["threshold"])
+    if frozen:
+        from chaosgen.ml.lab_domain_frozen_demo import FrozenFixtureScorer
+        if not isinstance(scorer, FrozenFixtureScorer) or s.sha256(approval["candidate_manifest_sha256"]) != scorer.candidate_sha256:
+            raise PermissionError("Pinned frozen fixture scorer required")
+        if not isinstance(approval["threshold"], dict) or not 1 <= len(approval["threshold"]) <= 3:
+            raise ValueError("Explicit frozen group thresholds required")
+        for value in approval["threshold"].values():
+            s.timestamp(value)
+    else:
+        s.timestamp(approval["threshold"])
     approved, expires = s.timestamp(approval["approved_at"]), s.timestamp(approval["expires_at"])
     if not approved <= s.timestamp(now) <= expires:
         raise PermissionError("Expired or premature demo approval")
@@ -78,6 +92,8 @@ def admit(approval, expected_hash, registration, manifest_hash, primary, backup,
                 or retry["first_manifest_sha256"] == manifest_hash
                 or registration["support_start"] <= retry["first_support_end"]):
             raise PermissionError("A2 requires a new nonoverlapping window with frozen source policy")
+        if frozen and retry.get("candidate_manifest_sha256") != approval["candidate_manifest_sha256"]:
+            raise PermissionError("A2 frozen candidate manifest differs from A1")
     return roots
 
 
@@ -133,32 +149,59 @@ def score_once(source_primary, source_backup, manifest_hash, approval, approval_
                          "support_end": registration["support_end"],
                          "quality": quality_ref, "score_dispatched": False,
                          "independent_failure_cause": "not_established"}
+            if approval["schema"] == "lab-domain-demo-score-approval/2":
+                rejection["candidate_manifest_sha256"] = approval["candidate_manifest_sha256"]
             return b.mirrored_write(primary, backup, "quality-rejection.json", rejection)
         claim = {"schema": "lab-domain-demo-score-claim/1", "label": LABEL, "approval_sha256": approval_hash,
                  "session_id": approval["session_id"], "attempt": approval["attempt"], "manifest_sha256": manifest_hash,
                  "quality": quality_ref, "claimed_at": now, "model_bindings": approval["model_bindings"]}
+        if approval["schema"] == "lab-domain-demo-score-approval/2":
+            claim["candidate_manifest_sha256"] = approval["candidate_manifest_sha256"]
         b.mirrored_write(primary, backup, "score-claim.json", claim)
     try:
         eligible = frame.loc[frame["data_quality_eligible"]].copy()
         records = []
+        model_gaps = []
+        dispatched = False
         if not eligible.empty:
-            scores = scorer.score(eligible.copy())
-            if len(scores) != len(eligible) or any(type(value) not in (int, float) or not math.isfinite(value) for value in scores):
-                raise ValueError("Complete finite synthetic scores required")
-            for (_, row), value in zip(eligible.iterrows(), scores):
-                records.append({"timestamp": float(row["timestamp"]), "entity_key": row["entity_key"],
-                                "score": float(value), "threshold": approval["threshold"],
-                                "alarm": value > approval["threshold"], "label": LABEL})
+            dispatched = True
+            if approval["schema"] == "lab-domain-demo-score-approval/2":
+                rows = scorer.score_records(eligible.copy())
+                if len(rows) != len(eligible):
+                    raise ValueError("Frozen scorer must preserve every row")
+                for (_, row), scored in zip(eligible.iterrows(), rows):
+                    if any(scored[key] != row[key] for key in ("entity", "entity_uid", "segment_id", "timestamp")) or scored["threshold"] != approval["threshold"].get(scored["group"]):
+                        raise ValueError("Frozen score identity/threshold mismatch")
+                    base = {"timestamp": float(row["timestamp"]), "entity_key": row["entity_key"],
+                            "entity_uid": row["entity_uid"], "segment_id": row["segment_id"],
+                            "group": scored["group"], "threshold": scored["threshold"], "label": LABEL}
+                    value = scored["score"]
+                    if scored["status"] == "UNKNOWN" and value is None:
+                        model_gaps.append({**base, "status": "UNKNOWN", "reasons": [scored["reason"]]})
+                    elif type(value) in (int, float) and math.isfinite(value) and scored["status"] == ("positive" if value > scored["threshold"] else "negative"):
+                        records.append({**base, "score": float(value), "alarm": value > scored["threshold"]})
+                    else:
+                        raise ValueError("Finite frozen score or explicit abstention required")
+            else:
+                scores = scorer.score(eligible.copy())
+                if len(scores) != len(eligible) or any(type(value) not in (int, float) or not math.isfinite(value) for value in scores):
+                    raise ValueError("Complete finite synthetic scores required")
+                for (_, row), value in zip(eligible.iterrows(), scores):
+                    records.append({"timestamp": float(row["timestamp"]), "entity_key": row["entity_key"],
+                                    "score": float(value), "threshold": approval["threshold"],
+                                    "alarm": value > approval["threshold"], "label": LABEL})
         gaps = [{"timestamp": float(row["timestamp"]), "entity_key": row["entity_key"], "status": "UNKNOWN",
                  "reasons": row["data_quality_reasons"] or ["retained_features_unqualified"]}
-                for _, row in frame.loc[~frame["data_quality_eligible"]].iterrows()]
+                for _, row in frame.loc[~frame["data_quality_eligible"]].iterrows()] + model_gaps
         result = {"schema": "lab-domain-demo-score-result/1", "label": LABEL,
                   "status": "scored_demo_only" if records else "inconclusive_no_eligible_bins",
                   "manifest_sha256": manifest_hash, "approval_sha256": approval_hash, "session_id": approval["session_id"],
                   "attempt": approval["attempt"], "quality": quality_ref, "model_bindings": approval["model_bindings"],
-                  "records": records, "gaps": gaps, "scorer_dispatches": 1 if records else 0,
+                  "records": records, "gaps": gaps, "scorer_dispatches": int(dispatched),
                   "strict_scoring_permitted": False, "fit_certified": False,
                   "model_alarm_is_acceptance_criterion": False, "residual_limitation": q.RESIDUAL_LIMITATION}
+        if approval["schema"] == "lab-domain-demo-score-approval/2":
+            result["candidate_manifest_sha256"] = approval["candidate_manifest_sha256"]
         return b.mirrored_write(primary, backup, "score-result.json", result)
     except Exception as exc:
         b.mirrored_write(primary, backup, "score-uncertain.json", {"schema": "lab-domain-demo-score-uncertain/1",
@@ -200,12 +243,15 @@ def claim_retry(primary, backup, decision, rejection_hash, *, cleanup_verified, 
     with ExclusiveFileLock(primary / "demo-score.lock", timeout=0):
         if any((root / "retry-claim.json").exists() for root in (primary, backup)):
             raise PermissionError("A2 decision already claimed; no additional retry")
-        b.mirrored_write(primary, backup, "retry-claim.json", {"schema": "lab-domain-demo-retry-claim/1",
+        claim = {"schema": "lab-domain-demo-retry-claim/1",
                          "label": LABEL, "session_id": rejection["session_id"], "first_rejection_sha256": rejection_hash,
                          "model_bindings": rejection["model_bindings"], "threshold": rejection["threshold"],
                          "identity_sha256": rejection["identity_sha256"],
                          "source_contract_sha256": rejection["source_contract_sha256"],
                          "first_manifest_sha256": rejection["manifest_sha256"],
                          "first_support_end": rejection["support_end"],
-                         "decision": decision, "result": result})
+                         "decision": decision, "result": result}
+        if "candidate_manifest_sha256" in rejection:
+            claim["candidate_manifest_sha256"] = rejection["candidate_manifest_sha256"]
+        b.mirrored_write(primary, backup, "retry-claim.json", claim)
     return result
