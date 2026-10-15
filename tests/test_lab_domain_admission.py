@@ -114,6 +114,7 @@ def make_fixture(*, attempt="A1", spacing=120 * SECOND, outside_gap=False):
             "handoff": {"from_terminal_sha256": h("terminal"),
                         "to_registration_sha256": reg["registration_sha256"], "before_us": start,
                         "before_sha256": next(record["record_sha256"] for record in obs if record["timestamp_us"] == start),
+                        "audit_head_sha256": next(record["audit"]["sha256"] for record in obs if record["timestamp_us"] == start),
                         "identity": copy.deepcopy(identity), "audit_start_us": first_end,
                         "audit_end_us": start, "prefix_sha256": h("first-head"),
                         "malformed_delta": 0, "complete": True, "unexpected_mutations": 0},
@@ -371,6 +372,8 @@ def test_a2_denies_invalid_retry_eligibility(field, value):
     ("audit_end_us", 1), ("prefix_sha256", h("wrong-prefix")),
     ("malformed_delta", 1), ("unexpected_mutations", 1),
     ("before_sha256", h("copied-before")),
+    ("audit_head_sha256", h("different-before-audit-head")),
+    ("audit_end_us", 999_999 * SECOND),
 ])
 def test_a2_denies_stale_or_incomplete_handoff(field, value):
     fixture = make_fixture(attempt="A2")
@@ -447,4 +450,14 @@ def test_gap_straddling_a2_support_start_cannot_be_excused_as_overnight():
     fixture[2].pop(1)  # Removes the fresh observation exactly at A2 start.
     rechain(fixture[2])
     with pytest.raises(PermissionError, match="D7"):
+        run(fixture)
+
+
+def test_bad_before_audit_delta_cannot_be_hidden_in_gap_outside_a2_support():
+    fixture = make_fixture(attempt="A2", outside_gap=True)
+    before = fixture[2][1]
+    before["audit"]["malformed_delta"] = 1
+    rechain(fixture[2])
+    fixture[1]["retry"]["handoff"]["before_sha256"] = before["record_sha256"]
+    with pytest.raises(PermissionError, match="handoff"):
         run(fixture)
