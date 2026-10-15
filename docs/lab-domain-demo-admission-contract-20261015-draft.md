@@ -111,6 +111,14 @@ epsilon0.001s hoặc làm tròn vào bound. Source adapter phải chuyển lossl
 reject precision không hỗ trợ. D3 tolerance0.001s không áp dụng cho D7; source
 timestamp/baseline API hiện có không bị thay trong lượt thiết kế.
 
+Fixture validator dùng interval nửa mở `[previous.timestamp_us,current.timestamp_us)`:
+chỉ kiểm gap limit khi interval có phần giao dương với support. Cặp kết thúc đúng
+support_start nằm ngoài support; observation tại support_start có thể mở cặp tiếp
+theo. Cặp bắt đầu trước support_start nhưng kết thúc sau nó vẫn chạm support và
+phải đạt240s. Luôn cần observations bao cả hai boundaries, không dùng quy ước này
+để bỏ fresh BEFORE hoặc audit handoff. Handoff A2 ghim BEFORE record hash cùng
+audit head hash; audit_end_us phải đúng BEFORE timestamp và malformed delta bằng0.
+
 ## 5. Acceptance phải viết bằng fixture sau quyền triển khai
 
 Các case dưới đây được map vào pure fixture tests theo scope15/10; full gate và
@@ -241,6 +249,12 @@ hoặc tải dependencies trong phạm vi này. Project chưa khai báo Ed25519 
 trực tiếp; provider/version và generated-key verifier tests cần khép trước claim
 signature acceptance. Mock trust chỉ kiểm control flow, không kiểm cryptography.
 
+Scope offline15/10 chỉ thực hiện phần mock của AUTH-01: exact-match verifier double
+nhận public-key bytes/signature bytes/message đã đăng ký trong fixture; không tạo
+Ed25519 keypair hoặc signature thật. Missing/wrong key, purpose, payload, fake
+signature, verifier exception hoặc truthy non-bool đều bị deny. Không ghi mock
+success thành `real_signature_verified=true`.
+
 ### 8.3. Per-attempt continuity và handoff, không nối CLEAN xuyên đêm
 
 Với lịch hiện tại, D7 continuity áp từng envelope20/10 13:00–15:00 và21/10
@@ -251,3 +265,22 @@ D7; không dời boundary sau khi thấy gap. Fresh BEFORE/audit handoff ở m�
 vẫn bắt buộc; task không bị stop/disable giữa hai attempts và không backfill.
 Đây là thay đổi thiết kế so với draft xuyên đêm tại `dab4e7a`/`3b14f04`, chưa
 phải amendment đã ký hoặc quyền vận hành. D7 gap240s, D4/D5 và các gate khác giữ.
+
+## 9. Implementation fixture được phép, không là adapter thật
+
+Source mới đứng riêng, không import vào consumer/route/collector hoặc thay schema
+raw AuditEvent/DemoJournal/baseline. API `assess_fixture` chỉ nhận canonical bytes
+và objects trong memory; fixture registration/projection có schema riêng. Guard
+synthetic runner là bắt buộc. Không file/HTTP/subprocess/model loading; verifier
+được inject bắt buộc có provenance fixture. Đây không là OS security sandbox.
+
+Các references D1/D2/source/amendment/freeze, receipts và actor authority trong
+fixture đều tự dựng. Validator kiểm presence/schema/binding/state/ancestry, không
+xác minh nội dung receipt thật, source truth, health measurement hoặc chữ ký thật.
+Kết quả luôn giữ CLEAN, source authentication, real signature, capture/model load/
+score/fault authority và fit certification bằngfalse, dù mọi fixture check đạt.
+Không persistent score/retry claim và không tự dispatch A2.
+
+Verification/code binding mới nằm tại
+`docs/lab-domain-admission-validator-verification-20261015.md`; receipt mới mới
+quyết định full gate. Kết quả không mở(b)/A1, không thay các pending live gates.

@@ -147,18 +147,28 @@ Passing clean-code receipt at `190acb8`: 1,681 passed,5 skipped,0 failures/error
 are in `docs/lab-domain-frozen-demo-c-verification-20261014.md` and its JSON report.
 No result opens (b), real load/scoring, A1, signatures, Linux qualification or freeze.
 
-## Proposed identity/event and D7 admission (2026-10-15, design only)
+## Identity/event and D7 pure fixture admission (2026-10-15)
 
-Design: `docs/lab-domain-demo-admission-contract-20261015-draft.md`. All inputs
-for future Codex tests must be fabricated; operator authentication, actual event
-projections, runtime identity and source proof remain separately gated. No source
-or tests changed and no new test run was performed for this draft.
+Design: `docs/lab-domain-demo-admission-contract-20261015-draft.md`. Owner approved
+pure validators/synthetic tests and a fake verifier interface only. New module
+and tests use fabricated in-memory documents; no new dependency or live adapter.
+Operator authentication, actual event projections, runtime/source proof, private
+key custody, real model load and(b)/A1 remain separately gated. Full verification
+is `docs/lab-domain-admission-validator-verification-20261015.md` and its JSON.
 
 | Cases | Expected result | Actual result / retest evidence | Severity / owner |
 | --- | --- | --- | --- |
-| ID-01..02, EV-01..02 | Exact registered source/entity/actor/target; unexpected or incomplete event proof denied; expected fault is never CLEAN | PLANNED, not implemented/executed; no receipt | High / Codex after separate offline authority; actual actor/source trust belongs to owner |
-| D7-01..04 | Per-interval gap<=240s, boundary/chain/source/audit intact; union coverage cannot hide failure; strict baseline unchanged | PLANNED, not implemented/executed; no receipt | High / Codex validator and synthetic retest after authority |
-| B-01..02, RET-01 | Missing live contracts/signatures or ambiguous retry denied before dispatch/load; fixture cannot grant real authority | PLANNED, not implemented/executed; no receipt | High / Codex adapter/retest after authority; owner supplies signed independent evidence |
-| MAP-01 | Versioned pinned mapping and exact event/receipt refs; no temporal fuzzy joins or duplicate actions | PLANNED, not implemented/executed | High / Codex projector; owner runs real projection separately |
-| AUTH-01 | Owner Ed25519 signatures bind a separately pinned trust anchor, payload and purpose; generated keys only for tests | PLANNED, provider/version review pending; no cryptographic verifier evidence | High / Codex verifier after authority; owner controls real key and trust anchoring |
-| D7-05..06 | Per-attempt continuity with fresh A2 BEFORE/audit handoff; integer240000000us allowed,240001000us denied with zero tolerance | PLANNED, not implemented/executed; supersedes overnight240s design | High / Codex validator; owner final amendment review |
+| ID-01..02, EV-01..02 | Exact fixture source/entity/actor/target; unexpected/incomplete event refs denied; no CLEAN | Fixture binding/state/negative cases pass; actual receipt content/source/operator truth unverified | High / Codex pure checks; owner actual evidence |
+| D7-01..04 | Per-interval gap<=240s, boundaries/chain/source/audit intact; full audit accounting cannot hide invalid interval; strict baseline unchanged | Positive/negative fixture cases plus existing baseline regressions pass; no live health/source certification | High / Codex; real health/cleanup proof separate |
+| B-01..02, RET-01 | Missing contract hash refs, wrong provenance, real candidate or ambiguous retry denied; result never grants execution rights | Fixture negatives pass; no adapter/claim/dispatch/load path added | High / Codex; real signature/contracts still pending |
+| MAP-01 | Pinned version/hash/projector, exact phase/event refs and accounting; no timestamp-only joins or duplicate actions | Fixture negative cases pass; actual projector/receipt authentication not implemented | High / Codex future projector; owner real projection |
+| AUTH-01 | Fake verifier exercises exact key/domain/payload/signature acceptance and denials; true cryptography needs reviewed provider | MOCK control-flow cases pass, including verifier exception/truthy non-bool; Ed25519 unimplemented/unverified | High / Codex future verifier; owner key custody/anchor |
+| D7-05..06 | Per-attempt continuity, fresh referenced BEFORE and bound audit head/end; integer240000000us allowed,240001000us denied | Outside-gap, straddling-gap, malformed BEFORE delta and handoff-head mismatch fixtures pass | High / Codex; owner final amendment |
+
+Final corrected code `02f88b3`:1783 passed,5 skipped,0 failed/errors,
+74.29324106475839% entire chaosgen, unchanged70% threshold, full_gate_passed=true.
+102 new module cases;373 current source pins match,371 prior pins unchanged.
+Earlier full e4a3e31 passed1780 tests, retained separately before the audit-head
+correction. All subset exits1 were the unchanged coverage gate, not assertions.
+Mock signature, fixture receipt references and Python audit guards do not prove
+Ed25519, real actor identity, source completeness, health/stop truth or OS isolation.

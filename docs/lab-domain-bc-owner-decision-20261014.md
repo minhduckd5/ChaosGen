@@ -6,6 +6,12 @@ tests bằng fixture tự dựng, verifier giả qua interface. Không dependenc
 live adapter, candidate thật, scheduler/lab hoặc mở(b)/A1. Giữ fixture guard và
 strict scoring/certification; code/docs commit riêng, full gate mới và receipt.
 Private-key storage phải chốt trước signer/verifier thật, không là việc của scope này.
+**Kết quả scope bổ sung:** code `02f88b3`, full synthetic gate mới **1783 passed,
+5 skipped,0 failed/errors;74.29324106475839% toàn chaosgen**, receipt full_gate_passed=true.
+102 fixture cases mới; mock signature không là Ed25519 proof.373 source pins khớp,
+371 source pins cũ giữ nguyên. Chi tiết/code/receipt tại
+[verification15/10](lab-domain-admission-validator-verification-20261015.md).
+Pure validators đã xong trong scope này; không nối(b), không load candidate thật.
 Candidate manifest đã hash khớp: **527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c**.
 Nguồn: summary baseline lịch sử + source hiện tại, không dữ liệu A1; full refs/hash trong [evidence](evidence/lab-domain-bc-decision-inputs-20261014.json).
 

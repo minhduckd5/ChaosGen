@@ -1,0 +1,150 @@
+{
+  "schema": "lab-domain-admission-validator-verification/1",
+  "date": "2026-10-15",
+  "timezone": "Asia/Saigon",
+  "provenance": "generated_synthetic_only",
+  "branch": "codex/lab-domain-full-synthetic",
+  "scope_documentation_commit": "e07ddb6",
+  "implementation_commit": "e4a3e3187888cbe805431f8e42405a043289ada6",
+  "tested_code_commit": "02f88b3b15c9e0219085739d5fe890e71547e877",
+  "owner_scope": "pure validators and synthetic fixture tests; fake signature verifier interface only",
+  "dependencies_added": 0,
+  "stdlib_only_new_module": true,
+  "production_imports_added": false,
+  "new_module_test_cases": 102,
+  "new_module_line_coverage_percent": 92.10526315789474,
+  "final_full_gate_passed": true,
+  "final_passed": 1783,
+  "final_failed": 0,
+  "final_errors": 0,
+  "final_skipped": 5,
+  "final_duration_seconds": 461.18,
+  "coverage_source": "entire chaosgen package",
+  "coverage_percent": 74.29324106475839,
+  "coverage_threshold": 70,
+  "pytest_ini_sha256": "1406049bba3cb3943979f60d467c9ef1b03b2a9b2d75f2de36a96a5bfa6ada7b",
+  "source_pins_checked": 373,
+  "source_mismatches": 0,
+  "prior_source_pins_unchanged": 371,
+  "prior_source_mismatches": 0,
+  "python": "3.12.5 (tags/v3.12.5:ff3bc82, Aug  6 2024, 20:45:27) [MSC v.1940 64 bit (AMD64)]",
+  "interpreter": "H:\\Project\\AIO-Chaos-Tool\\.venv\\Scripts\\python.exe",
+  "existing_dependencies": [
+    "H:\\Project\\AIO-Chaos-Tool\\.venv\\Lib\\site-packages",
+    "C:\\Users\\A\\AppData\\Roaming\\Python\\Python312\\site-packages"
+  ],
+  "gap_limit_us": 240000000,
+  "gap_tolerance_us": 0,
+  "continuity_scope": "per_attempt",
+  "a2_requires_fresh_before_and_bound_audit_handoff": true,
+  "real_signature_verified": false,
+  "source_authenticated": false,
+  "candidate_binaries_read_or_loaded": false,
+  "real_candidate_scored_or_fit": false,
+  "live_adapter_connected": false,
+  "scheduler_or_lab_accessed": false,
+  "capture_authorized": false,
+  "real_scoring_authorized": false,
+  "b_or_A1_opened": false,
+  "freeze_released": false,
+  "private_key_accessed": false,
+  "private_key_storage_decided": false,
+  "os_sandbox": false,
+  "runs": [
+    {
+      "path": "scratch/repo-synthetic-5v7868gp/verification.json",
+      "kind": "initial_diagnostic",
+      "code_commit": null,
+      "sha256": "5e71279ffff4f772bab718a286b786b00e829833f6acfb40eb7ff59654692662",
+      "passed": 94,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "exit_status": 1,
+      "coverage_percent": 9.047744658401477,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-orty2j1j/verification.json",
+      "kind": "expanded_diagnostic",
+      "code_commit": "e4a3e3187888cbe805431f8e42405a043289ada6",
+      "sha256": "aeb6efbda777112ff8abe3d2a7db947b1f291f8f4a5f1696b43e3bcee0f81944",
+      "passed": 132,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "exit_status": 1,
+      "coverage_percent": 16.47767229254571,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-f4qygjar/verification.json",
+      "kind": "earlier_passing_full",
+      "code_commit": "e4a3e3187888cbe805431f8e42405a043289ada6",
+      "sha256": "da81a9519e54df81d9344c81dcca7996d5c652e460d7a8ba71d7a62c92b546d5",
+      "passed": 1780,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "exit_status": 0,
+      "coverage_percent": 74.29223026108839,
+      "full_gate_passed": true
+    },
+    {
+      "path": "scratch/repo-synthetic-dwwi4bkt/verification.json",
+      "kind": "corrected_diagnostic",
+      "code_commit": "02f88b3b15c9e0219085739d5fe890e71547e877",
+      "sha256": "3ed95cfb03b78db82de23d74e32583896f0acfb6708f7887dffd32bc72c650ac",
+      "passed": 135,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "exit_status": 1,
+      "coverage_percent": 16.481343119588626,
+      "full_gate_passed": false
+    },
+    {
+      "path": "scratch/repo-synthetic-i59qgc9t/verification.json",
+      "kind": "final_passing_full",
+      "code_commit": "02f88b3b15c9e0219085739d5fe890e71547e877",
+      "sha256": "ec5f5d26bc1a3a80462d06d82371759953d231b752f5c06d577d18adb4db98be",
+      "passed": 1783,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 5,
+      "exit_status": 0,
+      "coverage_percent": 74.29324106475839,
+      "full_gate_passed": true
+    }
+  ],
+  "skips": [
+    {
+      "nodeid": "tests/environments/monolith/test_monolith.py::TestMonolithChaos::test_process_kill",
+      "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\environments\\\\monolith\\\\test_monolith.py', 28, 'Skipped: Synthetic mode: service/process/network integration excluded')"
+    },
+    {
+      "nodeid": "tests/test_export_loader.py::TestExportLoader::test_load_real_export_if_available",
+      "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_export_loader.py', 40, 'Skipped: Real export excluded by synthetic-only data policy')"
+    },
+    {
+      "nodeid": "tests/test_helm_adapter_honesty_pr3.py::test_official_chart_2_6_3_ownership_on_inventory_resources",
+      "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_helm_adapter_honesty_pr3.py', 302, 'Skipped: helm binary missing — chart contract UNVERIFIED (not evidence)')"
+    },
+    {
+      "nodeid": "tests/test_secrets.py::TestPermissions::test_unsafe_permissions_emit_warning",
+      "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 120, 'Skipped: Permission checks skipped on Windows')"
+    },
+    {
+      "nodeid": "tests/test_secrets.py::TestPermissions::test_safe_permissions_no_warning",
+      "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 137, 'Skipped: Permission checks skipped on Windows')"
+    }
+  ],
+  "limits": [
+    "Fake verifier tests control flow, not Ed25519 cryptography",
+    "Fixture receipt hashes are references, not verified real effect/stop/health evidence",
+    "D1/D2/source/signature/runtime and real model adapters remain blocked",
+    "Python audit is not OS sandbox or Linux containment proof",
+    "No numeric scoring, persistent retry claim, capture or fault dispatch is implemented"
+  ],
+  "index": "scratch/admission-validator-20261015-02f88b3/SHA256SUMS.json"
+}
