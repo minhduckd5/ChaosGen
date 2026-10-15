@@ -4,13 +4,20 @@ Ngày: Thứ Hai 2026-10-12, Asia/Saigon (+07). Owner giữ quyền vận hành/
 Không query task, export task thật, đọc capture/log/holdout, sửa scheduler hay
 kích hoạt capture trong lượt này. Việc chuẩn bị không ký amendment hoặc release freeze.
 
+**Cập nhật sau review15/10 — lịch DEFERRED:** các slot20–21/10 và mốc18–19/10
+đã được Codex rút ở mức thiết kế, chưa có ngày thay thế. Đích23/10/P24D và các
+diff/ngày bên dưới chỉ còn minh họa lịch sử, không phải candidate để owner áp dụng.
+Chờ kế hoạch/evidence D1/D2 và readiness/code scopes rồi lập future windows mới,
+tính lại đích/Duration từ StartBoundary thật trước diff/approval riêng. Không
+query, áp, bật/tắt hoặc Run task để thực hiện quyết định tài liệu này.
+
 Ghi cũ tại `.codex/plans/lab-domain-attestation-extension-decision-20261009-draft.md`
 mô tả Task “ChaosGen Baseline Attestation”, StartBoundary 2026-09-29 23:06:02 +07,
 Interval PT2M, Duration P14D, StopAtDurationEnd true, EndBoundary trống. Đây là
 ghi ngày 09/10, không phải kiểm chứng task hiện tại. Mốc hết hạn dự kiến là
 2026-10-13 23:06:02 +07. Không khẳng định task hiện nay vẫn P14D, P24D hoặc Ready.
 
-Mục tiêu đề xuất có điều kiện: bao phủ tới **2026-10-23 23:06:02 +07**, còn chờ
+Mục tiêu lịch sử đã rút: bao phủ tới **2026-10-23 23:06:02 +07**, khi đó còn chờ
 ghim registration/query support thật, diff thật và quyền ghi riêng. Lịch và
 buffer đã có lựa chọn thiết kế ngày15/10 ở trang quyết định; chưa ký/thực thi.
 
@@ -44,7 +51,7 @@ thật và giữ D5 trước dùng slot A2. Trạng thái/snapshot task đã qua
 `docs/lab-domain-bc-owner-decision-20261014.md`; checklist ngày12/10 không phải
 kiểm chứng scheduler hiện tại hay accepted interval coverage.
 
-Mốc chuẩn bị thiết kế: owner áp dụng diff đã được duyệt riêng, verify read-back,
+Mốc chuẩn bị thiết kế cũ đã rút: owner áp dụng diff đã được duyệt riêng, verify read-back,
 NextRun và ít nhất một run tự nhiên trước **18/10 18:00 +07**, để còn thời gian
 xử lý sai lệch trước go/no-go19/10 18:00. Chưa đạt thì review lại lịch; không
 tự Run hoặc rút verification. Accepted observations phải bao đầu envelope A1
@@ -106,10 +113,10 @@ blocker; không sửa thêm trường cho đủ điều kiện.
 
 | Node dưới đúng trigger đã chọn | Giá trị cũ | Giá trị đích đề xuất |
 | --- | --- | --- |
-| Repetition/Duration | Lấy từ export thật, không suy từ ghi cũ | Tính từ StartBoundary thật tới 2026-10-23T23:06:02+07:00 |
-| EndBoundary | Lấy từ export thật, có thể absent/empty | 2026-10-23T23:06:02+07:00 |
+| Repetition/Duration | Lấy từ export thật, không suy từ ghi cũ | Tính từ StartBoundary thật tới đích mới sau khi owner chốt future windows/buffer |
+| EndBoundary | Lấy từ export thật, có thể absent/empty | Đích mới được review riêng; chưa có candidate hiện hành |
 
-Nếu StartBoundary thật vẫn **2026-09-29T23:06:02+07:00**, duration tương ứng là
+Đối chiếu ví dụ lịch sử đã rút: nếu StartBoundary thật vẫn **2026-09-29T23:06:02+07:00**, duration tới đích23/10 tương ứng là
 **P24D** (24 ngày). Chỉ trong trường hợp export cũng khớp ghi cũ, diff mẫu là:
 
 ```diff

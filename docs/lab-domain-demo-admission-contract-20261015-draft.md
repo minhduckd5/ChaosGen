@@ -6,8 +6,9 @@ Implementation riêng tại `chaosgen/evaluation/lab_domain_admission.py` và
 `tests/test_lab_domain_admission.py`; không nối consumer/live adapter, đọc candidate
 thật, lab, scheduler hoặc audit thật. Giữ fixture guard và strict semantics.
 Code/docs commit riêng, full gate/receipt mới bắt buộc. Không đổi gate(b)/A1.
-Private-key storage chốt trước signer/verifier thật, chưa tạo/đọc key. Lịch20–21/10 và các
-mốc18–19/10 giữ nguyên điều khoản review/bỏ lịch; không cam kết xong code trước đó.
+Private-key storage chốt trước signer/verifier thật, chưa tạo/đọc key. Sau review
+readiness15/10, lịch thiết kế20–21/10 và các mốc18–19/10 đã rút; chưa chọn ngày
+thay thế. Đích23/10 chỉ còn tham chiếu lịch sử, không candidate scheduler hiện hành.
 
 ## 1. Ranh giới và source đã đối chiếu
 
@@ -159,8 +160,8 @@ chứng minh admission đề xuất hoặc live/Linux correctness.
    thiện live source/model adapter theo phạm vi code được duyệt. Code skeleton
    hoặc passing pure validator không tự mở capture/load/scoring.
 4. Owner giữ scheduler/backup/containment/stop Z/browser acceptance/named freeze
-   release và preflight; A1/A2 chỉ theo quyền phiên riêng sau gates. Lịch19/10 là
-   mốc quyết định, không là cam kết bỏ gate để chạy đúng ngày.
+   release và preflight; A1/A2 chỉ theo quyền phiên riêng sau gates. Mốc19/10 của
+   lịch cũ đã rút; go/no-go mới chọn trước future window sau readiness review.
 
 Typed-source adapter thiếu được xác nhận tại `lab_domain_contract.validate_profile`;
 real signature verification và model adapter cũng chưa có trong consumer. Vì vậy
@@ -257,7 +258,7 @@ success thành `real_signature_verified=true`.
 
 ### 8.3. Per-attempt continuity và handoff, không nối CLEAN xuyên đêm
 
-Với lịch hiện tại, D7 continuity áp từng envelope20/10 13:00–15:00 và21/10
+Ví dụ số học của lịch cũ đã rút: D7 continuity áp từng envelope20/10 13:00–15:00 và21/10
 13:00–15:00, cùng observations bao biên. Khoảng giữa là **22 giờ**, không phải23
 giờ. Không bắt gap≤240s suốt khoảng này; gap hoàn toàn ngoài support không tự
 làm A2 invalid. Nếu query support thật chạm vào khoảng đó thì phần chạm vẫn cần

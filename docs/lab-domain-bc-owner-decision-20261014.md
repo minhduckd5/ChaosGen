@@ -54,13 +54,54 @@ stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only
 2. Mỗi interval chạm support cần observations bao đầu/cuối và cặp kề nhau tăng thời gian, chain/source/identity/boundary/audit hợp lệ, gap thực≤240s với tolerance0s (integer240000000us). 240.001s deny, không kế thừa D3 epsilon0.001s. Thiếu interval, gap quá240s hoặc chain/audit invalid chạm support đều chặn; không fill/backfill, không suy từ LastTaskResult0 hay union audit_coverage. Điều khoản A1 thật chưa được source thực thi; không đổi default300s của baseline reconciler.
 3. Trước A1: cần gia hạn task để lịch tương lai phủ hết phiên, đọc lại metadata và xác minh accepted intervals liên tục từ boundary đã đăng ký tới hết recovery. Snapshot14/10 chỉ chứng minh repetition đã hết tại lúc đọc; gia hạn không sửa khoảng trống lịch sử. Các baseline quá khứ giữ window/source/hash riêng. Chữ ký cuối vẫn chờ bản gắn hash/code; thiết kế này không cho sửa scheduler, capture, score thật hoặc inject.
 
-**Task cần xử lý riêng:** đích đã đề xuất23/10 23:06:02 +07 tương ứng **P14D→P24D**,
+## Quyết định lịch sau review15/10 — DEFERRED, CHƯA CÓ NGÀY THAY THẾ
+
+Codex rút các slot thiết kế A1 **20/10 14:00**, A2 **21/10 14:00** và các mốc
+chuẩn bị **18/10 18:00**, go/no-go **19/10 18:00** khỏi lịch đang theo đuổi.
+Lý do: hồ sơ quyết định/verification hiện chưa có evidence D1 resource/pipeline
+và D2 inventory/bucket được chấp nhận, chưa có kế hoạch đo ghi owner/thời điểm/
+deliverables cụ thể; live typed-source/model adapters và verifier thật vẫn ngoài
+scope đã duyệt. Đây là kết luận về evidence đang có, không khẳng định owner chưa
+làm bất kỳ việc gì ngoài chat. Không ép các gate hoặc công việc chưa được phép
+vào deadline cũ. Không chọn ngày mới thay bằng một ước lượng chưa có căn cứ.
+
+**23/10/P24D chỉ còn tham chiếu số học lịch sử, không phải candidate gia hạn để
+áp dụng hiện hành.** Khi có windows mới phải tính lại support của mọi attempt
+còn được phép, observation/read-back buffer và Duration từ StartBoundary thật.
+Không giữ23/10 mặc định, không sửa/query scheduler để thực hiện quyết định docs.
+
+| Việc để lập lại lịch | Bằng chứng/đầu ra cần có | Trạng thái trong hồ sơ |
+| --- | --- | --- |
+| Kế hoạch owner cho D1/D2 | Named owner, scope/nguồn độc lập, thời điểm dự kiến, projection allowlist, provenance dữ liệu, deliverables và acceptance; quyền đo riêng | Chưa ghi nhận đủ; soạn plan không tự cho phép đo |
+| Đóng D1/D2 | Resource/pipeline bounds riêng và inventory/status/bucket completeness độc lập, có refs/hash để pin trước capture | Chặn; HTTP bounds/fixtures không thay bằng chứng này |
+| Kế hoạch/code thật còn thiếu | Owner duyệt riêng scope adapter/verifier, provider/version, private-key custody; implementation + synthetic acceptance gắn code thật | Chưa mở scope live adapters; pure fixture validators đã xong |
+| Readiness vận hành | Containment, catalogue, stop Z, backup D:, browser acceptance, source/runtime metadata; amendment/registration/freeze release theo scope riêng | Chưa đủ evidence, không chuyển thành done từ gate Windows |
+
+Khi các evidence và kế hoạch implementation cho phép ước lượng đáng tin, owner
+chọn một future window mới; ghim registration/code/model/query/support và ký bản
+cuối trước earliest support. Sau quyền scheduler riêng, owner áp/verify lịch đủ
+sớm để sửa lệch metadata và có accepted observations bao support từng attempt.
+Go/no-go mới phải đặt trước cửa sổ mới, không thu trước rồi ký/backfill sau.
+Giữ design fault600s, pre-support/recovery660s, A2 theo D5, gap240s tolerance0 và
+buffer30 phút làm lựa chọn đã ghi; thay bất kỳ giá trị nào cũng phải review/pin
+lại. Lịch rút không mở(b)/A1 hoặc thay quyền vận hành. Rollback docs là lập một
+quyết định lịch mới có evidence, không khôi phục slot cũ tự động hoặc can thiệp task.
+Index của quyết định docs mới: `scratch/readiness-replan-20261015/SHA256SUMS.json`.
+Index snapshot verification tại5ad84be và mọi raw gate receipts giữ nguyên; code
+02f88b3 và373 source pins vẫn khớp full gate, không chạy lại suite cho docs-only.
+
+## Tham chiếu lịch sử — đích task cũ, chưa áp dụng
+
+Đích đã đề xuất23/10 23:06:02 +07 tương ứng **P14D→P24D**,
 **End null→2026-10-23T23:06:02+07:00** từ Start thật. Chưa áp dụng/quyền ghi; owner giữ XML riêng,
 review diff hai trường, verify NextRun/run tự nhiên; không tự Run/bật-tắt/register lại. Gia hạn chỉ tương lai;
 **23/10 là đích có điều kiện, chưa phải đích đủ đã chứng minh.** Trước chọn end/duration, phải ghim cửa sổ support đầy đủ của A1 và latest A2 nếu giữ quyền retry: mỗi attempt gồm toàn660s pre-support,660s recovery theo D4 và mọi implicit query support sớm hơn/muộn hơn. A2 support không chồng A1. Đích gia hạn phải vượt boundary cuối của mọi attempt còn được phép, có buffer owner chọn cho observation bao phủ boundary cuối và read-back/verify; LastRunResult0 không thay accepted intervals. Không tự cộng660s lần nữa nếu boundary đã bao gồm nó.
 Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Lựa chọn thiết kế bên dưới đã được Codex chốt trong phạm vi lập plan; owner chưa ký amendment hay duyệt candidate scheduler; chưa sửa scheduler.
 
-## Lựa chọn thiết kế lịch ngày15/10/2026 — CHƯA KÝ, KHÔNG THỰC THI
+## Lịch thiết kế cũ20–21/10 — ĐÃ RÚT SAU REVIEW15/10, CHỈ LỊCH SỬ
+
+Toàn bộ bảng/mốc thời gian và lý do chọn đích bên dưới thuộc phương án đã rút.
+Giữ để đối chiếu phép tính và lịch sử quyết định, không là lịch đang theo đuổi.
 
 Codex chọn ở mức thiết kế: A1 ngày20/10 lúc14:00, giữ cửa sổ A2 có điều kiện D5
 ngày21/10 lúc14:00, fault600s, envelope13:00–15:00 mỗi ngày và buffer cuối30 phút.
@@ -107,7 +148,7 @@ Các giá trị này được kiểm bằng phép tính instant có offset, khô
 review diff. Đích23/10 đủ về số học cho đề xuất này; chưa chứng minh lịch/task,
 accepted coverage, readiness hay quyền gia hạn thật.
 
-**Lý do giữ đích23/10:** chọn có chủ đích để dành headroom lịch scheduler, không
+**Lý do cũ giữ đích23/10, nay chỉ lịch sử:** chọn có chủ đích để dành headroom lịch scheduler, không
 phải yêu cầu tối thiểu của hai attempts. Headroom không cấp quyền trượt ngày,
 chạy lại hoặc kéo dài registration; thay lịch phải review/re-register trước thu.
 Lịch task tồn tại tới23/10 khác với khoảng accepted coverage dùng xét A1/A2:
@@ -119,7 +160,7 @@ boundary A1 đã ghim. Chưa đăng ký thêm requirement accepted coverage tớ
 các lần task chạy tiếp sau session do owner quản lý theo scope riêng, không
 phải evidence tự động được dùng cho phiên khác. Không tự stop/disable task sau A1.
 
-**Trình tự và điểm dừng đề xuất:**
+**Trình tự và điểm dừng của lịch cũ đã rút:**
 1. Trước **19/10 18:00 +07**, owner review lịch, duration600s, quyền A2 và
    buffer30 phút; khép D1 resource/pipeline, D2 inventory/bucket, chữ ký D4/D5/D7,
    H1–H5/DEMO-ONLY, Linux containment, catalogue, stop Z, browser acceptance,
