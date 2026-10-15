@@ -146,3 +146,16 @@ Passing clean-code receipt at `190acb8`: 1,681 passed,5 skipped,0 failures/error
 42/61-test diagnostic receipts are retained separately. Details, hashes and limits
 are in `docs/lab-domain-frozen-demo-c-verification-20261014.md` and its JSON report.
 No result opens (b), real load/scoring, A1, signatures, Linux qualification or freeze.
+
+## Proposed identity/event and D7 admission (2026-10-15, design only)
+
+Design: `docs/lab-domain-demo-admission-contract-20261015-draft.md`. All inputs
+for future Codex tests must be fabricated; operator authentication, actual event
+projections, runtime identity and source proof remain separately gated. No source
+or tests changed and no new test run was performed for this draft.
+
+| Cases | Expected result | Actual result / retest evidence | Severity / owner |
+| --- | --- | --- | --- |
+| ID-01..02, EV-01..02 | Exact registered source/entity/actor/target; unexpected or incomplete event proof denied; expected fault is never CLEAN | PLANNED, not implemented/executed; no receipt | High / Codex after separate offline authority; actual actor/source trust belongs to owner |
+| D7-01..04 | Per-interval gap<=240s, boundary/chain/source/audit intact; union coverage cannot hide failure; strict baseline unchanged | PLANNED, not implemented/executed; no receipt | High / Codex validator and synthetic retest after authority |
+| B-01..02, RET-01 | Missing live contracts/signatures or ambiguous retry denied before dispatch/load; fixture cannot grant real authority | PLANNED, not implemented/executed; no receipt | High / Codex adapter/retest after authority; owner supplies signed independent evidence |

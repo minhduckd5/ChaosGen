@@ -20,6 +20,12 @@ Accepted coverage **chưa xác minh**. Snapshot sau hạn là metadata, không p
 
 **Hiện tại:** D6 đã mở (c) offline bằng fixture theo quyền trước; không cho load/chấm model thật.
 (b) chỉ bắt đầu khi D1–D5/D7 + hợp đồng identity/event được chốt/pin; inventory thiếu phải deny.
+Draft thiết kế identity/event và D7 nằm tại
+[hợp đồng admission ngày15/10](lab-domain-demo-admission-contract-20261015-draft.md).
+Draft có thể review trước phép đo, chưa phải quyết định owner/chữ ký hay quyền
+triển khai(b). Typed live source adapter, real signer/model adapter và D7 demo
+admission còn thiếu code; không chỉ chờ permission. Baseline strict/default300s
+giữ nguyên. Pure-validator/fixture work trước D1/D2 cũng cần quyền offline riêng.
 Trước capture thật còn metadata runtime/source-clock/type/UID/quota/cgroup, bucket/status witness/inventory,
 bounds các family, Linux containment, catalogue, accepted attestation summary, chữ ký DEMO-ONLY/gói4/H1–H5/audit,
 stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only là đã đủ nguồn/effective config.
