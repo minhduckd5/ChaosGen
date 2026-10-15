@@ -172,3 +172,28 @@ Earlier full e4a3e31 passed1780 tests, retained separately before the audit-head
 correction. All subset exits1 were the unchanged coverage gate, not assertions.
 Mock signature, fixture receipt references and Python audit guards do not prove
 Ed25519, real actor identity, source completeness, health/stop truth or OS isolation.
+
+## Offline D1/D2 measurement preparation and review (2026-10-15)
+
+Owner authorized autonomous project implementation. Code `b4d9a45` adds no
+dependency, network dispatch, model deserialization or admission integration.
+Inputs exercised are generated synthetic data; future operator inputs must be
+sanitized aggregate projections, never raw records, secrets or sensitive logs.
+Source/TSDB/identity truth remains owner responsibility; hashes bind bytes only.
+
+| Cases | Expected | Actual / remediation owner |
+| --- | --- | --- |
+| MEAS-01 inventory/type/identity | Closed per-role independent assertions, exact selectors, finite/+Inf buckets; no surviving-response inventory | Synthetic positive/negative cases pass; real ownership/instrumentation witness owner |
+| MEAS-02 budgets/input | Bound request/row/byte/time caps; pinned same bytes; duplicate/nonfinite JSON denied without echo | Synthetic cases pass; CLI works with isolated stdlib startup; measured endpoint capacity owner |
+| MEAS-03 clocks | Record age/gap per series, missing/reset/epoch/future/nonincreasing/drift/partial failures block | Synthetic cases pass; real original-clock provenance and per-role bounds owner; Codex integration after contract |
+| MEAS-04 no promotion | Healthy-looking input only REVIEW_REQUIRED; CLEAN/auth/bounds/accepted D1/D2/execution stay false | Synthetic cases pass; no actual source proof inferred |
+| MEAS-05 local file scope | Explicit JSON/hash pair, protected paths denied, no discovery/overwrite/transport | Generated-file CLI cases pass; denylist is defense in depth, not real-data classification or OS isolation |
+
+Severity: high for accidental evidence promotion/data or source confusion; owner
+of code remediation Codex, operational source/custody/backup/acceptance owner.
+Full gate results/receipt are recorded in the measurement verification report.
+Node Advisor harness is separate synthetic UI evidence, not browser acceptance.
+Final full gate:1876 passed,5 skipped,0 failed/errors;74.51018579830951% whole
+chaosgen,97.5% new module, full_gate_passed=true.376 current source pins match;
+373 prior pins unchanged. Receipt: scratch/repo-synthetic-3ejbhl3v/verification.json,
+SHA2568f205beb9afbffc0ddfed8799c5a5f28258c05422dfd51be71024d63626d1e3d.

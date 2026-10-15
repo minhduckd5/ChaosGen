@@ -5,11 +5,20 @@ tooling/test cục bộ và code adapter trong repo không còn chờ duyệt ri
 sửa đổi. Bản này chuẩn bị việc đo, không ghi nhận một request lab đã thực hiện,
 không ký amendment hay tạo quyền capture/load/score/fault từ kết quả fixture.
 
+**Tiến độ local:** code `b4d9a45` đã triển khai pure inventory/witness validator,
+request budget planner, pinned JSON parser, per-series clock analyzer và CLI
+offline;93 synthetic cases mới, full gate **1876 passed,5 skipped,0 failed/errors**,
+**74.51018579830951% toàn package**, full_gate_passed=true. Receipt tại
+[verification](lab-domain-measurement-offline-verification-20261015.md). Không transport
+numeric/projector raw response, không có phép đo D1/D2 thật. Chi tiết schema,
+trình tự và trách nhiệm owner tại
+[owner handoff](lab-domain-owner-handoff-20261015.md).
+
 ## Ai làm và khi nào
 
 | Việc | Trách nhiệm | Cửa sổ đề xuất, Asia/Saigon |
 | --- | --- | --- |
-| Chuẩn bị source map, request plan, projection schema, acceptance và tools cục bộ | Codex | Trong lượt chuẩn bị15/10; source review đã thực hiện, chưa thu số |
+| Chuẩn bị source map, request plan, projection schema, acceptance và tools cục bộ | Codex | Tooling offline đã implement/test15/10; plan thực cần inventory độc lập của owner, chưa thu số |
 | Xác nhận nguồn/identity/data provenance và khả năng đo | Owner trực tiếp, là người vận hành lab | Đề xuất16/10 13:30; chưa xác nhận availability hoặc tạo lịch/task |
 | D2 inventory/config/type/bucket witness | Owner vận hành nguồn; Codex đối chiếu projection/hash | Đề xuất16/10 14:00–15:00, chỉ khi nguồn/provenance và bounded plan đã khép |
 | D1 resource/pipeline clock observation | Owner vận hành nguồn; Codex phân tích aggregate/projection đã khử nhạy cảm | Đề xuất16/10 15:00–16:10: tối đa60 phút mẫu,10 phút đóng receipt; chỉ sau D2 và source clocks đủ |
@@ -76,7 +85,7 @@ binary trust/load admission, Linux containment, stop Z, backup/browser acceptanc
 chữ ký cuối và named freeze release giữ trạng thái theo evidence riêng. Full
 project access mở việc làm trong repo, không biến các evidence còn thiếu thành đạt.
 
-Blast radius bản kế hoạch: docs local; không endpoint dispatch, scheduler, key,
+Blast radius kế hoạch/tooling: source/docs và fixtures local; không endpoint dispatch, scheduler, key,
 candidate hoặc hạ tầng bị đổi. Hypothesis cần verify: inventory độc lập và original
 source clocks phát hiện missing/stale/reset mà surviving response có thể che.
 Chưa có runtime test cho hypothesis này. Rollback là bỏ/chỉnh window/request plan

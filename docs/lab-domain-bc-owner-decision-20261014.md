@@ -15,6 +15,14 @@ Kế hoạch D1/D2 hiện hành:
 Plan có owner, cửa sổ đề xuất16/10, nguồn/đầu ra/acceptance; **chưa đo**, chưa
 confirm availability, không là lịch A1/A2 hoặc measurement receipt.
 
+**Thực hiện tự chủ tiếp15/10:** tooling D1/D2 offline đã có code `b4d9a45`,
+93 synthetic cases mới; full gate **1876 passed,5 skipped,0 failed/errors**,
+**74.51018579830951% toàn package**, receipt full_gate_passed=true tại
+[measurement verification](lab-domain-measurement-offline-verification-20261015.md).
+Source map, schema, request budgets, acceptance và chi tiết trách nhiệm
+owner tại [owner handoff](lab-domain-owner-handoff-20261015.md). Chưa đo lab,
+chưa accepted D1/D2, chưa chọn private-key custody/provider hoặc mở A1.
+
 Đã ghi câu trả lời trực tiếp của owner cho **D1–D7**. Runtime (b), capture và score thật vẫn chặn bởi readiness; các amendment/chữ ký cuối chưa có. Quyền code hiện hành theo cập nhật full access ở trên.
 **Scope fixture lịch sử được owner duyệt trực tiếp15/10:** pure validators và synthetic
 tests bằng fixture tự dựng, verifier giả qua interface. Không dependency mới,
