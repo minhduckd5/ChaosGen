@@ -10,10 +10,17 @@ Interval PT2M, Duration P14D, StopAtDurationEnd true, EndBoundary trống. Đây
 ghi ngày 09/10, không phải kiểm chứng task hiện tại. Mốc hết hạn dự kiến là
 2026-10-13 23:06:02 +07. Không khẳng định task hiện nay vẫn P14D, P24D hoặc Ready.
 
-Mục tiêu đề xuất: bao phủ tới **2026-10-23 23:06:02 +07**, còn chờ diff thật/quyền
-ghi riêng. Owner ưu tiên xác minh sau mốc 12:00 ngày 12/10 theo kế hoạch hiện hành,
-hoàn tất trước 18:00 nếu được duyệt và khả thi; mục tiêu này để còn 29h06m02s trước
-hạn dự kiến. Đây không phải quyền đọc live/lab hoặc lịch scheduler đã áp dụng.
+Mục tiêu đề xuất có điều kiện: bao phủ tới **2026-10-23 23:06:02 +07**, còn chờ
+ghim support windows/buffer, diff thật và quyền ghi riêng.
+
+**Lịch sử — kế hoạch ngày12/10, không còn hiệu lực:** owner từng ưu tiên xác minh
+sau12:00 và hoàn tất trước18:00 ngày12/10 nếu được duyệt và khả thi, để còn
+29h06m02s trước hạn repetition **13/10 23:06:02 +07**. Hạn này đã qua; snapshot
+14/10 15:17:10 +07 ghi nhận repetition đã hết và chưa gia hạn tại lúc đọc.
+**Khoảng đệm29h06m02s không còn.** Đây không phải kiểm chứng trạng thái task hiện
+tại hoặc accepted coverage; chưa đọc lại scheduler. Gia hạn chỉ có hiệu lực
+tương lai, không bù gap lịch sử. Kế hoạch cũ không cấp quyền đọc live/lab hoặc
+chứng minh lịch scheduler đã được áp dụng.
 
 **Làm rõ thiết kế14/10: đích23/10 chỉ có điều kiện.** Trước chốt diff gia hạn,
 owner ghim support windows đầy đủ của A1 và latest A2 nếu giữ quyền retry, mỗi
