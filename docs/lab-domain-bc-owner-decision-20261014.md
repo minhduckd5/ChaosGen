@@ -33,7 +33,85 @@ stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only
 **End null→2026-10-23T23:06:02+07:00** từ Start thật. Chưa áp dụng/quyền ghi; owner giữ XML riêng,
 review diff hai trường, verify NextRun/run tự nhiên; không tự Run/bật-tắt/register lại. Gia hạn chỉ tương lai;
 **23/10 là đích có điều kiện, chưa phải đích đủ đã chứng minh.** Trước chọn end/duration, phải ghim cửa sổ support đầy đủ của A1 và latest A2 nếu giữ quyền retry: mỗi attempt gồm toàn660s pre-support,660s recovery theo D4 và mọi implicit query support sớm hơn/muộn hơn. A2 support không chồng A1. Đích gia hạn phải vượt boundary cuối của mọi attempt còn được phép, có buffer owner chọn cho observation bao phủ boundary cuối và read-back/verify; LastRunResult0 không thay accepted intervals. Không tự cộng660s lần nữa nếu boundary đã bao gồm nó.
-Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Chưa chọn đích mới, ngày A1/A2 hoặc buffer; chưa sửa scheduler.
+Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Lịch dự kiến bên dưới chưa được owner duyệt; chưa chốt đích mới, ngày A1/A2 hoặc buffer; chưa sửa scheduler.
+
+## Đề xuất lịch ngày15/10/2026 — CHƯA DUYỆT, KHÔNG THỰC THI
+
+Đề xuất để owner review: giữ một cửa sổ A2 có điều kiện D5, buffer cuối30 phút;
+mọi giờ dưới đây dùng Asia/Saigon (+07). Đây là ngày dự kiến, không phải cam kết
+các blocker sẽ xong. Thời lượng fault600s chỉ là giả định từ proposal cleanup Z
+ngày10/10, chưa phải duration được ký hoặc bảo đảm helper tự dừng sau600s.
+Nguồn giả định: `.codex/plans/lab-domain-cpu-cleanup-Z-worker-20261010-proposal.md`
+trong checkout gốc `H:/Project/AIO-Chaos-Tool`; file này không có trong worktree.
+
+| Mốc dự kiến | A1 | A2, chỉ khi đủ điều kiện retry |
+| --- | --- | --- |
+| Ngày | 20/10/2026 | 21/10/2026 |
+| Envelope dự trù cho toàn support | 13:00–15:00 | 13:00–15:00 |
+| Bắt đầu fault | 14:00 | 14:00 |
+| Kết thúc effect danh nghĩa, nếu fault600s | 14:10 | 14:10 |
+| Mốc pre-support danh nghĩa, fault_start−660s | 13:49 | 13:49 |
+| Hết recovery danh nghĩa, fault_end+660s | 14:21 | 14:21 |
+| Hết buffer30 phút tính từ cuối envelope | 15:30 | 15:30 |
+
+Envelope là ngân sách thời gian dự trù, không tự điền registration hoặc thay
+`plan_requests(registration)`. Phải tính coverage_start/coverage_end theo công
+thức D7 ở trên từ registration thật đã ghim và toàn query support. 660s không
+cộng hai lần; không dùng riêng fault_start−660s nếu implicit support sớm hơn.
+Chỉ giữ lịch này khi toàn support từng attempt nằm trong envelope tương ứng;
+support A2 phải bắt đầu sau support_end A1 thực, đúng điều kiện nghiêm `>` của
+consumer, không chỉ sau fault_end/recovery danh nghĩa. Nếu cleanup/recovery kéo
+dài hoặc support vượt envelope, dừng kế hoạch này và review/re-register trước
+capture; không coi30 phút buffer là quyền kéo dài fault hoặc sửa evidence.
+
+**Phép tính có điều kiện:** cuối envelope A2 là21/10 15:00; cộng30 phút ra
+**2026-10-21T15:30:00+07:00**. Đích đề xuất giữ nguyên
+**2026-10-23T23:06:02+07:00**, dư **2 ngày7 giờ36 phút2 giây** sau mốc đó.
+Từ StartBoundary **2026-09-29T23:06:02+07:00** tới đích23/10 là **P24D**.
+Các giá trị này được kiểm bằng phép tính instant có offset, không đọc task.
+Đổi StartBoundary, support, duration, ngày retry hoặc buffer phải tính lại trước
+review diff. Đích23/10 đủ về số học cho đề xuất này; chưa chứng minh lịch/task,
+accepted coverage, readiness hay quyền gia hạn thật.
+
+**Trình tự và điểm dừng đề xuất:**
+1. Trước **19/10 18:00 +07**, owner review lịch, duration600s, quyền A2 và
+   buffer30 phút; khép D1 resource/pipeline, D2 inventory/bucket, chữ ký D4/D5/D7,
+   H1–H5/DEMO-ONLY, Linux containment, catalogue, stop Z, browser acceptance,
+   backup D: và named freeze release theo phạm vi riêng. Binary candidate chỉ
+   được re-hash/load sau quyền riêng; pin binary trước load. Chưa khép đủ thì
+   bỏ lịch dự kiến này, không tự chuyển A2 thành A1 hoặc chọn ngày mới.
+2. Owner xử lý gia hạn theo checklist hai node và quy trình riêng trước earliest
+   support đã đăng ký. Xác minh metadata sau áp dụng, observations tự nhiên và
+   accepted interval có observation bao đầu support; không tự Run task. Với
+   envelope13:00, cần observation hợp lệ tại/trước13:00, không chờ đến14:00.
+   Nếu giữ cả A1/A2, đề xuất duy trì attestation liên tục từ đầu envelope A1 tới
+   cuối envelope A2, kể cả thời gian giữa hai attempts, và lấy observation bao
+   boundary cuối trong buffer. Mỗi gap thực≤240s, chain/source/identity/audit hợp
+   lệ; buffer30 phút là dự trù, không bảo đảm scheduler chạy hay verify kịp.
+3. A1 chỉ chạy sau preflight và quyền vận hành riêng. Cuối A1, giữ verdict/audit
+   trước score claim/model load; model alarm không phải tiêu chí thành công.
+   A1 valid khóa A2. A1 invalid chỉ mở review retry khi nguyên nhân độc lập fault
+   được chứng minh và cleanup/recovery đạt; invalid/unknown không tự cho retry.
+4. Trước **21/10 12:00 +07**, owner phải khép review D5 cho A2 và xác minh support
+   không overlap, policy/code/model/threshold giữ nguyên cùng coverage hợp lệ.
+   Thiếu bằng chứng hoặc chưa xong review thì bỏ slot A2; không ép chạy đúng giờ.
+   A2 invalid/unknown kết thúc, không A3. Giữ cả attempt receipts.
+
+**Giả thuyết và kiểm chứng resilience:** với lịch được duyệt và observations
+accepted bao toàn support, một lần lỡ observation ở cadence120s có gap240s còn
+đạt D7; hai lần lỡ liên tiếp tạo gap360s thì phải chặn admission. Đây là giả
+thuyết theo cadence danh nghĩa; dùng timestamp thực, không suy từ số lần task
+chạy. Kiểm bằng fixture/summary interval đã được phép, không tạo mất observation
+hoặc partition trên hệ thật để thử lịch. Chưa chạy test mới trong lượt lập plan.
+
+**Blast radius và rollback của đề xuất:** chỉ tài liệu local; không thay source,
+candidate, scheduler, lab, credentials hoặc chi phí hạ tầng. Loại bỏ phần đề xuất
+lịch bằng diff tài liệu nếu owner đổi lịch; giữ decision/evidence cũ. Không có
+đo thời gian rollback<60s. Khi hệ thật mất metric, identity, audit hoặc đường stop,
+owner abort theo runbook Z đã review; tail có thể vượt600s nếu partition/VM hang,
+không hứa cleanup có bound từ duration hoặc buffer. D2/D1 và các chữ ký còn thiếu
+vẫn chặn (b)/A1; lịch không thay named freeze release hay cấp quyền AI truy cập
+dữ liệu thật.
 
 Summary HTTP là aggregate trước partition, không chứng minh train/validation riêng hoặc resource freshness;
 không dùng làm certification/tuning model. Thiếu bucket/resource/pipeline evidence giữ blocker.

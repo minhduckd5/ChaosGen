@@ -32,8 +32,13 @@ Nếu latest A2 end/buffer chưa ghim, chưa chứng minh23/10 đủ; chọn đ�
 qua quyết định owner trước áp dụng. Duration tính từ StartBoundary thật tới đích
 đã chọn: P24D dưới đây chỉ ứng với đích23/10 và Start29/09 cùng instant/offset.
 A2 trượt khỏi cửa sổ/accepted coverage đã đăng ký bị chặn, phải review/re-register
-trước thu; gia hạn tương lai không backfill gap. Chưa chọn lịch A1/A2, buffer,
-đích mới hoặc cấp quyền ghi. Trạng thái/snapshot task đã quan sát nằm trong
+trước thu; gia hạn tương lai không backfill gap. Trang quyết định có đề xuất
+ngày15/10: A1 ngày20/10, A2 có điều kiện ngày21/10, envelope13:00–15:00 mỗi ngày,
+fault dự kiến14:00/600s và buffer cuối30 phút. Đề xuất chưa được owner duyệt;
+chưa chốt lịch, buffer, đích mới hoặc cấp quyền ghi. Với envelope đó, cuối A2
+cộng buffer là21/10 15:30 +07, sớm hơn đích23/10 23:06:02 +07 là2 ngày7 giờ36
+phút2 giây; đây chỉ là kiểm số học. Cần tính lại từ registration/query support
+thật và giữ D5 trước dùng slot A2. Trạng thái/snapshot task đã quan sát nằm trong
 `docs/lab-domain-bc-owner-decision-20261014.md`; checklist ngày12/10 không phải
 kiểm chứng scheduler hiện tại hay accepted interval coverage.
 
