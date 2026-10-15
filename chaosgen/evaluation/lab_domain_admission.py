@@ -384,17 +384,20 @@ def _retry(registration, retry, observations):
     })
     handoff = _closed(retry["handoff"], {
         "from_terminal_sha256", "to_registration_sha256", "before_us", "before_sha256", "identity",
-        "audit_start_us", "audit_end_us", "prefix_sha256", "malformed_delta",
+        "audit_start_us", "audit_end_us", "audit_head_sha256", "prefix_sha256", "malformed_delta",
         "complete", "unexpected_mutations",
     })
     for key in ("terminal_sha256", "audit_head_sha256", "group_sha256"):
         _hash(first[key])
     _identity(handoff["identity"])
     _hash(handoff["before_sha256"])
+    _hash(handoff["audit_head_sha256"])
     matching_before = [record for record in observations
                        if record["timestamp_us"] == handoff["before_us"]
                        and record["record_sha256"] == handoff["before_sha256"]
-                       and record["identity"] == registration["identity"]]
+                       and record["identity"] == registration["identity"]
+                       and record["audit"]["sha256"] == handoff["audit_head_sha256"]
+                       and record["audit"]["malformed_delta"] == 0]
     if (first["attempt"] != "A1" or first["session_id"] != registration["session_id"]
             or first["group_sha256"] != frozen_group_hash(registration)
             or first["data_valid"] is not False or first["independent_cause"] is not True
@@ -407,7 +410,7 @@ def _retry(registration, retry, observations):
             or handoff["from_terminal_sha256"] != first["terminal_sha256"]
             or handoff["to_registration_sha256"] != registration["registration_sha256"]
             or not _integer(handoff["audit_start_us"]) <= first["terminal_at_us"]
-            or not _integer(handoff["audit_end_us"]) >= handoff["before_us"]
+            or _integer(handoff["audit_end_us"]) != handoff["before_us"]
             or handoff["prefix_sha256"] != first["audit_head_sha256"]
             or _integer(handoff["malformed_delta"]) != 0 or handoff["complete"] is not True
             or _integer(handoff["unexpected_mutations"]) != 0):
