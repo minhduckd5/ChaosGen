@@ -1,5 +1,11 @@
 # Identity/event và D7 cho demo admission — 15/10/2026
 
+**Quyền mới sau scope fixture:** owner đã cấp full access trong project, gồm
+source/docs/tooling/test và code adapter cục bộ; không còn chờ duyệt riêng từng
+sửa đổi repo. Xem cập nhật quyền và measurement plan ở trang quyết định. Các
+kết quả verifier/source/runtime thật và readiness vẫn phải được kiểm chứng;
+không hồi tố scope grant mới thành evidence của những lượt fixture đã chạy.
+
 **DRAFT CHO LIVE, CHƯA KÝ.** Owner đã duyệt riêng15/10 pure validators và synthetic
 tests bằng fixture tự dựng, verifier giả qua interface, không dependency mới.
 Implementation riêng tại `chaosgen/evaluation/lab_domain_admission.py` và

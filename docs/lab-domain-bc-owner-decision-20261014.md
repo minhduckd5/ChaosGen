@@ -1,7 +1,22 @@
 # Quyết định (b)/(c) — 14/10/2026 — CHƯA KÝ
 
-Đã ghi câu trả lời trực tiếp của owner cho **D1–D7**. Mở viết code **(c) offline bằng fixture**; (b), capture và score thật vẫn chặn. Các amendment/chữ ký cuối chưa có.
-**Scope bổ sung được owner duyệt trực tiếp15/10:** pure validators và synthetic
+**Cập nhật quyền trực tiếp15/10 — FULL ACCESS TRONG PROJECT:** owner xác nhận
+Codex có quyền đọc/sửa source, docs, tooling và chạy lệnh/test cần thiết trong
+project, gồm viết/kiểm thử code adapter cục bộ. Quyền này cập nhật các giới hạn
+phải xin riêng cho từng sửa đổi code trong các scope cũ bên dưới; không cần một
+bên thứ ba phê duyệt lại quyền owner đã cấp. Giữ checkout/worktree hiện có và
+không ghi đè công việc khác. Grant quyền truy cập không thay evidence D1/D2,
+source/crypto/runtime verification, chữ ký amendment hoặc readiness để chạy A1.
+Không đọc credentials/private keys/real records để lập plan. Các mục thiếu
+evidence vẫn thiếu evidence, không đổi thành PASS bằng thay đổi permission.
+
+Kế hoạch D1/D2 hiện hành:
+[measurement plan15/10](lab-domain-d1-d2-measurement-plan-20261015.md).
+Plan có owner, cửa sổ đề xuất16/10, nguồn/đầu ra/acceptance; **chưa đo**, chưa
+confirm availability, không là lịch A1/A2 hoặc measurement receipt.
+
+Đã ghi câu trả lời trực tiếp của owner cho **D1–D7**. Runtime (b), capture và score thật vẫn chặn bởi readiness; các amendment/chữ ký cuối chưa có. Quyền code hiện hành theo cập nhật full access ở trên.
+**Scope fixture lịch sử được owner duyệt trực tiếp15/10:** pure validators và synthetic
 tests bằng fixture tự dựng, verifier giả qua interface. Không dependency mới,
 live adapter, candidate thật, scheduler/lab hoặc mở(b)/A1. Giữ fixture guard và
 strict scoring/certification; code/docs commit riêng, full gate mới và receipt.
@@ -26,18 +41,19 @@ Accepted coverage **chưa xác minh**. Snapshot sau hạn là metadata, không p
 | **D3 NAR-05** | **0 hole**: 7 raw slots liên tiếp60s, cùng source/epoch; invalid/reset/missing truyền UNKNOWN. Numeric horizon **≤420s**, không phải bề rộng bin. | Bảy mốc `t−360` đến `t` span **360s**: sáu raw bins và predecessor counter. Source clock có thể cũ hơn mốc raw; source kiểm `t−earliest_source≤420s` (transform tolerance0.001s). Với HTTP age≤60s, 360+60=420 là cận bảo thủ, không phải mọi bin cần đúng420s. Giữ rolling6/min_periods3/std/masks, không fill/carry/interpolate; role khác chưa có bound độc lập. | Owner chấp nhận quy tắc; giải thích source trước ký |
 | **D4 Quality660** | **660s pre-support +660s recovery**, numeric horizon vẫn420s; ký amendment cuối gắn hash/code. | Proposal gốc `ddf630c7…bb45`:360+300s upstream completeness. Query cần sớm hơn → stop/re-register trước thu. Không ký → A1 chặn, không rút ngầm420s. | Owner chấp nhận hướng; chưa ký |
 | **D5 Rerun** | Tối đa **A1+A2**: data-invalid theo quality đã ghim **và nguyên nhân độc lập fault đã chứng minh**, verdict/audit trước score claim/model load; cleanup/recovery đạt. | Serializer/mirror failure cần receipt/cause review. Missing do stress, timeout/reset/drift, sai target, unsafe cleanup/ACK mơ hồ/unknown cause → deny. A1 valid khóa A2; A2 invalid/unknown kết thúc. Không đủ eligible bins/model im lặng không tự cho retry. Giữ cả attempts; cùng policy/code/model/threshold, support không overlap. | Owner chấp nhận; amendment chưa ký |
-| **D6 Scorer** | Dùng nguyên manifest nêu trên, refs model/scaler/threshold/features/group/UID bất biến; **không fit/đổi ngưỡng/thêm feature/Dynamic Fit/promote**. | Hash **manifest** đã kiểm, chưa load/re-hash binary models. Label lab-domain/not certified; unseen UID/missing input abstain. Code (c) kiểm arithmetic/load bằng artifact tự dựng; chưa có quyền đọc/load/chấm artifact thật. Candidate khác cần registration/review mới trước thu. | Owner trực tiếp xác nhận candidate; chỉ mở (c) fixture |
+| **D6 Scorer** | Dùng nguyên manifest nêu trên, refs model/scaler/threshold/features/group/UID bất biến; **không fit/đổi ngưỡng/thêm feature/Dynamic Fit/promote**. | Hash **manifest** đã kiểm, chưa load/re-hash binary models. Label lab-domain/not certified; unseen UID/missing input abstain. Code (c) kiểm arithmetic/load bằng artifact tự dựng; chưa có thực chứng load/chấm artifact thật, runtime admission còn chặn. Candidate khác cần registration/review mới trước thu. | Owner trực tiếp xác nhận candidate; evidence hiện có chỉ là (c) fixture |
 | **D7 Attestation** | Owner đã chấp nhận **gap≤240s**, cadence danh nghĩa120s. Lựa chọn thiết kế bổ sung của Codex15/10: continuity **từng attempt** từ earliest implicit query support (bao gồm660s pre-support) tới hết recovery; baseline quá khứ kiểm riêng. | Tolerance0s, integer microseconds; từng interval cần chain/source/identity/boundary/audit đúng. 240s cho một lần lỡ ở cadence đúng120s; hai lần cho360s bị chặn. result0/union audit_coverage không thay bằng chứng interval. Fault expected không CLEAN. Gap ngoài hai supports không tự chặn A2; fresh BEFORE và signed audit handoff vẫn bắt buộc. Source default300s chưa đổi. | **Gap240s đã chốt; scope từng attempt là lựa chọn thiết kế15/10, amendment chưa ký** |
 
-**Hiện tại:** D6 đã mở (c) offline bằng fixture theo quyền trước; không cho load/chấm model thật.
-(b) chỉ bắt đầu khi D1–D5/D7 + hợp đồng identity/event được chốt/pin; inventory thiếu phải deny.
+**Hiện tại:** D6 đã kiểm (c) offline bằng fixture; load/chấm model thật còn thiếu readiness và admission.
+(b) runtime/capture/load/score thật chỉ mở khi D1–D5/D7 + hợp đồng identity/event được chốt/pin; inventory thiếu phải deny. Full access mới cho phép chuẩn bị/viết/kiểm thử code trong repo trước đó.
 Draft thiết kế identity/event và D7 nằm tại
 [hợp đồng admission ngày15/10](lab-domain-demo-admission-contract-20261015-draft.md).
 Draft có thể review trước phép đo, chưa phải quyết định owner/chữ ký hay quyền
 triển khai(b). Typed live source adapter, real signer/model adapter và D7 demo
 admission còn thiếu code; không chỉ chờ permission. Baseline strict/default300s
 giữ nguyên. Quyền offline riêng cho pure validators/fixture tests đã được owner
-cấp trong lượt15/10; không cấp quyền triển khai live source/model adapters.
+cấp trong lượt15/10; sau đó owner mở full project access cho code adapter cục bộ.
+Đây không phải adapter đã được implement, test hoặc triển khai lên lab.
 Các lựa chọn thiết kế bổ sung15/10 nằm ở mục4/8 của draft: event map version1 do
 projector cố định owner vận hành; detached Ed25519 owner signature bind actor/
 registration/projection; D7 tolerance0s và continuity từng attempt thay scope
@@ -60,8 +76,9 @@ Codex rút các slot thiết kế A1 **20/10 14:00**, A2 **21/10 14:00** và cá
 chuẩn bị **18/10 18:00**, go/no-go **19/10 18:00** khỏi lịch đang theo đuổi.
 Lý do: hồ sơ quyết định/verification hiện chưa có evidence D1 resource/pipeline
 và D2 inventory/bucket được chấp nhận, chưa có kế hoạch đo ghi owner/thời điểm/
-deliverables cụ thể; live typed-source/model adapters và verifier thật vẫn ngoài
-scope đã duyệt. Đây là kết luận về evidence đang có, không khẳng định owner chưa
+deliverables cụ thể tại thời điểm rút lịch; code adapters/verifier khi đó chưa
+được mở scope. Full project access và measurement plan mới được ghi ở đầu trang,
+nhưng chưa thay evidence/runtime readiness. Đây là kết luận về hồ sơ, không khẳng định owner chưa
 làm bất kỳ việc gì ngoài chat. Không ép các gate hoặc công việc chưa được phép
 vào deadline cũ. Không chọn ngày mới thay bằng một ước lượng chưa có căn cứ.
 
@@ -72,9 +89,9 @@ Không giữ23/10 mặc định, không sửa/query scheduler để thực hiệ
 
 | Việc để lập lại lịch | Bằng chứng/đầu ra cần có | Trạng thái trong hồ sơ |
 | --- | --- | --- |
-| Kế hoạch owner cho D1/D2 | Named owner, scope/nguồn độc lập, thời điểm dự kiến, projection allowlist, provenance dữ liệu, deliverables và acceptance; quyền đo riêng | Chưa ghi nhận đủ; soạn plan không tự cho phép đo |
+| Kế hoạch owner cho D1/D2 | Named owner, scope/nguồn độc lập, thời điểm dự kiến, projection allowlist, provenance dữ liệu, deliverables và acceptance | Đã có measurement plan15/10, cửa sổ16/10 là đề xuất; chưa đo/chưa confirm availability |
 | Đóng D1/D2 | Resource/pipeline bounds riêng và inventory/status/bucket completeness độc lập, có refs/hash để pin trước capture | Chặn; HTTP bounds/fixtures không thay bằng chứng này |
-| Kế hoạch/code thật còn thiếu | Owner duyệt riêng scope adapter/verifier, provider/version, private-key custody; implementation + synthetic acceptance gắn code thật | Chưa mở scope live adapters; pure fixture validators đã xong |
+| Kế hoạch/code thật còn thiếu | Provider/version, private-key custody, implementation + synthetic acceptance và source/runtime evidence gắn code thật | Full project access đã mở việc viết code adapter trong repo; implementation/thực chứng thật còn thiếu, pure fixture validators đã xong |
 | Readiness vận hành | Containment, catalogue, stop Z, backup D:, browser acceptance, source/runtime metadata; amendment/registration/freeze release theo scope riêng | Chưa đủ evidence, không chuyển thành done từ gate Windows |
 
 Khi các evidence và kế hoạch implementation cho phép ước lượng đáng tin, owner
