@@ -6,9 +6,11 @@ never produces accepted bounds, CLEAN, source authentication or A1 authority.
 from __future__ import annotations
 
 import hashlib
+import base64
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation, localcontext
 
 SECOND = 1_000_000
 STEP = 60 * SECOND
@@ -32,6 +34,7 @@ KINDS = {"cumulative_counter": "cumulative", "histogram_bucket": "cumulative",
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 METRIC = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*\Z")
+NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\Z")
 
 
 def canonical(value):
@@ -302,7 +305,155 @@ def review(manifest, projection):
             "bounds_selected": False, "clean": False, "execution_authorized": False}
 
 
-def pinned_json(payload, expected_sha256):
+def seconds_us(value):
+    """Exact decimal seconds to integer microseconds; no timestamp rounding."""
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal, str)):
+        raise ValueError("Exact scalar timestamp required")
+    if len(str(value)) > 64 or isinstance(value, str) and not NUMBER.fullmatch(value):
+        raise ValueError("Timestamp text budget exceeded")
+    try:
+        seconds = Decimal(value)
+        if not seconds.is_finite() or not 0 <= seconds <= Decimal("9007199254.740992"):
+            raise ValueError("Finite bounded source timestamp required")
+        if seconds == 0:
+            return 0
+        if seconds.adjusted() < -6:
+            raise ValueError("Sub-microsecond timestamp not admitted")
+        with localcontext() as context:
+            context.prec = 80
+            scaled = seconds * SECOND
+        if scaled != scaled.to_integral_value():
+            raise ValueError("Sub-microsecond timestamp not admitted")
+        return int(scaled)
+    except InvalidOperation as exc:
+        raise ValueError("Invalid decimal timestamp") from exc
+
+
+def project(manifest, capture):
+    """Derive projection/accounting from pinned saved aggregate response bytes.
+
+    No transport or source authentication. Source ownership and the truth of
+    acquisition context remain independent evidence, even when parsing passes.
+    """
+    plan = prepare(manifest)
+    closed(capture, {"schema", "provenance", "manifest_sha256", "request_plan_sha256",
+                     "source_fingerprint", "responses"})
+    if capture["schema"] != "lab-domain-measurement-capture/1" or capture["provenance"] != manifest["provenance"] or capture["manifest_sha256"] != plan["manifest_sha256"] or capture["request_plan_sha256"] != digest(plan) or capture["source_fingerprint"] != manifest["source_fingerprint"]:
+        raise ValueError("Capture identity/manifest/request-plan pin mismatch")
+    if len(canonical(capture)) > MAX_BYTES or not isinstance(capture["responses"], list) or len(capture["responses"]) > len(plan["requests"]):
+        raise ValueError("Bounded saved response inventory required")
+    labels_by_query = {}
+    for item in manifest["inventory"]:
+        for field in ("labels", "clock_labels", "epoch_labels"):
+            labels_by_query[selector(item[field])] = item[field]
+    requests = {item["id"]: item for item in plan["requests"]}
+    saved, completions, response_receipts = {}, {}, []
+    start, end = manifest["window_start_us"], manifest["window_end_us"]
+    grid = set(range(start, end + 1, STEP))
+    for response in capture["responses"]:
+        closed(response, {"request_id", "status_code", "body_base64", "source_fingerprint"})
+        key = response["request_id"]
+        if key not in requests or key in saved:
+            raise ValueError("Unexpected/duplicate saved request")
+        integer(response["status_code"], 100, 599)
+        name(response["source_fingerprint"])
+        text = response["body_base64"]
+        cap = requests[key]["max_response_bytes"]
+        if not isinstance(text, str) or len(text) > 4 * ((cap + 2) // 3):
+            raise ValueError("Saved response byte cap exceeded")
+        try:
+            payload = base64.b64decode(text, validate=True)
+        except (ValueError, UnicodeError) as exc:
+            raise ValueError("Strict saved response base64 required") from exc
+        if len(payload) > cap:
+            raise ValueError("Saved response byte cap exceeded")
+        body_pin = hashlib.sha256(payload).hexdigest()
+        values, complete = {}, False
+        if response["status_code"] == 200:
+            body = pinned_json(payload, body_pin, decimal_numbers=True)
+            if not isinstance(body, dict) or set(body) - {"status", "data", "warnings", "infos", "error", "errorType"}:
+                raise ValueError("Closed Prometheus aggregate envelope required")
+            if body.get("status") == "success":
+                if set(body) - {"status", "data", "warnings", "infos"}:
+                    raise ValueError("Ambiguous success/error envelope")
+                for field in ("warnings", "infos"):
+                    if field in body and (not isinstance(body[field], list) or any(not isinstance(x, str) for x in body[field])):
+                        raise ValueError("Bounded response warning inventory required")
+                data = body.get("data")
+                closed(data, {"resultType", "result"})
+                if data["resultType"] != "matrix" or not isinstance(data["result"], list) or len(data["result"]) > 1:
+                    raise ValueError("One exact aggregate matrix series per selector required")
+                if data["result"]:
+                    series = data["result"][0]
+                    closed(series, {"metric", "values"})
+                    if series["metric"] != labels_by_query[requests[key]["params"]["query"]]:
+                        raise ValueError("Saved series labels differ from independent inventory")
+                    if not isinstance(series["values"], list) or len(series["values"]) > len(grid):
+                        raise ValueError("Saved matrix row cap exceeded")
+                    previous = None
+                    for row in series["values"]:
+                        if not isinstance(row, list) or len(row) != 2:
+                            raise ValueError("Exact timestamp/value sample pairs required")
+                        if type(row[0]) not in {int, Decimal}:
+                            raise ValueError("Numeric evaluation timestamp required")
+                        stamp = seconds_us(row[0])
+                        if stamp not in grid or previous is not None and stamp <= previous:
+                            raise ValueError("Saved rows must follow the exact unique ascending grid")
+                        value = row[1]
+                        if not isinstance(value, str) or not 0 < len(value) <= 64 or not NUMBER.fullmatch(value):
+                            raise ValueError("Bounded numeric sample strings required")
+                        try:
+                            number = Decimal(value)
+                        except InvalidOperation as exc:
+                            raise ValueError("Numeric aggregate sample required") from exc
+                        if not number.is_finite() or not math.isfinite(float(number)) or Decimal(str(float(number))) != number:
+                            raise ValueError("Nonfinite aggregate sample denied")
+                        values[stamp] = value
+                        previous = stamp
+                complete = set(values) == grid and not body.get("warnings") and not body.get("infos")
+            elif body.get("status") != "error":
+                raise ValueError("Explicit saved success/error status required")
+        saved[key] = values
+        completions[key] = complete
+        response_receipts.append({"request_id": key, "body_sha256": body_pin,
+                                  "derived_bytes": len(payload), "derived_rows": len(values),
+                                  "status_code": response["status_code"]})
+    supplied = {item["request_id"]: item for item in capture["responses"]}
+    receipts = []
+    for key, request in requests.items():
+        response = supplied.get(key)
+        body_receipt = next((item for item in response_receipts if item["request_id"] == key), None)
+        values = saved.get(key, {})
+        receipts.append({"request_id": key, "rows": len(values),
+                         "bytes": body_receipt["derived_bytes"] if body_receipt else 0,
+                         "complete": bool(completions.get(key, False)),
+                         "source_fingerprint": response["source_fingerprint"] if response else manifest["source_fingerprint"]})
+    projected = []
+    for descriptor in manifest["inventory"]:
+        columns = [saved.get(digest(selector(descriptor[field])), {})
+                   for field in ("labels", "clock_labels", "epoch_labels")]
+        samples = []
+        for stamp in sorted(grid):
+            value, clock, epoch = [column.get(stamp) for column in columns]
+            samples.append({"observed_at_us": stamp,
+                            "source_at_us": seconds_us(clock) if clock is not None else None,
+                            "epoch_us": seconds_us(epoch) if epoch is not None else None,
+                            "value": float(value) if value is not None else None})
+        projected.append({"id": descriptor["id"], "samples": samples})
+    projection = {"schema": "lab-domain-measurement-projection/1",
+                  "provenance": manifest["provenance"], "manifest_sha256": plan["manifest_sha256"],
+                  "source_fingerprint": manifest["source_fingerprint"],
+                  "request_receipts": receipts, "series": projected}
+    report = review(manifest, projection)
+    return {"schema": "lab-domain-measurement-projector-result/1", "status": report["status"],
+            "capture_sha256": digest(capture), "request_plan_sha256": digest(plan),
+            "body_receipts": sorted(response_receipts, key=lambda item: item["request_id"]),
+            "projection": projection, "review": report,
+            "source_authenticated": False, "accepted_d1": False, "accepted_d2": False,
+            "execution_authorized": False}
+
+
+def pinned_json(payload, expected_sha256, *, decimal_numbers=False):
     """Parse the same bounded, pinned bytes; reject duplicate/nonfinite JSON."""
     sha(expected_sha256)
     if type(payload) is not bytes or len(payload) > MAX_BYTES or hashlib.sha256(payload).hexdigest() != expected_sha256:
@@ -320,6 +471,7 @@ def pinned_json(payload, expected_sha256):
         raise ValueError("Nonfinite measurement JSON")
 
     try:
-        return json.loads(payload, object_pairs_hook=unique, parse_constant=nonfinite)
-    except (UnicodeError, RecursionError) as exc:
+        return json.loads(payload, object_pairs_hook=unique, parse_constant=nonfinite,
+                          parse_float=Decimal if decimal_numbers else float)
+    except (UnicodeError, RecursionError, InvalidOperation) as exc:
         raise ValueError("Invalid bounded measurement JSON") from exc

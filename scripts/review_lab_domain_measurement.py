@@ -37,13 +37,22 @@ def main(argv=None):
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--projection", type=Path)
     parser.add_argument("--projection-sha256")
+    parser.add_argument("--capture", type=Path)
+    parser.add_argument("--capture-sha256")
     args = parser.parse_args(argv)
     if (args.projection is None) != (args.projection_sha256 is None):
         parser.error("Projection path and SHA256 must be supplied together")
+    if (args.capture is None) != (args.capture_sha256 is None):
+        parser.error("Capture path and SHA256 must be supplied together")
+    if args.capture is not None and args.projection is not None:
+        parser.error("Choose saved capture or supplied projection")
     try:
         manifest = read_input(args.manifest, args.manifest_sha256)
-        result = (m.prepare(manifest) if args.projection is None else
-                  m.review(manifest, read_input(args.projection, args.projection_sha256)))
+        if args.capture is not None:
+            result = m.project(manifest, read_input(args.capture, args.capture_sha256))
+        else:
+            result = (m.prepare(manifest) if args.projection is None else
+                      m.review(manifest, read_input(args.projection, args.projection_sha256)))
     except (ValueError, OSError, TypeError, OverflowError):
         # Never echo untrusted source values, file content or exception text.
         print('{"status":"BLOCKED","reason":"invalid_or_unavailable_pinned_input"}')
