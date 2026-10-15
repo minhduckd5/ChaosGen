@@ -1,8 +1,12 @@
 # Identity/event và D7 cho demo admission — 15/10/2026
 
-**DRAFT, ĐÃ GHI LỰA CHỌN THIẾT KẾ, CHƯA KÝ, CHƯA TRIỂN KHAI.** Phạm vi lượt này là thiết kế dựa trên source,
-không sửa Python/tests, chạy suite, đọc candidate thật, lab, scheduler hoặc audit
-thật. Không thay điều kiện mở (b) ở trang quyết định D1–D7. Lịch20–21/10 và các
+**DRAFT CHO LIVE, CHƯA KÝ.** Owner đã duyệt riêng15/10 pure validators và synthetic
+tests bằng fixture tự dựng, verifier giả qua interface, không dependency mới.
+Implementation riêng tại `chaosgen/evaluation/lab_domain_admission.py` và
+`tests/test_lab_domain_admission.py`; không nối consumer/live adapter, đọc candidate
+thật, lab, scheduler hoặc audit thật. Giữ fixture guard và strict semantics.
+Code/docs commit riêng, full gate/receipt mới bắt buộc. Không đổi gate(b)/A1.
+Private-key storage chốt trước signer/verifier thật, chưa tạo/đọc key. Lịch20–21/10 và các
 mốc18–19/10 giữ nguyên điều khoản review/bỏ lịch; không cam kết xong code trước đó.
 
 ## 1. Ranh giới và source đã đối chiếu
@@ -109,8 +113,10 @@ timestamp/baseline API hiện có không bị thay trong lượt thiết kế.
 
 ## 5. Acceptance phải viết bằng fixture sau quyền triển khai
 
-Tất cả case dưới đây **CHƯA CHẠY/CHƯA IMPLEMENT TRONG LƯỢT NÀY**, không kế thừa
-pass của scorer(c). Synthetic actor/source/artifact tự dựng; không đọc audit thật.
+Các case dưới đây được map vào pure fixture tests theo scope15/10; full gate và
+receipt/code binding mới quyết định pass, không kế thừa scorer(c). AUTH-01 chỉ
+kiểm nhánh verifier giả; cryptographic verification chưa implement/test. Mọi
+actor/source/artifact tự dựng, không đọc audit thật. Live claims vẫn blocked.
 
 | ID | Fixture / expected result | Owner triển khai/retest |
 | --- | --- | --- |
@@ -138,7 +144,7 @@ chứng minh admission đề xuất hoặc live/Linux correctness.
 
 1. Lựa chọn thiết kế đã ghi ở mục4/8: mapping versioned owner-operated, owner
    signature, continuity từng attempt và zero tolerance. Chưa thay chữ ký owner.
-2. Chỉ sau quyền offline riêng: triển khai pure validators và fixture acceptance;
+2. Quyền offline riêng đã có15/10: triển khai pure validators và fixture acceptance;
    deny mọi live input còn thiếu binding. Không bỏ fixture guard hiện có để
    shortcut qua adapter thật. D1/D2 thiếu vẫn phải deny trong mọi fixture thiếu.
 3. Đóng D1/D2 và typed source/runtime/trust evidence, chữ ký gắn hash/code; hoàn
@@ -213,7 +219,7 @@ Không nhận key tự khai trong registration như trust anchor hoặc TOFU t�
 Payload là exact canonical JSON bytes theo `lab_domain_bundle.canonical`, closed
 keys, reject duplicate/nonfinite JSON; kiểm canonical bytes và hash trước dùng.
 Registration bind session/attempt policy, actor/action/target allowlist,
-source/code/model/query/mapping hashes, output roots, validity và support windows.
+   source/code/model/query/mapping hashes, output roots, validity và support windows.
 Envelope đề xuất `lab-domain-owner-signature/1` đóng với fields `schema`, `purpose`,
 `key_id`, `payload_sha256`, `signature_hex`; key_id là pinned key fingerprint,
 signature_hex là128 ký tự hex lowercase (64 bytes). Thiếu anchor/verifier thì deny.

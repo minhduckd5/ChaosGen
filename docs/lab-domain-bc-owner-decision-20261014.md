@@ -1,6 +1,11 @@
 # Quyết định (b)/(c) — 14/10/2026 — CHƯA KÝ
 
 Đã ghi câu trả lời trực tiếp của owner cho **D1–D7**. Mở viết code **(c) offline bằng fixture**; (b), capture và score thật vẫn chặn. Các amendment/chữ ký cuối chưa có.
+**Scope bổ sung được owner duyệt trực tiếp15/10:** pure validators và synthetic
+tests bằng fixture tự dựng, verifier giả qua interface. Không dependency mới,
+live adapter, candidate thật, scheduler/lab hoặc mở(b)/A1. Giữ fixture guard và
+strict scoring/certification; code/docs commit riêng, full gate mới và receipt.
+Private-key storage phải chốt trước signer/verifier thật, không là việc của scope này.
 Candidate manifest đã hash khớp: **527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c**.
 Nguồn: summary baseline lịch sử + source hiện tại, không dữ liệu A1; full refs/hash trong [evidence](evidence/lab-domain-bc-decision-inputs-20261014.json).
 
@@ -25,12 +30,15 @@ Draft thiết kế identity/event và D7 nằm tại
 Draft có thể review trước phép đo, chưa phải quyết định owner/chữ ký hay quyền
 triển khai(b). Typed live source adapter, real signer/model adapter và D7 demo
 admission còn thiếu code; không chỉ chờ permission. Baseline strict/default300s
-giữ nguyên. Pure-validator/fixture work trước D1/D2 cũng cần quyền offline riêng.
+giữ nguyên. Quyền offline riêng cho pure validators/fixture tests đã được owner
+cấp trong lượt15/10; không cấp quyền triển khai live source/model adapters.
 Các lựa chọn thiết kế bổ sung15/10 nằm ở mục4/8 của draft: event map version1 do
 projector cố định owner vận hành; detached Ed25519 owner signature bind actor/
 registration/projection; D7 tolerance0s và continuity từng attempt thay scope
-xuyên đêm. Có15 acceptance cases dự kiến, chưa code/test. Owner review/chữ ký và
-quyền offline riêng vẫn tách biệt; draft không tự mở(b) hoặc quyền scheduler.
+xuyên đêm.15 acceptance cases được ánh xạ vào fixture tests trong scope bổ sung;
+Ed25519 cryptography/provider và source trust thật vẫn chưa triển khai. Full gate
+mới phải gắn code commit/receipt riêng, không kế thừa gate190acb8. Chữ ký thực thi,
+(b)/A1 và quyền scheduler vẫn chưa mở.
 Trước capture thật còn metadata runtime/source-clock/type/UID/quota/cgroup, bucket/status witness/inventory,
 bounds các family, Linux containment, catalogue, accepted attestation summary, chữ ký DEMO-ONLY/gói4/H1–H5/audit,
 stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only là đã đủ nguồn/effective config.
