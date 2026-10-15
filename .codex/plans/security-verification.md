@@ -197,3 +197,26 @@ Final full gate:1876 passed,5 skipped,0 failed/errors;74.51018579830951% whole
 chaosgen,97.5% new module, full_gate_passed=true.376 current source pins match;
 373 prior pins unchanged. Receipt: scratch/repo-synthetic-3ejbhl3v/verification.json,
 SHA2568f205beb9afbffc0ddfed8799c5a5f28258c05422dfd51be71024d63626d1e3d.
+
+## Deterministic saved-response projector (2026-10-15, code88333f2)
+
+Synthetic saved numeric bodies only; no new dependency, source acquisition,
+credential access, admission integration or model loading. Actual saved inputs
+must be operator-approved sanitized aggregates; base64 is not sanitization.
+
+| Cases | Expected | Result / owner |
+| --- | --- | --- |
+| PROJ-01 pins/accounting | Canonical manifest/request-plan binding; compute body hash/bytes/rows instead of supplied counters | Synthetic positive/negative cases pass; source provenance owner |
+| PROJ-02 exact matrix | Exact labels/one series/grid, no duplicate slots/keys/nonfinite samples or timestamp rounding | Synthetic cases pass including decimal exponent overflow; code remediation Codex |
+| PROJ-03 failure propagation | Missing/error/warning/empty/drift cannot produce complete/accepted evidence; errors not echoed | Synthetic cases pass; actual acquisition receipt ancestry owner |
+| PROJ-04 no authority | REVIEW_REQUIRED at best, accepted D1/D2/auth/execution false | Synthetic cases pass; real bounds/source/runtime blocked |
+| UI-REAL-01 | Actual browser viewport/keyboard/export/network/storage proof | BLOCKED by official file-URL policy; limited alternate-tool render is not acceptance; owner direct browser |
+| BACKUP-01 | Wrong pin rejected before writes; scoped hash-copy-restore with no overwrite | Script syntax/negative check passed; actual package receipt generated after snapshot in scratch |
+
+Full gate1927 passed,5 skipped,0 failed/errors;74.61234299891456% whole chaosgen,
+96.96969696969697% measurement module;full_gate_passed=true;377 current Python pins,
+373 old pins unchanged. Receipt scratch/repo-synthetic-7tdh7tbo/verification.json,
+SHA2560d5c4b35ca009221045f1a5c1cfd5c0f728f75ddd9be78b1dc1831421cd3cd96.
+51 new projector cases; prior focused143 excluded the last decimal-overflow case.
+High severity for false source/acceptance promotion; owner/source custody and
+off-host backup remain human-owned evidence, not implied by fixture success.

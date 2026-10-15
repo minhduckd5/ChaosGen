@@ -1,5 +1,13 @@
 # Static synthetic Advisor — implementation, browser acceptance pending
 
+Update2026-10-15: a browser-tool initial render was observed, but screenshot
+dimensions disagreed with reported viewport/computed layout; these are limited
+render observations, not verified keyboard/download/storage acceptance. The
+official Codex In-app Browser again denied `file:` via its URL policy and
+explicitly prohibited workarounds/alternate surfaces. Browser acceptance stays
+BLOCKED. Current attempt receipt and owner checklist are in
+`lab-domain-projector-readiness-20261015.md`; no HTML/source change was made.
+
 Open `web/demo-offline/advisor.html` locally with a human-controlled browser.
 The page is a self-contained file with inline CSS/JavaScript and no dependency,
 font, asset, server, provider or production API requirement. There is no route

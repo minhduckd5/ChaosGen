@@ -1,0 +1,91 @@
+{
+  "schema": "lab-domain-saved-response-projector-verification/1",
+  "provenance": "generated_synthetic_only",
+  "code_commit": "88333f240f786f357d6d62cb1f6a0495bcb29f60",
+  "full_gate": {
+    "receipt": "scratch/repo-synthetic-7tdh7tbo/verification.json",
+    "sha256": "0d5c4b35ca009221045f1a5c1cfd5c0f728f75ddd9be78b1dc1831421cd3cd96",
+    "full_gate_passed": true,
+    "passed": 1927,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 5,
+    "collected": 1932,
+    "whole_package_coverage_percent": 74.61234299891456,
+    "coverage_threshold": 70,
+    "python_source_pins": 377,
+    "source_mismatches": 0,
+    "prior_373_pins_unchanged": true,
+    "skips": [
+      {
+        "nodeid": "tests/environments/monolith/test_monolith.py::TestMonolithChaos::test_process_kill",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\environments\\\\monolith\\\\test_monolith.py', 28, 'Skipped: Synthetic mode: service/process/network integration excluded')"
+      },
+      {
+        "nodeid": "tests/test_export_loader.py::TestExportLoader::test_load_real_export_if_available",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_export_loader.py', 40, 'Skipped: Real export excluded by synthetic-only data policy')"
+      },
+      {
+        "nodeid": "tests/test_helm_adapter_honesty_pr3.py::test_official_chart_2_6_3_ownership_on_inventory_resources",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_helm_adapter_honesty_pr3.py', 302, 'Skipped: helm binary missing — chart contract UNVERIFIED (not evidence)')"
+      },
+      {
+        "nodeid": "tests/test_secrets.py::TestPermissions::test_unsafe_permissions_emit_warning",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 120, 'Skipped: Permission checks skipped on Windows')"
+      },
+      {
+        "nodeid": "tests/test_secrets.py::TestPermissions::test_safe_permissions_no_warning",
+        "reason": "('C:\\\\Users\\\\A\\\\.codex\\\\worktrees\\\\lab-domain-full-synthetic\\\\AIO-Chaos-Tool\\\\tests\\\\test_secrets.py', 137, 'Skipped: Permission checks skipped on Windows')"
+      }
+    ]
+  },
+  "module_coverage": {
+    "covered_lines": 352,
+    "num_statements": 363,
+    "percent_covered": 96.96969696969697,
+    "percent_covered_display": "97",
+    "missing_lines": 11,
+    "excluded_lines": 0,
+    "percent_statements_covered": 96.96969696969697,
+    "percent_statements_covered_display": "97"
+  },
+  "new_projector_cases": 51,
+  "combined_measurement_cases": 144,
+  "focused": {
+    "receipt": "scratch/repo-synthetic-7oppe21t/verification.json",
+    "passed": 143,
+    "failed": 0,
+    "errors": 0,
+    "full_gate": false,
+    "note": "Intermediate source before final decimal-exponent case; subset coverage exit1"
+  },
+  "example": {
+    "response_bodies": 48,
+    "derived_rows": 144.0,
+    "derived_bytes": 11514.0,
+    "status": "REVIEW_REQUIRED",
+    "capture": "docs/evidence/lab-domain-measurement-synthetic-saved-responses-20261015.json",
+    "capture_file_sha256": "5ae1e4a12faf3f3e53aecff703f623c05cf424d3fc1cf7429b7bb5a13dd572b4"
+  },
+  "browser": {
+    "status": "BLOCKED",
+    "receipt": "scratch/advisor-browser-acceptance-20261015/receipt.json",
+    "sha256": "46dce216741d0aac808ce3d7e855dc8ccdebb0cf45d47babbb348d5b1f169276",
+    "acceptance_passed": false,
+    "reason": "Official browser file URL denied; limited tool render has inconsistent viewport metrics"
+  },
+  "custody": "UNDECIDED_no_device_selected",
+  "private_key_created_or_read": false,
+  "backup": {
+    "receipt_after_snapshot": "scratch/projector-backup-20261015/receipt.json",
+    "recipe": "scratch/projector-backup-20261015/backup-snapshot.ps1",
+    "negative_preflight": "scratch/projector-backup-20261015/preflight-negative.json",
+    "off_host_verified": false
+  },
+  "actual_measurements_performed": false,
+  "transport_implemented": false,
+  "source_authenticated": false,
+  "accepted_d1": false,
+  "accepted_d2": false,
+  "a1_opened": false
+}

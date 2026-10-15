@@ -23,6 +23,13 @@ Source map, schema, request budgets, acceptance và chi tiết trách nhiệm
 owner tại [owner handoff](lab-domain-owner-handoff-20261015.md). Chưa đo lab,
 chưa accepted D1/D2, chưa chọn private-key custody/provider hoặc mở A1.
 
+**Projector bổ sung `88333f2`:** full gate1927 passed,5 skipped,0 failed/errors,
+74.61234299891456% toàn package. Rows/bytes/projection nay tính từ exact saved
+aggregate response bytes; chưa transport/source authentication hoặc D1/D2 thật.
+Browser acceptance BLOCKED bởi URL policy, custody chưa chọn thiết bị. Xem
+[projector readiness](lab-domain-projector-readiness-20261015.md) và receipt backup
+snapshot riêng; không coi gate1876 là receipt của code projector mới.
+
 Đã ghi câu trả lời trực tiếp của owner cho **D1–D7**. Runtime (b), capture và score thật vẫn chặn bởi readiness; các amendment/chữ ký cuối chưa có. Quyền code hiện hành theo cập nhật full access ở trên.
 **Scope fixture lịch sử được owner duyệt trực tiếp15/10:** pure validators và synthetic
 tests bằng fixture tự dựng, verifier giả qua interface. Không dependency mới,

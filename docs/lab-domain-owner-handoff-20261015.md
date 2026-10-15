@@ -2,7 +2,7 @@
 
 ## Trạng thái và thứ tự
 
-Codex đã triển khai tooling offline tại code commit `b4d9a45`: inventory/witness
+Codex đã triển khai tooling offline ban đầu tại code commit `b4d9a45`: inventory/witness
 validator, bộ tính request/row/byte budget, parser JSON gắn hash và analyzer
 clock/sample theo series. Tool không dispatch HTTP/Kubernetes, đọc credentials,
 load model, sửa scheduler hoặc chọn bounds. Fixture tests không thay phép đo.
@@ -10,6 +10,12 @@ Report sạch nhất của tool là `REVIEW_REQUIRED`, không phải accepted D1
 Full gate mới1876 passed,5 skipped,0 failures/errors;74.51018579830951% toàn
 package,97.5% module mới. Receipt/giới hạn tại
 [verification](lab-domain-measurement-offline-verification-20261015.md).
+
+**Cập nhật tiếp15/10, code `88333f2`:** đã bổ sung deterministic saved-response
+projector; owner không còn phải tự tính projection/rows/bytes. Tool chưa có lab
+transport hoặc source authentication. Xem
+[projector và trạng thái browser/custody/backup](lab-domain-projector-readiness-20261015.md)
+cho evidence hiện hành; gate1876 ở trên là snapshot trước projector.
 
 Thứ tự owner: chốt nguồn/provenance → D2 độc lập → pin request plan/budgets → đo
 D1 → review evidence/bounds → implementation/integration còn thiếu → readiness
@@ -90,7 +96,10 @@ CLI dùng stdlib, chạy được với `-I -S`, không khởi tạo HTTP depend
 
 Để tạo plan, truyền `--manifest` và SHA256 **bytes file** qua
 `--manifest-sha256`. Để review, thêm cả `--projection` và
-`--projection-sha256`. File phải là JSON đã khử nhạy cảm; CLI đọc đúng bytes
+`--projection-sha256`. Đường được ưu tiên cho phép đo mới là `--capture` cùng
+`--capture-sha256`, để projector tự tính projection từ body aggregate đã lưu;
+không truyền đồng thời capture và projection. File phải là JSON đã khử nhạy cảm;
+CLI đọc đúng bytes
 được hash, giới hạn16MiB, reject duplicate keys/nonfinite JSON và không ghi file.
 Kết quả stdout là JSON; exit2 nghĩa là BLOCKED/input sai; exit0 chỉ nghĩa là
 plan hợp lệ hoặc report cần review, không phải accepted gate.
@@ -102,13 +111,26 @@ cả hai loại hash trong receipt. Không dùng hash source thay source authent
 ## 3. D1: owner thu và review clocks, không chọn bounds trước
 
 Chỉ bắt đầu khi D2 và request plan đã pin, dữ liệu được phân loại phù hợp policy
-và owner có công cụ thu numeric aggregate đã được review. CLI mới **không có
-transport hoặc projector từ raw Prometheus response**; owner phải vận hành phần
-thu/project riêng theo exact plan, giữ raw/config/audit ở nơi do owner kiểm soát.
+và owner có công cụ thu numeric aggregate đã được review. CLI **đã có projector
+offline** từ exact saved aggregate response bytes, chưa có transport đọc lab.
+Owner vận hành phần thu theo exact plan, giữ raw/config/audit nhạy cảm ở nơi do
+owner kiểm soát; chỉ bàn giao numeric aggregate đã phân loại/khử nhạy cảm phù hợp.
 Nếu chưa có đường thu original clock/epoch, ghi BLOCKED và xác định thay đổi
 instrumentation cần làm, không chạy collector A1 để thay cho bước này.
 
-Projection schema `lab-domain-measurement-projection/1` cần:
+Capture schema `lab-domain-measurement-capture/1` có provenance/source,
+canonical `manifest_sha256`, canonical `request_plan_sha256`, và `responses`.
+Mỗi response có request ID, HTTP status, source fingerprint và `body_base64`
+chứa **nguyên bytes** response numeric aggregate đã lưu. Không nhập rows/bytes/
+complete; projector tự parse/hash/tính các trường này. Base64 chỉ bảo toàn bytes,
+không khử nhạy cảm hoặc xác thực nguồn. Metric/label ngoài inventory bị reject.
+Missing response, HTTP error, empty matrix hoặc warnings không thành complete.
+
+Ví dụ [saved responses synthetic](evidence/lab-domain-measurement-synthetic-saved-responses-20261015.json)
+giữ nguyên provenance bịa. Projector tự tạo projection bên dưới; đường nhập
+projection trực tiếp giữ tương thích và chỉ kiểm consistency của assertion.
+
+Projection schema `lab-domain-measurement-projection/1` gồm:
 
 1. Cùng provenance/source, `manifest_sha256` canonical từ request plan.
 2. Một `request_receipts` cho mỗi request ID: reported rows/bytes, complete bool
@@ -122,8 +144,9 @@ Projection schema `lab-domain-measurement-projection/1` cần:
 Analyzer báo count/min/p95/max của age/gap bằng microseconds cho từng series;
 p95 dùng nearest rank. Nó phát hiện missing, future/out-of-support/nonincreasing
 clock, epoch change/counter reset, pipeline unhealthy và original-clock mismatch.
-Nó không chứng minh serialized receipts phản ánh endpoint thật; owner kiểm
-projector mapping và receipt ancestry ngoài repo. Histogram numeric consistency,
+Projector tính projection/receipt từ body đã pin, không chứng minh body thực sự
+đến từ endpoint hoặc context acquisition tự khai là thật; owner kiểm nguồn,
+request/response ancestry và mapping instrumentation. Histogram numeric consistency,
 rolling quality và actual source admission vẫn là các gate riêng.
 
 Owner cần review số mẫu, cửa sổ thực và các failures; chọn bound resource/pipeline
@@ -139,6 +162,8 @@ evidence được chốt trước tích hợp, không gán bound thật từ fix
 ngoài repo/worktree/cloud-sync; bản recovery mã hóa trên thiết bị độc lập. AI chỉ
 nhận public key/trust-anchor đã pin độc lập và detached signatures cần review.
 Chưa tạo key, chưa đọc key, chưa chọn provider/version, chưa test Ed25519 thật.
+Câu trả lời owner bổ sung15/10 chưa chọn thiết bị thực; custody vẫn UNDECIDED.
+Phân quyền owner-only không thay một thiết bị/storage/recovery đã được xác nhận.
 
 Owner cần ghi quyết định: thiết bị/storage nào, ai có quyền unlock/sign, cơ chế
 backup/recovery, rotation/revocation và cách pin public key độc lập. Không gửi
@@ -156,6 +181,9 @@ synthetic và reload xóa state. Kiểm DevTools không request mạng/storage, 
 không lỗi; lưu browser/version, viewport, thời gian, HTML hash, kết quả từng case
 và ảnh synthetic. Node DOM harness chỉ bổ trợ; owner visual/keyboard/download
 acceptance còn phải làm. Viewer kết quả demo riêng vẫn deferred.
+Cập nhật15/10: browser tool có initial render nhưng layout API không nhất quán;
+Codex In-app Browser từ chối `file:` theo URL policy và cấm workaround/alternate
+surface. Receipt chỉ ghi attempt bị chặn, không ghi acceptance pass.
 
 **Backup — owner:** kiểm D: là nơi lưu độc lập phù hợp, đủ dung lượng và có quyền
 truy cập. Dùng manifest evidence mới để copy đúng package source/docs/receipt
@@ -164,7 +192,12 @@ package AI. Verify SHA256 tại đích, phục hồi sang thư mục kiểm riê
 và ghi receipt source/destination identity, counts, failures, time và restore
 result. Không overwrite backup cũ hoặc coi hash tại nguồn là bằng chứng restore.
 Nếu D: cùng failure domain, ghi giới hạn và chọn bản thứ hai do owner quản lý.
-Codex không cần xem nội dung ổ D: để làm bước này.
+Codex không duyệt dữ liệu/backup khác trên D:; chỉ đọc lại những file package vừa
+tạo để verify/restore theo manifest.
+Cập nhật15/10: có recipe copy/verify/restore cho đúng package source/evidence
+theo manifest, không đọc backup cũ hoặc secret; kết quả thực được lưu riêng tại
+`scratch/projector-backup-20261015/receipt.json` sau khi snapshot khóa. Receipt
+backup là artifact sau snapshot, không nằm trong chính manifest mà nó xác nhận.
 
 ## 6. Trước khi mở A1
 
@@ -172,8 +205,8 @@ Owner cung cấp evidence Linux containment, source/runtime identity/type/catalo
 target/container/cgroup mapping, independent stop Z và recovery trong partition,
 accepted attestation intervals, browser/backup receipt, trust/load review binary,
 custody/provider review và các chữ ký cuối. Code live source/model adapter,
-projector/verifier thật và integration acceptance còn cần implementation gắn
-contract thật; tooling D1/D2 mới không hoàn tất những adapter đó.
+projector live/verifier thật và integration acceptance còn cần implementation
+gắn contract thật; projector offline đã làm không hoàn tất những adapter đó.
 
 Chỉ khi đủ thông tin mới chọn A1/A2 future windows và buffer; tính lại end từ
 earliest support/recovery của từng attempt, không cộng660s hai lần, A2 support

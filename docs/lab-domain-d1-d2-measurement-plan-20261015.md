@@ -14,6 +14,12 @@ numeric/projector raw response, không có phép đo D1/D2 thật. Chi tiết sc
 trình tự và trách nhiệm owner tại
 [owner handoff](lab-domain-owner-handoff-20261015.md).
 
+**Bổ sung code `88333f2`:** projector offline đã có, tự parse exact saved numeric
+response bytes và tính projection/accounting thay JSON tự khai. Chưa transport
+đọc lab, chưa source authentication. Evidence hiện hành tại
+[projector readiness](lab-domain-projector-readiness-20261015.md); gate1876 phía
+trên là lịch sử của bản tooling trước projector.
+
 ## Ai làm và khi nào
 
 | Việc | Trách nhiệm | Cửa sổ đề xuất, Asia/Saigon |
