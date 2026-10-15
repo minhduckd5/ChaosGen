@@ -1,3 +1,5 @@
+> Snapshot/protocol cũ: yêu cầu ký, custody, amendment và freeze trong tài liệu này đã được user bỏ khỏi demo15/10. Dùng [plan hiện hành](demo-working-plan.md); giữ tài liệu này để tra cứu implementation/test lịch sử, không làm checklist bắt buộc cho demo.
+
 # Gói 5b operator-run — đề xuất thu hẹp, chưa duyệt triển khai
 
 Ngày: 2026-10-12, Asia/Saigon. Tham chiếu bản đầy đủ

@@ -1,3 +1,5 @@
+> Snapshot/protocol cũ: yêu cầu ký, custody, amendment và freeze trong tài liệu này đã được user bỏ khỏi demo15/10. Dùng [plan hiện hành](demo-working-plan.md); giữ tài liệu này để tra cứu implementation/test lịch sử, không làm checklist bắt buộc cho demo.
+
 # VM stdlib / bridge v2 — offline handoff, 2026-10-14
 
 Owner trực tiếp duyệt phần (a) theo proposal commit 48b20bc, SHA256

@@ -1,3 +1,19 @@
+# Kiểm tra demo hiện hành —15/10/2026
+
+User đã chốt [plan gọn](../../docs/demo-working-plan.md): demo hoạt động đúng,
+không quy trình chứng thực. Không yêu cầu Ed25519, private-key custody, public-key
+anchor, signed amendments/H1–H5/projections hoặc named freeze release cho demo.
+
+Giữ các kiểm tra thực tế: isolated synthetic tests và dữ liệu aggregate được
+phân loại phù hợp; không secrets/holdout/raw records; model/input/threshold đúng;
+missing/UID lạ UNKNOWN; API auth/HITL; đúng target, resource cap, fault<=600s,
+stop/recovery độc lập. Không thay production certification/fixture isolation.
+D1/D2 demo dùng effective config + quan sát ngắn, không đo từng role theo protocol
+chứng thực cũ. Dưới đây là lịch sử implementation/tests, không là danh sách việc
+chữ ký/custody owner còn phải hoàn thành. Sửa docs không cần một full gate mới.
+
+---
+
 # Offline lab-domain implementation verification
 
 Scope: observer/projector, subsequently authorized NAR/consumer/audit, static

@@ -1,3 +1,5 @@
+> Snapshot/protocol cũ: yêu cầu ký, custody, amendment và freeze trong tài liệu này đã được user bỏ khỏi demo15/10. Dùng [plan hiện hành](demo-working-plan.md); giữ tài liệu này để tra cứu implementation/test lịch sử, không làm checklist bắt buộc cho demo.
+
 # Gói 5b operator-run: handoff source offline
 
 Ngày 2026-10-12, Asia/Saigon. Chủ dự án đã duyệt triển khai offline theo proposal

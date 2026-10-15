@@ -1,3 +1,5 @@
+> Snapshot/protocol cũ: yêu cầu ký, custody, amendment và freeze trong tài liệu này đã được user bỏ khỏi demo15/10. Dùng [plan hiện hành](demo-working-plan.md); giữ tài liệu này để tra cứu implementation/test lịch sử, không làm checklist bắt buộc cho demo.
+
 # Review sau 5b — 14/10/2026, đề xuất chưa triển khai
 
 Phạm vi: đọc source và metadata package cục bộ, lập đề xuất và mẫu lineage.

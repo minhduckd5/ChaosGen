@@ -1,3 +1,5 @@
+> Snapshot/protocol cũ: yêu cầu ký, custody, amendment và freeze trong tài liệu này đã được user bỏ khỏi demo15/10. Dùng [plan hiện hành](demo-working-plan.md); giữ tài liệu này để tra cứu implementation/test lịch sử, không làm checklist bắt buộc cho demo.
+
 # Package 5b: operator-owned read transport (proposal, not implementation)
 
 Status: draft; implementation and real operation are not authorized by this document.
