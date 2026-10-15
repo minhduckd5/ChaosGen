@@ -11,7 +11,8 @@ ghi ngày 09/10, không phải kiểm chứng task hiện tại. Mốc hết h�
 2026-10-13 23:06:02 +07. Không khẳng định task hiện nay vẫn P14D, P24D hoặc Ready.
 
 Mục tiêu đề xuất có điều kiện: bao phủ tới **2026-10-23 23:06:02 +07**, còn chờ
-ghim support windows/buffer, diff thật và quyền ghi riêng.
+ghim registration/query support thật, diff thật và quyền ghi riêng. Lịch và
+buffer đã có lựa chọn thiết kế ngày15/10 ở trang quyết định; chưa ký/thực thi.
 
 **Lịch sử — kế hoạch ngày12/10, không còn hiệu lực:** owner từng ưu tiên xác minh
 sau12:00 và hoàn tất trước18:00 ngày12/10 nếu được duyệt và khả thi, để còn
@@ -32,15 +33,28 @@ Nếu latest A2 end/buffer chưa ghim, chưa chứng minh23/10 đủ; chọn đ�
 qua quyết định owner trước áp dụng. Duration tính từ StartBoundary thật tới đích
 đã chọn: P24D dưới đây chỉ ứng với đích23/10 và Start29/09 cùng instant/offset.
 A2 trượt khỏi cửa sổ/accepted coverage đã đăng ký bị chặn, phải review/re-register
-trước thu; gia hạn tương lai không backfill gap. Trang quyết định có đề xuất
+trước thu; gia hạn tương lai không backfill gap. Trang quyết định chốt thiết kế
 ngày15/10: A1 ngày20/10, A2 có điều kiện ngày21/10, envelope13:00–15:00 mỗi ngày,
-fault dự kiến14:00/600s và buffer cuối30 phút. Đề xuất chưa được owner duyệt;
-chưa chốt lịch, buffer, đích mới hoặc cấp quyền ghi. Với envelope đó, cuối A2
+fault14:00/600s và buffer cuối30 phút. Đây là lựa chọn thiết kế của Codex theo
+yêu cầu lập plan; owner chưa ký amendment hay duyệt candidate scheduler, chưa
+cấp quyền ghi. Với envelope đó, cuối A2
 cộng buffer là21/10 15:30 +07, sớm hơn đích23/10 23:06:02 +07 là2 ngày7 giờ36
 phút2 giây; đây chỉ là kiểm số học. Cần tính lại từ registration/query support
 thật và giữ D5 trước dùng slot A2. Trạng thái/snapshot task đã quan sát nằm trong
 `docs/lab-domain-bc-owner-decision-20261014.md`; checklist ngày12/10 không phải
 kiểm chứng scheduler hiện tại hay accepted interval coverage.
+
+Mốc chuẩn bị thiết kế: owner áp dụng diff đã được duyệt riêng, verify read-back,
+NextRun và ít nhất một run tự nhiên trước **18/10 18:00 +07**, để còn thời gian
+xử lý sai lệch trước go/no-go19/10 18:00. Chưa đạt thì review lại lịch; không
+tự Run hoặc rút verification. Accepted observations phải bao đầu envelope A1
+13:00 ngày20/10 và mọi support đã ghim; run tự nhiên trước đó không tự chứng minh
+continuity. Đích23/10 là headroom scheduler, không cho trượt lịch tự động hoặc
+bắt buộc accepted coverage tới23/10 cho session hiện tại. Continuity của session
+theo boundary đã ghim ở trang quyết định; không tự stop task khi session xong.
+Fault vẫn600s: tại giờ bắt đầu14:00, giới hạn hình học trước15:00 trừ660s recovery
+là49 phút, không phải98 phút và không phải quyền tăng duration. Gap lịch sử sau
+13/10 không được backfill; support A1 phải hoàn toàn sau gap và được kiểm riêng.
 
 ## 1. Xác minh bằng metadata, không chạy task
 

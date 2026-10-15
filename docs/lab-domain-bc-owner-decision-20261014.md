@@ -33,15 +33,18 @@ stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only
 **End null→2026-10-23T23:06:02+07:00** từ Start thật. Chưa áp dụng/quyền ghi; owner giữ XML riêng,
 review diff hai trường, verify NextRun/run tự nhiên; không tự Run/bật-tắt/register lại. Gia hạn chỉ tương lai;
 **23/10 là đích có điều kiện, chưa phải đích đủ đã chứng minh.** Trước chọn end/duration, phải ghim cửa sổ support đầy đủ của A1 và latest A2 nếu giữ quyền retry: mỗi attempt gồm toàn660s pre-support,660s recovery theo D4 và mọi implicit query support sớm hơn/muộn hơn. A2 support không chồng A1. Đích gia hạn phải vượt boundary cuối của mọi attempt còn được phép, có buffer owner chọn cho observation bao phủ boundary cuối và read-back/verify; LastRunResult0 không thay accepted intervals. Không tự cộng660s lần nữa nếu boundary đã bao gồm nó.
-Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Lịch dự kiến bên dưới chưa được owner duyệt; chưa chốt đích mới, ngày A1/A2 hoặc buffer; chưa sửa scheduler.
+Nếu chưa ghim được latest A2 end/buffer, chưa khẳng định23/10 đủ; owner chọn đích muộn hơn trước gia hạn và tính Duration từ StartBoundary thật tới đích đó, không giữ P24D khi đổi đích. A2 trượt khỏi cửa sổ/coverage đã đăng ký phải chặn và review/re-register trước thu, không mở rộng sau bằng backfill. Lựa chọn thiết kế bên dưới đã được Codex chốt trong phạm vi lập plan; owner chưa ký amendment hay duyệt candidate scheduler; chưa sửa scheduler.
 
-## Đề xuất lịch ngày15/10/2026 — CHƯA DUYỆT, KHÔNG THỰC THI
+## Lựa chọn thiết kế lịch ngày15/10/2026 — CHƯA KÝ, KHÔNG THỰC THI
 
-Đề xuất để owner review: giữ một cửa sổ A2 có điều kiện D5, buffer cuối30 phút;
-mọi giờ dưới đây dùng Asia/Saigon (+07). Đây là ngày dự kiến, không phải cam kết
-các blocker sẽ xong. Thời lượng fault600s chỉ là giả định từ proposal cleanup Z
-ngày10/10, chưa phải duration được ký hoặc bảo đảm helper tự dừng sau600s.
-Nguồn giả định: `.codex/plans/lab-domain-cpu-cleanup-Z-worker-20261010-proposal.md`
+Codex chọn ở mức thiết kế: A1 ngày20/10 lúc14:00, giữ cửa sổ A2 có điều kiện D5
+ngày21/10 lúc14:00, fault600s, envelope13:00–15:00 mỗi ngày và buffer cuối30 phút.
+Mọi giờ dưới đây dùng Asia/Saigon (+07). Owner yêu cầu cân nhắc và cho phép chốt
+phương án thiết kế; không ghi điều đó thành chữ ký amendment, phê duyệt candidate
+scheduler hoặc quyền thực thi. Ngày chạy vẫn có điều kiện, không phải cam kết
+các blocker sẽ xong. Fault600s là duration chọn cho thiết kế, chưa được ký và
+không bảo đảm helper tự dừng sau600s.
+Nguồn duration ban đầu: `.codex/plans/lab-domain-cpu-cleanup-Z-worker-20261010-proposal.md`
 trong checkout gốc `H:/Project/AIO-Chaos-Tool`; file này không có trong worktree.
 
 | Mốc dự kiến | A1 | A2, chỉ khi đủ điều kiện retry |
@@ -64,6 +67,12 @@ consumer, không chỉ sau fault_end/recovery danh nghĩa. Nếu cleanup/recover
 dài hoặc support vượt envelope, dừng kế hoạch này và review/re-register trước
 capture; không coi30 phút buffer là quyền kéo dài fault hoặc sửa evidence.
 
+Với fault_start cố định14:00, từ đó tới15:00 còn60 phút; trừ11 phút recovery
+chỉ còn49 phút cho fault về mặt hình học. Con số98 phút bằng120−11−11 chỉ đúng
+nếu dời fault_start về13:11 và không có support bổ sung. Cả hai con số đều không
+phải duration được phép: thiết kế vẫn đúng600s, không tận dụng envelope để tăng
+intensity/duration hoặc chấp nhận stress tail chưa kiểm chứng.
+
 **Phép tính có điều kiện:** cuối envelope A2 là21/10 15:00; cộng30 phút ra
 **2026-10-21T15:30:00+07:00**. Đích đề xuất giữ nguyên
 **2026-10-23T23:06:02+07:00**, dư **2 ngày7 giờ36 phút2 giây** sau mốc đó.
@@ -73,6 +82,16 @@ Các giá trị này được kiểm bằng phép tính instant có offset, khô
 review diff. Đích23/10 đủ về số học cho đề xuất này; chưa chứng minh lịch/task,
 accepted coverage, readiness hay quyền gia hạn thật.
 
+**Lý do giữ đích23/10:** chọn có chủ đích để dành headroom lịch scheduler, không
+phải yêu cầu tối thiểu của hai attempts. Headroom không cấp quyền trượt ngày,
+chạy lại hoặc kéo dài registration; thay lịch phải review/re-register trước thu.
+Lịch task tồn tại tới23/10 khác với khoảng accepted coverage dùng xét A1/A2:
+thiết kế giữ continuity từ đầu envelope A1 tới cuối envelope A2, có observation
+bao boundary cuối. Nếu A1 valid thì A2 khóa, coverage cho session kết thúc theo
+boundary A1 đã ghim. Chưa đăng ký thêm requirement accepted coverage tới23/10;
+các lần task chạy tiếp sau session do owner quản lý theo scope riêng, không
+phải evidence tự động được dùng cho phiên khác. Không tự stop/disable task sau A1.
+
 **Trình tự và điểm dừng đề xuất:**
 1. Trước **19/10 18:00 +07**, owner review lịch, duration600s, quyền A2 và
    buffer30 phút; khép D1 resource/pipeline, D2 inventory/bucket, chữ ký D4/D5/D7,
@@ -81,13 +100,21 @@ accepted coverage, readiness hay quyền gia hạn thật.
    được re-hash/load sau quyền riêng; pin binary trước load. Chưa khép đủ thì
    bỏ lịch dự kiến này, không tự chuyển A2 thành A1 hoặc chọn ngày mới.
 2. Owner xử lý gia hạn theo checklist hai node và quy trình riêng trước earliest
-   support đã đăng ký. Xác minh metadata sau áp dụng, observations tự nhiên và
+   support đã đăng ký. Mốc chuẩn bị thiết kế là **18/10 18:00 +07**: owner hoàn
+   tất áp dụng và read-back cùng ít nhất một run tự nhiên đã kiểm chứng, chỉ sau
+   khi candidate hash/diff và quyền ghi riêng được duyệt. Mốc này để còn thời
+   gian xử lý lệch metadata trước go/no-go19/10; không phải quyền tự áp dụng.
+   Chưa đạt mốc thì review lại lịch, không rút verification hoặc tự Run task.
+   Xác minh NextRun, metadata sau áp dụng, observations tự nhiên và
    accepted interval có observation bao đầu support; không tự Run task. Với
    envelope13:00, cần observation hợp lệ tại/trước13:00, không chờ đến14:00.
    Nếu giữ cả A1/A2, đề xuất duy trì attestation liên tục từ đầu envelope A1 tới
    cuối envelope A2, kể cả thời gian giữa hai attempts, và lấy observation bao
    boundary cuối trong buffer. Mỗi gap thực≤240s, chain/source/identity/audit hợp
    lệ; buffer30 phút là dự trù, không bảo đảm scheduler chạy hay verify kịp.
+   Gap sau hạn13/10 không tự làm invalid support A1 hoàn toàn sau gap, nếu mọi
+   điều kiện liên tục cho support mới đều đạt; không bù gap cũ hoặc chứng nhận
+   baseline quá khứ. Baseline lịch sử vẫn kiểm riêng theo D7.
 3. A1 chỉ chạy sau preflight và quyền vận hành riêng. Cuối A1, giữ verdict/audit
    trước score claim/model load; model alarm không phải tiêu chí thành công.
    A1 valid khóa A2. A1 invalid chỉ mở review retry khi nguyên nhân độc lập fault
