@@ -51,7 +51,12 @@ tự Run hoặc rút verification. Accepted observations phải bao đầu envel
 13:00 ngày20/10 và mọi support đã ghim; run tự nhiên trước đó không tự chứng minh
 continuity. Đích23/10 là headroom scheduler, không cho trượt lịch tự động hoặc
 bắt buộc accepted coverage tới23/10 cho session hiện tại. Continuity của session
-theo boundary đã ghim ở trang quyết định; không tự stop task khi session xong.
+theo từng attempt boundary đã ghim ở trang quyết định; lựa chọn thiết kế15/10
+thay yêu cầu continuity xuyên đêm trước đó. Khoảng15:00 ngày20/10 tới13:00 ngày21/10
+là22 giờ: gap hoàn toàn ngoài support không tự chặn A2, nhưng fresh BEFORE,
+identity/source đúng pins và signed audit handoff từ A1 terminal vẫn bắt buộc.
+Gap240s là hard bound với tolerance0s;240.001s deny, không dùng D3 epsilon.
+Không tự stop/disable task giữa attempts hoặc khi session xong. Amendment chưa ký.
 Fault vẫn600s: tại giờ bắt đầu14:00, giới hạn hình học trước15:00 trừ660s recovery
 là49 phút, không phải98 phút và không phải quyền tăng duration. Gap lịch sử sau
 13/10 không được backfill; support A1 phải hoàn toàn sau gap và được kiểm riêng.

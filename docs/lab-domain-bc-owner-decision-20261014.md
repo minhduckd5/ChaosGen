@@ -16,7 +16,7 @@ Accepted coverage **chưa xác minh**. Snapshot sau hạn là metadata, không p
 | **D4 Quality660** | **660s pre-support +660s recovery**, numeric horizon vẫn420s; ký amendment cuối gắn hash/code. | Proposal gốc `ddf630c7…bb45`:360+300s upstream completeness. Query cần sớm hơn → stop/re-register trước thu. Không ký → A1 chặn, không rút ngầm420s. | Owner chấp nhận hướng; chưa ký |
 | **D5 Rerun** | Tối đa **A1+A2**: data-invalid theo quality đã ghim **và nguyên nhân độc lập fault đã chứng minh**, verdict/audit trước score claim/model load; cleanup/recovery đạt. | Serializer/mirror failure cần receipt/cause review. Missing do stress, timeout/reset/drift, sai target, unsafe cleanup/ACK mơ hồ/unknown cause → deny. A1 valid khóa A2; A2 invalid/unknown kết thúc. Không đủ eligible bins/model im lặng không tự cho retry. Giữ cả attempts; cùng policy/code/model/threshold, support không overlap. | Owner chấp nhận; amendment chưa ký |
 | **D6 Scorer** | Dùng nguyên manifest nêu trên, refs model/scaler/threshold/features/group/UID bất biến; **không fit/đổi ngưỡng/thêm feature/Dynamic Fit/promote**. | Hash **manifest** đã kiểm, chưa load/re-hash binary models. Label lab-domain/not certified; unseen UID/missing input abstain. Code (c) kiểm arithmetic/load bằng artifact tự dựng; chưa có quyền đọc/load/chấm artifact thật. Candidate khác cần registration/review mới trước thu. | Owner trực tiếp xác nhận candidate; chỉ mở (c) fixture |
-| **D7 Attestation** | Owner chấp nhận **quyết định thiết kế: gap≤240s**, cadence danh nghĩa120s; **toàn phiên từ earliest implicit query support (bao gồm660s pre-support) tới hết recovery**, baseline quá khứ kiểm riêng. | Kiểm từng cặp observation/interval theo timestamp thực, hash chain, source/identity/boundary và audit. 240s cho một lần lỡ ở cadence đúng120s; hai lần cho360s bị chặn. result0/union audit_coverage không thay bằng chứng interval. Fault chỉ event/target/actor đăng ký, không CLEAN; khỏe/recovery kiểm riêng. Gap chạm support chặn, không backfill. Source default300s chưa đổi. | **Thiết kế240s đã chốt; amendment chưa ký** |
+| **D7 Attestation** | Owner đã chấp nhận **gap≤240s**, cadence danh nghĩa120s. Lựa chọn thiết kế bổ sung của Codex15/10: continuity **từng attempt** từ earliest implicit query support (bao gồm660s pre-support) tới hết recovery; baseline quá khứ kiểm riêng. | Tolerance0s, integer microseconds; từng interval cần chain/source/identity/boundary/audit đúng. 240s cho một lần lỡ ở cadence đúng120s; hai lần cho360s bị chặn. result0/union audit_coverage không thay bằng chứng interval. Fault expected không CLEAN. Gap ngoài hai supports không tự chặn A2; fresh BEFORE và signed audit handoff vẫn bắt buộc. Source default300s chưa đổi. | **Gap240s đã chốt; scope từng attempt là lựa chọn thiết kế15/10, amendment chưa ký** |
 
 **Hiện tại:** D6 đã mở (c) offline bằng fixture theo quyền trước; không cho load/chấm model thật.
 (b) chỉ bắt đầu khi D1–D5/D7 + hợp đồng identity/event được chốt/pin; inventory thiếu phải deny.
@@ -26,13 +26,18 @@ Draft có thể review trước phép đo, chưa phải quyết định owner/ch
 triển khai(b). Typed live source adapter, real signer/model adapter và D7 demo
 admission còn thiếu code; không chỉ chờ permission. Baseline strict/default300s
 giữ nguyên. Pure-validator/fixture work trước D1/D2 cũng cần quyền offline riêng.
+Các lựa chọn thiết kế bổ sung15/10 nằm ở mục4/8 của draft: event map version1 do
+projector cố định owner vận hành; detached Ed25519 owner signature bind actor/
+registration/projection; D7 tolerance0s và continuity từng attempt thay scope
+xuyên đêm. Có15 acceptance cases dự kiến, chưa code/test. Owner review/chữ ký và
+quyền offline riêng vẫn tách biệt; draft không tự mở(b) hoặc quyền scheduler.
 Trước capture thật còn metadata runtime/source-clock/type/UID/quota/cgroup, bucket/status witness/inventory,
 bounds các family, Linux containment, catalogue, accepted attestation summary, chữ ký DEMO-ONLY/gói4/H1–H5/audit,
 stop Z và named freeze release. Không coi trang chưa ký hoặc metadata-only là đã đủ nguồn/effective config.
 
 **D7 phải đưa vào amendment cuối gắn hash/code:**
-1. Đăng ký `coverage_start = min(healthy_support_start, min(request.support_start for request in plan_requests(registration)))`, `coverage_end = max(recovery_end, registration.support_end)`. Bao gồm toàn660s pre-support và support recovery theo D4, mọi lookback/offset/rolling support; dùng `request.support_start`, không dùng `request.start` sau lookback. 660s phải nằm trong phạm vi đã đăng ký, không trừ thêm660s lần nữa nếu earliest support đã gồm nó. Support sớm hơn phải mở rộng/re-register trước thu. D4 vẫn chưa ký.
-2. Mỗi interval cần observations đầu/cuối và cặp kề nhau tăng thời gian, chain/source/identity/boundary/audit hợp lệ, gap thực≤240s. Thiếu interval, gap quá240s hoặc chain/audit invalid chạm support đều chặn; không fill/backfill, không suy từ LastTaskResult0 hay union audit_coverage. Điều khoản A1 thật chưa được source thực thi; không đổi default300s của baseline reconciler.
+1. Đăng ký riêng từng attempt: `coverage_start = min(healthy_support_start, min(request.support_start for request in plan_requests(registration)))`, `coverage_end = max(recovery_end, registration.support_end)`. Bao gồm toàn660s pre-support và support recovery theo D4, mọi lookback/offset/rolling support; dùng `request.support_start`, không dùng `request.start` sau lookback. 660s phải nằm trong phạm vi đã đăng ký, không trừ thêm660s lần nữa nếu earliest support đã gồm nó. Support sớm hơn phải mở rộng/re-register trước thu. D4 vẫn chưa ký.
+2. Mỗi interval chạm support cần observations bao đầu/cuối và cặp kề nhau tăng thời gian, chain/source/identity/boundary/audit hợp lệ, gap thực≤240s với tolerance0s (integer240000000us). 240.001s deny, không kế thừa D3 epsilon0.001s. Thiếu interval, gap quá240s hoặc chain/audit invalid chạm support đều chặn; không fill/backfill, không suy từ LastTaskResult0 hay union audit_coverage. Điều khoản A1 thật chưa được source thực thi; không đổi default300s của baseline reconciler.
 3. Trước A1: cần gia hạn task để lịch tương lai phủ hết phiên, đọc lại metadata và xác minh accepted intervals liên tục từ boundary đã đăng ký tới hết recovery. Snapshot14/10 chỉ chứng minh repetition đã hết tại lúc đọc; gia hạn không sửa khoảng trống lịch sử. Các baseline quá khứ giữ window/source/hash riêng. Chữ ký cuối vẫn chờ bản gắn hash/code; thiết kế này không cho sửa scheduler, capture, score thật hoặc inject.
 
 **Task cần xử lý riêng:** đích đã đề xuất23/10 23:06:02 +07 tương ứng **P14D→P24D**,
@@ -92,8 +97,10 @@ accepted coverage, readiness hay quyền gia hạn thật.
 phải yêu cầu tối thiểu của hai attempts. Headroom không cấp quyền trượt ngày,
 chạy lại hoặc kéo dài registration; thay lịch phải review/re-register trước thu.
 Lịch task tồn tại tới23/10 khác với khoảng accepted coverage dùng xét A1/A2:
-thiết kế giữ continuity từ đầu envelope A1 tới cuối envelope A2, có observation
-bao boundary cuối. Nếu A1 valid thì A2 khóa, coverage cho session kết thúc theo
+thiết kế bổ sung15/10 giữ continuity riêng mỗi envelope, có observation bao cả
+hai boundaries; không yêu cầu240s qua22 giờ giữa hai envelopes. A2 cần fresh
+BEFORE và audit handoff đầy đủ, không reset identity/trust. Nếu A1 valid thì A2
+khóa, coverage cho session kết thúc theo
 boundary A1 đã ghim. Chưa đăng ký thêm requirement accepted coverage tới23/10;
 các lần task chạy tiếp sau session do owner quản lý theo scope riêng, không
 phải evidence tự động được dùng cho phiên khác. Không tự stop/disable task sau A1.
@@ -114,9 +121,10 @@ phải evidence tự động được dùng cho phiên khác. Không tự stop/d
    Xác minh NextRun, metadata sau áp dụng, observations tự nhiên và
    accepted interval có observation bao đầu support; không tự Run task. Với
    envelope13:00, cần observation hợp lệ tại/trước13:00, không chờ đến14:00.
-   Nếu giữ cả A1/A2, đề xuất duy trì attestation liên tục từ đầu envelope A1 tới
-   cuối envelope A2, kể cả thời gian giữa hai attempts, và lấy observation bao
-   boundary cuối trong buffer. Mỗi gap thực≤240s, chain/source/identity/audit hợp
+   Nếu giữ cả A1/A2, duy trì continuity riêng từng envelope, không đòi240s suốt
+   22 giờ giữa hai attempts; lấy observation bao boundary cuối trong buffer.
+   A2 cần fresh BEFORE và signed audit handoff từ A1 terminal; task không bị tự
+   stop/disable giữa hai attempts. Mỗi gap chạm support≤240s, tolerance0s, chain/source/identity/audit hợp
    lệ; buffer30 phút là dự trù, không bảo đảm scheduler chạy hay verify kịp.
    Gap sau hạn13/10 không tự làm invalid support A1 hoàn toàn sau gap, nếu mọi
    điều kiện liên tục cho support mới đều đạt; không bù gap cũ hoặc chứng nhận
