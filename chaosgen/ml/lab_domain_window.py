@@ -2,6 +2,7 @@
 
 import math
 from collections import defaultdict
+from bisect import bisect_left, bisect_right
 
 import numpy as np
 import pandas as pd
@@ -159,6 +160,10 @@ def build_features(registration, items, *, typed_evidence=None):
     }
     sid = segment["id"]
     slots = {round((lower + i * 60) * 1000) for i in range(round((upper - lower) / 60))}
+    ordered_slots = sorted(slots)
+
+    def history_between(start, end):
+        return ordered_slots[bisect_left(ordered_slots, start):bisect_right(ordered_slots, end)]
     complete, owner_slots, desired, ready = quality_evidence(registration, items, slots, typed_evidence=typed_evidence)
     numeric, clocks, http_refs = [], [], []
     for item in items:
@@ -228,11 +233,7 @@ def build_features(registration, items, *, typed_evidence=None):
             # Do not let a rolling window reuse resource predecessors through an ownership gap.
             for signal in support:
                 earliest = support.loc[stamp, signal]
-                relevant = [
-                    s
-                    for s in slots
-                    if math.isfinite(earliest) and earliest * 1000 <= s <= slot
-                ]
+                relevant = history_between(earliest * 1000, slot) if math.isfinite(earliest) else []
                 if relevant and not all(
                     members.issubset(owner_slots.get(s, {})) for s in relevant
                 ):
@@ -247,7 +248,7 @@ def build_features(registration, items, *, typed_evidence=None):
         # An unknown ownership interval cannot become a rolling healthy history.
         for index, row in feature.iterrows():
             slot = round(row.timestamp * 1000)
-            history = [s for s in slots if slot - 360000 <= s <= slot]
+            history = history_between(slot - 360000, slot)
             members = {p for p, o in ownership.items() if o["deployment"] == entity}
             if not all(members.issubset(owner_slots.get(s, {})) for s in history):
                 feature.loc[index, t.VALUE_COLUMNS] = np.nan

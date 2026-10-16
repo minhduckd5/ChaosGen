@@ -55,6 +55,7 @@ class TelemetryAnalyzeRequest(BaseModel):
     # Legacy AdvisorView analysis options
     generate_scenarios: bool = True
     model_path: Optional[str] = None
+    candidate_manifest_sha256: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
     # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
     ingest_mode: Literal["default", "custom"] = "default"
     custom_queries: Optional[list[dict[str, Any]]] = None
@@ -251,6 +252,7 @@ def telemetry_analyze(
             skip_gatekeeper=payload.skip_gatekeeper,
             generate_scenarios=payload.generate_scenarios,
             model_path=(payload.model_path or "").strip() or None,
+            candidate_manifest_sha256=payload.candidate_manifest_sha256,
             # MODIFIED: Guided Custom parity with legacy AdvisorView
             ingest_mode=payload.ingest_mode,
             custom_queries=payload.custom_queries,
@@ -323,6 +325,7 @@ def telemetry_analyze(
 
         return {
             "analyzed": True,
+            "candidate_details": getattr(result, "candidate_details", {}),
             "metric_series": result.metric_series,
             "log_streams": result.log_streams,
             "anomalies_found": len(result.clusters),

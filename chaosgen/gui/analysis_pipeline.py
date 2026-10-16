@@ -54,6 +54,7 @@ class AnalysisRequest:
     config_path: str | None = None
     skip_gatekeeper: bool = False
     model_path: str | None = None
+    candidate_manifest_sha256: str | None = None
     # --- START MODIFICATION ---
     # P0: Telemetry tab session override (not written to disk)
     telemetry_profile: str | None = None
@@ -88,6 +89,7 @@ class AnalysisResult:
     model_effective: str = "not_run"
     model_fallback_reason: str | None = None
     ingest_mode: str = "default"
+    candidate_details: dict[str, Any] = field(default_factory=dict)
 
 
 def check_telemetry_endpoints(prom_url: str, loki_url: str) -> dict[str, str]:
@@ -153,6 +155,10 @@ def run_gui_analysis_pipeline(
     model_requested = request.model_path or settings.anomaly.default_model_path
     if model_requested and not os.path.isfile(model_requested):
         raise FileNotFoundError(f"Requested model path does not exist: {model_requested}")
+    if request.candidate_manifest_sha256:
+        from chaosgen.ml.lab_candidate_analysis import analyze_capture
+
+        return analyze_capture(request, progress_cb=progress_cb)
     if request.clustering_mode:
         settings.anomaly.clustering_mode = request.clustering_mode
     if request.n_clusters:
