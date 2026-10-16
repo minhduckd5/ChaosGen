@@ -44,7 +44,7 @@ class TelemetryCheckRequest(BaseModel):
 
 class TelemetryAnalyzeRequest(BaseModel):
     source: Literal["live", "export"] = "live"
-    lookback_hours: int = Field(24, ge=1, le=168)
+    lookback_hours: float = Field(24, ge=1 / 60, le=168, allow_inf_nan=False)
     export_path: Optional[str] = None
     clustering_mode: str = "auto"
     n_clusters: int = Field(5, ge=1, le=20)
