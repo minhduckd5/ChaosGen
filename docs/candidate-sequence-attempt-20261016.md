@@ -1,5 +1,10 @@
 # Hai phiên candidate smoke — lượt16/10/2026
 
+**Lịch sử lượt đầu.** Sau đó đã sửa label policy, chuẩn bị runtime đúng phiên bản
+và hoàn tất cả hai phiên cùng Advisor thật. Xem
+[kết quả mới](candidate-two-session-results-20261016.md). Nội dung dưới giữ lại
+để mô tả đúng lần dừng ban đầu, không phải trạng thái hiện hành.
+
 **Kết quả: phiên1 dừng ở ingestion; phiên2 và Advisor chưa chạy.** Không retry,
 không sửa query để tiếp tục, không chạm holdout, scheduler hay fault. Đây chưa
 phải kết quả load/score candidate hoặc phép thử hallucination.

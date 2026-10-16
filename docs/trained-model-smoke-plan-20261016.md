@@ -1,10 +1,9 @@
 # Smoke bằng model đã train
 
 **Cập nhật16/10:** quyết định chờ bên dưới đã được user thay bằng hai phiên ngay,
-có ngoại lệ holdout riêng phiên2. Candidate đã nối vào main Analyze qua numeric
-capture. Lượt live dừng ở query resource đầu, chưa load/score candidate. Xem
-[kết quả mới](candidate-sequence-attempt-20261016.md); các đoạn trạng thái dưới
-đây là snapshot trước lượt nối này.
+có ngoại lệ holdout riêng phiên2. Hai phiên đã hoàn tất bằng candidate thật và
+9router openclaw-full. Xem [kết quả mới](candidate-two-session-results-20261016.md);
+các đoạn trạng thái dưới đây là snapshot lịch sử trước khi nối runtime.
 
 User chọn giữ đủ168h và chạy sau **19/10/2026 12:00 (+07)**. Không tự đặt
 scheduler hoặc automation. Chưa chạy collection hay Advisor trong lượt này.

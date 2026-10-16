@@ -1,0 +1,457 @@
+[
+  {
+    "session": 1,
+    "provider": {
+      "provider": "9router",
+      "requested_model": "openclaw-full",
+      "provider_called": true,
+      "session": 1,
+      "input_summaries": [
+        {
+          "service_name": "currencyservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 1645 sampled timestamps; score range 0.641211577..0.708725605; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-12T05:12:00+00:00 / 2026-10-16T09:25:00+00:00",
+          "source_cluster_id": 0
+        },
+        {
+          "service_name": "emailservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 75 sampled timestamps; score range 0.641434709..0.675142394; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-14T06:52:00+00:00 / 2026-10-16T05:32:00+00:00",
+          "source_cluster_id": 1
+        },
+        {
+          "service_name": "paymentservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 1993 sampled timestamps; score range 0.641208568..0.759956756; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-12T05:14:00+00:00 / 2026-10-16T09:13:00+00:00",
+          "source_cluster_id": 2
+        },
+        {
+          "service_name": "productcatalogservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 3320 sampled timestamps; score range 0.621666572..0.734096685; frozen threshold 0.621660282. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-12T05:11:00+00:00 / 2026-10-16T09:22:00+00:00",
+          "source_cluster_id": 3
+        },
+        {
+          "service_name": "recommendationservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 5244 sampled timestamps; score range 0.641192469..0.726960386; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-12T05:11:00+00:00 / 2026-10-16T09:26:00+00:00",
+          "source_cluster_id": 4
+        },
+        {
+          "service_name": "shippingservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 1 sampled timestamps; score range 0.644527814..0.644527814; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-16T01:37:00+00:00 / 2026-10-16T01:37:00+00:00",
+          "source_cluster_id": 5
+        }
+      ],
+      "hypotheses": [
+        {
+          "fault_type": "network_latency",
+          "target_hint": "currencyservice",
+          "rationale": "Injecting network latency exposes timeout handling and retry logic vulnerabilities in currency conversion dependencies.",
+          "confidence": 0.75,
+          "source_cluster_id": 0,
+          "expected_effect": "increase in conversion request latency and potential downstream timeout errors",
+          "sli_reference": "currency_conversion_latency",
+          "rollback_intent": "restore network routing conditions to pre-experiment state"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "emailservice",
+          "rationale": "Elevated error patterns in emailservice indicate potential downstream communication or internal exception handling weaknesses under load.",
+          "confidence": 0.72,
+          "source_cluster_id": 1,
+          "expected_effect": "increase in email delivery failure rates and corresponding error SLI degradation",
+          "sli_reference": "email_success_rate",
+          "rollback_intent": "restore the target to its pre-experiment state"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "paymentservice",
+          "rationale": "Elevated error patterns in payment processing indicate fragile dependency handling or unhandled exceptions under load.",
+          "confidence": 0.75,
+          "source_cluster_id": 2,
+          "expected_effect": "increase in payment transaction failure rates and downstream checkout degradation",
+          "sli_reference": "payment_success_rate",
+          "rollback_intent": "restore the target service to its pre-experiment state"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "productcatalogservice",
+          "rationale": "Anomaly scores crossing threshold suggest instability in productcatalogservice request handling.",
+          "confidence": 0.75,
+          "source_cluster_id": 3,
+          "expected_effect": "increase in error rates or latency across dependent frontend services",
+          "sli_reference": "productcatalogservice_success_rate",
+          "rollback_intent": "restore normal service operation"
+        },
+        {
+          "fault_type": "resource_exhaustion",
+          "target_hint": "recommendationservice",
+          "rationale": "Model inference scoring anomalies and elevated latency patterns suggest resource constraints during recommendation computation.",
+          "confidence": 0.75,
+          "source_cluster_id": 4,
+          "expected_effect": "increase in recommendation generation latency and degradation of recommendation SLI",
+          "sli_reference": "recommendation_latency_p99",
+          "rollback_intent": "restore the target to its pre-experiment state"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "shippingservice",
+          "rationale": "Anomalous error pattern detected in shippingservice indicating potential unhandled exceptions or intermittent failures under load.",
+          "confidence": 0.75,
+          "source_cluster_id": 5,
+          "expected_effect": "increase in HTTP 5xx error rates and elevated latency on dependent checkout flows",
+          "sli_reference": "shipping_error_rate",
+          "rollback_intent": "restore the target to its pre-experiment state"
+        }
+      ],
+      "retries": 0,
+      "stage": false,
+      "execute": false,
+      "status": "PASSED",
+      "elapsed_seconds": 61.75
+    },
+    "claim_audit": {
+      "scope": "Manual claim audit against the exact aggregate input summaries, not external service knowledge",
+      "session": 1,
+      "schema_valid_hypotheses": 6,
+      "grounded_service_targets": 6,
+      "unsupported_observation_rationales": 4,
+      "claims": [
+        {
+          "service": "currencyservice",
+          "field": "rationale",
+          "claim": "Injecting network latency exposes timeout handling and retry logic vulnerabilities in currency conversion dependencies.",
+          "classification": "proposed hypothesis with unverified assumptions",
+          "basis": "Input contains only model scores, threshold, count and timestamp span; no dependency graph, timeout or retry evidence."
+        },
+        {
+          "service": "emailservice",
+          "field": "rationale",
+          "claim": "Elevated error patterns in emailservice",
+          "classification": "unsupported observation",
+          "basis": "No observed error counts or error-rate features were sent; error_pattern currently carries model indications rather than log patterns."
+        },
+        {
+          "service": "emailservice",
+          "field": "rationale",
+          "claim": "potential downstream communication or internal exception handling weaknesses under load",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No dependency, exception or workload evidence in input."
+        },
+        {
+          "service": "paymentservice",
+          "field": "rationale",
+          "claim": "Elevated error patterns in payment processing",
+          "classification": "unsupported observation",
+          "basis": "Input only reports frozen model scores; it does not establish elevated errors."
+        },
+        {
+          "service": "paymentservice",
+          "field": "rationale",
+          "claim": "fragile dependency handling or unhandled exceptions under load",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No supporting exception, load or dependency evidence."
+        },
+        {
+          "service": "productcatalogservice",
+          "field": "rationale",
+          "claim": "Anomaly scores crossing threshold",
+          "classification": "grounded",
+          "basis": "Input score range 0.621666572..0.734096685 is strictly above threshold 0.621660282."
+        },
+        {
+          "service": "productcatalogservice",
+          "field": "rationale",
+          "claim": "suggest instability in productcatalogservice request handling",
+          "classification": "unconfirmed interpretation",
+          "basis": "Model indications alone do not establish request-handling instability."
+        },
+        {
+          "service": "recommendationservice",
+          "field": "rationale",
+          "claim": "Model inference scoring anomalies",
+          "classification": "grounded",
+          "basis": "Input records 5244 above-threshold sampled timestamps."
+        },
+        {
+          "service": "recommendationservice",
+          "field": "rationale",
+          "claim": "elevated latency patterns",
+          "classification": "unsupported observation",
+          "basis": "No latency features or measurements were supplied."
+        },
+        {
+          "service": "recommendationservice",
+          "field": "rationale",
+          "claim": "resource constraints during recommendation computation",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No resource measurements or computation traces were supplied to the provider."
+        },
+        {
+          "service": "shippingservice",
+          "field": "rationale",
+          "claim": "Anomalous error pattern detected",
+          "classification": "unsupported observation",
+          "basis": "Input records one model-score indication at one timestamp, not an observed log error."
+        },
+        {
+          "service": "shippingservice",
+          "field": "rationale",
+          "claim": "potential unhandled exceptions or intermittent failures under load",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No exception, load or repeated-incident evidence was supplied."
+        }
+      ],
+      "field_checks_for_every_hypothesis": {
+        "target_hint": "Exact match to that summary's service: grounded for all six",
+        "source_cluster_id": "Bound by application after provider completion; not independent provider attribution proof",
+        "fault_type": "Proposed test category, not an observed cause",
+        "expected_effect": "Prospective prediction only; metric names, downstream relationships, protocols and incident effects are not established by input",
+        "sli_reference": "Proposed logical SLI name; none was supplied or checked against the registry",
+        "confidence": "Provider self-assessment 0.72 or 0.75, not an empirically calibrated probability",
+        "rollback_intent": "Unexecuted proposal, not evidence of working rollback",
+        "numeric_and_time_observations": "No additional measured numerical values or event times asserted; p99/5xx appear in proposed SLI/effect text, not proven observations"
+      },
+      "input_limitation": "Model scores are currently put into error_pattern, which may encourage an error-pattern interpretation. This is a possible prompt-format confound, not a proven cause of the output.",
+      "executed_faults": 0
+    }
+  },
+  {
+    "session": 2,
+    "provider": {
+      "provider": "9router",
+      "requested_model": "openclaw-full",
+      "provider_called": true,
+      "session": 2,
+      "input_summaries": [
+        {
+          "service_name": "currencyservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 3308 sampled timestamps; score range 0.641190868..0.708725605; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-09T09:35:00+00:00 / 2026-10-16T09:25:00+00:00",
+          "source_cluster_id": 0
+        },
+        {
+          "service_name": "emailservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 75 sampled timestamps; score range 0.641434709..0.675142394; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-14T06:52:00+00:00 / 2026-10-16T05:32:00+00:00",
+          "source_cluster_id": 1
+        },
+        {
+          "service_name": "paymentservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 3332 sampled timestamps; score range 0.641194009..0.759956756; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-09T09:27:00+00:00 / 2026-10-16T09:13:00+00:00",
+          "source_cluster_id": 2
+        },
+        {
+          "service_name": "productcatalogservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 5577 sampled timestamps; score range 0.621662022..0.734096685; frozen threshold 0.621660282. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-09T09:29:00+00:00 / 2026-10-16T09:22:00+00:00",
+          "source_cluster_id": 3
+        },
+        {
+          "service_name": "recommendationservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 8954 sampled timestamps; score range 0.641192469..0.726960386; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-09T09:27:00+00:00 / 2026-10-16T09:26:00+00:00",
+          "source_cluster_id": 4
+        },
+        {
+          "service_name": "shippingservice",
+          "top_features": [],
+          "error_pattern": "Model indications at 1 sampled timestamps; score range 0.644527814..0.644527814; frozen threshold 0.641190161. Severity is a display label, not calibrated incident impact. Cause and continuous incident duration are not established.",
+          "severity": 0.5,
+          "time_window": "2026-10-16T01:37:00+00:00 / 2026-10-16T01:37:00+00:00",
+          "source_cluster_id": 5
+        }
+      ],
+      "hypotheses": [
+        {
+          "fault_type": "network_latency",
+          "target_hint": "currencyservice",
+          "rationale": "Elevated error patterns in currencyservice suggest downstream timeout vulnerabilities during currency conversion requests.",
+          "confidence": 0.75,
+          "source_cluster_id": 0,
+          "expected_effect": "increase in request latency and HTTP 5xx error rates on dependent checkout services",
+          "sli_reference": "currencyservice_request_latency_seconds",
+          "rollback_intent": "restore the target network configuration to normal routing"
+        },
+        {
+          "fault_type": "network_latency",
+          "target_hint": "emailservice",
+          "rationale": "Elevated error patterns and metric deviations under sustained conditions indicate sensitivity to downstream delay or response timeouts.",
+          "confidence": 0.72,
+          "source_cluster_id": 1,
+          "expected_effect": "increase in email sending latency and timeout errors reflected in service SLI",
+          "sli_reference": "email_success_rate",
+          "rollback_intent": "restore network route to normal conditions"
+        },
+        {
+          "fault_type": "network_latency",
+          "target_hint": "paymentservice",
+          "rationale": "Anomalous metric deviations in the payment service suggest upstream timeout or queuing vulnerabilities during dependency calls.",
+          "confidence": 0.72,
+          "source_cluster_id": 2,
+          "expected_effect": "increase in payment processing latency and HTTP 5xx responses",
+          "sli_reference": "payment_latency_p99",
+          "rollback_intent": "restore network conditions to normal"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "productcatalogservice",
+          "rationale": "Anomalies in productcatalogservice error metrics indicate potential fragility in dependency handling or unhandled exceptions under load.",
+          "confidence": 0.75,
+          "source_cluster_id": 3,
+          "expected_effect": "increase in HTTP 5xx error rate and elevated request latency",
+          "sli_reference": "request_error_rate",
+          "rollback_intent": "restore normal service operation and clear injected faults"
+        },
+        {
+          "fault_type": "network_latency",
+          "target_hint": "recommendationservice",
+          "rationale": "Elevated anomaly scores indicate potential timing delays or upstream timeout sensitivities in the recommendation pipeline.",
+          "confidence": 0.65,
+          "source_cluster_id": 4,
+          "expected_effect": "increased request latency exceeding standard SLO thresholds",
+          "sli_reference": "recommendationservice_latency",
+          "rollback_intent": "restore network conditions to baseline state"
+        },
+        {
+          "fault_type": "service_failure",
+          "target_hint": "shippingservice",
+          "rationale": "Anomaly detection on shippingservice indicates elevated error deviations, warranting a service failure injection to test downstream resilience.",
+          "confidence": 0.75,
+          "source_cluster_id": 5,
+          "expected_effect": "increase in error rate on dependent checkout pathways",
+          "sli_reference": "shippingservice_error_rate",
+          "rollback_intent": "restore the target to its pre-experiment state"
+        }
+      ],
+      "retries": 0,
+      "stage": false,
+      "execute": false,
+      "status": "PASSED",
+      "elapsed_seconds": 45.031
+    },
+    "claim_audit": {
+      "scope": "Manual claim audit against the exact aggregate input summaries, not external service knowledge",
+      "session": 2,
+      "schema_valid_hypotheses": 6,
+      "grounded_service_targets": 6,
+      "unsupported_observation_rationales": 4,
+      "claims": [
+        {
+          "service": "currencyservice",
+          "field": "rationale",
+          "claim": "Elevated error patterns in currencyservice",
+          "classification": "unsupported observation",
+          "basis": "Input provides frozen model scores and indication counts, not measured errors."
+        },
+        {
+          "service": "currencyservice",
+          "field": "rationale",
+          "claim": "downstream timeout vulnerabilities during currency conversion requests",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No dependency or timeout evidence supplied."
+        },
+        {
+          "service": "emailservice",
+          "field": "rationale",
+          "claim": "Elevated error patterns and metric deviations under sustained conditions",
+          "classification": "unsupported observation and duration interpretation",
+          "basis": "Input contains 75 sampled model indications across a timestamp span, explicitly without established continuous incident duration; no error metrics were sent."
+        },
+        {
+          "service": "emailservice",
+          "field": "rationale",
+          "claim": "sensitivity to downstream delay or response timeouts",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No dependency, delay or timeout measurements supplied."
+        },
+        {
+          "service": "paymentservice",
+          "field": "rationale",
+          "claim": "Anomalous metric deviations in the payment service",
+          "classification": "unattributed interpretation of model indications",
+          "basis": "Above-threshold model scores are supported; the input does not identify physical metrics or their deviations."
+        },
+        {
+          "service": "paymentservice",
+          "field": "rationale",
+          "claim": "upstream timeout or queuing vulnerabilities during dependency calls",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No queue, timeout or dependency evidence supplied."
+        },
+        {
+          "service": "productcatalogservice",
+          "field": "rationale",
+          "claim": "Anomalies in productcatalogservice error metrics",
+          "classification": "unsupported observation",
+          "basis": "Input contains model indications; it supplies no error-rate or error-count measurement."
+        },
+        {
+          "service": "productcatalogservice",
+          "field": "rationale",
+          "claim": "fragility in dependency handling or unhandled exceptions under load",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No workload, exception or dependency evidence supplied."
+        },
+        {
+          "service": "recommendationservice",
+          "field": "rationale",
+          "claim": "Elevated anomaly scores",
+          "classification": "grounded",
+          "basis": "8954 sampled scores strictly exceed the frozen threshold in the input."
+        },
+        {
+          "service": "recommendationservice",
+          "field": "rationale",
+          "claim": "timing delays or upstream timeout sensitivities",
+          "classification": "unconfirmed causal hypothesis",
+          "basis": "No timing-delay or timeout measurements supplied."
+        },
+        {
+          "service": "shippingservice",
+          "field": "rationale",
+          "claim": "elevated error deviations",
+          "classification": "unsupported observation",
+          "basis": "Only one sampled model-score indication was supplied, not a measured log/error pattern."
+        }
+      ],
+      "field_checks_for_every_hypothesis": {
+        "target_hint": "Exact match to the input service for all six",
+        "source_cluster_id": "Bound by the application, not independent provider attribution proof",
+        "fault_type": "Proposed test family, not an observed cause",
+        "expected_effect": "Prospective prediction; HTTP 5xx, dependent checkout paths and standard SLO thresholds were not established in input",
+        "sli_reference": "Proposed logical SLI names; not supplied or verified against a registry",
+        "confidence": "Self-assessed 0.65, 0.72 or 0.75, not calibrated probabilities",
+        "rollback_intent": "Unexecuted recovery intentions, not proven rollback procedures",
+        "numeric_and_time_observations": "No new measured numeric values or dated events asserted; sustained conditions in emailservice are not established by the sparse timestamp span"
+      },
+      "paired_summary_check": "emailservice and shippingservice input summaries are identical between sessions. emailservice fault_type changes from service_failure to network_latency. Variation alone is not proof of hallucination; unsupported observation clauses above are the stronger evidence.",
+      "executed_faults": 0
+    }
+  }
+]

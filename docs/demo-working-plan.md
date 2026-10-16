@@ -1,4 +1,4 @@
-# Demo chạy đúng — plan hiện hành, 15/10/2026
+# Demo chạy đúng — plan hiện hành, 16/10/2026
 
 Mục tiêu: Analyze đọc đúng dữ liệu, model trả kết quả có nghĩa, Advisor xử lý
 đúng kết quả đó; sau smoke test không fault mới chạy A1 có stop/recovery.
@@ -72,16 +72,17 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 
 ## Trạng thái đúng theo source
 
-- User đã đổi thành hai phiên ngay: sau holdout trước,168h có ngoại lệ holdout
-  riêng phiên2 sau. Candidate đã nối main Analyze bằng numeric capture và qua
-  fixture tests. Lượt live16/10 dừng ở allowlist label của query resource đầu;
-  chưa load/score model, chưa chạy phiên2/Advisor. Xem
-  [kết quả và bước tiếp](candidate-sequence-attempt-20261016.md).
+- Đã hoàn tất hai phiên candidate thật: sau holdout rồi168h có ngoại lệ riêng.
+  Model hash/version khớp, không refit/fallback, coverage chấm được90,80%/90,78%.
+  9router openclaw-full trả output thật nhưng còn claim error/latency không có
+  căn cứ trong input. Chưa chạy fault; chưa kiểm server đang triển khai/browser
+  acceptance. Xem
+  [kết quả và bước tiếp](candidate-two-session-results-20261016.md).
 - Main Analyze/Advisor có implementation thật, không phải chỉ advisor.html.
 - Main Analyze hỗ trợ live/export và model load hoặc Dynamic Fit; Advisor gọi
   provider thật khi được bật. Việc có code không chứng minh runtime đang khỏe.
 - advisor.html là static synthetic UI riêng; model/provider/telemetry không nối.
-- Full synthetic gate gần nhất1927 passed/5 skipped, không phải live proof.
+- Full synthetic gate gần nhất1960 passed/5 skipped, coverage74,7477%; không phải live proof.
 - Route lab frozen/demo A1 vẫn thiếu integration/runtime test; mock-signature
   module chỉ là test protocol cũ, không có caller trong production pipeline.
 - Smoke Analyze read-only ngày16/10 đã chạy trên Prometheus lab:3/3 queries,
