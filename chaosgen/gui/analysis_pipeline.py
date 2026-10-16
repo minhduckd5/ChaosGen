@@ -42,7 +42,7 @@ class AnalysisRequest:
     source: Literal["live", "export"]
     prom_url: str
     loki_url: str
-    lookback_hours: int = 24
+    lookback_hours: float = 24
     start_datetime: datetime | None = None
     end_datetime: datetime | None = None
     export_path: str | None = None
