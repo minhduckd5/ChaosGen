@@ -18,7 +18,7 @@ ENTITY_KEYED_LAYOUT = "entity_keyed"
 WIDE_LAYOUT = "wide"
 # MODIFIED: guided query stems now carry semantic buckets; persisted models
 # trained with the old all-other Guided layout must be refit before inference.
-ENTITY_FEATURE_SEMANTICS_VERSION = 2
+ENTITY_FEATURE_SEMANTICS_VERSION = 3
 
 TIMESTAMP_LEVEL = "timestamp"
 SERVICE_LEVEL = "service"
@@ -207,6 +207,9 @@ def resolve_signal_stem(metric_name: str) -> str:
         stem = f"infra_{parts[1]}" if len(parts) >= 2 else OTHER_SIGNAL
     else:
         stem = name.split("__", 1)[0]
+    # Schema B quantiles use the same seconds/statistics as Schema A. Reuse
+    # existing columns without expanding the persisted feature schema.
+    stem = {"otel_latency_p95": "latency_p95", "otel_latency_p99": "latency_p99"}.get(stem, stem)
     return stem if stem in _ENTITY_SIGNAL_SET else OTHER_SIGNAL
 
 
