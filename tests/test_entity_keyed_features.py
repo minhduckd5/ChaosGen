@@ -93,6 +93,9 @@ class TestSignalAndEntityRules:
             ("pack__frontend_health", "frontend_health"),
             ("pack__log_error_rate", "log_error_rate"),
             ("pack__otel_request_rate", "otel_request_rate"),
+            ("pack__otel_latency_p95", "latency_p95"),
+            ("pack__otel_latency_p99", "latency_p99"),
+            ("pack__otel_latency_p95__guided__histogram", "latency_p95"),
             ("cpu_usage__sum(rate(container_cpu_usage_seconds_total[5m]))", "cpu_usage"),
             ("latency_p99__histogram_quantile(0.99, x)", "latency_p99"),
             ("infra__up__up", "infra_up"),
@@ -400,7 +403,8 @@ class TestLayoutCompatibility:
         assert reloaded._feature_names == ENTITY_FEATURE_COLUMNS
         assert isinstance(reloaded.detect(features), list)
 
-    def test_old_entity_semantics_require_refit(self, tmp_path):
+    @pytest.mark.parametrize("old_version", [None, 2])
+    def test_old_entity_semantics_require_refit(self, tmp_path, old_version):
         # MODIFIED: equal columns are insufficient when Guided signal meaning changed.
         import joblib
 
@@ -409,7 +413,10 @@ class TestLayoutCompatibility:
         path = str(tmp_path / "old-guided.joblib")
         detector.save_model(path)
         state = joblib.load(path)
-        state.pop("feature_semantics_version")
+        if old_version is None:
+            state.pop("feature_semantics_version")
+        else:
+            state["feature_semantics_version"] = old_version
         joblib.dump(state, path)
         with pytest.raises(FeatureLayoutMismatchError, match="semantics"):
             AnomalyDetector().load_model(path, expected_layout=ENTITY_KEYED_LAYOUT)

@@ -24,7 +24,7 @@ import os
 import pandas as pd
 from datetime import datetime
 from chaosgen.ingestion.window import resolve_collection_window
-from chaosgen.ml.feature_engineering import FeatureEngineer, FeatureLayoutMismatchError
+from chaosgen.ml.feature_engineering import FeatureEngineer
 from chaosgen.ml.anomaly_detector import AnomalyDetector
 from chaosgen.ml.canonical_features import apply_canonical_features
 from chaosgen.ml.cluster_labels import ClusterLabelStore
@@ -150,6 +150,9 @@ def run_gui_analysis_pipeline(
 ) -> AnalysisResult:
     """Synchronous pipeline logic called by worker thread."""
     settings = load_settings(request.config_path)
+    model_requested = request.model_path or settings.anomaly.default_model_path
+    if model_requested and not os.path.isfile(model_requested):
+        raise FileNotFoundError(f"Requested model path does not exist: {model_requested}")
     if request.clustering_mode:
         settings.anomaly.clustering_mode = request.clustering_mode
     if request.n_clusters:
@@ -246,7 +249,6 @@ def run_gui_analysis_pipeline(
     plot_path = None
     feature_rows = 0
     timeline_df = None
-    model_requested = request.model_path or settings.anomaly.default_model_path
     model_effective = "not_run"
     model_fallback_reason = None
 
@@ -256,31 +258,19 @@ def run_gui_analysis_pipeline(
         detector = AnomalyDetector(settings=settings.anomaly)
         model_path = model_requested
         label_store = None
-        if model_path and os.path.exists(model_path):
-            # --- START MODIFICATION ---
-            # Legacy wide-layout models are rejected rather than zero-aligned;
-            # the GUI reports it on the progress strip and refits in place.
+        if model_path:
+            # A requested model must load successfully. Never substitute a fit
+            # on the evaluation window after a layout or semantics failure.
             _progress(f"Loading ML model: {model_path}")
-            try:
-                detector.load_model(model_path, expected_layout=settings.features.layout)
-                model_effective = str(model_path)
-                label_store = ClusterLabelStore.sidecar_for_model(model_path)
-                if label_store.path.exists():
-                    label_store.load()
-            except FeatureLayoutMismatchError as exc:
-                _progress(f"{exc}")
-                detector = AnomalyDetector(settings=settings.anomaly)
-                detector.fit(features)
-                model_effective = "dynamic_fit"
-                model_fallback_reason = str(exc)
-                label_store = None
-            # --- END MODIFICATION ---
+            detector.load_model(model_path, expected_layout=settings.features.layout)
+            model_effective = str(model_path)
+            label_store = ClusterLabelStore.sidecar_for_model(model_path)
+            if label_store.path.exists():
+                label_store.load()
         else:
             _progress("Fitting anomaly model (dynamic)…")
             detector.fit(features)
             model_effective = "dynamic_fit"
-            if model_path:
-                model_fallback_reason = f"Requested model path does not exist: {model_path}"
 
         clusters, summaries = detector.detect_and_summarize(features)
         if label_store is not None:

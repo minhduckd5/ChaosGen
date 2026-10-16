@@ -293,15 +293,15 @@ class AnomalyDetector:
             raise FeatureLayoutMismatchError(
                 f"Model {path} was trained on feature layout '{saved_layout}' "
                 f"but this run builds '{expected_layout}' features. "
-                "Refitting on the current window; run "
+                "Analysis stopped; explicitly train a compatible model with "
                 "'chaosgen train-model --live' to persist a compatible baseline."
             )
         # MODIFIED: Guided Discovery formerly pooled every raw metric under
         # other__*. Persisted models from that encoding are incompatible.
         if int(state.get("feature_semantics_version", 1)) < ENTITY_FEATURE_SEMANTICS_VERSION:
             raise FeatureLayoutMismatchError(
-                f"Model {path} uses outdated feature semantics; refitting on "
-                "the current window. Run 'chaosgen train-model --live' to persist "
+                f"Model {path} uses outdated feature semantics; analysis stopped. "
+                "Explicitly run 'chaosgen train-model --live' to persist "
                 "a compatible baseline."
             )
         self.scaler = state["scaler"]
