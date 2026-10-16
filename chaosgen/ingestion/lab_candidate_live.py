@@ -12,15 +12,7 @@ import urllib.request
 
 from chaosgen.ingestion.lab_candidate_smoke import plan_queries
 from chaosgen.ingestion.lab_domain_bundle import validate_matrix
-
-LABELS = ["__name__", "source_metric", "namespace", "pod", "uid", "node", "container",
-          "id", "interface", "device", "cpu", "app", "replicaset", "owner_name", "owner_kind",
-          "deployment", "resource", "unit", "service_name", "service_namespace", "cluster",
-          "instance", "job", "http_response_status_code", "http_request_method", "http_route",
-          "le", "condition", "owner_is_controller", "endpoint", "service", "image", "name",
-          "container_label_io_kubernetes_container_name", "container_label_io_kubernetes_pod_name",
-          "container_label_io_kubernetes_pod_namespace", "container_label_io_kubernetes_pod_uid"]
-
+from chaosgen.ingestion.lab_candidate_labels import policy, project_matrix
 
 def query_catalogue(http_queries):
     container = ('{__name__=~"container_cpu_usage_seconds_total|container_memory_working_set_bytes",'
@@ -43,7 +35,7 @@ def query_catalogue(http_queries):
     # No generic pipeline-drop zero is synthesized. Without independent
     # completeness evidence, the existing transform leaves HTTP inputs UNKNOWN.
     return [{"role": role, "service": "loki" if role.startswith("log_") else "prometheus",
-             "query": query, "lookback_seconds": 300, "allowed_labels": LABELS,
+             "query": query, "lookback_seconds": 300, "allowed_labels": sorted(policy(role)[0]),
              "required_labels": {}} for role, query in selectors.items()]
 
 
@@ -79,9 +71,12 @@ def source_proof(metadata, scaler_entries, endpoints, http_source):
 
 
 class NumericTransport:
-    def __init__(self, endpoints):
+    def __init__(self, endpoints, *, pod_uids=None, response_sink=None):
         self.endpoints = endpoints
         self.attempts = []
+        self.pod_uids = pod_uids
+        self.response_sink = response_sink
+        self.identities = {}
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
@@ -103,14 +98,29 @@ class NumericTransport:
             raise ValueError("Numeric response exceeds smoke budget")
         body = json.loads(data)
         if body.get("data", {}).get("resultType") == "matrix":
+            try:
+                for series in body["data"]["result"]:
+                    for stamp, value in series["values"]:
+                        float(stamp)
+                        float(value)
+            except (TypeError, ValueError):
+                raise ValueError("Numeric samples required before capture") from None
+            # Persist the numeric source bytes before projection/validation when
+            # the authorized caller provides an output sink; never raw streams.
+            if self.response_sink:
+                self.response_sink(request, body)
+            _, permitted = policy(request["role"])
             unexpected = sorted({name for series in body["data"]["result"]
                                  for name in series["metric"]
-                                 if name not in request["allowed_labels"]})
+                                 if name not in permitted})
             if unexpected:
                 # Schema keys only: never persist values or relax the label
                 # boundary after a failed source request.
                 self.attempts[-1]["unexpected_label_names"] = unexpected
                 raise ValueError("Unapproved source label names: " + ", ".join(unexpected))
+            body, projection = project_matrix(body, request["role"],
+                registry=self.identities, pod_uids=self.pod_uids)
+            self.attempts[-1]["projection"] = projection
         validate_matrix(body, request)
         if not body["data"]["result"] and request["role"] != "log_error_rate":
             raise ValueError("Required source returned no series: " + request["role"])
