@@ -513,6 +513,22 @@ class LLMAdvisor:
         model: str | None = None,
     ) -> None:
         self._provider = provider or build_provider(provider_name, model=model)
+        self.grounding_audits: list[dict] = []
+
+    def review_evidence(self, summary: AnomalySummary) -> dict:
+        """One bounded call, checked before use; an honest abstention is success."""
+        from chaosgen.advisor.grounding import EvidenceAdvice, SYSTEM_PROMPT, check_advice
+
+        if not summary.evidence:
+            raise ValueError("Measured evidence is required")
+        advice = self._provider.complete(
+            system_prompt=SYSTEM_PROMPT, user_prompt=summary.to_prompt_block(),
+            response_model=EvidenceAdvice)
+        advice = EvidenceAdvice.model_validate(advice)
+        audit = check_advice(summary, advice)
+        audit["provider_output"] = advice.model_dump(mode="json")
+        self.grounding_audits.append(audit)
+        return audit
 
     def interpret_anomalies(
         self,
@@ -531,6 +547,17 @@ class LLMAdvisor:
 
         hypotheses: list[FaultHypothesis] = []
         for summary in summaries:
+            if summary.evidence:
+                audit = self.review_evidence(summary)
+                if audit["passed"] and not audit["insufficient_data"] and audit["proposed_fault"]:
+                    hypotheses.append(FaultHypothesis(
+                        fault_type=audit["proposed_fault"], target_hint=summary.service_name,
+                        rationale="Prospective experiment only. Measured observations: " +
+                                  json.dumps(audit["observations"], allow_nan=False) +
+                                  ". Cause and incident impact are not established.",
+                        confidence=0.5, source_cluster_id=summary.source_cluster_id,
+                        expected_effect="Unknown; measure during a separately authorized experiment."))
+                continue
             desc_block = ""
             if summary.source_cluster_id in desc_map:
                 desc_block = _description_prompt_block(desc_map[summary.source_cluster_id])

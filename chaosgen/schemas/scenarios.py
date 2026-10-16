@@ -46,6 +46,7 @@ class AnomalySummary(BaseModel):
     severity: float = Field(ge=0.0, le=1.0, description="Normalized severity 0-1")
     time_window: str = Field(description="Human-readable window, e.g. '2024-03-10 14:00-14:15 UTC'")
     source_cluster_id: int
+    evidence: Dict[str, Any] = Field(default_factory=dict, description="Measured facts keyed by evidence ID; no causal attribution")
 
     def to_prompt_block(self) -> str:
         """Render this summary as a structured text block for LLM prompt injection."""
@@ -60,6 +61,10 @@ class AnomalySummary(BaseModel):
         ]
         if self.error_pattern:
             lines.append(f"Error pattern: {self.error_pattern}")
+        if self.evidence:
+            import json
+            lines.append("Measured evidence (not log patterns or feature attribution): " + json.dumps(self.evidence, allow_nan=False))
+            lines.append("Severity is a display label. Cause, incident duration and impact are not established.")
         return "\n".join(lines)
 
 
