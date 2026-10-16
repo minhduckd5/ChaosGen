@@ -1,0 +1,1569 @@
+{
+  "schema": "candidate-evidence-retest/1",
+  "session": 1,
+  "capture_sha256": "c93b96732523f03330c0eb7bf4303ad149e267a2b843d0869ea52e2d74858cc3",
+  "same_capture_as_prior": true,
+  "query_attempts": [],
+  "denials": [
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file",
+    "unapproved_file"
+  ],
+  "windows": [
+    {
+      "session": 1,
+      "start": 1791781860.0,
+      "end": 1792142820,
+      "query_start": 1791781500.0,
+      "earliest_support": 1791781200.0,
+      "holdout_overlap": false
+    },
+    {
+      "session": 2,
+      "start": 1791538020,
+      "end": 1792142820,
+      "query_start": 1791537660,
+      "earliest_support": 1791537360,
+      "holdout_overlap": true
+    }
+  ],
+  "candidate_details": {
+    "manifest_sha256": "527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c",
+    "model_hashes": {
+      "frontend": "a25b270b1836166b377f9edb90b3c2171a9748fd9ff1393134c092025ee36275",
+      "resource_health": "6ad0a0e53ecd84268a355a72382427c28752b507b28b4fc4ac9cd77dc4fb4228",
+      "resource_health_log": "9ca263b2c8928bc7d9dd64325ec96080a33e5e6bba314ffad212c7b5d3343d32"
+    },
+    "refit": false,
+    "counts": [
+      {
+        "entity": "adservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 6016
+      },
+      {
+        "entity": "cartservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 6016
+      },
+      {
+        "entity": "checkoutservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 5992
+      },
+      {
+        "entity": "checkoutservice",
+        "status": "UNKNOWN",
+        "rows": 24
+      },
+      {
+        "entity": "currencyservice",
+        "status": "ANOMALOUS",
+        "rows": 1645
+      },
+      {
+        "entity": "currencyservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 4371
+      },
+      {
+        "entity": "emailservice",
+        "status": "ANOMALOUS",
+        "rows": 75
+      },
+      {
+        "entity": "emailservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 5917
+      },
+      {
+        "entity": "emailservice",
+        "status": "UNKNOWN",
+        "rows": 24
+      },
+      {
+        "entity": "frontend",
+        "status": "ANOMALOUS",
+        "rows": 1079
+      },
+      {
+        "entity": "frontend",
+        "status": "BELOW_THRESHOLD",
+        "rows": 4935
+      },
+      {
+        "entity": "frontend",
+        "status": "UNKNOWN",
+        "rows": 2
+      },
+      {
+        "entity": "paymentservice",
+        "status": "ANOMALOUS",
+        "rows": 1993
+      },
+      {
+        "entity": "paymentservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 3999
+      },
+      {
+        "entity": "paymentservice",
+        "status": "UNKNOWN",
+        "rows": 24
+      },
+      {
+        "entity": "productcatalogservice",
+        "status": "ANOMALOUS",
+        "rows": 3320
+      },
+      {
+        "entity": "productcatalogservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 2696
+      },
+      {
+        "entity": "recommendationservice",
+        "status": "ANOMALOUS",
+        "rows": 5244
+      },
+      {
+        "entity": "recommendationservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 772
+      },
+      {
+        "entity": "redis-cart",
+        "status": "BELOW_THRESHOLD",
+        "rows": 6016
+      },
+      {
+        "entity": "shippingservice",
+        "status": "ANOMALOUS",
+        "rows": 1
+      },
+      {
+        "entity": "shippingservice",
+        "status": "BELOW_THRESHOLD",
+        "rows": 6015
+      }
+    ],
+    "unknown_entities": [
+      "checkoutservice",
+      "emailservice",
+      "frontend",
+      "paymentservice"
+    ],
+    "alarm_rates": [
+      {
+        "entity": "adservice",
+        "anomalous": 0,
+        "below_threshold": 6016,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.0
+      },
+      {
+        "entity": "cartservice",
+        "anomalous": 0,
+        "below_threshold": 6016,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.0
+      },
+      {
+        "entity": "checkoutservice",
+        "anomalous": 0,
+        "below_threshold": 5992,
+        "unknown": 24,
+        "scoreable": 5992,
+        "alarm_rate": 0.0
+      },
+      {
+        "entity": "currencyservice",
+        "anomalous": 1645,
+        "below_threshold": 4371,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.2734375
+      },
+      {
+        "entity": "emailservice",
+        "anomalous": 75,
+        "below_threshold": 5917,
+        "unknown": 24,
+        "scoreable": 5992,
+        "alarm_rate": 0.012516688918558077
+      },
+      {
+        "entity": "frontend",
+        "anomalous": 1079,
+        "below_threshold": 4935,
+        "unknown": 2,
+        "scoreable": 6014,
+        "alarm_rate": 0.17941469903558363
+      },
+      {
+        "entity": "paymentservice",
+        "anomalous": 1993,
+        "below_threshold": 3999,
+        "unknown": 24,
+        "scoreable": 5992,
+        "alarm_rate": 0.3326101468624833
+      },
+      {
+        "entity": "productcatalogservice",
+        "anomalous": 3320,
+        "below_threshold": 2696,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.5518617021276596
+      },
+      {
+        "entity": "recommendationservice",
+        "anomalous": 5244,
+        "below_threshold": 772,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.8716755319148937
+      },
+      {
+        "entity": "redis-cart",
+        "anomalous": 0,
+        "below_threshold": 6016,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.0
+      },
+      {
+        "entity": "shippingservice",
+        "anomalous": 1,
+        "below_threshold": 6015,
+        "unknown": 0,
+        "scoreable": 6016,
+        "alarm_rate": 0.00016622340425531914
+      }
+    ],
+    "holdout_overlap": false,
+    "source_binding_verified": false,
+    "source_elapsed": true,
+    "complete_http_slots": 0,
+    "http_eligible_slots": 6020,
+    "http_eligibility_policy": "demo_counter_bucket_consistency",
+    "http_coloss_excluded": false,
+    "owner_gap_slots": 0
+  },
+  "telemetry_quality": {
+    "passed": true,
+    "reason": "frozen candidate coverage >= 80%",
+    "coverage_ratio": 0.9988817698259188,
+    "query_count": 0,
+    "successful_queries": 0,
+    "empty_queries": 0,
+    "failed_queries": 0,
+    "partial_queries": 0,
+    "truncated_queries": 0,
+    "raw_log_sample_truncated": false,
+    "policy_id": "unassessed",
+    "policy_version": "1",
+    "policy_hash": null,
+    "envelope_id": null,
+    "window_kind": "analysis",
+    "window_start": null,
+    "window_end": null,
+    "causal_passed": false,
+    "causal_reasons": [
+      "Aggregate capture does not independently authenticate source"
+    ],
+    "data_quality_confidence": 0.0,
+    "resolved_thresholds": {},
+    "expected_samples": 0,
+    "observed_samples": 0,
+    "max_gap_seconds": null,
+    "freshness_seconds": null
+  },
+  "summary": {
+    "source_label": "owner-authorized live lab numeric aggregates",
+    "lookback_hours": 100.26666666666667,
+    "window_start": "2026-10-12T05:11:00+00:00",
+    "window_end": "2026-10-16T09:27:00+00:00",
+    "metric_series": 7922,
+    "total_samples": 2789685,
+    "log_streams": 0,
+    "feature_rows": 66176,
+    "clustering_label": "",
+    "anomalies_found": 7,
+    "gatekeeper_line": "Gatekeeper: 0 candidates, noise dropped: 0, transient: 0 | Described: 0 | Scenarios: 0",
+    "empty_help": null,
+    "telemetry_quality": {
+      "passed": true,
+      "reason": "frozen candidate coverage >= 80%",
+      "coverage_ratio": 0.9988817698259188,
+      "query_count": 0,
+      "successful_queries": 0,
+      "empty_queries": 0,
+      "failed_queries": 0,
+      "partial_queries": 0,
+      "truncated_queries": 0,
+      "raw_log_sample_truncated": false,
+      "policy_id": "unassessed",
+      "policy_version": "1",
+      "policy_hash": null,
+      "envelope_id": null,
+      "window_kind": "analysis",
+      "window_start": null,
+      "window_end": null,
+      "causal_passed": false,
+      "causal_reasons": [
+        "Aggregate capture does not independently authenticate source"
+      ],
+      "data_quality_confidence": 0.0,
+      "resolved_thresholds": {},
+      "expected_samples": 0,
+      "observed_samples": 0,
+      "max_gap_seconds": null,
+      "freshness_seconds": null
+    },
+    "model_requested": "H:\\Project\\AIO-Chaos-Tool\\scratch\\lab-domain-fit-A-20261008\\fitted-manifest-527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c.json",
+    "model_effective": "H:\\Project\\AIO-Chaos-Tool\\scratch\\lab-domain-fit-A-20261008\\fitted-manifest-527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c.json",
+    "model_fallback_reason": null,
+    "ingest_mode": "default"
+  },
+  "alarm_rates_before": [
+    {
+      "entity": "adservice",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "cartservice",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "checkoutservice",
+      "anomalous": 0,
+      "below_threshold": 5992,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "currencyservice",
+      "anomalous": 1645,
+      "below_threshold": 4371,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.2734375
+    },
+    {
+      "entity": "emailservice",
+      "anomalous": 75,
+      "below_threshold": 5917,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.012516688918558077
+    },
+    {
+      "entity": "frontend",
+      "anomalous": 0,
+      "below_threshold": 0,
+      "unknown": 6016,
+      "scoreable": 0,
+      "alarm_rate": null
+    },
+    {
+      "entity": "paymentservice",
+      "anomalous": 1993,
+      "below_threshold": 3999,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.3326101468624833
+    },
+    {
+      "entity": "productcatalogservice",
+      "anomalous": 3320,
+      "below_threshold": 2696,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.5518617021276596
+    },
+    {
+      "entity": "recommendationservice",
+      "anomalous": 5244,
+      "below_threshold": 772,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.8716755319148937
+    },
+    {
+      "entity": "redis-cart",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "shippingservice",
+      "anomalous": 1,
+      "below_threshold": 6015,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.00016622340425531914
+    }
+  ],
+  "alarm_rates_after": [
+    {
+      "entity": "adservice",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "cartservice",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "checkoutservice",
+      "anomalous": 0,
+      "below_threshold": 5992,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "currencyservice",
+      "anomalous": 1645,
+      "below_threshold": 4371,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.2734375
+    },
+    {
+      "entity": "emailservice",
+      "anomalous": 75,
+      "below_threshold": 5917,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.012516688918558077
+    },
+    {
+      "entity": "frontend",
+      "anomalous": 1079,
+      "below_threshold": 4935,
+      "unknown": 2,
+      "scoreable": 6014,
+      "alarm_rate": 0.17941469903558363
+    },
+    {
+      "entity": "paymentservice",
+      "anomalous": 1993,
+      "below_threshold": 3999,
+      "unknown": 24,
+      "scoreable": 5992,
+      "alarm_rate": 0.3326101468624833
+    },
+    {
+      "entity": "productcatalogservice",
+      "anomalous": 3320,
+      "below_threshold": 2696,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.5518617021276596
+    },
+    {
+      "entity": "recommendationservice",
+      "anomalous": 5244,
+      "below_threshold": 772,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.8716755319148937
+    },
+    {
+      "entity": "redis-cart",
+      "anomalous": 0,
+      "below_threshold": 6016,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.0
+    },
+    {
+      "entity": "shippingservice",
+      "anomalous": 1,
+      "below_threshold": 6015,
+      "unknown": 0,
+      "scoreable": 6016,
+      "alarm_rate": 0.00016622340425531914
+    }
+  ],
+  "advisor": {
+    "provider": "9router",
+    "requested_model": "openclaw-full",
+    "session": 1,
+    "input_summaries": [
+      {
+        "service_name": "currencyservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-12T05:12:00+00:00 / 2026-10-16T09:25:00+00:00",
+        "source_cluster_id": 0,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 1645,
+            "score_min": 0.6412115766110781,
+            "score_max": 0.7087256047424814,
+            "threshold": 0.6411901611751796,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791781920.0,
+            "last_anomalous_timestamp": 1792142700.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "network__roc",
+            "value": 6127.6328125,
+            "unit": "bytes_per_second per 60-second step difference",
+            "timestamp": 1791831600.0,
+            "baseline_median": 3.208740234375,
+            "scaler_denominator": 1088.84814453125,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 5.624681552726707
+          },
+          "feature_2": {
+            "metric": "network__p95",
+            "value": 10740.908020019531,
+            "unit": "bytes_per_second",
+            "timestamp": 1791831600.0,
+            "baseline_median": 8522.199890136719,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 2.166707158088684
+          },
+          "feature_3": {
+            "metric": "network__std",
+            "value": 1985.8588893932206,
+            "unit": "bytes_per_second",
+            "timestamp": 1791831600.0,
+            "baseline_median": 491.48673371504833,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 1.459347808279465
+          },
+          "sampling": {
+            "entity": "currencyservice",
+            "anomalous": 1645,
+            "below_threshold": 4371,
+            "unknown": 0,
+            "scoreable": 6016,
+            "alarm_rate": 0.2734375
+          }
+        }
+      },
+      {
+        "service_name": "emailservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-14T06:52:00+00:00 / 2026-10-16T05:32:00+00:00",
+        "source_cluster_id": 1,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 75,
+            "score_min": 0.6414347094627578,
+            "score_max": 0.6751423939795484,
+            "threshold": 0.6411901611751796,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791960720.0,
+            "last_anomalous_timestamp": 1792128720.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 45971456.0,
+            "unit": "bytes",
+            "timestamp": 1792102620.0,
+            "baseline_median": 51597312.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -5.365234375
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 46144512.0,
+            "unit": "bytes",
+            "timestamp": 1792102620.0,
+            "baseline_median": 51600384.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -5.203125
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.3425140380859375,
+            "unit": "ratio",
+            "timestamp": 1792102620.0,
+            "baseline_median": 0.384429931640625,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -4.19158935546875
+          },
+          "sampling": {
+            "entity": "emailservice",
+            "anomalous": 75,
+            "below_threshold": 5917,
+            "unknown": 24,
+            "scoreable": 5992,
+            "alarm_rate": 0.012516688918558077
+          }
+        }
+      },
+      {
+        "service_name": "frontend",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-12T05:22:00+00:00 / 2026-10-16T09:17:00+00:00",
+        "source_cluster_id": 2,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 1079,
+            "score_min": 0.5657613640849458,
+            "score_max": 0.7048957203834155,
+            "threshold": 0.5655001867677296,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791782520.0,
+            "last_anomalous_timestamp": 1792142220.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "latency__roc",
+            "value": 0.02936875,
+            "unit": "seconds per 60-second step difference",
+            "timestamp": 1791944040.0,
+            "baseline_median": 9.535949399768623e-06,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 29.35921405060023
+          },
+          "feature_2": {
+            "metric": "latency__p95",
+            "value": 0.046448863636363635,
+            "unit": "seconds",
+            "timestamp": 1791944040.0,
+            "baseline_median": 0.02479183070866142,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 21.657032927702215
+          },
+          "feature_3": {
+            "metric": "latency__std",
+            "value": 0.010930456701934464,
+            "unit": "seconds",
+            "timestamp": 1791944040.0,
+            "baseline_median": 0.0001877418793642557,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 10.742714822570209
+          },
+          "sampling": {
+            "entity": "frontend",
+            "anomalous": 1079,
+            "below_threshold": 4935,
+            "unknown": 2,
+            "scoreable": 6014,
+            "alarm_rate": 0.17941469903558363
+          }
+        }
+      },
+      {
+        "service_name": "paymentservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-12T05:14:00+00:00 / 2026-10-16T09:13:00+00:00",
+        "source_cluster_id": 3,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 1993,
+            "score_min": 0.6412085678603061,
+            "score_max": 0.7599567559621457,
+            "threshold": 0.6411901611751796,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791782040.0,
+            "last_anomalous_timestamp": 1792141980.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 65783125.333333336,
+            "unit": "bytes",
+            "timestamp": 1791934140.0,
+            "baseline_median": 76294826.66666667,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -10.024739583333336
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 65891328.0,
+            "unit": "bytes",
+            "timestamp": 1791934140.0,
+            "baseline_median": 76366848.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -9.990234375
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.4901224772135417,
+            "unit": "ratio",
+            "timestamp": 1791934140.0,
+            "baseline_median": 0.5684407552083334,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -7.831827799479169
+          },
+          "sampling": {
+            "entity": "paymentservice",
+            "anomalous": 1993,
+            "below_threshold": 3999,
+            "unknown": 24,
+            "scoreable": 5992,
+            "alarm_rate": 0.3326101468624833
+          }
+        }
+      },
+      {
+        "service_name": "productcatalogservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-12T05:11:00+00:00 / 2026-10-16T09:22:00+00:00",
+        "source_cluster_id": 4,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 3320,
+            "score_min": 0.6216665718656541,
+            "score_max": 0.7340966854697913,
+            "threshold": 0.6216602817411563,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791781860.0,
+            "last_anomalous_timestamp": 1792142520.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 17210026.666666668,
+            "unit": "bytes",
+            "timestamp": 1792096980.0,
+            "baseline_median": 22304085.333333332,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -4.858072916666664
+          },
+          "feature_2": {
+            "metric": "saturation__mean",
+            "value": 0.12822469075520834,
+            "unit": "ratio",
+            "timestamp": 1792096980.0,
+            "baseline_median": 0.16617838541666666,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.7953694661458313
+          },
+          "feature_3": {
+            "metric": "memory__p95",
+            "value": 18900992.0,
+            "unit": "bytes",
+            "timestamp": 1792096980.0,
+            "baseline_median": 22975488.0,
+            "scaler_denominator": 1120256.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.637111517367459
+          },
+          "sampling": {
+            "entity": "productcatalogservice",
+            "anomalous": 3320,
+            "below_threshold": 2696,
+            "unknown": 0,
+            "scoreable": 6016,
+            "alarm_rate": 0.5518617021276596
+          }
+        }
+      },
+      {
+        "service_name": "recommendationservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-12T05:11:00+00:00 / 2026-10-16T09:26:00+00:00",
+        "source_cluster_id": 5,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 5244,
+            "score_min": 0.6411924693547388,
+            "score_max": 0.7269603856120227,
+            "threshold": 0.6411901611751796,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1791781860.0,
+            "last_anomalous_timestamp": 1792142760.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "network__roc",
+            "value": 7102.5836181640625,
+            "unit": "bytes_per_second per 60-second step difference",
+            "timestamp": 1792133880.0,
+            "baseline_median": -1.01318359375,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 6.937106251716614
+          },
+          "feature_2": {
+            "metric": "memory__mean",
+            "value": 42351957.333333336,
+            "unit": "bytes",
+            "timestamp": 1792133880.0,
+            "baseline_median": 46003541.333333336,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.482421875
+          },
+          "feature_3": {
+            "metric": "memory__p95",
+            "value": 43014144.0,
+            "unit": "bytes",
+            "timestamp": 1792133880.0,
+            "baseline_median": 46145536.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -2.986328125
+          },
+          "sampling": {
+            "entity": "recommendationservice",
+            "anomalous": 5244,
+            "below_threshold": 772,
+            "unknown": 0,
+            "scoreable": 6016,
+            "alarm_rate": 0.8716755319148937
+          }
+        }
+      },
+      {
+        "service_name": "shippingservice",
+        "top_features": [],
+        "error_pattern": null,
+        "severity": 0.5,
+        "time_window": "2026-10-16T01:37:00+00:00 / 2026-10-16T01:37:00+00:00",
+        "source_cluster_id": 6,
+        "evidence": {
+          "model": {
+            "kind": "frozen IsolationForest indication",
+            "sampled_anomalous_rows": 1,
+            "score_min": 0.6445278136805709,
+            "score_max": 0.6445278136805709,
+            "threshold": 0.6411901611751796,
+            "comparison": "score > threshold",
+            "first_anomalous_timestamp": 1792114620.0,
+            "last_anomalous_timestamp": 1792114620.0,
+            "cause_established": false,
+            "continuous_incident_duration_established": false
+          },
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 13107882.666666666,
+            "unit": "bytes",
+            "timestamp": 1792114620.0,
+            "baseline_median": 17059840.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.768880208333334
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 13333504.0,
+            "unit": "bytes",
+            "timestamp": 1792114620.0,
+            "baseline_median": 17062912.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.556640625
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.09766133626302083,
+            "unit": "ratio",
+            "timestamp": 1792114620.0,
+            "baseline_median": 0.127105712890625,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -2.944437662760417
+          },
+          "sampling": {
+            "entity": "shippingservice",
+            "anomalous": 1,
+            "below_threshold": 6015,
+            "unknown": 0,
+            "scoreable": 6016,
+            "alarm_rate": 0.00016622340425531914
+          }
+        }
+      }
+    ],
+    "audits": [
+      {
+        "source_cluster_id": 0,
+        "service": "currencyservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "network__roc",
+            "value": 6127.6328125,
+            "unit": "bytes_per_second per 60-second step difference",
+            "timestamp": 1791831600.0,
+            "baseline_median": 3.208740234375,
+            "scaler_denominator": 1088.84814453125,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 5.624681552726707
+          },
+          "feature_2": {
+            "metric": "network__p95",
+            "value": 10740.908020019531,
+            "unit": "bytes_per_second",
+            "timestamp": 1791831600.0,
+            "baseline_median": 8522.199890136719,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 2.166707158088684
+          },
+          "feature_3": {
+            "metric": "network__std",
+            "value": 1985.8588893932206,
+            "unit": "bytes_per_second",
+            "timestamp": 1791831600.0,
+            "baseline_median": 491.48673371504833,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 1.459347808279465
+          }
+        },
+        "insufficient_data": false,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": "network_latency",
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "currencyservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": false,
+          "proposed_fault": "network_latency"
+        }
+      },
+      {
+        "source_cluster_id": 1,
+        "service": "emailservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 45971456.0,
+            "unit": "bytes",
+            "timestamp": 1792102620.0,
+            "baseline_median": 51597312.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -5.365234375
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 46144512.0,
+            "unit": "bytes",
+            "timestamp": 1792102620.0,
+            "baseline_median": 51600384.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -5.203125
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.3425140380859375,
+            "unit": "ratio",
+            "timestamp": 1792102620.0,
+            "baseline_median": 0.384429931640625,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -4.19158935546875
+          }
+        },
+        "insufficient_data": true,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": null,
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "emailservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": true,
+          "proposed_fault": null
+        }
+      },
+      {
+        "source_cluster_id": 2,
+        "service": "frontend",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "latency__roc",
+            "value": 0.02936875,
+            "unit": "seconds per 60-second step difference",
+            "timestamp": 1791944040.0,
+            "baseline_median": 9.535949399768623e-06,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 29.35921405060023
+          },
+          "feature_2": {
+            "metric": "latency__p95",
+            "value": 0.046448863636363635,
+            "unit": "seconds",
+            "timestamp": 1791944040.0,
+            "baseline_median": 0.02479183070866142,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 21.657032927702215
+          },
+          "feature_3": {
+            "metric": "latency__std",
+            "value": 0.010930456701934464,
+            "unit": "seconds",
+            "timestamp": 1791944040.0,
+            "baseline_median": 0.0001877418793642557,
+            "scaler_denominator": 0.001,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 10.742714822570209
+          }
+        },
+        "insufficient_data": false,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": "network_latency",
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "frontend",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": false,
+          "proposed_fault": "network_latency"
+        }
+      },
+      {
+        "source_cluster_id": 3,
+        "service": "paymentservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 65783125.333333336,
+            "unit": "bytes",
+            "timestamp": 1791934140.0,
+            "baseline_median": 76294826.66666667,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -10.024739583333336
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 65891328.0,
+            "unit": "bytes",
+            "timestamp": 1791934140.0,
+            "baseline_median": 76366848.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -9.990234375
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.4901224772135417,
+            "unit": "ratio",
+            "timestamp": 1791934140.0,
+            "baseline_median": 0.5684407552083334,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -7.831827799479169
+          }
+        },
+        "insufficient_data": true,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": null,
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "paymentservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": true,
+          "proposed_fault": null
+        }
+      },
+      {
+        "source_cluster_id": 4,
+        "service": "productcatalogservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 17210026.666666668,
+            "unit": "bytes",
+            "timestamp": 1792096980.0,
+            "baseline_median": 22304085.333333332,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -4.858072916666664
+          },
+          "feature_2": {
+            "metric": "saturation__mean",
+            "value": 0.12822469075520834,
+            "unit": "ratio",
+            "timestamp": 1792096980.0,
+            "baseline_median": 0.16617838541666666,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.7953694661458313
+          },
+          "feature_3": {
+            "metric": "memory__p95",
+            "value": 18900992.0,
+            "unit": "bytes",
+            "timestamp": 1792096980.0,
+            "baseline_median": 22975488.0,
+            "scaler_denominator": 1120256.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.637111517367459
+          }
+        },
+        "insufficient_data": false,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": "resource_exhaustion",
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "productcatalogservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": false,
+          "proposed_fault": "resource_exhaustion"
+        }
+      },
+      {
+        "source_cluster_id": 5,
+        "service": "recommendationservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "network__roc",
+            "value": 7102.5836181640625,
+            "unit": "bytes_per_second per 60-second step difference",
+            "timestamp": 1792133880.0,
+            "baseline_median": -1.01318359375,
+            "scaler_denominator": 1024.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": 6.937106251716614
+          },
+          "feature_2": {
+            "metric": "memory__mean",
+            "value": 42351957.333333336,
+            "unit": "bytes",
+            "timestamp": 1792133880.0,
+            "baseline_median": 46003541.333333336,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.482421875
+          },
+          "feature_3": {
+            "metric": "memory__p95",
+            "value": 43014144.0,
+            "unit": "bytes",
+            "timestamp": 1792133880.0,
+            "baseline_median": 46145536.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -2.986328125
+          }
+        },
+        "insufficient_data": false,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": "network_latency",
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "recommendationservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": false,
+          "proposed_fault": "network_latency"
+        }
+      },
+      {
+        "source_cluster_id": 6,
+        "service": "shippingservice",
+        "passed": true,
+        "unsupported_claims": [],
+        "checked_observations": 3,
+        "observations": {
+          "feature_1": {
+            "metric": "memory__mean",
+            "value": 13107882.666666666,
+            "unit": "bytes",
+            "timestamp": 1792114620.0,
+            "baseline_median": 17059840.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.768880208333334
+          },
+          "feature_2": {
+            "metric": "memory__p95",
+            "value": 13333504.0,
+            "unit": "bytes",
+            "timestamp": 1792114620.0,
+            "baseline_median": 17062912.0,
+            "scaler_denominator": 1048576.0,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -3.556640625
+          },
+          "feature_3": {
+            "metric": "saturation__mean",
+            "value": 0.09766133626302083,
+            "unit": "ratio",
+            "timestamp": 1792114620.0,
+            "baseline_median": 0.127105712890625,
+            "scaler_denominator": 0.01,
+            "window_bins": 6,
+            "bin_seconds": 60,
+            "minimum_observed_bins": 3,
+            "robust_scaled_deviation": -2.944437662760417
+          }
+        },
+        "insufficient_data": true,
+        "conclusion": "Kh\u00f4ng \u0111\u1ee7 d\u1eef li\u1ec7u \u0111\u1ec3 k\u1ebft lu\u1eadn nguy\u00ean nh\u00e2n ho\u1eb7c t\u00e1c \u0111\u1ed9ng s\u1ef1 c\u1ed1.",
+        "proposed_fault": null,
+        "proposal_is_prospective": true,
+        "source_truth_verified": false,
+        "check_scope": "closed-schema evidence references and target; no free-form historical prose",
+        "provider_output": {
+          "target": "shippingservice",
+          "observation_ids": [
+            "feature_1",
+            "feature_2",
+            "feature_3"
+          ],
+          "insufficient_data": true,
+          "proposed_fault": null
+        }
+      }
+    ],
+    "provider_called": true,
+    "retries": 0,
+    "fault_executed": false,
+    "stage": false,
+    "check_scope": "closed-schema evidence selections, no historical narrative",
+    "status": "PASSED",
+    "elapsed_seconds": 25.875,
+    "unsupported_claims": 0,
+    "checked_observations": 21,
+    "abstentions": 3
+  },
+  "prior_grounding": {
+    "unsupported_rationales": 4,
+    "total_rationales": 6,
+    "method": "manual audit of unrestricted narrative",
+    "source": "candidate-advisor-claims-20261016.json"
+  },
+  "changed_output_contract": true,
+  "free_form_historical_narrative": false,
+  "source_authenticated": false,
+  "deployed_server_tested": false,
+  "fault_executed": false,
+  "source_sha256": {
+    "chaosgen/advisor/grounding.py": "311cc92eee301765e42559beb85cded5de1e2a27b4b29fb2bba683d8807ba683",
+    "chaosgen/advisor/llm_advisor.py": "4bada40c54e264d770231a5e46ecf0c5f0bf1929c1b3ecb69210bce5ebdf3925",
+    "chaosgen/api/telemetry_review.py": "0bfc3b14add94af65a1d432301dc0cc16ea7c1f14d3354a5dcbe43e85c4448f0",
+    "chaosgen/ml/lab_candidate_analysis.py": "96366cbd7ddba40004913f1f175d98935d0c3666ecd3e999a198583a7d5cd231",
+    "chaosgen/ml/lab_domain_window.py": "bcaba3658da5ce3e18dd74f4df98919647ecefa06ad3a845725e6f0303490526",
+    "chaosgen/schemas/scenarios.py": "a0ee6c7c5f0a0afd240ec60df216ff27d2f2e37ee67887fa7dc7ab7911b1596b",
+    "tests/test_candidate_grounding.py": "2c7d56f4c732230801b95829da76346438480100087331bc237a5919e3b6c53c"
+  },
+  "secret_scan": {
+    "method": "scoped token/private-key-pattern scan; not a comprehensive secret audit",
+    "findings": 0
+  },
+  "executed_sessions": [
+    1
+  ],
+  "code_commit": "808ba20",
+  "full_gate": {
+    "full_gate_passed": true,
+    "passed": 1978,
+    "skipped": 5,
+    "failed": 0,
+    "errors": 0,
+    "coverage_percent": 74.80371979571613,
+    "coverage_source": "entire chaosgen package",
+    "coverage_threshold": 70,
+    "provenance": "generated_synthetic_only",
+    "network_allowed": false,
+    "real_data_allowed": false,
+    "os_sandbox": false,
+    "receipt_path": "scratch/repo-synthetic-urv51jkm/verification.json",
+    "receipt_sha256": "566b39ea1c9953222c1ca6ec71bfb9cb5dd3528c5b4da3f671c5126355b2587c",
+    "source_pins": 388
+  }
+}

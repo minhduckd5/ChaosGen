@@ -117,12 +117,16 @@ Emailservice đổi đề xuất từ service_failure sang network_latency. Bi�
 đề xuất tự nó không chứng minh hallucination; các mệnh đề quan sát thiếu bằng
 chứng ở trên là căn cứ rõ hơn.
 
-Adapter hiện đặt model indications trong trường `error_pattern`, có thể gây
+Adapter trong hai phiên lịch sử này đặt model indications trong trường `error_pattern`, có thể gây
 hiểu nhầm cho provider. Đây là confound về format cần sửa tiếp, chưa chứng minh
 là nguyên nhân duy nhất. Giữ nguyên input/prompt trong cả hai phiên để không
 âm thầm thay phép thử. Bước code tiếp theo là tách model evidence khỏi log/error
 pattern và bổ sung per-feature evidence đúng units; không tự suy ra cause từ
 anomaly score hoặc severity label.
+
+Đã thực hiện bước sửa này và replay riêng phiên1; kết quả mới tại
+[evidence/HTTP retest](candidate-evidence-retest-20261016.md). Giữ nguyên audit
+và số liệu hai phiên dưới đây để đối chiếu, không ghi đè bằng contract mới.
 
 Đối chiếu từng mệnh đề và từng field nằm trong
 [claim audit](evidence/candidate-advisor-claims-20261016.json).

@@ -72,6 +72,14 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 
 ## Trạng thái đúng theo source
 
+- Đã sửa evidence Advisor và replay riêng phiên1: frontend chấm được6014/6016
+  rows, tổng coverage99,8882%; model/hash không đổi, không fallback. 9router thật
+  chọn21 evidence IDs hợp lệ trong7 summaries,0 unsupported selection,3 abstain.
+  Output mới bị giới hạn schema, không tương đương phép kiểm prose tự do cũ.
+  HTTP consistency mới chỉ mở eligibility demo, không chứng minh pipeline không
+  co-loss. Recommendation vẫn cảnh báo87,17%, productcatalog55,19%; chưa thể gọi
+  false positive nếu chưa biết khoảng lab bình thường. Xem
+  [báo cáo replay và tỷ lệ từng entity](candidate-evidence-retest-20261016.md).
 - Đã hoàn tất hai phiên candidate thật: sau holdout rồi168h có ngoại lệ riêng.
   Model hash/version khớp, không refit/fallback, coverage chấm được90,80%/90,78%.
   9router openclaw-full trả output thật nhưng còn claim error/latency không có
@@ -82,7 +90,8 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 - Main Analyze hỗ trợ live/export và model load hoặc Dynamic Fit; Advisor gọi
   provider thật khi được bật. Việc có code không chứng minh runtime đang khỏe.
 - advisor.html là static synthetic UI riêng; model/provider/telemetry không nối.
-- Full synthetic gate gần nhất1960 passed/5 skipped, coverage74,7477%; không phải live proof.
+- Full synthetic gate gần nhất1978 passed/5 skipped,0 failures/errors,
+  coverage74,8037%, code `808ba20`; không phải live proof.
 - Route lab frozen/demo A1 vẫn thiếu integration/runtime test; mock-signature
   module chỉ là test protocol cũ, không có caller trong production pipeline.
 - Smoke Analyze read-only ngày16/10 đã chạy trên Prometheus lab:3/3 queries,
