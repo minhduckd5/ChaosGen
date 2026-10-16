@@ -79,8 +79,11 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 - Full synthetic gate gần nhất1927 passed/5 skipped, không phải live proof.
 - Route lab frozen/demo A1 vẫn thiếu integration/runtime test; mock-signature
   module chỉ là test protocol cũ, không có caller trong production pipeline.
-- Chưa có smoke run live trong lượt điều chỉnh plan này. Không kết luận tất cả
-  telemetry chưa có đường đọc thật, cũng không khẳng định chạy ngon trên lab.
+- Smoke Analyze read-only ngày16/10 đã chạy trên Prometheus lab:3/3 queries,
+  66 samples,24 feature rows,HTTP200,Dynamic Fit không fallback. Chạy qua route
+  ASGI cô lập với collector giới hạn aggregate, chưa kiểm server đang triển khai.
+  Quality đạt nhưng source binding chưa xác minh; chưa gọi provider/chạy fault.
+  Chi tiết và giới hạn tại [kết quả smoke](analyze-smoke-20261016.md).
 - Kiểm lại main pipeline:14 tests GUI Analyze/Advisor integration passed,
   0 failed/errors, export tự dựng và FakeProvider. Diagnostic log tại
   `scratch/demo-simplification-main-pipeline-check.txt`; subset exit1 do coverage
