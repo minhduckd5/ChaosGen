@@ -6,6 +6,7 @@ certification/fixture routes remain unchanged.
 """
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,8 +16,62 @@ from chaosgen.ingestion.lab_domain_bundle import validate_matrix, PROTECTED
 from chaosgen.ingestion.lab_domain_source import validate_core
 from chaosgen.ml.lab_domain_candidate import load_candidate, score_frame
 from chaosgen.ml.lab_domain_window import build_features
+from chaosgen.ml.lab_domain_transform import UNITS
 from chaosgen.schemas.scenarios import AdvisorReport, AnomalyCluster, AnomalySeverity, AnomalySummary
 from chaosgen.schemas.telemetry import TelemetryQualityEnvelope
+
+
+def alarm_rates(scores):
+    """Alarm fraction among scored rows; UNKNOWN is never a negative label."""
+    result = []
+    for entity, rows in scores.groupby("entity", sort=True):
+        positive = int((rows.status == "ANOMALOUS").sum())
+        below = int((rows.status == "BELOW_THRESHOLD").sum())
+        scored = positive + below
+        result.append({"entity": entity, "anomalous": positive, "below_threshold": below,
+                       "unknown": int((rows.status == "UNKNOWN").sum()), "scoreable": scored,
+                       "alarm_rate": positive / scored if scored else None})
+    return result
+
+
+def measured_evidence(frame, scores, candidate):
+    """Actual feature values at the highest-score row, with frozen scaler context.
+
+    Ranked robust deviations are descriptive, not IsolationForest attribution.
+    No missing value or missing-mask column is presented as a measured metric.
+    """
+    worst = scores.loc[scores.score.idxmax()]
+    source = frame[(frame.entity == worst.entity) & (frame.entity_uid == worst.entity_uid) &
+                   (frame.segment_id == worst.segment_id) & (frame.timestamp == worst.timestamp)]
+    if len(source) != 1:
+        raise ValueError("Evidence row identity is ambiguous")
+    row = source.iloc[0]
+    key = json.dumps([str(row[k]) for k in ("cluster_fingerprint", "namespace", "entity_uid")],
+                     separators=(",", ":"))
+    entry = candidate["scalers"][key]
+    columns = candidate["groups"][worst.group]["ml_columns"]
+    features = []
+    for column, median, denominator in zip(columns, entry["median"], entry["denominator"], strict=True):
+        if column.endswith("__missing") or row.get(column + "__missing", 1) != 0:
+            continue
+        value = float(row[column])
+        if not all(math.isfinite(v) for v in (value, median, denominator)) or denominator <= 0:
+            continue
+        signal, statistic = column.split("__")
+        unit = UNITS[signal] + (" per 60-second step difference" if statistic == "roc" else "")
+        features.append({"metric": column, "value": value, "unit": unit,
+                         "timestamp": float(row.timestamp), "baseline_median": median,
+                         "scaler_denominator": denominator,
+                         "window_bins": 6, "bin_seconds": 60, "minimum_observed_bins": 3,
+                         "robust_scaled_deviation": (value - median) / denominator})
+    features.sort(key=lambda item: (-abs(item["robust_scaled_deviation"]), item["metric"]))
+    return {"model": {"kind": "frozen IsolationForest indication", "sampled_anomalous_rows": len(scores),
+                      "score_min": float(scores.score.min()), "score_max": float(scores.score.max()),
+                      "threshold": float(worst.threshold), "comparison": "score > threshold",
+                      "first_anomalous_timestamp": float(scores.timestamp.min()),
+                      "last_anomalous_timestamp": float(scores.timestamp.max()),
+                      "cause_established": False, "continuous_incident_duration_established": False},
+            **{f"feature_{n}": item for n, item in enumerate(features[:3], 1)}}
 
 
 def analyze_capture(request, *, progress_cb=None):
@@ -45,7 +100,7 @@ def analyze_capture(request, *, progress_cb=None):
         validate_matrix(item["response"], item["request"])
     if progress_cb:
         progress_cb("Building source-elapsed candidate features…")
-    frame, diagnostics = build_features(registration, items)
+    frame, diagnostics = build_features(registration, items, demo_http_consistency=True)
     start, end = capture["analysis_start"], capture["analysis_end"]
     if not registration["support_start"] <= start < end <= registration["support_end"]:
         raise ValueError("Analysis window outside captured support")
@@ -64,26 +119,28 @@ def analyze_capture(request, *, progress_cb=None):
             sample_timestamps=stamps))
         # Frozen scores are not z-scores, so never put them in top_features.
         # Supply measured score/count evidence explicitly, without a cause claim.
+        evidence = measured_evidence(frame, rows, candidate)
+        evidence["sampling"] = alarm_rates(scores[scores.entity == entity])[0]
         summaries.append(AnomalySummary(
             service_name=entity, top_features=[], severity=0.5,
             time_window=f"{datetime.fromtimestamp(min(stamps), timezone.utc).isoformat()} / "
                         f"{datetime.fromtimestamp(max(stamps), timezone.utc).isoformat()}",
             source_cluster_id=cluster_id,
-            error_pattern=f"Model indications at {len(rows)} sampled timestamps; "
-                          f"score range {rows.score.min():.9g}..{rows.score.max():.9g}; "
-                          f"frozen threshold {rows.threshold.iloc[0]:.9g}. "
-                          "Severity is a display label, not calibrated incident impact. "
-                          "Cause and continuous incident duration are not established."))
+            error_pattern=None, evidence=evidence))
     counts = scores.groupby(["entity", "status"]).size()
     details = {"manifest_sha256": candidate["manifest_sha256"],
                "model_hashes": candidate["model_hashes"], "refit": False,
                "counts": [{"entity": entity, "status": status, "rows": int(n)}
                           for (entity, status), n in counts.items()],
                "unknown_entities": sorted(scores.loc[scores.status == "UNKNOWN", "entity"].unique().tolist()),
+               "alarm_rates": alarm_rates(scores),
                "holdout_overlap": any(min(q["request"]["support_start"] for q in items) < b
                                       and a < end for a, b in PROTECTED),
                "source_binding_verified": False,
                "source_elapsed": True, "complete_http_slots": diagnostics["complete_http_slots"],
+               "http_eligible_slots": diagnostics["http_eligible_slots"],
+               "http_eligibility_policy": diagnostics["http_eligibility_policy"],
+               "http_coloss_excluded": False,
                "owner_gap_slots": diagnostics["owner_gap_slots"]}
     scoreable = int((scores.status != "UNKNOWN").sum())
     quality = TelemetryQualityEnvelope(

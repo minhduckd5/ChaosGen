@@ -60,6 +60,7 @@ def _summaries(report: AdvisorReport) -> list[dict[str, Any]]:
                 "time_window": s.time_window,
                 "source_cluster_id": int(s.source_cluster_id),
                 "error_pattern": s.error_pattern,
+                "evidence": s.evidence,
                 "top_features": _feature_pairs(list(s.top_features or [])),
             }
         )

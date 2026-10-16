@@ -128,7 +128,7 @@ def quality_evidence(registration, items, slots, *, typed_evidence=None):
     return complete, valid_owners, desired, ready
 
 
-def build_features(registration, items, *, typed_evidence=None):
+def build_features(registration, items, *, typed_evidence=None, demo_http_consistency=False):
     """Return features plus diagnostic masks; healthy/fault labels are never inferred."""
     proof = registration["source_proof"]
     ownership = proof["ownership"]
@@ -197,6 +197,20 @@ def build_features(registration, items, *, typed_evidence=None):
         ),
     )
     capacities = t.capacities(numeric, ownership)
+    independent_complete = complete.copy()
+    if demo_http_consistency:
+        # Demo-only eligibility: use the existing counter/clock/bucket arithmetic.
+        # This detects gaps/mismatches, but cannot detect loss shared by all counters.
+        provisional = t.http_observations(
+            http_refs, [segment], proof["http_source"], dict.fromkeys(slots, True))
+        identities = {role: {t.identity(dict(labels)) for labels in points(items, role)} for role in (
+            "count", "count_sample_timestamp", "buckets", "bucket_sample_timestamp")}
+        without_bound = {tuple((k, v) for k, v in labels if k != "le")
+                         for labels in identities["buckets"]}
+        matched = (identities["count"] == identities["count_sample_timestamp"] == without_bound
+                   and identities["buckets"] == identities["bucket_sample_timestamp"])
+        complete = {slot: matched and not provisional.get((sid, slot), {}).get(
+            "missing_reasons", ["missing_slot"]) for slot in slots}
     http = t.http_observations(http_refs, [segment], proof["http_source"], complete)
     resource, expected = t.resource_observations(clocks, {sid: segment}, ownership)
     pooled = t.pooled_segment(
@@ -268,7 +282,10 @@ def build_features(registration, items, *, typed_evidence=None):
     return frame, {
         "context": registration["context"],
         "fit_certified": False,
-        "complete_http_slots": sum(complete.values()),
+        "complete_http_slots": sum(independent_complete.values()),
+        "http_eligible_slots": sum(complete.values()),
+        "http_eligibility_policy": "demo_counter_bucket_consistency" if demo_http_consistency else "independent_pipeline_evidence",
+        "http_coloss_excluded": False,
         "slots": len(slots),
         "owner_gap_slots": sum(len(o) != len(ownership) for o in owner_slots.values()),
         "raw": pd.concat(raw_frames, ignore_index=True),
