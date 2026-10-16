@@ -72,10 +72,11 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 
 ## Trạng thái đúng theo source
 
-- Lượt168h bằng candidate đã train được user chọn chạy sau19/10 12:00 (+07),
-  tránh holdout09/10–12/10. Đã kiểm hash và chuẩn bị adapter offline; chưa nối
-  adapter vào main Analyze/thu đủ nguồn live. Xem
-  [phạm vi và bước tiếp](trained-model-smoke-plan-20261016.md).
+- User đã đổi thành hai phiên ngay: sau holdout trước,168h có ngoại lệ holdout
+  riêng phiên2 sau. Candidate đã nối main Analyze bằng numeric capture và qua
+  fixture tests. Lượt live16/10 dừng ở allowlist label của query resource đầu;
+  chưa load/score model, chưa chạy phiên2/Advisor. Xem
+  [kết quả và bước tiếp](candidate-sequence-attempt-20261016.md).
 - Main Analyze/Advisor có implementation thật, không phải chỉ advisor.html.
 - Main Analyze hỗ trợ live/export và model load hoặc Dynamic Fit; Advisor gọi
   provider thật khi được bật. Việc có code không chứng minh runtime đang khỏe.
