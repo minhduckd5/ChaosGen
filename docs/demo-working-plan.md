@@ -72,6 +72,12 @@ stop/recovery đã sẵn sàng. Plan này không tự chạy fault hoặc sửa 
 
 ## Trạng thái đúng theo source
 
+- Double-check18/10: hai service không có restart mới trong12–16/10; container
+  start từ20/09, limit CPU/RAM và generation khớp06/10. Tuy nhiên memory median
+  thấp hơn train10,61% (recommendation)/22,61% (productcatalog); cảnh báo87,17%/
+  55,19% tái hiện, không thấy lỗi số học memory/saturation trong đối chiếu raw.
+  Giữ model/threshold, chưa refit hoặc kết luận FPR. Xem
+  [kiểm metadata, distribution và độ nhạy](candidate-drift-double-check-20261018.md).
 - Đã sửa evidence Advisor và replay riêng phiên1: frontend chấm được6014/6016
   rows, tổng coverage99,8882%; model/hash không đổi, không fallback. 9router thật
   chọn21 evidence IDs hợp lệ trong7 summaries,0 unsupported selection,3 abstain.
