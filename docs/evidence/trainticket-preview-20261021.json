@@ -1,0 +1,1695 @@
+{
+  "schema": "trainticket-bounded-preview/1",
+  "runner_commit": "d66a139",
+  "scope": "TrainTicket only; numeric aggregate metrics and fault metadata",
+  "eadro_csv": [
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-auth-service.csv",
+      "bytes": 537161,
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "first_three": [
+        [
+          "1650172861",
+          "0.0",
+          "0.119312058",
+          "0.12",
+          "0.0032768547534942627",
+          "0.003275454044342041",
+          "2608.0",
+          "2678.0"
+        ],
+        [
+          "1650172862",
+          "0.0",
+          "0.119312058",
+          "0.12",
+          "0.0032768547534942627",
+          "0.003275454044342041",
+          "2608.0",
+          "2678.0"
+        ],
+        [
+          "1650172863",
+          "0.0",
+          "0.0009260605",
+          "0.0",
+          "0.0032768547534942627",
+          "0.003275454044342041",
+          "0.0",
+          "616.5"
+        ]
+      ],
+      "last_three": [
+        [
+          "1650179319",
+          "0.0",
+          "0.000949166",
+          "0.0",
+          "0.0032723546028137207",
+          "0.003270953893661499",
+          "0.0",
+          "0.0"
+        ],
+        [
+          "1650179320",
+          "0.0",
+          "0.000933618",
+          "0.0",
+          "0.0032723546028137207",
+          "0.003270953893661499",
+          "192.5",
+          "95.0"
+        ],
+        [
+          "1650179321",
+          "0.0",
+          "0.001597523",
+          "0.0",
+          "0.0032723546028137207",
+          "0.003270953893661499",
+          "0.0",
+          "0.0"
+        ]
+      ],
+      "first_time": {
+        "raw": "1650172861",
+        "utc_if_epoch_seconds": "2022-04-17T05:21:01+00:00"
+      },
+      "last_time": {
+        "raw": "1650179321",
+        "utc_if_epoch_seconds": "2022-04-17T07:08:41+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "tail_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "sampled_span_seconds": 6460.0,
+      "continuity_verified": false,
+      "logical_preview_bytes": 12288,
+      "preview_sha256": "85bd6d48ccddb9d9fa9eda43452b4288f7b8a3338531413310b8cbadbb0d26fa"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-assurance-service.csv",
+      "bytes": 536373,
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "first_three": [
+        [
+          "1650172861",
+          "0.0",
+          "0.001240562",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "943.0"
+        ],
+        [
+          "1650172862",
+          "0.0",
+          "0.001240562",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "943.0"
+        ],
+        [
+          "1650172863",
+          "0.0",
+          "0.001240562",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "943.0"
+        ]
+      ],
+      "last_three": [
+        [
+          "1650179319",
+          "0.0",
+          "0.001428542",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "0.0"
+        ],
+        [
+          "1650179320",
+          "0.0",
+          "0.001428542",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "0.0"
+        ],
+        [
+          "1650179321",
+          "0.0",
+          "0.0007428655",
+          "0.0",
+          "0.003522545099258423",
+          "0.0035220980644226074",
+          "0.0",
+          "0.0"
+        ]
+      ],
+      "first_time": {
+        "raw": "1650172861",
+        "utc_if_epoch_seconds": "2022-04-17T05:21:01+00:00"
+      },
+      "last_time": {
+        "raw": "1650179321",
+        "utc_if_epoch_seconds": "2022-04-17T07:08:41+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "tail_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "sampled_span_seconds": 6460.0,
+      "continuity_verified": false,
+      "logical_preview_bytes": 12288,
+      "preview_sha256": "5a445a6141dc6754cf768b5e82545c71309927bf9cadfc0e55b561213d87f439"
+    }
+  ],
+  "eadro_archives": [
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT-no-fault.txz",
+      "members": [
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-cancel-service.csv",
+          "bytes": 675546,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-seat-service.csv",
+          "bytes": 667231,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-security-service.csv",
+          "bytes": 675194,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-inside-payment-service.csv",
+          "bytes": 668189,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-preserve-service.csv",
+          "bytes": 669591,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-price-service.csv",
+          "bytes": 671725,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-assurance-service.csv",
+          "bytes": 677640,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-basic-service.csv",
+          "bytes": 670943,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-food-service.csv",
+          "bytes": 664783,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-contacts-service.csv",
+          "bytes": 672069,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-station-service.csv",
+          "bytes": 669460,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-ticketinfo-service.csv",
+          "bytes": 667627,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-route-service.csv",
+          "bytes": 673873,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-train-service.csv",
+          "bytes": 671775,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-travel-service.csv",
+          "bytes": 676064,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-order-service.csv",
+          "bytes": 674814,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-travel2-service.csv",
+          "bytes": 671706,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-travel-plan-service.csv",
+          "bytes": 667416,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-verification-code-service.csv",
+          "bytes": 671231,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-food-map-service.csv",
+          "bytes": 671699,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-notification-service.csv",
+          "bytes": 675448,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-payment-service.csv",
+          "bytes": 671582,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-order-other-service.csv",
+          "bytes": 666394,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-auth-service.csv",
+          "bytes": 673813,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-user-service.csv",
+          "bytes": 663821,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-config-service.csv",
+          "bytes": 680014,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-route-plan-service.csv",
+          "bytes": 667406,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/spans.json",
+          "bytes": 73937629,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-20T134450D2022-04-20T155957/logs.json",
+          "bytes": 2569981,
+          "file": true
+        }
+      ],
+      "previews": [
+        {
+          "member": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-auth-service.csv",
+          "bytes": 673813,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650404690",
+              "0.0",
+              "0.000763258",
+              "0.0",
+              "0.003221571445465088",
+              "0.003220170736312866",
+              "0.0",
+              "616.5"
+            ],
+            [
+              "1650404691",
+              "0.0",
+              "0.000763258",
+              "0.0",
+              "0.003221571445465088",
+              "0.003220170736312866",
+              "0.0",
+              "616.5"
+            ],
+            [
+              "1650404692",
+              "0.0",
+              "0.000763258",
+              "0.0",
+              "0.003221571445465088",
+              "0.003220170736312866",
+              "0.0",
+              "616.5"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650412794",
+              "0.0",
+              "0.0006692725",
+              "0.0",
+              "0.0032202303409576416",
+              "0.00321882963180542",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650412795",
+              "0.0",
+              "0.000947406",
+              "0.0",
+              "0.0032202303409576416",
+              "0.00321882963180542",
+              "192.5",
+              "95.0"
+            ],
+            [
+              "1650412796",
+              "0.0",
+              "0.000947406",
+              "0.0",
+              "0.0032202303409576416",
+              "0.00321882963180542",
+              "192.5",
+              "95.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650404690",
+            "utc_if_epoch_seconds": "2022-04-19T21:44:50+00:00"
+          },
+          "last_time": {
+            "raw": "1650412796",
+            "utc_if_epoch_seconds": "2022-04-19T23:59:56+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "138034d8db1845d91fd960ef92544f118c9769381a16105e611f8ee1bedd1fd3"
+        },
+        {
+          "member": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-assurance-service.csv",
+          "bytes": 677640,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650404690",
+              "0.0",
+              "0.002222874",
+              "0.0",
+              "0.0035283267498016357",
+              "0.0035278797149658203",
+              "619.0",
+              "881.5"
+            ],
+            [
+              "1650404691",
+              "0.0",
+              "0.002222874",
+              "0.0",
+              "0.0035283267498016357",
+              "0.0035278797149658203",
+              "619.0",
+              "881.5"
+            ],
+            [
+              "1650404692",
+              "0.0",
+              "0.002222874",
+              "0.0",
+              "0.0035283267498016357",
+              "0.0035278797149658203",
+              "619.0",
+              "881.5"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650412794",
+              "0.0",
+              "0.000769807",
+              "0.0",
+              "0.0035288631916046143",
+              "0.003528416156768799",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650412795",
+              "0.0",
+              "0.001091585",
+              "0.0",
+              "0.0035288631916046143",
+              "0.003528416156768799",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650412796",
+              "0.0",
+              "0.001003767",
+              "0.0",
+              "0.0035288631916046143",
+              "0.003528416156768799",
+              "0.0",
+              "0.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650404690",
+            "utc_if_epoch_seconds": "2022-04-19T21:44:50+00:00"
+          },
+          "last_time": {
+            "raw": "1650412796",
+            "utc_if_epoch_seconds": "2022-04-19T23:59:56+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "e57ce2b449ce4d79cafdbf52c3e461b3194a4732ccd9a91ef6bec3506d9ad534"
+        }
+      ],
+      "numeric_only_inventory": false,
+      "member_payload_allowlist": [
+        "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-auth-service.csv",
+        "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-assurance-service.csv"
+      ],
+      "archive_sha256": null,
+      "archive_hash_reason": "Mixed archive: only metadata and selected numeric member previews permitted"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+      "members": [
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-cancel-service.csv",
+          "bytes": 675645,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-seat-service.csv",
+          "bytes": 659256,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-security-service.csv",
+          "bytes": 673317,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-inside-payment-service.csv",
+          "bytes": 663707,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-preserve-service.csv",
+          "bytes": 670945,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-price-service.csv",
+          "bytes": 671567,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-assurance-service.csv",
+          "bytes": 673665,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-basic-service.csv",
+          "bytes": 672308,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-food-service.csv",
+          "bytes": 667924,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-contacts-service.csv",
+          "bytes": 673652,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-station-service.csv",
+          "bytes": 677158,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-ticketinfo-service.csv",
+          "bytes": 669953,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-route-service.csv",
+          "bytes": 671966,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-train-service.csv",
+          "bytes": 671840,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-travel-service.csv",
+          "bytes": 675030,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-order-service.csv",
+          "bytes": 672787,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-travel2-service.csv",
+          "bytes": 671815,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-travel-plan-service.csv",
+          "bytes": 667478,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-verification-code-service.csv",
+          "bytes": 671063,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-food-map-service.csv",
+          "bytes": 671885,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-notification-service.csv",
+          "bytes": 667461,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-payment-service.csv",
+          "bytes": 679768,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-order-other-service.csv",
+          "bytes": 670088,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-auth-service.csv",
+          "bytes": 673981,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-user-service.csv",
+          "bytes": 679914,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-config-service.csv",
+          "bytes": 671874,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-route-plan-service.csv",
+          "bytes": 667563,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/spans.json",
+          "bytes": 74077926,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T105158D2022-04-21T130705/logs.json",
+          "bytes": 2570072,
+          "file": true
+        }
+      ],
+      "previews": [
+        {
+          "member": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-auth-service.csv",
+          "bytes": 673981,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650480718",
+              "0.0",
+              "0.0008596595",
+              "0.0",
+              "0.0032202601432800293",
+              "0.0032188594341278076",
+              "7170.0",
+              "480.5"
+            ],
+            [
+              "1650480719",
+              "0.0",
+              "0.0008596595",
+              "0.0",
+              "0.0032202601432800293",
+              "0.0032188594341278076",
+              "7170.0",
+              "480.5"
+            ],
+            [
+              "1650480720",
+              "0.0",
+              "0.0008596595",
+              "0.0",
+              "0.0032202601432800293",
+              "0.0032188594341278076",
+              "7170.0",
+              "480.5"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650488822",
+              "0.0",
+              "0.001005033",
+              "0.0",
+              "0.0032224953174591064",
+              "0.0032210946083068848",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650488823",
+              "0.0",
+              "0.001379425",
+              "0.0",
+              "0.0032224953174591064",
+              "0.0032210946083068848",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650488824",
+              "0.0",
+              "0.001379425",
+              "0.0",
+              "0.0032224953174591064",
+              "0.0032210946083068848",
+              "0.0",
+              "0.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650480718",
+            "utc_if_epoch_seconds": "2022-04-20T18:51:58+00:00"
+          },
+          "last_time": {
+            "raw": "1650488824",
+            "utc_if_epoch_seconds": "2022-04-20T21:07:04+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "025713dc6b5c4902a78e04ced5d90c2252ecd67d18e08cf062e3c9dddf387780"
+        },
+        {
+          "member": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-assurance-service.csv",
+          "bytes": 673665,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650480718",
+              "0.01",
+              "0.009074694",
+              "0.01",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "3709.0",
+              "1761.0"
+            ],
+            [
+              "1650480719",
+              "0.01",
+              "0.009074694",
+              "0.01",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "3709.0",
+              "1761.0"
+            ],
+            [
+              "1650480720",
+              "0.0",
+              "0.0007292955",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "7179.0",
+              "0.0"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650488822",
+              "0.0",
+              "0.000652924",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650488823",
+              "0.0",
+              "0.002271575",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "385.0",
+              "190.0"
+            ],
+            [
+              "1650488824",
+              "0.0",
+              "0.002271575",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "385.0",
+              "190.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650480718",
+            "utc_if_epoch_seconds": "2022-04-20T18:51:58+00:00"
+          },
+          "last_time": {
+            "raw": "1650488824",
+            "utc_if_epoch_seconds": "2022-04-20T21:07:04+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "7cccc624b4d502e399bbbc6149f508ddcdaf37aee11534ba4dd4c0a6916ad6a5"
+        }
+      ],
+      "numeric_only_inventory": false,
+      "member_payload_allowlist": [
+        "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-auth-service.csv",
+        "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-assurance-service.csv"
+      ],
+      "archive_sha256": null,
+      "archive_hash_reason": "Mixed archive: only metadata and selected numeric member previews permitted"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+      "members": [
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics",
+          "bytes": 0,
+          "file": false
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-cancel-service.csv",
+          "bytes": 675491,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-seat-service.csv",
+          "bytes": 659340,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-security-service.csv",
+          "bytes": 674109,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-inside-payment-service.csv",
+          "bytes": 680099,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-preserve-service.csv",
+          "bytes": 669724,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-price-service.csv",
+          "bytes": 671670,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-assurance-service.csv",
+          "bytes": 673810,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-basic-service.csv",
+          "bytes": 671542,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-food-service.csv",
+          "bytes": 666045,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-contacts-service.csv",
+          "bytes": 673802,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-station-service.csv",
+          "bytes": 677589,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-ticketinfo-service.csv",
+          "bytes": 670004,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-route-service.csv",
+          "bytes": 675664,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-train-service.csv",
+          "bytes": 671765,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-travel-service.csv",
+          "bytes": 675592,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-order-service.csv",
+          "bytes": 674038,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-travel2-service.csv",
+          "bytes": 671538,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-travel-plan-service.csv",
+          "bytes": 667424,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-verification-code-service.csv",
+          "bytes": 670056,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-food-map-service.csv",
+          "bytes": 671842,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-notification-service.csv",
+          "bytes": 667481,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-payment-service.csv",
+          "bytes": 671779,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-order-other-service.csv",
+          "bytes": 668174,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-auth-service.csv",
+          "bytes": 674635,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-user-service.csv",
+          "bytes": 679915,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-config-service.csv",
+          "bytes": 678588,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-route-plan-service.csv",
+          "bytes": 667415,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/spans.json",
+          "bytes": 74076893,
+          "file": true
+        },
+        {
+          "name": "TT.2022-04-21T153246D2022-04-21T174753/logs.json",
+          "bytes": 2569962,
+          "file": true
+        }
+      ],
+      "previews": [
+        {
+          "member": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-auth-service.csv",
+          "bytes": 674635,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650497566",
+              "0.005",
+              "0.062623699",
+              "0.06",
+              "0.003223419189453125",
+              "0.0032220184803009033",
+              "5569.0",
+              "1956.0"
+            ],
+            [
+              "1650497567",
+              "0.005",
+              "0.062623699",
+              "0.06",
+              "0.003223419189453125",
+              "0.0032220184803009033",
+              "5569.0",
+              "1956.0"
+            ],
+            [
+              "1650497568",
+              "0.01",
+              "0.001580073",
+              "0.0",
+              "0.003223419189453125",
+              "0.0032220184803009033",
+              "7859.0",
+              "0.0"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650505670",
+              "0.005",
+              "0.001071211",
+              "0.005",
+              "0.0032228827476501465",
+              "0.003221482038497925",
+              "192.5",
+              "95.0"
+            ],
+            [
+              "1650505671",
+              "0.0",
+              "0.001072822",
+              "0.01",
+              "0.0032228827476501465",
+              "0.003221482038497925",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650505672",
+              "0.0",
+              "0.001072822",
+              "0.01",
+              "0.0032228827476501465",
+              "0.003221482038497925",
+              "0.0",
+              "0.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650497566",
+            "utc_if_epoch_seconds": "2022-04-20T23:32:46+00:00"
+          },
+          "last_time": {
+            "raw": "1650505672",
+            "utc_if_epoch_seconds": "2022-04-21T01:47:52+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "e698775dd3bd2063e2bf5d3a6820b47c196b527d31b0f00f27a30867f60c6146"
+        },
+        {
+          "member": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-assurance-service.csv",
+          "bytes": 673810,
+          "header": [
+            "timestamp",
+            "cpu_usage_system",
+            "cpu_usage_total",
+            "cpu_usage_user",
+            "memory_usage",
+            "memory_working_set",
+            "rx_bytes",
+            "tx_bytes"
+          ],
+          "first_three": [
+            [
+              "1650497566",
+              "0.0",
+              "0.001265809",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "2201.0",
+              "0.0"
+            ],
+            [
+              "1650497567",
+              "0.0",
+              "0.001265809",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "2201.0",
+              "0.0"
+            ],
+            [
+              "1650497568",
+              "0.0",
+              "0.003461657",
+              "0.0",
+              "0.0035289525985717773",
+              "0.003528505563735962",
+              "7864.5",
+              "880.5"
+            ]
+          ],
+          "last_three": [
+            [
+              "1650505670",
+              "0.0",
+              "0.001526004",
+              "0.0",
+              "0.0035290122032165527",
+              "0.0035285651683807373",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650505671",
+              "0.0",
+              "0.000605582",
+              "0.0",
+              "0.0035290122032165527",
+              "0.0035285651683807373",
+              "0.0",
+              "0.0"
+            ],
+            [
+              "1650505672",
+              "0.0",
+              "0.001062444",
+              "0.0",
+              "0.0035290122032165527",
+              "0.0035285651683807373",
+              "0.0",
+              "0.0"
+            ]
+          ],
+          "first_time": {
+            "raw": "1650497566",
+            "utc_if_epoch_seconds": "2022-04-20T23:32:46+00:00"
+          },
+          "last_time": {
+            "raw": "1650505672",
+            "utc_if_epoch_seconds": "2022-04-21T01:47:52+00:00"
+          },
+          "head_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "tail_cadence_seconds": [
+            1.0,
+            1.0
+          ],
+          "sampled_span_seconds": 8106.0,
+          "continuity_verified": false,
+          "logical_preview_bytes": 12288,
+          "preview_sha256": "4576526cdbcbdd7f6cc0aa38717ce612824ae9b50c124b685f0af009e7dffb19"
+        }
+      ],
+      "numeric_only_inventory": false,
+      "member_payload_allowlist": [
+        "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-auth-service.csv",
+        "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-assurance-service.csv"
+      ],
+      "archive_sha256": null,
+      "archive_hash_reason": "Mixed archive: only metadata and selected numeric member previews permitted"
+    }
+  ],
+  "rcaeval": [
+    {
+      "case": "re1tt_ts-auth-service_cpu_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_cpu_1\\metrics.json",
+      "bytes": 10821895,
+      "first_series_key": "ts-admin-basic-info-service_cpu",
+      "first_three_pairs": [
+        [
+          "1693186938",
+          "2.272865621796479"
+        ],
+        [
+          "1693186939",
+          "2.272865621796479"
+        ],
+        [
+          "1693186940",
+          "1.799528194920847"
+        ]
+      ],
+      "last_three_pairs_of_final_series": [
+        [
+          "1693187896",
+          "0.022600000000000002"
+        ],
+        [
+          "1693187897",
+          "0.022600000000000002"
+        ],
+        [
+          "1693187898",
+          "0.022600000000000002"
+        ]
+      ],
+      "first_time": {
+        "raw": "1693186938",
+        "utc_if_epoch_seconds": "2023-08-28T01:42:18+00:00"
+      },
+      "last_time_of_final_series": {
+        "raw": "1693187898",
+        "utc_if_epoch_seconds": "2023-08-28T01:58:18+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "inject_time": {
+        "raw": "1693187418",
+        "utc_if_epoch_seconds": "2023-08-28T01:50:18+00:00"
+      },
+      "head_lead_to_injection_seconds": 480.0,
+      "tail_after_injection_seconds": 480.0,
+      "logical_preview_bytes": 8192,
+      "preview_sha256": "edb4454b611845c55ccf6afbef6fdbb1e3698570aee0408582afd60fa8e392c9",
+      "all_series_keys_or_alignment_verified": false,
+      "entire_file_sha256": null
+    },
+    {
+      "case": "re1tt_ts-auth-service_mem_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_mem_1\\metrics.json",
+      "bytes": 10829755,
+      "first_series_key": "ts-admin-basic-info-service_cpu",
+      "first_three_pairs": [
+        [
+          "1693189314",
+          "0.7978940045675675"
+        ],
+        [
+          "1693189315",
+          "0.7978940045675675"
+        ],
+        [
+          "1693189316",
+          "0.7978940045675675"
+        ]
+      ],
+      "last_three_pairs_of_final_series": [
+        [
+          "1693190272",
+          "0.016000000000000014"
+        ],
+        [
+          "1693190273",
+          "0.016000000000000014"
+        ],
+        [
+          "1693190274",
+          "0.016000000000000014"
+        ]
+      ],
+      "first_time": {
+        "raw": "1693189314",
+        "utc_if_epoch_seconds": "2023-08-28T02:21:54+00:00"
+      },
+      "last_time_of_final_series": {
+        "raw": "1693190274",
+        "utc_if_epoch_seconds": "2023-08-28T02:37:54+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "inject_time": {
+        "raw": "1693189794",
+        "utc_if_epoch_seconds": "2023-08-28T02:29:54+00:00"
+      },
+      "head_lead_to_injection_seconds": 480.0,
+      "tail_after_injection_seconds": 480.0,
+      "logical_preview_bytes": 8192,
+      "preview_sha256": "6af92e66b90e915ffc31e593252997b330ddd68c78d56bd75b3dfd1e61e834d4",
+      "all_series_keys_or_alignment_verified": false,
+      "entire_file_sha256": null
+    },
+    {
+      "case": "re1tt_ts-auth-service_delay_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_delay_1\\metrics.json",
+      "bytes": 10831223,
+      "first_series_key": "ts-admin-basic-info-service_cpu",
+      "first_three_pairs": [
+        [
+          "1693188120",
+          "1.1642760964349848"
+        ],
+        [
+          "1693188121",
+          "1.1433807007418162"
+        ],
+        [
+          "1693188122",
+          "0.8769553500714027"
+        ]
+      ],
+      "last_three_pairs_of_final_series": [
+        [
+          "1693189078",
+          "0.0215"
+        ],
+        [
+          "1693189079",
+          "0.0215"
+        ],
+        [
+          "1693189080",
+          "0.022"
+        ]
+      ],
+      "first_time": {
+        "raw": "1693188120",
+        "utc_if_epoch_seconds": "2023-08-28T02:02:00+00:00"
+      },
+      "last_time_of_final_series": {
+        "raw": "1693189080",
+        "utc_if_epoch_seconds": "2023-08-28T02:18:00+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "inject_time": {
+        "raw": "1693188600",
+        "utc_if_epoch_seconds": "2023-08-28T02:10:00+00:00"
+      },
+      "head_lead_to_injection_seconds": 480.0,
+      "tail_after_injection_seconds": 480.0,
+      "logical_preview_bytes": 8192,
+      "preview_sha256": "6be1f110898e784c18d473fcc091fdf602f47408661243e71271b0ad9e8a5d49",
+      "all_series_keys_or_alignment_verified": false,
+      "entire_file_sha256": null
+    },
+    {
+      "case": "re2tt_ts-auth-service_cpu_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_cpu_1\\metrics.json",
+      "bytes": 26341461,
+      "first_series_key": "ts-admin-basic-info-service_cpu",
+      "first_three_pairs": [
+        [
+          "1705917385",
+          "0.3010278615219544"
+        ],
+        [
+          "1705917386",
+          "0.3010278615219544"
+        ],
+        [
+          "1705917387",
+          "0.3010278615219544"
+        ]
+      ],
+      "last_three_pairs_of_final_series": [
+        [
+          "1705918823",
+          "0.013"
+        ],
+        [
+          "1705918824",
+          "0.01450000000000001"
+        ],
+        [
+          "1705918825",
+          "0.01450000000000001"
+        ]
+      ],
+      "first_time": {
+        "raw": "1705917385",
+        "utc_if_epoch_seconds": "2024-01-22T09:56:25+00:00"
+      },
+      "last_time_of_final_series": {
+        "raw": "1705918825",
+        "utc_if_epoch_seconds": "2024-01-22T10:20:25+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "inject_time": {
+        "raw": "1705918105",
+        "utc_if_epoch_seconds": "2024-01-22T10:08:25+00:00"
+      },
+      "head_lead_to_injection_seconds": 720.0,
+      "tail_after_injection_seconds": 720.0,
+      "logical_preview_bytes": 8192,
+      "preview_sha256": "44ea9d3c4efcc426c33cea216d3993a2fb26ee07264ca1fa6a5d1f4c84b0c079",
+      "all_series_keys_or_alignment_verified": false,
+      "entire_file_sha256": null
+    },
+    {
+      "case": "re2tt_ts-auth-service_delay_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_delay_1\\metrics.json",
+      "bytes": 26445709,
+      "first_series_key": "ts-admin-basic-info-service_cpu",
+      "first_three_pairs": [
+        [
+          "1705921145",
+          "0.26721325549453084"
+        ],
+        [
+          "1705921146",
+          "0.26721325549453084"
+        ],
+        [
+          "1705921147",
+          "0.26721325549453084"
+        ]
+      ],
+      "last_three_pairs_of_final_series": [
+        [
+          "1705922583",
+          "0.0095"
+        ],
+        [
+          "1705922584",
+          "0.0095"
+        ],
+        [
+          "1705922585",
+          "0.0095"
+        ]
+      ],
+      "first_time": {
+        "raw": "1705921145",
+        "utc_if_epoch_seconds": "2024-01-22T10:59:05+00:00"
+      },
+      "last_time_of_final_series": {
+        "raw": "1705922585",
+        "utc_if_epoch_seconds": "2024-01-22T11:23:05+00:00"
+      },
+      "head_cadence_seconds": [
+        1.0,
+        1.0
+      ],
+      "inject_time": {
+        "raw": "1705921865",
+        "utc_if_epoch_seconds": "2024-01-22T11:11:05+00:00"
+      },
+      "head_lead_to_injection_seconds": 720.0,
+      "tail_after_injection_seconds": 720.0,
+      "logical_preview_bytes": 8192,
+      "preview_sha256": "def96a6b59796f06ece4f8d2c479656e9fded5a1fd5af8e1cf97f6baf51c4a87",
+      "all_series_keys_or_alignment_verified": false,
+      "entire_file_sha256": null
+    }
+  ],
+  "labels": [
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.fault-2022-04-17T212101D2022-04-17T230842.json",
+      "sha256": "90b03cb280c12c95b1c8b3ace1af8af3f905d93f9518bb76d5a24b7d12e7c330",
+      "metadata": {
+        "start": 1650172861.377429,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "cpu_load",
+            "start": 1650172864.064904,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "network_delay",
+            "start": 1650173578.637172,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "network_loss",
+            "start": 1650174303.018547,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "cpu_load",
+            "start": 1650175017.93866,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "network_delay",
+            "start": 1650175732.37853,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "network_loss",
+            "start": 1650176456.720742,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "cpu_load",
+            "start": 1650177172.111051,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "network_delay",
+            "start": 1650177886.357982,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "network_loss",
+            "start": 1650178610.640178,
+            "duration": 600
+          }
+        ],
+        "end": 1650179322.905564
+      }
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T105158D2022-04-21T130705.json",
+      "sha256": "f7b9ff6aa4b27fedc8d3279054ebf3ab84f559a06f2b1c7bc8eb1358be4d709e",
+      "metadata": {
+        "start": 1650480718.314899,
+        "faults": [],
+        "end": 1650488825.005409
+      }
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T153246D2022-04-21T174753.json",
+      "sha256": "105f7d02177fbd09164df04c72bd645145634b3ed5955fb8e04f9b79e13fa12b",
+      "metadata": {
+        "start": 1650497566.999839,
+        "faults": [],
+        "end": 1650505673.962131
+      }
+    }
+  ],
+  "public_fitting_or_scoring": false,
+  "archive_extraction": false,
+  "opened_paths": [
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_cpu_1\\inject_time.txt",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_cpu_1\\metrics.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_delay_1\\inject_time.txt",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_delay_1\\metrics.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_mem_1\\inject_time.txt",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_mem_1\\metrics.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_cpu_1\\inject_time.txt",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_cpu_1\\metrics.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_delay_1\\inject_time.txt",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_delay_1\\metrics.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-assurance-service.csv",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-auth-service.csv",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.fault-2022-04-17T212101D2022-04-17T230842.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT-no-fault.txz",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T105158D2022-04-21T130705.json",
+    "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T153246D2022-04-21T174753.json"
+  ],
+  "probe_sha256": "25fdf35ddb2fa156f69aa81fe8f95beb5150601d4971e004a977d0a50d38aa5f",
+  "bounded_preview_note": "Three first and three last CSV rows per selected file/member; JSON 4KiB head/tail with three numeric pairs each",
+  "logs_or_trace_member_payloads_opened": 0,
+  "numeric_csv_files_or_members_previewed": 8,
+  "numeric_json_files_previewed": 5,
+  "complete_metric_files_hashed_or_loaded": 0,
+  "not_a_dataset_certification": true
+}

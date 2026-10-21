@@ -1,0 +1,761 @@
+{
+  "schema": "trainticket-declaration-draft/1",
+  "date": "2026-10-21",
+  "executable": false,
+  "status": "REVIEW_REQUIRED; not accepted as adaptive-benchmark-input/2",
+  "runner_commit": "d66a139",
+  "experiment_design_commit": "13fc7a4",
+  "preview_evidence_sha256": "62523e872d188a9c31ff9499687ea94491e348fddcea337c2b1df1ea16ce987b",
+  "application_role": "final_target",
+  "target_domains_must_run_separately": [
+    "eadro-tt-2022",
+    "re1tt-collection",
+    "re2tt-collection"
+  ],
+  "do_not_pool": "Eadro healthy support is not established as local history for RCAEval deployment(s)",
+  "metric_mapping_review": [
+    {
+      "columns": [
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user"
+      ],
+      "status": "UNVERIFIED",
+      "reason": "Paper illustrates CPU percent, but exact exported scale/denominator and component meaning remain unverified; current adapter accepts cores/cpu_seconds, not guessed percent",
+      "do_not": "sum total with components or reinterpret as cores"
+    },
+    {
+      "columns": [
+        "memory_usage",
+        "memory_working_set"
+      ],
+      "status": "UNVERIFIED",
+      "reason": "Small fractional exported values do not establish bytes, GiB or normalized utilization; need original query/export formula and denominator where applicable",
+      "do_not": "label bytes from field name, guess conversion, or add working-set to total"
+    },
+    {
+      "columns": [
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "status": "UNVERIFIED",
+      "reason": "Preview falls and has fractional values; a monotonic byte-counter mapping is unsafe without source semantics. Gauge rate versus preprocessed quantity unresolved",
+      "do_not": "differentiate again or partially sum components"
+    },
+    {
+      "columns": [
+        "ts-admin-basic-info-service_cpu"
+      ],
+      "status": "UNVERIFIED",
+      "reason": "Exact observed RCAEval series name; cores, percent or another scale cannot be distinguished from three values",
+      "do_not": "borrow Eadro units, units from another release or strip suffixes to manufacture mappings"
+    }
+  ],
+  "file_declarations": [
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-17T212101D2022-04-17T230842",
+      "proposed_purpose": "fault_evaluation",
+      "entity": {
+        "dataset_service_name": "ts-auth-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650172861.0,
+        1650179321.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650172920,
+        "end": 1650179280
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "85bd6d48ccddb9d9fa9eda43452b4288f7b8a3338531413310b8cbadbb0d26fa",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-auth-service.csv",
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.fault-2022-04-17T212101D2022-04-17T230842.json",
+        "sha256": "90b03cb280c12c95b1c8b3ace1af8af3f905d93f9518bb76d5a24b7d12e7c330",
+        "declared_start": 1650172861.377429,
+        "declared_end": 1650179322.905564,
+        "fault_count": 9
+      }
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-17T212101D2022-04-17T230842",
+      "proposed_purpose": "fault_evaluation",
+      "entity": {
+        "dataset_service_name": "ts-assurance-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650172861.0,
+        1650179321.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650172920,
+        "end": 1650179280
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "5a445a6141dc6754cf768b5e82545c71309927bf9cadfc0e55b561213d87f439",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.2022-04-17T212101D2022-04-17T230842\\metrics\\ts-assurance-service.csv",
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\data\\TT.fault-2022-04-17T212101D2022-04-17T230842.json",
+        "sha256": "90b03cb280c12c95b1c8b3ace1af8af3f905d93f9518bb76d5a24b7d12e7c330",
+        "declared_start": 1650172861.377429,
+        "declared_end": 1650179322.905564,
+        "fault_count": 9
+      }
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-20T134450D2022-04-20T155957",
+      "proposed_purpose": "reserve_unverified_healthy_label",
+      "entity": {
+        "dataset_service_name": "ts-auth-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650404690.0,
+        1650412796.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650404700,
+        "end": 1650412740
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "138034d8db1845d91fd960ef92544f118c9769381a16105e611f8ee1bedd1fd3",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT-no-fault.txz",
+      "member": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-auth-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_status": "NO_PER_ACQUISITION_EMPTY_FAULT_LIST_REVIEWED"
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-20T134450D2022-04-20T155957",
+      "proposed_purpose": "reserve_unverified_healthy_label",
+      "entity": {
+        "dataset_service_name": "ts-assurance-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650404690.0,
+        1650412796.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650404700,
+        "end": 1650412740
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "e57ce2b449ce4d79cafdbf52c3e461b3194a4732ccd9a91ef6bec3506d9ad534",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT-no-fault.txz",
+      "member": "TT.2022-04-20T134450D2022-04-20T155957/metrics/ts-assurance-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_status": "NO_PER_ACQUISITION_EMPTY_FAULT_LIST_REVIEWED"
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-21T105158D2022-04-21T130705",
+      "proposed_purpose": "target_fit_and_calibration",
+      "entity": {
+        "dataset_service_name": "ts-auth-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650480718.0,
+        1650488824.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650480720,
+        "end": 1650488820
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "025713dc6b5c4902a78e04ced5d90c2252ecd67d18e08cf062e3c9dddf387780",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+      "member": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-auth-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T105158D2022-04-21T130705.json",
+        "sha256": "f7b9ff6aa4b27fedc8d3279054ebf3ab84f559a06f2b1c7bc8eb1358be4d709e",
+        "declared_start": 1650480718.314899,
+        "declared_end": 1650488825.005409,
+        "fault_count": 0
+      }
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-21T105158D2022-04-21T130705",
+      "proposed_purpose": "target_fit_and_calibration",
+      "entity": {
+        "dataset_service_name": "ts-assurance-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650480718.0,
+        1650488824.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650480720,
+        "end": 1650488820
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "7cccc624b4d502e399bbbc6149f508ddcdaf37aee11534ba4dd4c0a6916ad6a5",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+      "member": "TT.2022-04-21T105158D2022-04-21T130705/metrics/ts-assurance-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T105158D2022-04-21T130705.json",
+        "sha256": "f7b9ff6aa4b27fedc8d3279054ebf3ab84f559a06f2b1c7bc8eb1358be4d709e",
+        "declared_start": 1650480718.314899,
+        "declared_end": 1650488825.005409,
+        "fault_count": 0
+      }
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-21T153246D2022-04-21T174753",
+      "proposed_purpose": "untouched_healthy_evaluation",
+      "entity": {
+        "dataset_service_name": "ts-auth-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650497566.0,
+        1650505672.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650497580,
+        "end": 1650505620
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "e698775dd3bd2063e2bf5d3a6820b47c196b527d31b0f00f27a30867f60c6146",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+      "member": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-auth-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T153246D2022-04-21T174753.json",
+        "sha256": "105f7d02177fbd09164df04c72bd645145634b3ed5955fb8e04f9b79e13fa12b",
+        "declared_start": 1650497566.999839,
+        "declared_end": 1650505673.962131,
+        "fault_count": 0
+      }
+    },
+    {
+      "source": "eadro",
+      "application": "train_ticket",
+      "target_domain": "eadro-tt-2022",
+      "acquisition": "TT.2022-04-21T153246D2022-04-21T174753",
+      "proposed_purpose": "untouched_healthy_evaluation",
+      "entity": {
+        "dataset_service_name": "ts-assurance-service",
+        "runtime_namespace_and_instance_aggregation": "UNVERIFIED"
+      },
+      "header": [
+        "timestamp",
+        "cpu_usage_system",
+        "cpu_usage_total",
+        "cpu_usage_user",
+        "memory_usage",
+        "memory_working_set",
+        "rx_bytes",
+        "tx_bytes"
+      ],
+      "observed_stored_cadence_seconds": 1,
+      "native_scrape_freshness_verified": false,
+      "sample_endpoint_seconds": [
+        1650497566.0,
+        1650505672.0
+      ],
+      "proposed_complete_bin_window": {
+        "start": 1650497580,
+        "end": 1650505620
+      },
+      "full_continuity_verified": false,
+      "clock": "numeric source seconds; metric/label start agrees to integer second; absolute timezone unverified",
+      "preview_sha256": "4576526cdbcbdd7f6cc0aa38717ce612824ae9b50c124b685f0af009e7dffb19",
+      "complete_input_sha256": null,
+      "mapping_status": "UNVERIFIED_UNITS_AND_QUERY_FORMULAS",
+      "executable": false,
+      "archive_path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+      "member": "TT.2022-04-21T153246D2022-04-21T174753/metrics/ts-assurance-service.csv",
+      "archive_inventory_only_for_non_metric_members": true,
+      "label_reference": {
+        "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\TT Dataset\\no fault\\TT.fault-2022-04-21T153246D2022-04-21T174753.json",
+        "sha256": "105f7d02177fbd09164df04c72bd645145634b3ed5955fb8e04f9b79e13fa12b",
+        "declared_start": 1650497566.999839,
+        "declared_end": 1650505673.962131,
+        "fault_count": 0
+      }
+    },
+    {
+      "source": "rcaeval",
+      "application": "train_ticket",
+      "target_domain": "re1tt-collection",
+      "acquisition": "re1tt_ts-auth-service_cpu_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_cpu_1\\metrics.json",
+      "proposed_purpose": "transfer_evaluation_only_under_current_target_history_recipe",
+      "previewed_first_series": "ts-admin-basic-info-service_cpu",
+      "proposed_entity_for_that_exact_series": "ts-admin-basic-info-service",
+      "all_metric_keys_or_entity_aggregations_verified": false,
+      "complete_input_sha256": null,
+      "preview_sha256": "edb4454b611845c55ccf6afbef6fdbb1e3698570aee0408582afd60fa8e392c9",
+      "stored_clock": "Unix seconds per publisher inject_time contract; sampled grid spacing 1 second",
+      "native_scrape_cadence_and_fill_provenance": "UNVERIFIED",
+      "first_series_first_timestamp": 1693186938.0,
+      "final_series_last_timestamp": 1693187898.0,
+      "all_series_common_bounds_verified": false,
+      "exact_fault_onset_seconds": 1693187418.0,
+      "minute_aligned_onset": false,
+      "candidate_pre_fault_seconds_from_sampled_endpoint": 480.0,
+      "candidate_post_fault_seconds_from_sampled_endpoint": 480.0,
+      "healthy_support_status": "PUBLISHER_NORMAL_THEN_FAULT_DESCRIPTION; local per-series validation pending",
+      "B_C_status": "UNAVAILABLE_30MIN_FIT_60MIN_CALIBRATION_RECIPE",
+      "secondary_900s_status": "UNAVAILABLE_IN_SAMPLED_ENDPOINT_SPAN",
+      "mapping_status": "UNVERIFIED_UNITS_QUERY_AND_COMPLETE_SERIES_MAP",
+      "executable": false
+    },
+    {
+      "source": "rcaeval",
+      "application": "train_ticket",
+      "target_domain": "re1tt-collection",
+      "acquisition": "re1tt_ts-auth-service_mem_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_mem_1\\metrics.json",
+      "proposed_purpose": "transfer_evaluation_only_under_current_target_history_recipe",
+      "previewed_first_series": "ts-admin-basic-info-service_cpu",
+      "proposed_entity_for_that_exact_series": "ts-admin-basic-info-service",
+      "all_metric_keys_or_entity_aggregations_verified": false,
+      "complete_input_sha256": null,
+      "preview_sha256": "6af92e66b90e915ffc31e593252997b330ddd68c78d56bd75b3dfd1e61e834d4",
+      "stored_clock": "Unix seconds per publisher inject_time contract; sampled grid spacing 1 second",
+      "native_scrape_cadence_and_fill_provenance": "UNVERIFIED",
+      "first_series_first_timestamp": 1693189314.0,
+      "final_series_last_timestamp": 1693190274.0,
+      "all_series_common_bounds_verified": false,
+      "exact_fault_onset_seconds": 1693189794.0,
+      "minute_aligned_onset": false,
+      "candidate_pre_fault_seconds_from_sampled_endpoint": 480.0,
+      "candidate_post_fault_seconds_from_sampled_endpoint": 480.0,
+      "healthy_support_status": "PUBLISHER_NORMAL_THEN_FAULT_DESCRIPTION; local per-series validation pending",
+      "B_C_status": "UNAVAILABLE_30MIN_FIT_60MIN_CALIBRATION_RECIPE",
+      "secondary_900s_status": "UNAVAILABLE_IN_SAMPLED_ENDPOINT_SPAN",
+      "mapping_status": "UNVERIFIED_UNITS_QUERY_AND_COMPLETE_SERIES_MAP",
+      "executable": false
+    },
+    {
+      "source": "rcaeval",
+      "application": "train_ticket",
+      "target_domain": "re1tt-collection",
+      "acquisition": "re1tt_ts-auth-service_delay_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re1tt_ts-auth-service_delay_1\\metrics.json",
+      "proposed_purpose": "transfer_evaluation_only_under_current_target_history_recipe",
+      "previewed_first_series": "ts-admin-basic-info-service_cpu",
+      "proposed_entity_for_that_exact_series": "ts-admin-basic-info-service",
+      "all_metric_keys_or_entity_aggregations_verified": false,
+      "complete_input_sha256": null,
+      "preview_sha256": "6be1f110898e784c18d473fcc091fdf602f47408661243e71271b0ad9e8a5d49",
+      "stored_clock": "Unix seconds per publisher inject_time contract; sampled grid spacing 1 second",
+      "native_scrape_cadence_and_fill_provenance": "UNVERIFIED",
+      "first_series_first_timestamp": 1693188120.0,
+      "final_series_last_timestamp": 1693189080.0,
+      "all_series_common_bounds_verified": false,
+      "exact_fault_onset_seconds": 1693188600.0,
+      "minute_aligned_onset": true,
+      "candidate_pre_fault_seconds_from_sampled_endpoint": 480.0,
+      "candidate_post_fault_seconds_from_sampled_endpoint": 480.0,
+      "healthy_support_status": "PUBLISHER_NORMAL_THEN_FAULT_DESCRIPTION; local per-series validation pending",
+      "B_C_status": "UNAVAILABLE_30MIN_FIT_60MIN_CALIBRATION_RECIPE",
+      "secondary_900s_status": "UNAVAILABLE_IN_SAMPLED_ENDPOINT_SPAN",
+      "mapping_status": "UNVERIFIED_UNITS_QUERY_AND_COMPLETE_SERIES_MAP",
+      "executable": false
+    },
+    {
+      "source": "rcaeval",
+      "application": "train_ticket",
+      "target_domain": "re2tt-collection",
+      "acquisition": "re2tt_ts-auth-service_cpu_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_cpu_1\\metrics.json",
+      "proposed_purpose": "transfer_evaluation_only_under_current_target_history_recipe",
+      "previewed_first_series": "ts-admin-basic-info-service_cpu",
+      "proposed_entity_for_that_exact_series": "ts-admin-basic-info-service",
+      "all_metric_keys_or_entity_aggregations_verified": false,
+      "complete_input_sha256": null,
+      "preview_sha256": "44ea9d3c4efcc426c33cea216d3993a2fb26ee07264ca1fa6a5d1f4c84b0c079",
+      "stored_clock": "Unix seconds per publisher inject_time contract; sampled grid spacing 1 second",
+      "native_scrape_cadence_and_fill_provenance": "UNVERIFIED",
+      "first_series_first_timestamp": 1705917385.0,
+      "final_series_last_timestamp": 1705918825.0,
+      "all_series_common_bounds_verified": false,
+      "exact_fault_onset_seconds": 1705918105.0,
+      "minute_aligned_onset": false,
+      "candidate_pre_fault_seconds_from_sampled_endpoint": 720.0,
+      "candidate_post_fault_seconds_from_sampled_endpoint": 720.0,
+      "healthy_support_status": "PUBLISHER_NORMAL_THEN_FAULT_DESCRIPTION; local per-series validation pending",
+      "B_C_status": "UNAVAILABLE_30MIN_FIT_60MIN_CALIBRATION_RECIPE",
+      "secondary_900s_status": "UNAVAILABLE_IN_SAMPLED_ENDPOINT_SPAN",
+      "mapping_status": "UNVERIFIED_UNITS_QUERY_AND_COMPLETE_SERIES_MAP",
+      "executable": false
+    },
+    {
+      "source": "rcaeval",
+      "application": "train_ticket",
+      "target_domain": "re2tt-collection",
+      "acquisition": "re2tt_ts-auth-service_delay_1",
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\RCAEval-v2~\\data\\re2tt_ts-auth-service_delay_1\\metrics.json",
+      "proposed_purpose": "transfer_evaluation_only_under_current_target_history_recipe",
+      "previewed_first_series": "ts-admin-basic-info-service_cpu",
+      "proposed_entity_for_that_exact_series": "ts-admin-basic-info-service",
+      "all_metric_keys_or_entity_aggregations_verified": false,
+      "complete_input_sha256": null,
+      "preview_sha256": "def96a6b59796f06ece4f8d2c479656e9fded5a1fd5af8e1cf97f6baf51c4a87",
+      "stored_clock": "Unix seconds per publisher inject_time contract; sampled grid spacing 1 second",
+      "native_scrape_cadence_and_fill_provenance": "UNVERIFIED",
+      "first_series_first_timestamp": 1705921145.0,
+      "final_series_last_timestamp": 1705922585.0,
+      "all_series_common_bounds_verified": false,
+      "exact_fault_onset_seconds": 1705921865.0,
+      "minute_aligned_onset": false,
+      "candidate_pre_fault_seconds_from_sampled_endpoint": 720.0,
+      "candidate_post_fault_seconds_from_sampled_endpoint": 720.0,
+      "healthy_support_status": "PUBLISHER_NORMAL_THEN_FAULT_DESCRIPTION; local per-series validation pending",
+      "B_C_status": "UNAVAILABLE_30MIN_FIT_60MIN_CALIBRATION_RECIPE",
+      "secondary_900s_status": "UNAVAILABLE_IN_SAMPLED_ENDPOINT_SPAN",
+      "mapping_status": "UNVERIFIED_UNITS_QUERY_AND_COMPLETE_SERIES_MAP",
+      "executable": false
+    }
+  ],
+  "healthy_archives": [
+    {
+      "archive": "TT-no-fault.txz",
+      "acquisition": "TT.2022-04-20T134450D2022-04-20T155957",
+      "raw_start": "1650404690",
+      "raw_last": "1650412796",
+      "endpoint_span_seconds": 8106.0,
+      "proposed_purpose": "reserve_unverified_healthy_label",
+      "empty_fault_list_reviewed": false,
+      "complete_healthy_coverage_confirmed": false
+    },
+    {
+      "archive": "TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+      "acquisition": "TT.2022-04-21T105158D2022-04-21T130705",
+      "raw_start": "1650480718",
+      "raw_last": "1650488824",
+      "endpoint_span_seconds": 8106.0,
+      "proposed_purpose": "target_fit_and_calibration",
+      "empty_fault_list_reviewed": true,
+      "complete_healthy_coverage_confirmed": false
+    },
+    {
+      "archive": "TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+      "acquisition": "TT.2022-04-21T153246D2022-04-21T174753",
+      "raw_start": "1650497566",
+      "raw_last": "1650505672",
+      "endpoint_span_seconds": 8106.0,
+      "proposed_purpose": "untouched_healthy_evaluation",
+      "empty_fault_list_reviewed": true,
+      "complete_healthy_coverage_confirmed": false
+    }
+  ],
+  "fault_episodes": [
+    {
+      "episode": "eadro-tt-first-acquisition-1",
+      "recorded_target": "dockercomposemanifests_ts-food-service_1",
+      "fault": "cpu_load",
+      "exact_onset_seconds": 1650172864.064904,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650173464.064904,
+      "censor_followup_at": 1650173578.637172,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": false,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-2",
+      "recorded_target": "dockercomposemanifests_ts-food-service_1",
+      "fault": "network_delay",
+      "exact_onset_seconds": 1650173578.637172,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650174178.637172,
+      "censor_followup_at": 1650174303.018547,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-3",
+      "recorded_target": "dockercomposemanifests_ts-food-service_1",
+      "fault": "network_loss",
+      "exact_onset_seconds": 1650174303.018547,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650174903.018547,
+      "censor_followup_at": 1650175017.93866,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-4",
+      "recorded_target": "dockercomposemanifests_ts-travel-service_1",
+      "fault": "cpu_load",
+      "exact_onset_seconds": 1650175017.93866,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650175617.93866,
+      "censor_followup_at": 1650175732.37853,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-5",
+      "recorded_target": "dockercomposemanifests_ts-travel-service_1",
+      "fault": "network_delay",
+      "exact_onset_seconds": 1650175732.37853,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650176332.37853,
+      "censor_followup_at": 1650176456.720742,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-6",
+      "recorded_target": "dockercomposemanifests_ts-travel-service_1",
+      "fault": "network_loss",
+      "exact_onset_seconds": 1650176456.720742,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650177056.720742,
+      "censor_followup_at": 1650177172.111051,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-7",
+      "recorded_target": "dockercomposemanifests_ts-contacts-service_1",
+      "fault": "cpu_load",
+      "exact_onset_seconds": 1650177172.111051,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650177772.111051,
+      "censor_followup_at": 1650177886.357982,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-8",
+      "recorded_target": "dockercomposemanifests_ts-contacts-service_1",
+      "fault": "network_delay",
+      "exact_onset_seconds": 1650177886.357982,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650178486.357982,
+      "censor_followup_at": 1650178610.640178,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    },
+    {
+      "episode": "eadro-tt-first-acquisition-9",
+      "recorded_target": "dockercomposemanifests_ts-contacts-service_1",
+      "fault": "network_loss",
+      "exact_onset_seconds": 1650178610.640178,
+      "duration_seconds": 600,
+      "recorded_active_end": 1650179210.640178,
+      "censor_followup_at": 1650179322.905564,
+      "primary_300s_label_followup_available": true,
+      "secondary_900s_status": "UNAVAILABLE_NEXT_FAULT_OR_ACQUISITION_END",
+      "prior_fault_can_enter_420s_feature_dependency": true,
+      "minute_aligned_onset": false,
+      "full_numeric_support_verified": false
+    }
+  ],
+  "conditional_eadro_plan": {
+    "status": "NOT_RUN_REVIEW_REQUIRED",
+    "mode": "retrospective",
+    "history_label": "separate healthy acquisition, not earlier history",
+    "healthy_input": "TT.2022-04-21T105158D2022-04-21T130705",
+    "healthy_input_complete_bins": {
+      "start": 1650480720,
+      "end": 1650488820
+    },
+    "fit": {
+      "start": 1650481140,
+      "end": 1650482940
+    },
+    "same_target_calibration_for_B_and_C": {
+      "start": 1650483360,
+      "end": 1650486960
+    },
+    "untouched_healthy_evaluation_input": "TT.2022-04-21T153246D2022-04-21T174753",
+    "coverage_row_quality_independence_and_units_verified": false
+  },
+  "blocking_findings": [
+    "Exact units, query formulas, aggregation and compatible profile floors not established",
+    "Runner currently conflates exact fault onset with aligned portion boundary; separate fields needed before scoring",
+    "Eadro adjacent fault onsets censor 15-minute windows; preserve exact onset and competing-fault censoring, never round or silently merge",
+    "Only preview fingerprints exist; full numeric input pins, full timestamps/gaps and complete per-entity mapping still pending",
+    "Archived metrics need controlled numeric-only input preparation; no archive extraction performed",
+    "Shared A/B model requires compatible healthy Online Boutique source fit/calibration; none trained or selected here"
+  ],
+  "comparison_readiness": [
+    {
+      "target": "Eadro TT 2022",
+      "A_and_baseline": "NOT_RUN; units, onset contract and shared source bundle pending",
+      "B_and_baseline": "CONDITIONAL; same blockers plus reviewed separate healthy calibration",
+      "C_and_baseline": "CONDITIONAL; same blockers plus reviewed separate healthy fit/calibration"
+    },
+    {
+      "target": "RCAEval RE1 TT sampled cases",
+      "A_and_baseline": "CONDITIONAL; units, exact onset and shared source bundle pending",
+      "B_and_baseline": "UNAVAILABLE_CURRENT_RECIPE; sampled pre-fault support 480 seconds",
+      "C_and_baseline": "UNAVAILABLE_CURRENT_RECIPE; sampled pre-fault support 480 seconds"
+    },
+    {
+      "target": "RCAEval RE2 TT sampled cases",
+      "A_and_baseline": "CONDITIONAL; units, exact onset and shared source bundle pending",
+      "B_and_baseline": "UNAVAILABLE_CURRENT_RECIPE; sampled pre-fault support 720 seconds",
+      "C_and_baseline": "UNAVAILABLE_CURRENT_RECIPE; sampled pre-fault support 720 seconds"
+    }
+  ],
+  "public_benchmark_fitting_or_scoring_performed": false,
+  "review_gate": "STOP_BEFORE_SCORING"
+}

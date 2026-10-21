@@ -306,3 +306,30 @@ Final evidence: 2084 passed, 5 skipped, zero failures/errors, 75.60560671622471%
 Receipts: scratch/repo-synthetic-ffnf4ae9/verification.json and
 scratch/repo-synthetic-_clxivlm/verification.json. All 399 current source pins match.
 No public-source payloads or real models were loaded. Runner remains uncommitted for review.
+
+## TrainTicket numeric declaration review — 2026-10-21
+
+User-authorized scope: bounded TrainTicket headers, time samples, few numeric
+rows and experiment-label metadata from Eadro/RCAEval. Runner committed d66a139.
+No other application, held-out source, raw log/trace member or secret inspected.
+Two Eadro fault-acquisition CSVs and six selected healthy-archive metric members
+were previewed, plus five RCAEval numeric JSON prefixes/tails and their tiny
+injection timestamp files. Three Eadro label metadata files were read. Archives
+were not extracted; mixed archives and complete metric files were not hashed.
+Source files were not modified. Python audit scope guard is not OS isolation.
+
+| Case / finding | Evidence and actual outcome | Owner / next action |
+| --- | --- | --- |
+| TT-DATA-01 scope/provenance | Explicit file allowlist, stdlib-only preview, three head/tail rows reported per input; no model imports or public scoring. Curated preview and draft JSON saved | Codex scoped inspection; human final provenance/semantic acceptance |
+| TT-UNIT-01 units and temporality | Fractional memory values and falling RX/TX samples do not establish physical units or counter semantics. CPU scale/denominator remains unverified | High: resolve original export/query formulas before profile admission |
+| TT-CLOCK-01 exact onset | Real fractional/non-minute onsets conflict with current aligned episode contract. No rounding or execution attempted | High: Codex propose/test separate exact-onset field after review |
+| TT-CLOCK-02 episode contamination | Next fault/acquisition end truncates all nine 15-minute windows in sampled Eadro acquisition; short recovery can remain in rolling dependencies | High: censor competing faults, retain exact onset, do not label recovery healthy |
+| TT-SCOPE-01 deployment boundaries | Same application does not establish same deployment. Eadro 2022 and RCAEval sampled 2023/2024 domains kept separate in draft | High: separate benchmark invocations/history; never pool adaptation by application alone |
+| TT-SUPPORT-01 history | RCAEval previews show 8/12-minute pre-fault endpoint spans; no full continuity/common-series proof. Named Eadro healthy label files have empty fault lists, but full valid-row coverage is pending | Codex complete only reviewed numeric validation later; human review gate remains |
+
+Report: docs/trainticket-declaration-review-20261021.md. Machine draft schema
+trainticket-declaration-draft/1 is deliberately non-executable and not the runner
+input schema. Unknown full hashes and units are explicit, never guessed. Existing
+399 Python source pins remain unchanged; no new application test run is claimed
+for this documents-only slice. Next public-data execution remains stopped for
+review. Rollback discards draft documents; no runtime/store or source-data rollback.

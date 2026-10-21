@@ -1,0 +1,67 @@
+{
+  "schema": "trainticket-declaration-review-verification/1",
+  "date": "2026-10-21",
+  "runner_commit": "d66a139",
+  "declaration_status": "DRAFT_REVIEW_REQUIRED",
+  "artifact_checks_passed": true,
+  "application_python_files_unchanged": 399,
+  "application_test_suite_rerun": false,
+  "prior_full_gate": {
+    "passed": 2084,
+    "coverage_percent": 75.60560671622471,
+    "path": "scratch/repo-synthetic-ffnf4ae9/verification.json",
+    "sha256": "1fb1e907752ddd0d2ac90ee90f18f6384127f39e4df969fdc408663956f343ef"
+  },
+  "numeric_input_previews": 13,
+  "csv_files_or_members": 8,
+  "json_metric_files": 5,
+  "label_metadata_files": 3,
+  "inject_time_files": 5,
+  "eadro_labeled_faults": 9,
+  "raw_log_or_trace_member_payloads_opened": 0,
+  "complete_numeric_input_sha256_pins": 0,
+  "public_fitting_calibration_scoring_performed": false,
+  "live_operations_performed": false,
+  "operator_dataset_mutations": false,
+  "issues_for_review": [
+    "exported units and query formulas",
+    "exact fault onset versus bin boundaries",
+    "competing-fault censoring and short recovery",
+    "separate TrainTicket deployments",
+    "complete numeric support and shared non-TT source bundle"
+  ],
+  "evidence": [
+    {
+      "path": "docs/trainticket-declaration-review-20261021.md",
+      "sha256": "24135dad45dc2a79843b666a80d5fae989f6748a220ed3889dc299afe476cd1e"
+    },
+    {
+      "path": "docs/evidence/trainticket-declarations-draft-20261021.json",
+      "sha256": "8774b945d0ad5fe02aed0ad36ba2f861f313bfbb8230e30d5c65c6b7d5add28a"
+    },
+    {
+      "path": "docs/evidence/trainticket-preview-20261021.json",
+      "sha256": "62523e872d188a9c31ff9499687ea94491e348fddcea337c2b1df1ea16ce987b"
+    },
+    {
+      "path": ".codex/plans/adaptive-analyze-implementation-plan-20261019.md",
+      "sha256": "8d1f9ff77992f8897a27dea22075204903cc564902b509568790549192a9a546"
+    },
+    {
+      "path": ".codex/plans/security-verification.md",
+      "sha256": "68b210f0d21bc884f9034b414c65253106da91ad0b38f6b5165ae28ab50b36a7"
+    },
+    {
+      "path": "scratch/trainticket-declaration-review-20261021/preview.py",
+      "sha256": "25fdf35ddb2fa156f69aa81fe8f95beb5150601d4971e004a977d0a50d38aa5f"
+    },
+    {
+      "path": "scratch/trainticket-declaration-review-20261021/draft.py",
+      "sha256": "873c5c011d4ee26111bba4d7e469360f726841cf1eea42d76b6799a7547ebae1"
+    },
+    {
+      "path": "scratch/trainticket-declaration-review-20261021/check.py",
+      "sha256": "ed54ab463fbbc21b50c1b29483e372b5f54cdea608041ffd17351cdb55d98666"
+    }
+  ]
+}
