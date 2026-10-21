@@ -570,14 +570,11 @@ def plot_anomalies(export_path, model_path, output_path, config_path):
 
     click.echo(f"[ChaosGen] Loading pre-trained model from: {model_path}")
     detector = AnomalyDetector()
-    # MODIFIED: legacy wide-layout models cannot score entity-keyed features;
-    # report it plainly and refit on this export instead of raising.
+    # A selected model must load successfully; plotting never trains.
     try:
         detector.load_model(model_path, expected_layout=fe.layout)
     except FeatureLayoutMismatchError as exc:
-        click.secho(f"[ChaosGen] {exc}", fg="yellow")
-        detector = AnomalyDetector()
-        detector.fit(features)
+        raise click.ClickException(str(exc)) from exc
 
     click.echo(f"[ChaosGen] Generating timeline plot at: {output_path}")
     detector.plot_timeline(features, output_path)

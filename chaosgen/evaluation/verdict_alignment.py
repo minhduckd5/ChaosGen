@@ -130,23 +130,17 @@ def _build_detector(
     warnings: List[str] = []
     detector = AnomalyDetector(settings=settings.anomaly)
     resolved = _resolve_model_path(model_path, settings)
-    if resolved:
-        # MODIFIED: layout is validated at scoring time (score_features_window),
-        # which refits on mismatch and records the reason as a warning.
-        detector.load_model(str(resolved), expected_layout=None)
-        return detector, resolved, warnings
-
-    warnings.append(
-        "no pre-trained model found; scoring will refit IF on each window (not thesis-grade)"
-    )
-    return detector, None, warnings
+    if not resolved:
+        raise ValueError("A trained model is required for verdict alignment; inference never fits.")
+    detector.load_model(str(resolved), expected_layout=None)
+    return detector, resolved, warnings
 
 
 def score_features_window(
     detector: AnomalyDetector,
     features: pd.DataFrame,
     *,
-    refit_if_unfitted: bool = True,
+    refit_if_unfitted: bool = False,
 ) -> WindowAnomalyScore:
     """Score a feature matrix with IsolationForest labels and severity."""
     warnings: List[str] = []
@@ -154,34 +148,9 @@ def score_features_window(
         warnings.append("empty feature matrix")
         return WindowAnomalyScore(warnings=warnings)
 
-    work = features
-    if detector._is_fitted and detector._feature_names:
-        # MODIFIED: a layout mismatch means the persisted model cannot score this
-        # window; fall back to an unsupervised refit instead of failing the run.
-        try:
-            work = detector._align_for_inference(features)
-        except FeatureLayoutMismatchError as exc:
-            warnings.append(str(exc))
-            detector._is_fitted = False
-            detector._feature_names = []
-            detector.feature_layout = None
-            work = features
-
-    if not detector._is_fitted:
-        if not refit_if_unfitted:
-            warnings.append("detector not fitted")
-            return WindowAnomalyScore(feature_rows=len(features), warnings=warnings)
-        detector.fit(work)
-        warnings.append("detector fitted on evaluation window (unsupervised fallback)")
-
-    expected = getattr(detector.scaler, "n_features_in_", None)
-    if expected is not None and work.shape[1] != expected:
-        warnings.append(
-            f"feature mismatch: model expects {expected}, got {work.shape[1]}; refitting on window"
-        )
-        detector.fit(work)
-
-    scaled = detector.scaler.transform(work.values)
+    if refit_if_unfitted:
+        raise ValueError("Evaluation-window refitting is not permitted; train separately.")
+    work, scaled = detector._prepare_inference(features)
     labels = detector.iso_forest.predict(scaled)
     scores = detector.iso_forest.decision_function(scaled)
 

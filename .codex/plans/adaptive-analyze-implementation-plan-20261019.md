@@ -1,0 +1,143 @@
+# Adaptive Analyze: shared features, measured model selection and opt-in routing
+
+Date: 2026-10-19
+
+Status: agreed implementation plan; saved for review and subsequent implementation. Saving this document does not execute training, change runtime defaults, or authorize live operations.
+
+Step-1 checkpoint, 2026-10-20: implemented and verified in this worktree; see [results](../../docs/adaptive-analyze-step1.md). User approved step 1 on 2026-10-21 and requested an additional offline session-1 parity replay.
+
+The [additional replay passed](../../docs/adaptive-session1-parity-20261021.md): 66,176 rows, 66,102 scoreable, 74 UNKNOWN; all saved entity/status counts match. Exact feature/mask/score parity against old arithmetic also passes on the approved stored capture; no fitting or live collection.
+
+Step-2A checkpoint, 2026-10-21: [all-12-source metadata/documentation inventory](../../docs/adaptive-analyze-dataset-inventory-20261021.md) saved for review. Stop before new adapters, evaluation runner or training; the user will confirm source selection first.
+
+## 1. Outcome and boundaries
+
+Implement in `C:\Users\A\.codex\worktrees\lab-domain-full-synthetic\AIO-Chaos-Tool`, based on `7383a02`.
+
+Deliver a consistent feature pipeline, bounded offline benchmark results and opt-in adaptive model selection. Preserve the existing frozen candidate, its preprocessing, dependency requirements and evidence-based Advisor integration as a reference.
+
+The agreed order is:
+
+1. Correct inference behavior and establish the feature contract.
+2. Inventory useful datasets (2A), stop for source-selection review, then implement approved compatible adapters (2B).
+3. Compare shared, calibrated and locally fitted models.
+4. Integrate routing using validation evidence.
+
+Initial families are **resource** and **request processing**, with optional numeric log features. Evaluate any useful local source; there is no minimum source quota or architecture requirement. Support claims remain limited to evaluated profiles.
+
+No live collection, fault injection, production data access, scheduler changes or default-model promotion belongs to this implementation.
+
+## 2. Feature and inference contracts
+
+### Canonical representation
+
+- Build on the existing 44 value columns plus 44 missingness masks and source-scoped identity. Preserve masks as quality metadata; do not feed them into IF as anomaly predictors.
+- Version signal meaning, units, aggregation, cadence, rolling support and identity together. Matching column names or dimensions is insufficient.
+- Use the existing lab source-elapsed transformation as the compatibility reference: 60-second bins, six-bin windows, minimum three observations and existing gap/reset rules. Preserve exact candidate output through replay tests.
+- Resolve the `entity` versus `service` mismatch through explicit boundary adapters. Keep source, namespace, entity kind and instance/deployment identity outside predictor columns.
+- Preserve missingness and valid zero observations. Reject incompatible units and ambiguous mappings. Do not pool unknown signals into `other`.
+- Keep capacity utilization separate from historical deviation. Add capacity features only where the applicable denominator is known; declare extensions in a new profile version.
+- Retain train-derived median/IQR and physical floors. Never recompute them from the inference window.
+
+### Detection behavior
+
+- Remove statistical row rejection from generic detection. Extreme finite observations must reach the detector; malformed values and insufficient support produce explicit quality outcomes.
+- Remove inference-time fitting from shared/CLI helpers and detector/timeline methods. Loading, schema or dependency failures must stop selected-model inference.
+- Keep fitting and adaptation in explicit training operations that produce new bundles. Published bundles remain immutable.
+- Retire the 112-column zero-fill representation from the new adaptive path. Retain legacy artifact inspection/manual compatibility separately; never silently translate it into the canonical representation.
+
+## 3. Dataset inventory and offline experiments
+
+### Readiness inventory
+
+Inventory all 12 local sources using existing audit metadata and source documentation first. Produce one table with underlying application, signal meanings/units, cadence, entity mapping, healthy support, fault-label semantics and eligible profiles.
+
+For step 2A, produce only the inventory and stop for user review before writing new adapters. RCAEval and Open5GS remain candidates; let documented signal, label and healthy-history support determine selection. The inventory also identifies Eadro as a possible longer healthy-history alternative. After the user confirms step 2B sources, implement only their approved adapters. References: [RCAEval](https://github.com/phamquiluan/RCAEval), [Open5GS experiment source](https://github.com/bonevboyan/cse3000-5g-core-fault-experiments).
+
+- Keep readiness profile-specific: resource data does not require HTTP or logs.
+- Never synthesize missing timestamps or infer undocumented units, timezones or fault durations.
+- Use documented testbed numeric metrics and labels. Exclude business records, raw log bodies, traces and credentials; optional logs use compatible numeric aggregates.
+- Do not reopen protected lab holdouts. Existing permissible lab aggregates support compatibility/diagnostic checks; report recall or false positives only where labels and healthy support establish their denominators.
+- Read declared slices rather than recursively loading the dataset root. Reuse bounded readers; cap each training matrix at 100,000 rows using deterministic, source/entity-balanced sampling. Record every exclusion.
+
+### Three comparable experiments
+
+| Experiment | Training/calibration | Final evaluation |
+|---|---|---|
+| Transfer | Fit on other systems; freeze source-derived preprocessing and threshold | Unseen system; no target baseline statistics |
+| Calibration | Same shared model and preprocessing; adjust threshold using early healthy target history | Later, untouched target observations |
+| Local fit | Fit a new model using early healthy target history; calibrate on a subsequent separate portion | Same later observations |
+
+Calibration means **threshold-only** in this comparison. Adding target-relative features requires a separately identified compatible bundle, not a silent preprocessing change.
+
+Group splits by underlying application and acquisition run, including duplicates across dataset names. Purge rolling dependencies at boundaries. Resolve all splits before scoring; insufficient history produces an unavailable experiment, not weakened split rules.
+
+### Fixed initial recipe and measurements
+
+- Reuse the lab IF settings: 256 trees, `max_samples=256`, `contamination="auto"`, one worker and a recorded fixed seed.
+- Add a robust baseline using maximum absolute median/IQR deviation over required features.
+- Calibrate both detectors against the same **2% healthy-row exceedance target**, using strict threshold comparison. This is an operating target, not a guaranteed future false-positive rate.
+- Confirm alert events after two consecutive valid 60-second bins; gaps and abstentions break continuity.
+- Measure episode recall and confirmation delay within five minutes of documented onset. This is an onset-response window, not an assumption that the fault stays active throughout.
+- Also report recall and delay within a predeclared 15-minute secondary window for slower faults. Keep the five-minute primary result unchanged; insufficient observed follow-up is unavailable/inconclusive, not an assumed miss or an extended fault. Freeze both windows before scoring.
+- Report healthy-row exceedance, false-alert events per entity-hour, coverage, abstentions, denominators and episode/run-level uncertainty. Unlabeled recovery periods are not healthy negatives.
+
+Use development validation to choose routing preferences. Final test results report performance and cannot retune thresholds or reorder candidates. Prefer the simpler shared bundle unless adaptation improves validation outcomes without worsening false-alert rate or coverage.
+
+### Decision point after the experiments
+
+Review the three-way comparison before implementing routing infrastructure. If the shared model with threshold-only calibration performs comparably to local fits, retain a thin registry/router around shared bundles and local thresholds. Build local-model lifecycle/routing only where validation establishes a useful advantage. This is a review boundary, not permission to choose using the final test set.
+
+Two-bin persistence does not establish a particular event-level false-alarm rate: overlapping rolling windows and correlated telemetry can produce consecutive exceedances. Measure the event rate directly rather than assuming independent bins.
+
+## 4. Bundles, routing and Analyze integration
+
+### Bundle registry
+
+Each bundle binds its model, feature/profile contract, preprocessing, thresholds, identity scope, numerical dependency versions, artifact hashes and validation evidence.
+
+Reuse the existing candidate loader's verification. Catalog historical artifacts without retraining only when their actual contracts can be established. Unknown provenance or semantics leaves an artifact ineligible for automatic selection.
+
+Create an isolated environment matching the reference candidate's numerical pins. Record tested runtime/test dependencies; do not upgrade the existing environment in place.
+
+### Public interface changes
+
+Add explicit `analysis_mode` values to Analyze requests and CLI:
+
+- `selected`: use the requested compatible bundle.
+- `adaptive`: select from eligible registered bundles.
+- `exploratory`: explicitly fit the current window for diagnostic use.
+
+Selected remains the default. Existing explicit candidate requests continue to work. Requests without a usable model must select adaptive or exploratory explicitly.
+
+Extend model-list responses with compatibility/eligibility metadata while preserving existing label/path fields. Extend analysis results with per-entity bundle/profile IDs, selection reason, baseline state, raw score, threshold, quality outcome and evidence limitations.
+
+Update the web analysis controls and existing GUI/CLI entry points to expose these modes.
+
+### Router policy
+
+- Select by required signals, semantic compatibility, workload scope, available history and validation evidence.
+- Use the validation-derived preference order; break equivalent outcomes in favor of the shared bundle.
+- Keep selection fixed for the analysis window and bind bundle/baseline/threshold versions to experiment provenance.
+- Missing inputs yield `UNKNOWN`; no matching profile yields `UNSUPPORTED_PROFILE`. Neither triggers refitting or selection based on lower alarm counts.
+- Adaptive mode must never call the legacy 112-column zero-fill path. A no-compatible-bundle integration test must assert `UNSUPPORTED_PROFILE` while legacy feature construction and fitting are patched to raise if reached. Keep this as a required future routing gate, not a claim that routing is already implemented.
+- Exploratory results remain diagnostic and cannot generate/stage executable experiments or support chaos verdicts. Enforce this in shared orchestration, beyond the UI.
+- Preserve measured Advisor evidence and abstention behavior. Anomaly scores remain distinct from SLI violations and causal experiment findings.
+
+## 5. Acceptance, rollout and rollback
+
+Required tests cover:
+
+- Spike preservation, valid zeros, missing inputs, namespace/source collisions, counters, resets, gaps and unit conflicts.
+- Exact frozen-candidate feature/score parity and rejection of five-bin/six-bin mismatches.
+- No inference fitting or silent fallback across API, GUI, CLI and timeline paths.
+- Leakage-free splits, duplicate-system isolation, short histories and threshold ties.
+- Event continuity, delay calculations, abstention denominators and unknown healthy labels.
+- Bundle tampering, dependency mismatch, scoped identities and deterministic selection.
+- Exploratory-mode denial at staging/execution boundaries, plus preservation of Advisor grounding.
+
+Run focused synthetic tests, relevant web tests and the repository synthetic verification gate, retaining its existing coverage requirement. Keep benchmark results separate from synthetic correctness evidence.
+
+Completion requires reproducible benchmark outputs, explicit unsupported/insufficient cases and working opt-in routing for eligible bundles—not a claim that IF universally wins.
+
+Roll out with adaptive mode disabled by default. Rollback selects the preserved frozen candidate and disables adaptive routing; retain benchmark artifacts and existing model files. No infrastructure or state-store rollback is involved.

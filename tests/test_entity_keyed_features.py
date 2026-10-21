@@ -366,7 +366,7 @@ class TestLayoutCompatibility:
         with pytest.raises(FeatureLayoutMismatchError):
             detector.detect(entity_features)
 
-    def test_analyze_dataset_refits_with_notice_instead_of_traceback(self, tmp_path):
+    def test_analyze_dataset_stops_on_incompatible_model(self, tmp_path, monkeypatch):
         from chaosgen.config.settings import ChaosGenSettings
 
         path = self._wide_model(tmp_path)
@@ -374,18 +374,11 @@ class TestLayoutCompatibility:
         settings.anomaly.contamination = 0.15
         notices: list[str] = []
 
-        clusters, summaries, rows = analyze_dataset(
-            _boutique_dataset(),
-            model_path=path,
-            settings=settings,
-            notice_cb=notices.append,
-        )
-
-        assert rows > 0
-        assert notices and "wide" in notices[0]
-        assert "train-model --live" in notices[0]
-        assert isinstance(clusters, list)
-        assert len(clusters) == len(summaries)
+        monkeypatch.setattr(AnomalyDetector, "fit", lambda *args: pytest.fail("Inference fitted"))
+        with pytest.raises(FeatureLayoutMismatchError, match="wide"):
+            analyze_dataset(_boutique_dataset(), model_path=path, settings=settings,
+                            notice_cb=notices.append)
+        assert not notices
 
     def test_entity_keyed_model_round_trips(self, tmp_path):
         features = FeatureEngineer(window_size=300, step=60).transform(

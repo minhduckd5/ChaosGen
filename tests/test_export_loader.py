@@ -32,9 +32,13 @@ class TestExportLoader:
         loader = ExportLoader.resolve_bundle(fixture_export.parent)
         assert loader.export_root == fixture_export
 
-    def test_analyze_fixture_export(self, fixture_export):
+    def test_analyze_fixture_export(self, fixture_export, tmp_path):
+        from chaosgen.ml.anomaly_detector import AnomalyDetector
+        from chaosgen.ml.feature_engineering import FeatureEngineer
         dataset = ExportLoader(fixture_export).load()
-        clusters, summaries, rows = analyze_dataset(dataset)
+        model = tmp_path / "synthetic-model.joblib"
+        AnomalyDetector().fit(FeatureEngineer().transform(dataset)).save_model(str(model))
+        clusters, summaries, rows = analyze_dataset(dataset, model_path=str(model))
         assert rows >= 0  # small fixture may yield few windows
 
     @pytest.mark.skip(reason="Real export excluded by synthetic-only data policy")

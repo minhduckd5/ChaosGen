@@ -1,5 +1,29 @@
 # Kiểm tra demo hiện hành —15/10/2026
 
+## Adaptive Analyze step 1 — 2026-10-20
+
+Scope: source/feature-contract changes and isolated synthetic regressions only; no dataset adapters, benchmark training, live collection or injection. Owner: Codex. Existing API auth/HITL and frozen artifact trust boundaries remain in force.
+
+| Case | Expected result | Verified result |
+|---|---|---|
+| ADAPT-01 selected-model missing/layout/schema/dimension failure | Stop; never fit or stage | API, GUI, CLI, helper and timeline regression cases passed |
+| ADAPT-02 source/namespace identity, missing input and mask handling | No collision or manufactured healthy zero; UNKNOWN on missing support | Canonical projection, identity, reset/gap and mask tests passed |
+| ADAPT-03 frozen transform compatibility | Bit-exact valid synthetic features and frozen-style scores; no real artifacts loaded | Independent pre-refactor replay passed in current and candidate-pinned numerical runtimes |
+
+Full synthetic gate: 1,999 passed, 5 skipped, zero failures/errors, 75.04% coverage; `scratch/repo-synthetic-ezzsolwp/verification.json`, `full_gate_passed=true`. The separate pinned-runtime subset passed 21 tests but is not a full coverage gate. Details: `docs/adaptive-analyze-step1.md`. No infrastructure, hosting, data-store or production release change; rollback is a source revert/selecting the preserved frozen candidate. Runtime recovery timing was not measured.
+
+### Owner-approved session-1 replay and inventory — 2026-10-21
+
+Additional scope: only the named, previously approved numeric aggregate capture and trusted frozen candidate for offline parity; public-source inventory uses existing audit metadata and documentation. No raw logs, business records, public dataset payloads, protected partitions, endpoint collection, Advisor/provider calls, fitting, staging or faults. No application source changed; all 391 earlier full-gate Python hashes still match.
+
+| Case | Expected result | Result / owner |
+| --- | --- | --- |
+| ADAPT-04 stored aggregate compatibility | Verify capture/model hashes and pins; match all saved entity/status counts and independent old arithmetic | PASS: 66,176 rows, 66,102 scoreable, 74 UNKNOWN; all counts and feature/mask/score equality pass. Receipt: `docs/evidence/adaptive-session1-parity-20261021.json`; code/evidence owner Codex; source/health truth remains owner responsibility |
+| ADAPT-05 adaptive legacy-path exclusion | No compatible bundle returns UNSUPPORTED_PROFILE without reaching legacy 112-column construction or fitting | Required future routing integration test in saved plan; NOT implemented or marked passed in this inventory slice |
+| INV-01 inventory provenance/completeness | Exactly the 12 catalogue sources; preserve holdout roles and distinguish historical training from certification | PASS: 12 unique table rows, GAIA/TrainTicketTrace remain reserved, 12 historical successes versus 0 eligible under old audit; no payload reads. Receipt: `docs/evidence/adaptive-analyze-inventory-20261021.json` |
+
+Replay audit guard denied bytecode-cache reads and one socket bind; source imports and numerical verification completed. No successful network access was authorized. This is Python process auditing, not an OS sandbox or production security proof. Inventory/adapters are separate acceptance stages; stop for the user's source-selection review. Rollback affects only the added documentation/receipts and scratch harness; original source inputs/artifacts remain intact.
+
 User đã chốt [plan gọn](../../docs/demo-working-plan.md): demo hoạt động đúng,
 không quy trình chứng thực. Không yêu cầu Ed25519, private-key custody, public-key
 anchor, signed amendments/H1–H5/projections hoặc named freeze release cho demo.

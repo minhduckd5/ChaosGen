@@ -1,0 +1,351 @@
+{
+  "schema": "adaptive-session1-parity/1",
+  "passed": true,
+  "capture_sha256": "c93b96732523f03330c0eb7bf4303ad149e267a2b843d0869ea52e2d74858cc3",
+  "manifest_sha256": "527b58b50c1d6e603f061c19434b8b7c4e443c87a0ee42a91cddf6d682882c4c",
+  "previous_result_sha256": "9347b8616783af631546b7948d46d6122154d9eeb0d60f788cfdb5637d399740",
+  "model_hashes": {
+    "frontend": "a25b270b1836166b377f9edb90b3c2171a9748fd9ff1393134c092025ee36275",
+    "resource_health": "6ad0a0e53ecd84268a355a72382427c28752b507b28b4fc4ac9cd77dc4fb4228",
+    "resource_health_log": "9ca263b2c8928bc7d9dd64325ec96080a33e5e6bba314ffad212c7b5d3343d32"
+  },
+  "feature_rows": 66176,
+  "scoreable": 66102,
+  "unknown": 74,
+  "counts": [
+    {
+      "entity": "adservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 6016
+    },
+    {
+      "entity": "cartservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 6016
+    },
+    {
+      "entity": "checkoutservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 5992
+    },
+    {
+      "entity": "checkoutservice",
+      "status": "UNKNOWN",
+      "rows": 24
+    },
+    {
+      "entity": "currencyservice",
+      "status": "ANOMALOUS",
+      "rows": 1645
+    },
+    {
+      "entity": "currencyservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 4371
+    },
+    {
+      "entity": "emailservice",
+      "status": "ANOMALOUS",
+      "rows": 75
+    },
+    {
+      "entity": "emailservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 5917
+    },
+    {
+      "entity": "emailservice",
+      "status": "UNKNOWN",
+      "rows": 24
+    },
+    {
+      "entity": "frontend",
+      "status": "ANOMALOUS",
+      "rows": 1079
+    },
+    {
+      "entity": "frontend",
+      "status": "BELOW_THRESHOLD",
+      "rows": 4935
+    },
+    {
+      "entity": "frontend",
+      "status": "UNKNOWN",
+      "rows": 2
+    },
+    {
+      "entity": "paymentservice",
+      "status": "ANOMALOUS",
+      "rows": 1993
+    },
+    {
+      "entity": "paymentservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 3999
+    },
+    {
+      "entity": "paymentservice",
+      "status": "UNKNOWN",
+      "rows": 24
+    },
+    {
+      "entity": "productcatalogservice",
+      "status": "ANOMALOUS",
+      "rows": 3320
+    },
+    {
+      "entity": "productcatalogservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 2696
+    },
+    {
+      "entity": "recommendationservice",
+      "status": "ANOMALOUS",
+      "rows": 5244
+    },
+    {
+      "entity": "recommendationservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 772
+    },
+    {
+      "entity": "redis-cart",
+      "status": "BELOW_THRESHOLD",
+      "rows": 6016
+    },
+    {
+      "entity": "shippingservice",
+      "status": "ANOMALOUS",
+      "rows": 1
+    },
+    {
+      "entity": "shippingservice",
+      "status": "BELOW_THRESHOLD",
+      "rows": 6015
+    }
+  ],
+  "exact_features_and_masks_against_old_arithmetic": true,
+  "exact_scores_against_old_arithmetic": true,
+  "saved_counts_match": true,
+  "historical_row_scores_available": false,
+  "refit": false,
+  "network_allowed": false,
+  "holdout_partition_reads": 0,
+  "versions": {
+    "numpy": "2.3.2",
+    "pandas": "2.3.1"
+  },
+  "source_sha256": {
+    "chaosgen/ml/feature_contract.py": "1339d95483578feec5ef59f94247961086acdcb10d3d5a7b0494bca682427b0a",
+    "chaosgen/ml/lab_domain_transform.py": "e2a5fced6d06cc18785d447c6f09f5564d037d766f3a8951c0e3e08d141dcf8a",
+    "chaosgen/ml/lab_domain_window.py": "bcaba3658da5ce3e18dd74f4df98919647ecefa06ad3a845725e6f0303490526",
+    "chaosgen/ml/lab_domain_candidate.py": "5b135062afa1ac38b5dabec5186e102810e1131b9c4ac77a8e9abae82361ab86"
+  },
+  "harness_sha256": "799cec28f2078df0fb77d90530f4aff081aa1e861a4a946ce894aef73a22b69a",
+  "denials": [
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "feature_engineering.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "incidents.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "scenarios.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "faults.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "telemetry.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "feature_contract.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "anomaly_detector.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "canonical_features.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "cluster_labels.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "llm_advisor.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "gatekeeper.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "settings.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "paths.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "discovery.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "lab_domain_transform.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "entity_corpus_features.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "entities.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "guided_discovery.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "log_signal_contract.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "pack_loader.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "lab_domain_candidate.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "lab_domain_window.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "__init__.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "prometheus_client.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "socket.bind"
+    },
+    {
+      "event": "open",
+      "name": "loki_client.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "analysis.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "collector.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "quality.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "export_loader.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "trainable_filter.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "telemetry_factory.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "secrets.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "telemetry_endpoints.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "lab_domain_bundle.cpython-312.pyc",
+      "writing": false
+    },
+    {
+      "event": "open",
+      "name": "lab_domain_source.cpython-312.pyc",
+      "writing": false
+    }
+  ],
+  "elapsed_seconds": 965.906
+}

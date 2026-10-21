@@ -1,0 +1,238 @@
+{
+  "schema": "adaptive-public-inventory/1",
+  "date": "2026-10-21",
+  "scope": "documentation and existing audit metadata only",
+  "source_count": 12,
+  "unique_table_rows": 12,
+  "sources": [
+    {
+      "slug": "aiops-challenge-2020",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 9,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 2,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "cloud-opsbench",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 6,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "eadro",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 4,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 2,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "gaia",
+      "root_present": true,
+      "corpus_role": "whole_source_holdout",
+      "audit_status": "partial",
+      "audit_selected_count": 1,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "lo2v2",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 6,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 4,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "loghub",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 7,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "multidimension",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 2,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "nezha",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 9,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "open5gs",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 12,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 8,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "petshop",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 7,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "rcaeval",
+      "root_present": true,
+      "corpus_role": "fit_candidate",
+      "audit_status": "partial",
+      "audit_selected_count": 5,
+      "audit_scan_truncated": false,
+      "audit_generic_readable_telemetry": 0,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    },
+    {
+      "slug": "traintickettrace",
+      "root_present": true,
+      "corpus_role": "whole_source_holdout",
+      "audit_status": "partial",
+      "audit_selected_count": 6,
+      "audit_scan_truncated": true,
+      "audit_generic_readable_telemetry": 5,
+      "audit_fit_eligible": false,
+      "audit_evaluation_eligible": false,
+      "inventory_certifies_profile_eligibility": false
+    }
+  ],
+  "existing_audit_fit_eligible": 0,
+  "existing_audit_evaluation_eligible": 0,
+  "historical_training_successes": 12,
+  "dataset_payloads_opened": 0,
+  "protected_holdout_payloads_opened": 0,
+  "adapters_written": 0,
+  "training_executed": false,
+  "evidence": [
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\scratch\\entity-v2-pretrain-certification-v4\\public-audit-2d1014980c348e5f42fac6770cdda7182afe60753e154660e2a3bae0e182cb0a.json",
+      "sha256": "2d1014980c348e5f42fac6770cdda7182afe60753e154660e2a3bae0e182cb0a"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\models\\per\\manifest.json",
+      "sha256": "6adca7bcdf9f2f6d24bfd0c2d57e64216218cf96b19a50ee2a45f59fb5c58a31"
+    },
+    {
+      "path": "C:\\Users\\A\\.codex\\worktrees\\lab-domain-full-synthetic\\AIO-Chaos-Tool\\scripts\\train_each_dataset.py",
+      "sha256": "a2fdd52c788dd10ef2c289a7d3f646e28f93436cf54f61019e122213f60eb4ce"
+    },
+    {
+      "path": "C:\\Users\\A\\.codex\\worktrees\\lab-domain-full-synthetic\\AIO-Chaos-Tool\\docs\\adaptive-analyze-dataset-inventory-20261021.md",
+      "sha256": "753c34c4db88815a20f171822fcfffb1bb1a71e8604a8044a601860bedb1a229"
+    },
+    {
+      "path": "C:\\Users\\A\\.codex\\worktrees\\lab-domain-full-synthetic\\AIO-Chaos-Tool\\chaosgen\\evaluation\\rcaeval_adapter.py",
+      "sha256": "7dd6ce191821a2799a7d91511e6cf7543eb74e60a9dfc90b7ce3cf02497f43b7"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Cloud-OpsBench-main\\README.md",
+      "sha256": "8b1032bfe33d05660f0c354d94a5301de5912e8370b055f5a3cb8bb2746399b3"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\GAIA-DataSet-main\\README.md",
+      "sha256": "60643f9790c75391833c19e29d7b4c7e24d62c273b912befc100d347c3574beb"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\LO2v2\\light-oauth2-LO2v2\\README.md",
+      "sha256": "286ae5f9c251535ecc2f7a94736592282aa4840cfa7641cc17361b8be52a2f96"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\LO2v2\\light-oauth2-LO2v2\\fetch_data.py",
+      "sha256": "538039c0ae438237bfbe948c8fe29e25a9f025e64a4ab68ce91603bad276009f"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\LO2v2\\light-oauth2-LO2v2\\prometheus.yml",
+      "sha256": "c11eed1d191dc3642ee106e56a1cc945a9eeee65b081bf0b73d85f10afdd92fb"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Loghub\\README.md",
+      "sha256": "3d5d310422f39169900a82dd0939d724fda7c96fa8144cb04d8a8f1710a041f8"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Loghub\\README(1).md",
+      "sha256": "83bab2870f74cdb00c65e35227fe59344a0d3cd7dcd979fa00069ea4df230206"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Loghub\\README(2).md",
+      "sha256": "f7b3343df6f1c4b6e1be015348eb138625e1dde41b3c191ef3ad6a7d534e9f18"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\MultiDimension-Localization\\MultiDimension-Localization-master\\README.md",
+      "sha256": "3ff4fc5438c87bd353646a90b89f5ee456edd68c902df115ac989ca483bf80f4"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Nezha-main\\README.md",
+      "sha256": "efb2eac6e1a1e7c69e560575fb8cf5e604635a1380457b70b5c7d563ebca72d5"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Open5GS\\README.md",
+      "sha256": "52dbf19f60d1bde1406eb0bd58dd7cda18a3d233c7ef13a21e6223d05142e4af"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\petshop-root-cause-analysis-main\\README.md",
+      "sha256": "d95267dc1659b7624ad5fa0189deada98e52de5630f755fb1051342830b0c61f"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\petshop-root-cause-analysis-main\\code\\rca_task.py",
+      "sha256": "d89fb4c9fe4e27bb7fab6a434a9eca971517d3f2d05c4013df8521325c9d3cd5"
+    },
+    {
+      "path": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\petshop-root-cause-analysis-main\\code\\data_preprocessing.py",
+      "sha256": "5d32dc3e16ae4b601bf02085177ccb52b3f510cdad167d9179354cdb3e8cdc09"
+    }
+  ]
+}
