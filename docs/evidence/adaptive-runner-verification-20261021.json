@@ -1,0 +1,92 @@
+{
+  "schema": "adaptive-runner-verification/1",
+  "date": "2026-10-21",
+  "worktree": "lab-domain-full-synthetic",
+  "step2b_commit": "8d60031",
+  "predeclared_design_commit": "13fc7a4",
+  "runner_committed": false,
+  "full_gate": {
+    "passed": 2084,
+    "skipped": 5,
+    "failed": 0,
+    "errors": 0,
+    "coverage_percent": 75.60560671622471,
+    "full_gate_passed": true,
+    "source_pins": 399,
+    "current_pin_mismatches": 0
+  },
+  "pinned_focused": {
+    "passed": 85,
+    "failed": 0,
+    "errors": 0,
+    "coverage_percent": 10.672358591248665,
+    "exit_status": 1,
+    "full_gate_passed": false,
+    "explanation": "All assertions passed; focused subset does not satisfy whole-package coverage",
+    "versions": {
+      "numpy": "2.3.2",
+      "pandas": "2.3.1",
+      "scikit-learn": "1.8.0"
+    },
+    "source_pins": 399,
+    "current_pin_mismatches": 0
+  },
+  "step1_python_files_unchanged": 391,
+  "source_sha256": {
+    "chaosgen/evaluation/adaptive_benchmark.py": "8bea256e6882ab176e51e69ad50923318604e944ad9e9cd2e987b0152e24f6e6",
+    "chaosgen/evaluation/public_split_contract.py": "0c3e4b4726ab3c2d8babc1b7c96cdc72b44ec6ae8526e115fa74d5fbcfb1928f",
+    "scripts/run_adaptive_benchmark.py": "64548f493b32dcd3c83321ae2f41a558deb883d5152131fbbd50099706d46a9b",
+    "tests/test_adaptive_benchmark.py": "ecdd6ebc1fcab8cec0d5731a4323299657a68f7a15c3ecefe9d29ec54b70c193",
+    "tests/test_public_split_contract.py": "1bb29bf05f173278f7d2016b0071a3333f84c30a40434bab9135569ae62a9e00"
+  },
+  "held_out_applications": [
+    "open5gs",
+    "social_network",
+    "train_ticket"
+  ],
+  "shared_training_application": "online_boutique",
+  "development_application": "sock_shop",
+  "public_payloads_opened": 0,
+  "public_benchmark_training_performed": false,
+  "synthetic_benchmark_training_performed": true,
+  "model_artifacts_loaded": false,
+  "model_promotion": false,
+  "router_implemented": false,
+  "live_operations_performed": false,
+  "python_audit_guard": {
+    "network_allowed": false,
+    "real_data_allowed": false,
+    "os_sandbox": false
+  },
+  "superseded": {
+    "initial_focused": "scratch/repo-synthetic-1bdc5x_e",
+    "prior_pinned_before_same_acquisition_chronology_fix": "scratch/repo-synthetic-8nysfmk6",
+    "stopped_partial_full": "scratch/repo-synthetic-ide2cmz_"
+  },
+  "evidence": [
+    {
+      "path": "scratch/repo-synthetic-ffnf4ae9/verification.json",
+      "sha256": "1fb1e907752ddd0d2ac90ee90f18f6384127f39e4df969fdc408663956f343ef"
+    },
+    {
+      "path": "scratch/repo-synthetic-_clxivlm/verification.json",
+      "sha256": "894b0c428da861a05fcea2261a92f152d117dbfd2d14251daf98f2f889bf7de1"
+    },
+    {
+      "path": "docs/adaptive-analyze-experiment-design-20261021.md",
+      "sha256": "34642267b75d1d6674504b8ce8f250e7316981fd57bd5b3c3a9580d0cfe1749f"
+    },
+    {
+      "path": "docs/adaptive-analyze-runner-20261021.md",
+      "sha256": "69f78bc1169ad5b0f6f34020eb1c5443c1623e77d1c950db3e4e644002a50c0a"
+    },
+    {
+      "path": ".codex/plans/adaptive-analyze-implementation-plan-20261019.md",
+      "sha256": "575420c8c9c2fbb78b40d7f85cbbe7c5de976d8163bfb962128d99887b57f1ec"
+    },
+    {
+      "path": ".codex/plans/security-verification.md",
+      "sha256": "81718ae30d91d578136b97b99c7374582e8fd04a20860b86535a83d51b98c196"
+    }
+  ]
+}

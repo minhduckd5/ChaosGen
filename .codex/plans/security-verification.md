@@ -277,3 +277,32 @@ SHA2560d5c4b35ca009221045f1a5c1cfd5c0f728f75ddd9be78b1dc1831421cd3cd96.
 51 new projector cases; prior focused143 excluded the last decimal-overflow case.
 High severity for false source/acceptance promotion; owner/source custody and
 off-host backup remain human-owned evidence, not implied by fixture success.
+
+## Adaptive comparison runner — 2026-10-21
+
+Scope: offline Python runner, split planner, CLI and isolated fabricated numeric
+fixtures. Owner: Codex. Step 2B committed 8d60031; revised design 13fc7a4 recorded
+before fitting/scoring. No public payload reads, lab access, model promotion,
+network transport, UI/API integration or external state stores in this slice.
+Human reviewers retain source provenance, independence and label certification.
+
+| Case | Expected | Actual / owner |
+| --- | --- | --- |
+| AB-01 split/identity | All TT copies excluded from shared training; aliases/hash collisions, namespace/run mismatch and overlapping/purge violations fail before fit | PASS: role/hash/identity/purge negatives before fitting; acquisition independence still human-reviewed / Codex |
+| AB-02 preprocessing | B retains A's exact preprocessing/model; test faults cannot change fitted values or cutoffs | PASS: exact A/B model and preprocessing identity; changed fault values leave all fitting/cutoffs unchanged / Codex |
+| AB-03 support | Healthy dependencies explicitly covered; missing bins UNKNOWN; insufficient history unavailable, no fallback | PASS: warm-up support denial, missing-bin UNKNOWN and no local fallback / Codex |
+| AB-04 chronology | Later support denied by default; explicit retrospective mode labeled; SocialNetwork uses separate acquisitions | PASS: explicit retrospective only, separate SocialNetwork runs, later same-acquisition support denied / Codex |
+| AB-05 clocks/labels | Bin-end confirmation; gaps/UNKNOWN break streaks; conservative ties; incomplete follow-up unavailable; unlabeled recovery excluded | PASS: two-bin availability clock, gaps/abstentions, ties and incomplete follow-up fixtures / Codex |
+| AB-06 bounds/files | Hash-pinned explicit numeric files, provenance assertion, scoped paths, no archive/log discovery; byte/row/cell caps; explicit CLI execution; no overwrite | PASS: CLI adapter/hash/path/provenance/no-overwrite/execution fixtures; adapter bounds tested, global caps source-reviewed / Codex |
+| AB-07 uncertainty | One acquisition cannot claim independent-run intervals; actual calibration resolution and denominators reported | PASS: one-run intervals unavailable, conservative short-sample calibration and exposure denominators / Codex |
+
+Severity: high for leakage or false evidence claims; remediation owner Codex.
+Python audit isolation is test evidence, not an OS sandbox or data certification.
+No new hosting service or dependency; hosting/cost gates are inapplicable here.
+Rollback is to stop using the offline runner; no stateful or runtime rollback.
+
+Final evidence: 2084 passed, 5 skipped, zero failures/errors, 75.60560671622471% coverage.
+85 candidate-pinned focused assertions passed; subset coverage exit1 is not a full-gate pass.
+Receipts: scratch/repo-synthetic-ffnf4ae9/verification.json and
+scratch/repo-synthetic-_clxivlm/verification.json. All 399 current source pins match.
+No public-source payloads or real models were loaded. Runner remains uncommitted for review.

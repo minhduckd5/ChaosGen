@@ -10,9 +10,13 @@ The [additional replay passed](../../docs/adaptive-session1-parity-20261021.md):
 
 Step-2A checkpoint, 2026-10-21: [all-12-source metadata/documentation inventory](../../docs/adaptive-analyze-dataset-inventory-20261021.md) reviewed. The user approved RCAEval, Eadro and Open5GS for step 2B, with the lab retained as reference.
 
-Step-1 source and parity evidence committed as `da211bb` before adapter implementation. Step-2B [implementation/availability/split report](../../docs/adaptive-analyze-step2b-20261021.md) records numeric-only adapters, Eadro's metadata-only file check and the whole-application split design. Stop for review before the evaluation runner or any fitting/calibration execution. Eadro's documented seven healthy TT hours and required chronology are not confirmed by filenames/sizes.
+Step-1 source and parity evidence committed as `da211bb` before adapter implementation. Step-2B [implementation/availability/split report](../../docs/adaptive-analyze-step2b-20261021.md) records numeric-only adapters, Eadro's metadata-only file check and the initial whole-application split. At that checkpoint work stopped for review before the runner. Eadro's documented seven healthy TT hours and actual healthy coverage are not confirmed by filenames/sizes.
 
-Step-2B gate: 2,057 passed, 5 skipped, zero failures/errors, 75.3268% coverage; final receipt `scratch/repo-synthetic-k0zvzqot/verification.json`. Candidate-pinned focused run: 58 passed. All 396 final Python pins match; the 391 checkpoint Python files remain unchanged. Step-2B additions remain uncommitted for review. No evaluation runner, benchmark training or router work has started.
+Step-2B gate: 2,057 passed, 5 skipped, zero failures/errors, 75.3268% coverage; final receipt `scratch/repo-synthetic-k0zvzqot/verification.json`. Candidate-pinned focused run: 58 passed. All 396 final Python pins matched; the 391 checkpoint Python files remained unchanged. Step 2B was approved and committed as `8d60031` on 2026-10-21.
+
+Runner slice authorized 2026-10-21: the [revised experiment declaration](../../docs/adaptive-analyze-experiment-design-20261021.md) was committed as `13fc7a4` before runner implementation or scoring. It supersedes the initial step-2B application split/history recipe. Build and test the runner with synthetic inputs, then stop for review before any public-data execution. See [runner usage and verification](../../docs/adaptive-analyze-runner-20261021.md).
+
+Runner review checkpoint: implemented A/B/C and median/IQR comparison operations plus explicit numeric CLI. Final full gate: 2,084 passed, 5 skipped, 75.6056% coverage; pinned focused run: 85 passed. All 399 Python pins match; 391 step-1 files remain unchanged. Runner changes are uncommitted for review. No public-data experiment, router or live operation has run.
 
 ## 1. Outcome and boundaries
 
@@ -69,14 +73,14 @@ Step 2A is complete and reviewed. Approved step-2B sources are RCAEval, Eadro an
 | Experiment | Training/calibration | Final evaluation |
 |---|---|---|
 | Transfer | Fit on other systems; freeze source-derived preprocessing and threshold | Unseen system; no target baseline statistics |
-| Calibration | Same shared model and preprocessing; adjust threshold using early healthy target history | Later, untouched target observations |
-| Local fit | Fit a new model using early healthy target history; calibrate on a subsequent separate portion | Same later observations |
+| Calibration | Same shared model and preprocessing; adjust threshold using separately declared healthy target support | Untouched target observations |
+| Local fit | Fit a new model on healthy target support; calibrate on a separate portion/acquisition | Same untouched observations |
 
 Calibration means **threshold-only** in this comparison. Adding target-relative features requires a separately identified compatible bundle, not a silent preprocessing change.
 
 Group splits by underlying application and acquisition run, including duplicates across dataset names. Purge rolling dependencies at boundaries. Resolve all splits before scoring; insufficient history produces an unavailable experiment, not weakened split rules.
 
-Step-2B declaration: shared source applications Online Boutique/TrainTicket, development application Sock Shop, final unseen applications Open5GS/SocialNetwork. Keep all dataset copies of each application in its role and reject duplicate acquisition hashes across roles. Target adaptation is limited to the separately identified B/C operations. Initial target-history recipe: 30-minute fit, 60-minute threshold-calibration portions, 420-second warm-up/purges covering rolling plus counter dependencies. PLANNED portions still require actual valid-row/healthy-label checks before use. The lab is an Online Boutique reference, not an additional independent application.
+Revised declaration (`13fc7a4`): Online Boutique supplies shared fitting/calibration; Sock Shop remains development. All copies of TrainTicket are held out for A/B/C, SocialNetwork is conditional A/B/C, Open5GS is A only. TrainTicket uses 30-minute fitting and 60-minute calibration portions with 420-second warm-up/purges. SocialNetwork uses 900 usable seconds in each of two independent healthy acquisitions after separate 420-second warm-ups. Later independent healthy recordings require explicit retrospective mode and the label "separate healthy acquisition, not earlier history". B/C use the same target calibration rows. Valid-row, mapping, healthy-label and independence review remains required. The lab is an Online Boutique reference, not an additional independent application.
 
 ### Fixed initial recipe and measurements
 
