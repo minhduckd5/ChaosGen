@@ -15,12 +15,12 @@ def test_entire_applications_are_held_out_across_dataset_names():
                AcquisitionAssignment("open5gs", "open5gs", "d", "d" * 64, "final_target"),
                AcquisitionAssignment("social_network", "eadro", "e", "e" * 64, "final_target"))
     result = validate_application_splits(records)
-    assert result["held_out_applications"] == ["open5gs", "social_network"]
+    assert result["held_out_applications"] == ["open5gs", "social_network", "train_ticket"]
     assert not result["trained"]
 
 
 @pytest.mark.parametrize("application,role", [("social_network", "source_train"),
-    ("open5gs", "development"), ("train_ticket", "final_target"), ("unrecognised", "source_train")])
+    ("open5gs", "development"), ("train_ticket", "source_train"), ("unrecognised", "source_train")])
 def test_wrong_application_role_is_rejected(application, role):
     with pytest.raises(ValueError):
         validate_application_splits((AcquisitionAssignment(application, "source", "run", "a" * 64, role),))
@@ -61,3 +61,39 @@ def test_no_shortening_of_purge_to_make_small_history_eligible():
     with pytest.raises(ValueError):
         plan_target_history(healthy=Window(0, 24000), evaluation=Window(24000, 26000),
                              verified_healthy=True, evidence="fixture", dependency_horizon_seconds=60)
+
+
+def test_train_ticket_all_dataset_copies_are_targets():
+    records = tuple(AcquisitionAssignment("train_ticket", source, source, char * 64, "final_target")
+                    for source, char in (("rcaeval", "a"), ("eadro", "b"), ("nezha", "c")))
+    assert validate_application_splits(records)["assigned_acquisition_groups"] == 3
+
+
+def test_separate_later_history_is_explicit_and_social_runs_never_concatenate():
+    from chaosgen.evaluation.public_split_contract import HealthyAcquisition, plan_separate_acquisitions
+    healthy = tuple(HealthyAcquisition(run, char * 64, Window(start, start + 1440), "fabricated witness")
+                    for run, char, start in (("a", "a", 24000), ("b", "b", 36000)))
+    kwargs = dict(application="social_network", healthy=healthy,
+                  evaluation_run="fault", evaluation=Window(0, 1200), independence_verified=True)
+    assert plan_separate_acquisitions(**kwargs)["local_fit"]["status"] == "UNAVAILABLE"
+    result = plan_separate_acquisitions(**kwargs, mode="retrospective")
+    assert result["local_fit"]["status"] == "PLANNED"
+    assert result["local_fit"]["fit_run"] == "a"
+    assert result["local_fit"]["threshold_run"] == "b"
+    assert "not earlier history" in result["local_fit"]["chronology"]
+    short = dict(kwargs, healthy=healthy[:1])
+    assert plan_separate_acquisitions(**short, mode="retrospective")["local_fit"]["status"] == "UNAVAILABLE"
+    with pytest.raises(ValueError):
+        plan_separate_acquisitions(**dict(kwargs, healthy=(healthy[0], healthy[0])), mode="retrospective")
+
+
+def test_train_ticket_separate_history_and_unverified_independence():
+    from chaosgen.evaluation.public_split_contract import HealthyAcquisition, plan_separate_acquisitions
+    kwargs = dict(application="train_ticket", healthy=(HealthyAcquisition("healthy", "a" * 64,
+                  Window(24000, 32100), "synthetic witness"),), evaluation_run="fault",
+                  evaluation=Window(0, 1200), independence_verified=True, mode="retrospective")
+    planned = plan_separate_acquisitions(**kwargs)
+    assert planned["local_fit"]["status"] == "PLANNED"
+    assert planned["local_fit"]["windows"]["threshold"] == planned["calibration"]["windows"]["threshold"]
+    assert plan_separate_acquisitions(**dict(kwargs, independence_verified=False))["local_fit"]["status"] == "UNAVAILABLE"
+    assert plan_separate_acquisitions(**dict(kwargs, application="open5gs"))["calibration"]["status"] == "UNAVAILABLE"
