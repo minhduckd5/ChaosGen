@@ -13,16 +13,15 @@ import pandas as pd
 from chaosgen.schemas.entities import identity_from_labels
 from chaosgen.schemas.telemetry import TelemetryDataset
 from chaosgen.telemetry.log_signal_contract import log_signal_contract
+from chaosgen.ml.feature_contract import (
+    SIGNALS, STATS, VALUE_COLUMNS, FEATURE_COLUMNS, FeatureContract, scoped_entity_key,
+    rolling_feature_frame,
+)
 
 
 # --- START MODIFICATION ---
 # Corpus transformation is stateless: no scaler, imputer or estimator fitting.
-SIGNALS = ("cpu", "memory", "disk", "network", "latency", "errors", "request_rate",
-           "saturation", "availability", "log_volume", "log_error_rate")
-STATS = ("mean", "std", "roc", "p95")
-VALUE_COLUMNS = tuple(f"{signal}__{stat}" for signal in SIGNALS for stat in STATS)
-FEATURE_COLUMNS = VALUE_COLUMNS + tuple(f"{name}__missing" for name in VALUE_COLUMNS)
-CONTRACT_VERSION = "entity-corpus-v2/2"
+CONTRACT_VERSION = "entity-corpus-v2/3"
 
 
 @dataclass(frozen=True)
@@ -30,15 +29,18 @@ class SignalMapping:
     signal: str
     unit: str
     multiplier: float = 1.0
+    temporality: str = "gauge"
 
     def __post_init__(self):
         if self.signal not in SIGNALS or not self.unit or not math.isfinite(self.multiplier) or self.multiplier <= 0:
             raise ValueError("Explicit signal, unit and positive finite multiplier required")
+        if self.temporality not in {"gauge", "counter"}:
+            raise ValueError("Explicit gauge or counter temporality required")
 
 
 class EntityCorpusTransformer:
     def __init__(self, mapping: dict[str, SignalMapping], *, cadence_seconds: int = 60,
-                 window_samples: int = 5, minimum_samples: int = 3):
+                 window_samples: int = 6, minimum_samples: int = 3):
         if cadence_seconds <= 0 or not 2 <= minimum_samples <= window_samples:
             raise ValueError("Invalid feature window support")
         units: dict[str, set[str]] = {}
@@ -61,12 +63,15 @@ class EntityCorpusTransformer:
                    "mapping": {name: vars(item) for name, item in sorted(self.mapping.items())},
                    "pooling": "equal-series-mean-after-unit-conversion",
                    "missing_values": "nan plus explicit mask; train-only imputer required",
+                   "feature_contract": FeatureContract(self.cadence, self.window, self.minimum,
+                                                        reset_on_missing=True).as_dict(),
                    "log_signal_contract": log_signal_contract()}
         return {**payload, "hash": hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()}
 
     def transform(self, dataset: TelemetryDataset) -> tuple[pd.DataFrame, dict]:
         grouped: dict[tuple[str, str], list[pd.Series]] = {}
         excluded = []
+        invalid_observations = 0
         identities = {}
         for ts in dataset.metrics:
             rule = self.mapping.get(ts.metric_name)
@@ -76,17 +81,25 @@ class EntityCorpusTransformer:
             identity = identity_from_labels(ts.labels, source=dataset.source_cluster)
             scope = {"cluster": dataset.source_fingerprint or dataset.source_cluster,
                      "namespace": identity.namespace, "kind": identity.kind.value, "name": identity.name}
-            key = json.dumps(scope, sort_keys=True)
+            key = scoped_entity_key(source=scope["cluster"], namespace=scope["namespace"],
+                                    kind=scope["kind"], name=scope["name"])
             identities[key] = scope
             valid = [(s.timestamp, s.value * rule.multiplier) for s in ts.samples
                      if math.isfinite(s.timestamp) and math.isfinite(s.value)
                      and dataset.collection_start.timestamp() <= s.timestamp <= dataset.collection_end.timestamp()]
+            invalid_observations += sum(not math.isfinite(s.timestamp) or not math.isfinite(s.value)
+                                        or not math.isfinite(s.value * rule.multiplier) for s in ts.samples)
             if not valid:
                 continue
             times, values = zip(*valid)
             raw = pd.Series(values, index=pd.to_datetime(times, unit="s", utc=True), dtype=float)
             # Repeated timestamps count as one observation, never extra support.
-            raw = raw.groupby(level=0).mean().sort_index().resample(f"{self.cadence}s").mean()
+            raw = raw.groupby(level=0).mean().sort_index()
+            if rule.temporality == "counter":
+                elapsed = raw.index.to_series().diff().dt.total_seconds()
+                change = raw.diff()
+                raw = (change / elapsed).where((elapsed > 0) & (elapsed <= self.cadence) & (change >= 0))
+            raw = raw.resample(f"{self.cadence}s").mean()
             grouped.setdefault((key, rule.signal), []).append(raw)
         frames = []
         for entity in sorted({key[0] for key in grouped}):
@@ -95,20 +108,22 @@ class EntityCorpusTransformer:
                 if key != entity:
                     continue
                 values = pd.concat(members, axis=1).mean(axis=1)
-                rolling = values.rolling(self.window, min_periods=self.minimum)
-                stats = {"mean": rolling.mean(), "std": rolling.std(ddof=0),
-                         "p95": rolling.quantile(0.95), "roc": values.diff()}
-                stats["roc"] = stats["roc"].where(rolling.count() >= self.minimum)
-                columns.update({f"{signal}__{stat}": series for stat, series in stats.items()})
-            frame = pd.DataFrame(columns).reindex(columns=VALUE_COLUMNS)
-            masks = frame.isna().astype(float)
-            masks.columns = [f"{column}__missing" for column in masks.columns]
-            frame = pd.concat([frame, masks], axis=1)
+                columns[signal] = values
+            raw = pd.DataFrame(columns).reindex(columns=SIGNALS)
+            raw = raw.reindex(pd.date_range(raw.index.min(), raw.index.max(), freq=f"{self.cadence}s"))
+            frame = rolling_feature_frame(raw, FeatureContract(self.cadence, self.window, self.minimum,
+                                                               reset_on_missing=True))
             frame["entity"] = entity
             frame.index.name = "timestamp"
             frames.append(frame.set_index("entity", append=True))
         matrix = pd.concat(frames).sort_index() if frames else pd.DataFrame(columns=FEATURE_COLUMNS)
+        matrix.attrs["feature_contract"] = {
+            **self.contract["feature_contract"],
+            "units": {item.signal: item.unit for item in self.mapping.values()},
+            "pooling": self.contract["pooling"],
+        }
         return matrix, {"contract": self.contract, "excluded": excluded, "identities": identities,
+                        "invalid_observations": invalid_observations,
                         "raw_logs": "require a versioned log-to-metric adapter; never silently fitted",
                         "rows": len(matrix), "training_started": False}
 # --- END MODIFICATION ---

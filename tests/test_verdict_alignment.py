@@ -72,7 +72,9 @@ def test_classify_alignment_fail_pass():
     assert false_alarm == AlignmentOutcome.FALSE_ALARM
 
 
-def test_build_alignment_report_from_cache(tmp_path):
+def test_build_alignment_report_from_cache(tmp_path, monkeypatch):
+    from chaosgen.config.settings import ChaosGenSettings
+    from chaosgen.ml.feature_engineering import FeatureEngineer
     journal = FIXTURES / "completed_deviated.json"
     record = record_from_journal(journal, padding_seconds=0)
     record = record.model_copy(update={"verdict": ExperimentVerdict.FAIL})
@@ -88,10 +90,15 @@ def test_build_alignment_report_from_cache(tmp_path):
         collection_end=record.window_end,
     )
     cached = cache_run_telemetry(record, _StubCollector(), output_dir=tmp_path)
+    settings = ChaosGenSettings()
+    monkeypatch.setattr("chaosgen.evaluation.verdict_alignment.load_settings", lambda _: settings)
+    model = tmp_path / "synthetic-model.joblib"
+    AnomalyDetector().fit(FeatureEngineer(settings=settings.features).transform(dataset)).save_model(str(model))
 
     report = build_alignment_report(
         runs_dir=tmp_path,
         cached_runs=[(cached, dataset)],
+        model_path=str(model),
     )
     assert len(report.runs) == 1
     assert "Isolation Forest" in report.narrative

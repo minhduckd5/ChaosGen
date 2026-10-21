@@ -66,14 +66,15 @@ class TestFeatureEngineer:
         assert df.shape[0] > 0
         assert df.shape[1] > 0
 
-    def test_zscore_filter_removes_outliers(self):
+    def test_zscore_setting_never_removes_outliers(self):
         dataset = _make_dataset(anomaly_fraction=0.3)
         fe = FeatureEngineer(window_size=300, step=60, zscore_threshold=2.0)
         df = fe.transform(dataset)
-        assert isinstance(df, pd.DataFrame)
+        other = FeatureEngineer(window_size=300, step=60, zscore_threshold=10.0).transform(dataset)
+        pd.testing.assert_frame_equal(df, other, check_exact=True)
 
-    def test_zscore_filter_keeps_rows_when_all_would_drop(self):
-        """Wide sparse matrices must not train on zero rows."""
+    def test_deprecated_filter_keeps_every_row_and_value(self):
+        """The former filter is a compatibility no-op."""
         fe = FeatureEngineer(window_size=300, step=60, zscore_threshold=0.5)
         idx = pd.date_range("2024-01-01", periods=5, freq="60s", tz="UTC")
         wide = pd.DataFrame(
@@ -81,7 +82,7 @@ class TestFeatureEngineer:
             index=idx,
         )
         filtered = fe._zscore_filter(wide)
-        assert not filtered.empty
+        pd.testing.assert_frame_equal(filtered, wide, check_exact=True)
 
     def test_empty_dataset(self):
         dataset = TelemetryDataset(
@@ -218,8 +219,9 @@ class TestAnomalyDetector:
         new_detector.load_model(model_path)
 
         mismatched_features = features.iloc[:, :1]
-        clusters = new_detector.detect(mismatched_features)
-        assert isinstance(clusters, list)
+        from chaosgen.ml.feature_engineering import FeatureLayoutMismatchError
+        with pytest.raises(FeatureLayoutMismatchError, match="missing"):
+            new_detector.detect(mismatched_features)
 
     def test_plot_timeline_generates_file(self, tmp_path):
         dataset = _make_dataset(n_samples=200, anomaly_fraction=0.15)

@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 
 from chaosgen.schemas.telemetry import TelemetryDataset, TimeSeries, LogStream
+from chaosgen.ml.feature_contract import FeatureQualityError
 
 logger = logging.getLogger(__name__)
 
@@ -156,8 +157,8 @@ _ERROR_LOG_LEVELS = ("ERROR", "FATAL", "CRITICAL", "PANIC")
 
 class FeatureLayoutMismatchError(ValueError):
     """
-    A persisted model was trained on a different feature layout than the live
-    matrix. Callers must refit rather than zero-pad across incompatible schemas.
+    A persisted model cannot score this feature representation. Inference stops;
+    training a compatible replacement is a separate operation.
     """
 
 
@@ -245,8 +246,8 @@ class FeatureEngineer:
     Transforms raw TelemetryDataset into a feature matrix suitable
     for unsupervised anomaly detection.
 
-    Pipeline: raw samples -> windowed aggregation -> rolling stats ->
-              z-score filtering -> merged feature DataFrame.
+    Pipeline: finite samples -> windowed aggregation -> rolling stats ->
+              merged legacy feature DataFrame. No statistical row rejection.
 
     Two layouts are supported:
       * ``entity_keyed`` (default): MultiIndex ``(timestamp, service)`` rows and
@@ -267,11 +268,8 @@ class FeatureEngineer:
         Args:
             window_size: Aggregation window in seconds.
             step: Slide step in seconds.
-            zscore_threshold: Per-feature |z| cap applied to assembled feature
-                rows *before* IsolationForest. Intended as coarse sensor-spike
-                rejection, not as the anomaly detector. Values near 3.0 strip
-                genuine quiet-baseline error spikes (same rows IF needs); 5.0
-                is the validated product default after lab E2E evidence.
+            zscore_threshold: Deprecated compatibility option; it never removes
+                observations. Extreme finite values are detection inputs.
             layout: ``entity_keyed`` or ``wide``; overrides settings when given.
         """
         if settings is not None:
@@ -360,7 +358,8 @@ class FeatureEngineer:
                     continue
                 frame[column] = self._pool_to_grid(series_list, grid)
             frame = frame.fillna(0.0)
-            observed = frame.loc[(frame != 0.0).any(axis=1)]
+            # An observed zero is valid telemetry, not proof of missingness.
+            observed = frame
             if observed.empty:
                 continue
             frames.append(observed)
@@ -376,7 +375,6 @@ class FeatureEngineer:
         matrix = matrix.swaplevel(0, 1).sort_index()
         matrix.index.names = [TIMESTAMP_LEVEL, SERVICE_LEVEL]
 
-        matrix = self._zscore_filter(matrix)
         logger.info(
             "Feature matrix shape: %s (layout=%s, entities=%d, columns=%d fixed)",
             matrix.shape,
@@ -388,6 +386,10 @@ class FeatureEngineer:
 
     @staticmethod
     def _raw_series(ts: TimeSeries) -> pd.Series:
+        if not np.isfinite(np.asarray(ts.timestamps, dtype=float)).all() or not np.isfinite(
+            np.asarray(ts.values, dtype=float)
+        ).all():
+            raise FeatureQualityError("nonfinite metric timestamp or value")
         idx = pd.to_datetime(ts.timestamps, unit="s", utc=True)
         raw = pd.Series(ts.values, index=idx, dtype=float).sort_index()
         if raw.index.has_duplicates:
@@ -500,7 +502,6 @@ class FeatureEngineer:
         if not log_df.empty:
             metric_df = metric_df.join(log_df, how="left").fillna(0)
 
-        metric_df = self._zscore_filter(metric_df)
         logger.info("Feature matrix shape: %s (layout=%s)", metric_df.shape, WIDE_LAYOUT)
         return metric_df
 
@@ -543,35 +544,8 @@ class FeatureEngineer:
         }
 
     def _zscore_filter(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Drop rows where *any* column exceeds ``|z| >= zscore_threshold``.
-
-        Runs at the end of ``transform`` (entity-keyed and wide), **before**
-        IsolationForest. This is a blunt pre-IF sensor gate: on a quiet
-        window a real ``error_*`` spike is itself a high-z event and is
-        discarded unless the threshold is loose enough. Prefer raising the
-        threshold over relying on IF to see anomalies that never reach it.
-        """
-        if df.empty:
-            return df
-
-        means = df.mean()
-        stds = df.std().replace(0, 1)
-        zscores = ((df - means) / stds).abs()
-        mask = (zscores < self.zscore_threshold).all(axis=1)
-        removed = (~mask).sum()
-        if removed:
-            logger.info("Z-score filter removed %d / %d rows (threshold=%.1f)",
-                        removed, len(df), self.zscore_threshold)
-        filtered = df.loc[mask]
-        # MODIFIED: wide matrices with few rows can lose every row; keep unfiltered set
-        if filtered.empty and not df.empty:
-            logger.warning(
-                "Z-score filter removed all %d rows; keeping unfiltered matrix for training",
-                len(df),
-            )
-            return df
-        return filtered
+        """Deprecated identity operation; spikes must reach the detector."""
+        return df
 
     def _extract_log_features(self, log_streams: List[LogStream]) -> pd.DataFrame:
         """

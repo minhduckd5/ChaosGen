@@ -279,7 +279,7 @@ def telemetry_analyze(
                 result = run_gui_analysis_pipeline(req, progress_cb=_on_progress)
             else:
                 result = run_gui_analysis_pipeline(req)
-        except ValueError as exc:
+        except (ValueError, FileNotFoundError) as exc:
             set_progress(f"Analyze failed (422): {exc}", phase="error")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except MissingAPIKeyError as exc:

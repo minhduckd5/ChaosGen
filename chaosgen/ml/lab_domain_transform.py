@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from chaosgen.ml.entity_corpus_features import FEATURE_COLUMNS, SIGNALS, VALUE_COLUMNS
+from chaosgen.ml.feature_contract import rolling_feature_frame
 
 FIELDS = (
     "__name__",
@@ -254,26 +255,7 @@ def strict_sum(values: list[float]) -> float:
 
 
 def rolling_features(raw: pd.DataFrame) -> pd.DataFrame:
-    if not raw.index.is_unique or not raw.index.is_monotonic_increasing:
-        raise ValueError("Unique chronological raw bins required")
-    if len(raw) > 1 and (not np.allclose(np.diff(raw.index), 60, rtol=0, atol=0.001)):
-        raise ValueError("Rolling history cannot bridge a gap")
-    columns = {}
-    for signal in SIGNALS:
-        values = raw[signal].astype(float)
-        roll = values.rolling(6, min_periods=3)
-        columns.update(
-            {
-                f"{signal}__mean": roll.mean(),
-                f"{signal}__std": roll.std(ddof=0),
-                f"{signal}__roc": values.diff().where(roll.count() >= 3),
-                f"{signal}__p95": roll.quantile(0.95),
-            }
-        )
-    frame = pd.DataFrame(columns).reindex(columns=VALUE_COLUMNS)
-    mask = frame.isna().astype(float)
-    mask.columns = [f"{c}__missing" for c in mask]
-    return pd.concat([frame, mask], axis=1).reindex(columns=FEATURE_COLUMNS)
+    return rolling_feature_frame(raw)
 
 
 def pooled_segment(
