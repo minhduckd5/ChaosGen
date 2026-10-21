@@ -1,0 +1,1264 @@
+{
+  "schema": "eadro-metadata-inventory/1",
+  "root": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices",
+  "systems": [
+    {
+      "application": "train_ticket",
+      "healthy_archives_present": [
+        "TT Dataset/no fault/TT-no-fault.txz",
+        "TT Dataset/no fault/TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+        "TT Dataset/no fault/TT.2022-04-21T153246D2022-04-21T174753.tar.xz"
+      ],
+      "fault_acquisition_directories": 9,
+      "documented_healthy_hours": 7.0,
+      "documented_duration_confirmed_from_payload": false,
+      "chronological_fit_calibration_eligibility": "UNAVAILABLE_UNVERIFIED_SUPPORT"
+    },
+    {
+      "application": "social_network",
+      "healthy_archives_present": [
+        "SN Dataset/no fault/SN.2022-04-20T182405D2022-04-20T184806.tar.xz",
+        "SN Dataset/no fault/SN.2022-04-21T105249D2022-04-21T111651.tar.xz",
+        "SN Dataset/no fault/SN.2022-04-21T153302D2022-04-21T155703.tar.xz"
+      ],
+      "fault_acquisition_directories": 4,
+      "documented_healthy_hours": 1.2,
+      "documented_duration_confirmed_from_payload": false,
+      "chronological_fit_calibration_eligibility": "UNAVAILABLE_UNVERIFIED_SUPPORT"
+    }
+  ],
+  "files": [
+    {
+      "path": "TT Dataset/no fault/TT-no-fault.txz",
+      "bytes": 2378304
+    },
+    {
+      "path": "TT Dataset/no fault/TT.2022-04-21T105158D2022-04-21T130705.tar.xz",
+      "bytes": 2392588,
+      "filename_wall_clock_duration_seconds": 8107.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "TT Dataset/no fault/TT.2022-04-21T153246D2022-04-21T174753.tar.xz",
+      "bytes": 2392760,
+      "filename_wall_clock_duration_seconds": 8107.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "TT Dataset/no fault/TT.fault-2022-04-21T105158D2022-04-21T130705.json",
+      "bytes": 76,
+      "filename_wall_clock_duration_seconds": 8107.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "TT Dataset/no fault/TT.fault-2022-04-21T153246D2022-04-21T174753.json",
+      "bytes": 76,
+      "filename_wall_clock_duration_seconds": 8107.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-assurance-service.csv",
+      "bytes": 536373
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-auth-service.csv",
+      "bytes": 537161
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-basic-service.csv",
+      "bytes": 535228
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-cancel-service.csv",
+      "bytes": 533613
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-config-service.csv",
+      "bytes": 535430
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-contacts-service.csv",
+      "bytes": 539850
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-food-map-service.csv",
+      "bytes": 535500
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-food-service.csv",
+      "bytes": 532752
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-inside-payment-service.csv",
+      "bytes": 535233
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-notification-service.csv",
+      "bytes": 531821
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-order-other-service.csv",
+      "bytes": 530194
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-order-service.csv",
+      "bytes": 538192
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-payment-service.csv",
+      "bytes": 529049
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-preserve-service.csv",
+      "bytes": 533805
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-price-service.csv",
+      "bytes": 535426
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-route-plan-service.csv",
+      "bytes": 533712
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-route-service.csv",
+      "bytes": 537918
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-seat-service.csv",
+      "bytes": 531816
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-security-service.csv",
+      "bytes": 535506
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-station-service.csv",
+      "bytes": 537247
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-ticketinfo-service.csv",
+      "bytes": 535571
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-train-service.csv",
+      "bytes": 528986
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-travel-plan-service.csv",
+      "bytes": 533712
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-travel-service.csv",
+      "bytes": 541403
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-travel2-service.csv",
+      "bytes": 541892
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-user-service.csv",
+      "bytes": 540347
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-17T212101D2022-04-17T230842/metrics/ts-verification-code-service.csv",
+      "bytes": 533655
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-assurance-service.csv",
+      "bytes": 537068
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-auth-service.csv",
+      "bytes": 537115
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-basic-service.csv",
+      "bytes": 535070
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-cancel-service.csv",
+      "bytes": 538082
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-config-service.csv",
+      "bytes": 535435
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-contacts-service.csv",
+      "bytes": 538805
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-food-map-service.csv",
+      "bytes": 528761
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-food-service.csv",
+      "bytes": 529430
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-inside-payment-service.csv",
+      "bytes": 533970
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-notification-service.csv",
+      "bytes": 537629
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-order-other-service.csv",
+      "bytes": 529775
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-order-service.csv",
+      "bytes": 537651
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-payment-service.csv",
+      "bytes": 528924
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-preserve-service.csv",
+      "bytes": 535491
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-price-service.csv",
+      "bytes": 535231
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-route-plan-service.csv",
+      "bytes": 538296
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-route-service.csv",
+      "bytes": 539265
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-seat-service.csv",
+      "bytes": 531733
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-security-service.csv",
+      "bytes": 537643
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-station-service.csv",
+      "bytes": 536036
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-ticketinfo-service.csv",
+      "bytes": 533305
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-train-service.csv",
+      "bytes": 535278
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-travel-plan-service.csv",
+      "bytes": 538304
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-travel-service.csv",
+      "bytes": 537479
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-travel2-service.csv",
+      "bytes": 541839
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-user-service.csv",
+      "bytes": 532360
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T102520D2022-04-18T121301/metrics/ts-verification-code-service.csv",
+      "bytes": 533390
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-assurance-service.csv",
+      "bytes": 544880
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-auth-service.csv",
+      "bytes": 538597
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-basic-service.csv",
+      "bytes": 536012
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-cancel-service.csv",
+      "bytes": 538264
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-config-service.csv",
+      "bytes": 535317
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-contacts-service.csv",
+      "bytes": 536681
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-food-map-service.csv",
+      "bytes": 529019
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-food-service.csv",
+      "bytes": 530412
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-inside-payment-service.csv",
+      "bytes": 530014
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-notification-service.csv",
+      "bytes": 538280
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-order-other-service.csv",
+      "bytes": 525629
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-order-service.csv",
+      "bytes": 537597
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-payment-service.csv",
+      "bytes": 529063
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-preserve-service.csv",
+      "bytes": 534520
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-price-service.csv",
+      "bytes": 538859
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-route-plan-service.csv",
+      "bytes": 534340
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-route-service.csv",
+      "bytes": 537642
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-seat-service.csv",
+      "bytes": 531854
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-security-service.csv",
+      "bytes": 536646
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-station-service.csv",
+      "bytes": 537266
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-ticketinfo-service.csv",
+      "bytes": 532918
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-train-service.csv",
+      "bytes": 535120
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-travel-plan-service.csv",
+      "bytes": 538354
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-travel-service.csv",
+      "bytes": 536992
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-travel2-service.csv",
+      "bytes": 541759
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-user-service.csv",
+      "bytes": 528713
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T121515D2022-04-18T140256/metrics/ts-verification-code-service.csv",
+      "bytes": 534340
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-assurance-service.csv",
+      "bytes": 536691
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-auth-service.csv",
+      "bytes": 534850
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-basic-service.csv",
+      "bytes": 531623
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-cancel-service.csv",
+      "bytes": 539912
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-config-service.csv",
+      "bytes": 535301
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-contacts-service.csv",
+      "bytes": 533442
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-food-map-service.csv",
+      "bytes": 528774
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-food-service.csv",
+      "bytes": 535797
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-inside-payment-service.csv",
+      "bytes": 529012
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-notification-service.csv",
+      "bytes": 538404
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-order-other-service.csv",
+      "bytes": 524184
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-order-service.csv",
+      "bytes": 539563
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-payment-service.csv",
+      "bytes": 528729
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-preserve-service.csv",
+      "bytes": 532999
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-price-service.csv",
+      "bytes": 535237
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-route-plan-service.csv",
+      "bytes": 532107
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-route-service.csv",
+      "bytes": 534367
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-seat-service.csv",
+      "bytes": 531851
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-security-service.csv",
+      "bytes": 535303
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-station-service.csv",
+      "bytes": 533617
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-ticketinfo-service.csv",
+      "bytes": 533843
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-train-service.csv",
+      "bytes": 537812
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-travel-plan-service.csv",
+      "bytes": 538235
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-travel-service.csv",
+      "bytes": 536707
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-travel2-service.csv",
+      "bytes": 541941
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-user-service.csv",
+      "bytes": 528865
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T150729D2022-04-18T165511/metrics/ts-verification-code-service.csv",
+      "bytes": 532979
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-assurance-service.csv",
+      "bytes": 536695
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-auth-service.csv",
+      "bytes": 538212
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-basic-service.csv",
+      "bytes": 536828
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-cancel-service.csv",
+      "bytes": 538189
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-config-service.csv",
+      "bytes": 535285
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-contacts-service.csv",
+      "bytes": 535823
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-food-map-service.csv",
+      "bytes": 534039
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-food-service.csv",
+      "bytes": 530478
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-inside-payment-service.csv",
+      "bytes": 528859
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-notification-service.csv",
+      "bytes": 538299
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-order-other-service.csv",
+      "bytes": 528489
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-order-service.csv",
+      "bytes": 536482
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-payment-service.csv",
+      "bytes": 528984
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-preserve-service.csv",
+      "bytes": 533708
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-price-service.csv",
+      "bytes": 535359
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-route-plan-service.csv",
+      "bytes": 531813
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-route-service.csv",
+      "bytes": 539596
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-seat-service.csv",
+      "bytes": 531839
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-security-service.csv",
+      "bytes": 537122
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-station-service.csv",
+      "bytes": 537608
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-ticketinfo-service.csv",
+      "bytes": 537293
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-train-service.csv",
+      "bytes": 535119
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-travel-plan-service.csv",
+      "bytes": 538858
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-travel-service.csv",
+      "bytes": 537477
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-travel2-service.csv",
+      "bytes": 541781
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-user-service.csv",
+      "bytes": 528588
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T165807D2022-04-18T184548/metrics/ts-verification-code-service.csv",
+      "bytes": 532838
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-assurance-service.csv",
+      "bytes": 536248
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-auth-service.csv",
+      "bytes": 538074
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-basic-service.csv",
+      "bytes": 534026
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-cancel-service.csv",
+      "bytes": 538174
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-config-service.csv",
+      "bytes": 540343
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-contacts-service.csv",
+      "bytes": 536861
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-food-map-service.csv",
+      "bytes": 537972
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-food-service.csv",
+      "bytes": 526972
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-inside-payment-service.csv",
+      "bytes": 528564
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-notification-service.csv",
+      "bytes": 538108
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-order-other-service.csv",
+      "bytes": 530278
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-order-service.csv",
+      "bytes": 537079
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-payment-service.csv",
+      "bytes": 528723
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-preserve-service.csv",
+      "bytes": 534471
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-price-service.csv",
+      "bytes": 535355
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-route-plan-service.csv",
+      "bytes": 531722
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-route-service.csv",
+      "bytes": 539950
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-seat-service.csv",
+      "bytes": 531679
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-security-service.csv",
+      "bytes": 541505
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-station-service.csv",
+      "bytes": 535909
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-ticketinfo-service.csv",
+      "bytes": 534590
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-train-service.csv",
+      "bytes": 535259
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-travel-plan-service.csv",
+      "bytes": 531707
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-travel-service.csv",
+      "bytes": 537249
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-travel2-service.csv",
+      "bytes": 541622
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-user-service.csv",
+      "bytes": 528582
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T184759D2022-04-18T203539/metrics/ts-verification-code-service.csv",
+      "bytes": 532957
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-assurance-service.csv",
+      "bytes": 536514
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-auth-service.csv",
+      "bytes": 538401
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-basic-service.csv",
+      "bytes": 534487
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-cancel-service.csv",
+      "bytes": 538238
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-config-service.csv",
+      "bytes": 541760
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-contacts-service.csv",
+      "bytes": 536914
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-food-map-service.csv",
+      "bytes": 535286
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-food-service.csv",
+      "bytes": 531149
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-inside-payment-service.csv",
+      "bytes": 529105
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-notification-service.csv",
+      "bytes": 538330
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-order-other-service.csv",
+      "bytes": 531281
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-order-service.csv",
+      "bytes": 537199
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-payment-service.csv",
+      "bytes": 533380
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-preserve-service.csv",
+      "bytes": 532142
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-price-service.csv",
+      "bytes": 535381
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-route-plan-service.csv",
+      "bytes": 531746
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-route-service.csv",
+      "bytes": 538733
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-seat-service.csv",
+      "bytes": 531775
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-security-service.csv",
+      "bytes": 536548
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-station-service.csv",
+      "bytes": 541556
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-ticketinfo-service.csv",
+      "bytes": 532873
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-train-service.csv",
+      "bytes": 535448
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-travel-plan-service.csv",
+      "bytes": 531932
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-travel-service.csv",
+      "bytes": 536653
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-travel2-service.csv",
+      "bytes": 540748
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-user-service.csv",
+      "bytes": 529080
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T203805D2022-04-18T222547/metrics/ts-verification-code-service.csv",
+      "bytes": 534941
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-assurance-service.csv",
+      "bytes": 536245
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-auth-service.csv",
+      "bytes": 534653
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-basic-service.csv",
+      "bytes": 534458
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-cancel-service.csv",
+      "bytes": 538164
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-config-service.csv",
+      "bytes": 530098
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-contacts-service.csv",
+      "bytes": 540570
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-food-map-service.csv",
+      "bytes": 535279
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-food-service.csv",
+      "bytes": 529601
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-inside-payment-service.csv",
+      "bytes": 528686
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-notification-service.csv",
+      "bytes": 538147
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-order-other-service.csv",
+      "bytes": 528235
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-order-service.csv",
+      "bytes": 539821
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-payment-service.csv",
+      "bytes": 535060
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-preserve-service.csv",
+      "bytes": 537652
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-price-service.csv",
+      "bytes": 535172
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-route-plan-service.csv",
+      "bytes": 531749
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-route-service.csv",
+      "bytes": 535093
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-seat-service.csv",
+      "bytes": 534417
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-security-service.csv",
+      "bytes": 536722
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-station-service.csv",
+      "bytes": 532834
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-ticketinfo-service.csv",
+      "bytes": 531596
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-train-service.csv",
+      "bytes": 534985
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-travel-plan-service.csv",
+      "bytes": 531758
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-travel-service.csv",
+      "bytes": 538896
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-travel2-service.csv",
+      "bytes": 535105
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-user-service.csv",
+      "bytes": 528601
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-18T222801D2022-04-19T001541/metrics/ts-verification-code-service.csv",
+      "bytes": 536212
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-assurance-service.csv",
+      "bytes": 536423
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-auth-service.csv",
+      "bytes": 540855
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-basic-service.csv",
+      "bytes": 534135
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-cancel-service.csv",
+      "bytes": 538185
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-config-service.csv",
+      "bytes": 528819
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-contacts-service.csv",
+      "bytes": 536975
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-food-map-service.csv",
+      "bytes": 535264
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-food-service.csv",
+      "bytes": 531550
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-inside-payment-service.csv",
+      "bytes": 528581
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-notification-service.csv",
+      "bytes": 538280
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-order-other-service.csv",
+      "bytes": 530358
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-order-service.csv",
+      "bytes": 539843
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-payment-service.csv",
+      "bytes": 535257
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-preserve-service.csv",
+      "bytes": 533504
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-price-service.csv",
+      "bytes": 535271
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-route-plan-service.csv",
+      "bytes": 531758
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-route-service.csv",
+      "bytes": 539848
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-seat-service.csv",
+      "bytes": 531783
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-security-service.csv",
+      "bytes": 538480
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-station-service.csv",
+      "bytes": 536889
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-ticketinfo-service.csv",
+      "bytes": 536063
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-train-service.csv",
+      "bytes": 535174
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-travel-plan-service.csv",
+      "bytes": 531837
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-travel-service.csv",
+      "bytes": 538441
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-travel2-service.csv",
+      "bytes": 535506
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-user-service.csv",
+      "bytes": 528719
+    },
+    {
+      "path": "TT Dataset/data/TT.2022-04-19T001753D2022-04-19T020534/metrics/ts-verification-code-service.csv",
+      "bytes": 533414
+    },
+    {
+      "path": "SN Dataset/no fault/SN.2022-04-20T182405D2022-04-20T184806.tar.xz",
+      "bytes": 7362264,
+      "filename_wall_clock_duration_seconds": 1441.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/no fault/SN.2022-04-21T105249D2022-04-21T111651.tar.xz",
+      "bytes": 8399184,
+      "filename_wall_clock_duration_seconds": 1442.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/no fault/SN.2022-04-21T153302D2022-04-21T155703.tar.xz",
+      "bytes": 7418276,
+      "filename_wall_clock_duration_seconds": 1441.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/no fault/SN.fault-2022-04-20T182405D2022-04-20T184806.json",
+      "bytes": 73,
+      "filename_wall_clock_duration_seconds": 1441.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/no fault/SN.fault-2022-04-21T105249D2022-04-21T111651.json",
+      "bytes": 76,
+      "filename_wall_clock_duration_seconds": 1442.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/no fault/SN.fault-2022-04-21T153302D2022-04-21T155703.json",
+      "bytes": 76,
+      "filename_wall_clock_duration_seconds": 1441.0,
+      "clock_or_payload_coverage_verified": false
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/compose-post-service.csv",
+      "bytes": 125879
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/home-timeline-service.csv",
+      "bytes": 126554
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/media-service.csv",
+      "bytes": 122465
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/nginx-web-server.csv",
+      "bytes": 129694
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/post-storage-service.csv",
+      "bytes": 125049
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/social-graph-service.csv",
+      "bytes": 128221
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/text-service.csv",
+      "bytes": 124051
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/unique-id-service.csv",
+      "bytes": 120315
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/url-shorten-service.csv",
+      "bytes": 122171
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/user-mention-service.csv",
+      "bytes": 122242
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/user-service.csv",
+      "bytes": 127355
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T181245D2022-04-17T183616/metrics/user-timeline-service.csv",
+      "bytes": 125439
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/compose-post-service.csv",
+      "bytes": 124099
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/home-timeline-service.csv",
+      "bytes": 124227
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/media-service.csv",
+      "bytes": 121101
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/nginx-web-server.csv",
+      "bytes": 129390
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/post-storage-service.csv",
+      "bytes": 124335
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/social-graph-service.csv",
+      "bytes": 127382
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/text-service.csv",
+      "bytes": 122133
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/unique-id-service.csv",
+      "bytes": 118305
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/url-shorten-service.csv",
+      "bytes": 120556
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/user-mention-service.csv",
+      "bytes": 121133
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/user-service.csv",
+      "bytes": 127281
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T183729D2022-04-17T190100/metrics/user-timeline-service.csv",
+      "bytes": 123478
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/compose-post-service.csv",
+      "bytes": 122421
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/home-timeline-service.csv",
+      "bytes": 121669
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/media-service.csv",
+      "bytes": 119984
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/nginx-web-server.csv",
+      "bytes": 127860
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/post-storage-service.csv",
+      "bytes": 122318
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/social-graph-service.csv",
+      "bytes": 124850
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/text-service.csv",
+      "bytes": 119633
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/unique-id-service.csv",
+      "bytes": 118984
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/url-shorten-service.csv",
+      "bytes": 120382
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/user-mention-service.csv",
+      "bytes": 120156
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/user-service.csv",
+      "bytes": 126546
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T190213D2022-04-17T192544/metrics/user-timeline-service.csv",
+      "bytes": 122780
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/compose-post-service.csv",
+      "bytes": 128297
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/home-timeline-service.csv",
+      "bytes": 126633
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/media-service.csv",
+      "bytes": 124153
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/nginx-web-server.csv",
+      "bytes": 129345
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/post-storage-service.csv",
+      "bytes": 125925
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/social-graph-service.csv",
+      "bytes": 128430
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/text-service.csv",
+      "bytes": 124071
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/unique-id-service.csv",
+      "bytes": 124128
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/url-shorten-service.csv",
+      "bytes": 123130
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/user-mention-service.csv",
+      "bytes": 124645
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/user-service.csv",
+      "bytes": 127602
+    },
+    {
+      "path": "SN Dataset/data/SN.2022-04-17T192658D2022-04-17T195031/metrics/user-timeline-service.csv",
+      "bytes": 128405
+    }
+  ],
+  "files_listed": 302,
+  "payloads_opened": 0,
+  "archive_members_opened": 0,
+  "timestamps_or_healthy_labels_inferred": false
+}

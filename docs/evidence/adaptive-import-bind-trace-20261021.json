@@ -1,0 +1,83 @@
+[
+  {
+    "event": "socket.bind",
+    "during_import": "chaosgen.ingestion.lab_domain_bundle",
+    "stack": [
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 1310,
+        "function": "_find_and_load_unlocked"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 488,
+        "function": "_call_with_frames_removed"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 1360,
+        "function": "_find_and_load"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 1331,
+        "function": "_find_and_load_unlocked"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 935,
+        "function": "_load_unlocked"
+      },
+      {
+        "file": "<frozen importlib._bootstrap_external>",
+        "line": 995,
+        "function": "exec_module"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 488,
+        "function": "_call_with_frames_removed"
+      },
+      {
+        "file": "H:\\Project\\AIO-Chaos-Tool\\.venv\\Lib\\site-packages\\urllib3\\util\\__init__.py",
+        "line": 4,
+        "function": "<module>"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 1360,
+        "function": "_find_and_load"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 1331,
+        "function": "_find_and_load_unlocked"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 935,
+        "function": "_load_unlocked"
+      },
+      {
+        "file": "<frozen importlib._bootstrap_external>",
+        "line": 995,
+        "function": "exec_module"
+      },
+      {
+        "file": "<frozen importlib._bootstrap>",
+        "line": 488,
+        "function": "_call_with_frames_removed"
+      },
+      {
+        "file": "H:\\Project\\AIO-Chaos-Tool\\.venv\\Lib\\site-packages\\urllib3\\util\\connection.py",
+        "line": 137,
+        "function": "<module>"
+      },
+      {
+        "file": "H:\\Project\\AIO-Chaos-Tool\\.venv\\Lib\\site-packages\\urllib3\\util\\connection.py",
+        "line": 127,
+        "function": "_has_ipv6"
+      }
+    ]
+  }
+]

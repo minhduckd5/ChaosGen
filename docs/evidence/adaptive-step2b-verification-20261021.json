@@ -1,0 +1,99 @@
+{
+  "schema": "adaptive-step2b-verification/1",
+  "date": "2026-10-21",
+  "worktree": "lab-domain-full-synthetic",
+  "checkpoint_commit": "da211bb",
+  "step2b_committed": false,
+  "full_gate": {
+    "passed": 2057,
+    "skipped": 5,
+    "failed": 0,
+    "errors": 0,
+    "coverage_percent": 75.32677283653847,
+    "full_gate_passed": true,
+    "source_pins": 396,
+    "source_pin_mismatches": 0
+  },
+  "pinned_diagnostic": {
+    "passed": 58,
+    "failed": 0,
+    "errors": 0,
+    "coverage_percent": 9.232889297197978,
+    "full_gate_passed": false,
+    "explanation": "Focused assertions passed; subset does not satisfy whole-package coverage",
+    "versions": {
+      "numpy": "2.3.2",
+      "scikit_learn": "1.8.0",
+      "pandas": "2.3.1"
+    }
+  },
+  "checkpoint_python_files_unchanged": 391,
+  "source_sha256": {
+    "chaosgen/evaluation/public_metric_adapters.py": "c3ed6884d6da0569976204f8416fcbc2d67cbaa5d478bb5dc0038f2e6f6d41ce",
+    "chaosgen/evaluation/public_split_contract.py": "8621d015fa4115b1a9d5e44161171c3c6400bbd3219abc73a523ddfb691378e4",
+    "scripts/inventory_eadro_metadata.py": "b84e703e25207fddf49ed3e9cbb271a4839455251fb8cf0db39d2661200c417a",
+    "tests/test_public_metric_adapters.py": "f23669168862ebd67dfb28a490c0c97cca190a14676379fa84f87243b4c942d3",
+    "tests/test_public_split_contract.py": "5b6781b0da0622eecbfaa7b09f5a8b039b9e9e6c412a3a05d589d4433a3dd66e"
+  },
+  "eadro_metadata": {
+    "files_listed": 302,
+    "archive_members_opened": 0,
+    "seven_tt_healthy_hours_confirmed": false,
+    "healthy_chronology_confirmed": false,
+    "payloads_opened": 0,
+    "adaptation_status": "UNAVAILABLE_UNVERIFIED_SUPPORT"
+  },
+  "held_out_applications": [
+    "open5gs",
+    "social_network"
+  ],
+  "development_application": "sock_shop",
+  "shared_source_applications": [
+    "online_boutique",
+    "train_ticket"
+  ],
+  "import_bind_reproduction": {
+    "library_function": "urllib3.util.connection._has_ipv6",
+    "import": "chaosgen.ingestion.lab_domain_bundle",
+    "historical_stack_recovered": false,
+    "access": "denied"
+  },
+  "evaluation_runner_written": false,
+  "benchmark_training_performed": false,
+  "public_dataset_payloads_opened": 0,
+  "new_lab_collection_performed": false,
+  "superseded_runs": {
+    "stopped_for_source_review": "scratch/repo-synthetic-psogigll",
+    "prior_full_before_final_guards": "scratch/repo-synthetic-m5mqv_ac"
+  },
+  "evidence": [
+    {
+      "path": "scratch\\repo-synthetic-k0zvzqot\\verification.json",
+      "sha256": "0327f9756bbf0cdad09824abe9d9e29e0938923ea5245acaf2eb1005e52637f0"
+    },
+    {
+      "path": "scratch\\repo-synthetic-l4q3m6lh\\verification.json",
+      "sha256": "161fece719cd06f522d37cfbe0e90e2eade1961dbf906ba3b9c213a5a0d6c813"
+    },
+    {
+      "path": "docs/adaptive-analyze-step2b-20261021.md",
+      "sha256": "4174e04aadb4737feebc48544b6b764284480f839727dd993586575c910ad072"
+    },
+    {
+      "path": "docs/evidence/eadro-metadata-availability-20261021.json",
+      "sha256": "87e330391c20d8aae67ff59533f1a0bd5786b544762a467c928de9898de6dd93"
+    },
+    {
+      "path": "docs/evidence/adaptive-import-bind-trace-20261021.json",
+      "sha256": "f4d3e6800218945b3c5f278ed2395a13265eda2de5ec40a42be6ac89b573b027"
+    },
+    {
+      "path": ".codex/plans/adaptive-analyze-implementation-plan-20261019.md",
+      "sha256": "c1ec4b65adfcdb96efc9e82ce3925594480a7871a2d360744914a87fd0ebf394"
+    },
+    {
+      "path": ".codex/plans/security-verification.md",
+      "sha256": "b1097c06a215631cecaca3c25934f6b19e4efc456747183da1f21770b1a3b0e2"
+    }
+  ]
+}

@@ -8,7 +8,11 @@ Step-1 checkpoint, 2026-10-20: implemented and verified in this worktree; see [r
 
 The [additional replay passed](../../docs/adaptive-session1-parity-20261021.md): 66,176 rows, 66,102 scoreable, 74 UNKNOWN; all saved entity/status counts match. Exact feature/mask/score parity against old arithmetic also passes on the approved stored capture; no fitting or live collection.
 
-Step-2A checkpoint, 2026-10-21: [all-12-source metadata/documentation inventory](../../docs/adaptive-analyze-dataset-inventory-20261021.md) saved for review. Stop before new adapters, evaluation runner or training; the user will confirm source selection first.
+Step-2A checkpoint, 2026-10-21: [all-12-source metadata/documentation inventory](../../docs/adaptive-analyze-dataset-inventory-20261021.md) reviewed. The user approved RCAEval, Eadro and Open5GS for step 2B, with the lab retained as reference.
+
+Step-1 source and parity evidence committed as `da211bb` before adapter implementation. Step-2B [implementation/availability/split report](../../docs/adaptive-analyze-step2b-20261021.md) records numeric-only adapters, Eadro's metadata-only file check and the whole-application split design. Stop for review before the evaluation runner or any fitting/calibration execution. Eadro's documented seven healthy TT hours and required chronology are not confirmed by filenames/sizes.
+
+Step-2B gate: 2,057 passed, 5 skipped, zero failures/errors, 75.3268% coverage; final receipt `scratch/repo-synthetic-k0zvzqot/verification.json`. Candidate-pinned focused run: 58 passed. All 396 final Python pins match; the 391 checkpoint Python files remain unchanged. Step-2B additions remain uncommitted for review. No evaluation runner, benchmark training or router work has started.
 
 ## 1. Outcome and boundaries
 
@@ -52,7 +56,7 @@ No live collection, fault injection, production data access, scheduler changes o
 
 Inventory all 12 local sources using existing audit metadata and source documentation first. Produce one table with underlying application, signal meanings/units, cadence, entity mapping, healthy support, fault-label semantics and eligible profiles.
 
-For step 2A, produce only the inventory and stop for user review before writing new adapters. RCAEval and Open5GS remain candidates; let documented signal, label and healthy-history support determine selection. The inventory also identifies Eadro as a possible longer healthy-history alternative. After the user confirms step 2B sources, implement only their approved adapters. References: [RCAEval](https://github.com/phamquiluan/RCAEval), [Open5GS experiment source](https://github.com/bonevboyan/cse3000-5g-core-fault-experiments).
+Step 2A is complete and reviewed. Approved step-2B sources are RCAEval, Eadro and Open5GS. Before adapter work, list Eadro local filenames/sizes only; mark unavailable where actual healthy coverage/chronology is unverified. Implement bounded numeric-only readers with explicit units, entity mappings and counter/gauge/quantile bin semantics. The older RCAEval log-reading entry point is excluded. References: [RCAEval](https://github.com/phamquiluan/RCAEval), [Eadro](https://github.com/BEbillionaireUSD/Eadro), [Open5GS experiment source](https://github.com/bonevboyan/cse3000-5g-core-fault-experiments).
 
 - Keep readiness profile-specific: resource data does not require HTTP or logs.
 - Never synthesize missing timestamps or infer undocumented units, timezones or fault durations.
@@ -71,6 +75,8 @@ For step 2A, produce only the inventory and stop for user review before writing 
 Calibration means **threshold-only** in this comparison. Adding target-relative features requires a separately identified compatible bundle, not a silent preprocessing change.
 
 Group splits by underlying application and acquisition run, including duplicates across dataset names. Purge rolling dependencies at boundaries. Resolve all splits before scoring; insufficient history produces an unavailable experiment, not weakened split rules.
+
+Step-2B declaration: shared source applications Online Boutique/TrainTicket, development application Sock Shop, final unseen applications Open5GS/SocialNetwork. Keep all dataset copies of each application in its role and reject duplicate acquisition hashes across roles. Target adaptation is limited to the separately identified B/C operations. Initial target-history recipe: 30-minute fit, 60-minute threshold-calibration portions, 420-second warm-up/purges covering rolling plus counter dependencies. PLANNED portions still require actual valid-row/healthy-label checks before use. The lab is an Online Boutique reference, not an additional independent application.
 
 ### Fixed initial recipe and measurements
 
@@ -139,5 +145,7 @@ Required tests cover:
 Run focused synthetic tests, relevant web tests and the repository synthetic verification gate, retaining its existing coverage requirement. Keep benchmark results separate from synthetic correctness evidence.
 
 Completion requires reproducible benchmark outputs, explicit unsupported/insufficient cases and working opt-in routing for eligible bundles—not a claim that IF universally wins.
+
+Deferred performance task: profile/vectorize candidate input qualification and result assembly. The estimator already scores each group in a batch; preserve exact parity rather than treating the double-replay duration as a throughput benchmark. Do not change the scorer during the adapter slice.
 
 Roll out with adaptive mode disabled by default. Rollback selects the preserved frozen candidate and disables adaptive routing; retain benchmark artifacts and existing model files. No infrastructure or state-store rollback is involved.

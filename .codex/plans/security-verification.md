@@ -24,6 +24,23 @@ Additional scope: only the named, previously approved numeric aggregate capture 
 
 Replay audit guard denied bytecode-cache reads and one socket bind; source imports and numerical verification completed. No successful network access was authorized. This is Python process auditing, not an OS sandbox or production security proof. Inventory/adapters are separate acceptance stages; stop for the user's source-selection review. Rollback affects only the added documentation/receipts and scratch harness; original source inputs/artifacts remain intact.
 
+### Numeric-only public adapters and split contracts — 2026-10-21
+
+Owner approved RCAEval/Eadro/Open5GS adapters, with the existing lab candidate as reference, after committing step 1/parity as `da211bb`. Scope: new offline Python readers/transformations and metadata-only split planning, tested with generated numeric files. Only Eadro directory entries/file sizes were inspected (302 files; zero payload/archive-member reads). No new runtime dependency, transport, real-data store, API endpoint, model loader, fitting/calibration execution or integration into staging/execution was added.
+
+| Case | Expected result | Actual / owner |
+| --- | --- | --- |
+| PMA-01 input scope/budgets | Explicit file/hash; bounded bytes, points, series, cells and total series × window-bin allocation; no raw log/trace route or directory discovery | Synthetic hash, malformed CSV/JSON, schema, byte/row/cell/window/product budget and wrong-source cases pass; product guards run before bin/column expansion; Codex |
+| PMA-02 semantics/quality | Explicit units, clocks, identity and gauge/counter/quantile meaning; no zero-fill, reset repair or percentile pooling; preserve observed saturation above 1 | Synthetic zeros/spikes/over-capacity saturation/missingness, conversion overflow, counters/resets/gaps, quantile and duplicate conflicts pass; Codex |
+| PMA-03 entity isolation | Preserve source/application/run/namespace and every Open5GS source label; require exact reviewed identity joins | Three source formats retain separate scoped keys; label dropping, incomplete joins and namespace/kind mismatches reject; Codex |
+| PMA-04 leakage boundaries | Whole-application holdouts Open5GS/SocialNetwork; acquisition hashes/roles isolated; only earlier verified healthy portions, with dependency purges | Synthetic role/duplicate tests pass; short or unverified/later support is UNAVAILABLE; actual data readiness remains unverified |
+| PMA-05 metadata inventory | List filenames/sizes without opening archive/telemetry/labels; no filename-derived health certificate | Metadata command and read-denial fixture pass; actual seven TT hours/chronology not established; data/healthy truth owner |
+| PMA-06 no promotion | Adapter output and PLANNED split metadata never assert benchmark accuracy, profile certification or execution authority | No fitter/router/runner invocation exists in these additions; required-input projection returns SCOREABLE/UNKNOWN only; Codex |
+
+Focused adapter/split assertions: 58 passed in the candidate-pinned runtime, zero failures/errors; their diagnostic run retains the unchanged whole-package coverage threshold and is not a full-gate pass. Final full gate: 2,057 passed, 5 skipped, zero failures/errors, 75.3268% coverage, full_gate_passed=true (`scratch/repo-synthetic-k0zvzqot/verification.json`). All 396 Python pins match; all 391 checkpoint Python files remain unchanged. Details and compact receipt: `docs/adaptive-analyze-step2b-20261021.md`. Actual public-data mappings, episode labels, healthy coverage and transfer results remain outside this synthetic evidence. Scope severity is high for mistaken input semantics/leakage or accidental eligibility promotion; code remediation owner Codex, dataset provenance/healthy acceptance owner user.
+
+The import-only diagnostic reproduced the socket bind in urllib3's import-time IPv6 loopback probe; the attempt remained denied. No transport permission or library guard was changed. Performance profiling/vectorization is deferred. Rollback removes/reverts only these isolated additions and documentation changes; preserve the `da211bb` checkpoint and every existing dataset/capture/model artifact. No lab or state-store recovery action is needed.
+
 User đã chốt [plan gọn](../../docs/demo-working-plan.md): demo hoạt động đúng,
 không quy trình chứng thực. Không yêu cầu Ed25519, private-key custody, public-key
 anchor, signed amendments/H1–H5/projections hoặc named freeze release cho demo.
