@@ -333,3 +333,57 @@ input schema. Unknown full hashes and units are explicit, never guessed. Existin
 399 Python source pins remain unchanged; no new application test run is claimed
 for this documents-only slice. Next public-data execution remains stopped for
 review. Rollback discards draft documents; no runtime/store or source-data rollback.
+
+## Eadro local-only execution slice — 2026-10-21
+
+User authorized local C versus median/IQR baseline on verified Eadro TrainTicket
+numeric metrics, including named metric members in two healthy archives. Protocol
+48a3129 predates new fault-value inspection/scoring. No RCAEval fitting or shared
+A/B execution, no raw log/trace members, secrets, lab access or source mutations.
+All nine fault label files passed metadata validation, with 81 labeled injections.
+Source selection uses metadata, not outcomes. Numerical/source consistency is
+checked before fitting; unknown units are retained as opaque exported channels.
+
+| Case | Expected / actual evidence | Owner |
+| --- | --- | --- |
+| EL-01 lane/scope | Distinct 28 native values +28 masks; no physical aliases; A/B explicit unavailable; source/cross-domain operations rejected before fit. Final 56 focused checks passed; prior full model/timing gate: 2,100 passed, five skipped, 75.6866% coverage | Codex |
+| EL-02 exact time | Exact fractional onset separate from aligned bin grid; two fully post-onset bins; delay subtracts exact onset; next fault/end censors follow-up; raw dependency purge preserved | Codex; exact fractional onset/delay/censoring checks pass |
+| EL-03 numeric data | Fixed seven-column schema, bounded CSV/archive readers, full selected metric-byte pins, no counter conversion, no source-data writes. Only numeric archive members opened | Codex; bounded preparation/archive-reader fixtures pass |
+| EL-04 leakage/evidence | Fit/calibration only named first healthy acquisition; second untouched healthy acquisition; fault folders cannot change fitting parameters; all exclusions retained | Codex; fixed-recipe test suite passes; first full numeric preparation validated all 11 acquisitions, no malformed cells or missing stored seconds |
+| EL-05 runtime boundary | Separate scoped numeric-read allowance, isolated environment/output, Python network/process/file guard; repository synthetic boundary unchanged. No OS sandbox claim | Codex; actual numeric replay completed; exact file-byte hashes and all row-score/event/threshold parity verified |
+
+Severity high for lane bypass, clock bias, leakage or false authority. No hosting
+or runtime rollout is involved. Rollback leaves the offline driver unused and
+retains evidence. Local-only numerical results will not certify units, capacity,
+transfer, causal attribution or independent resets between recordings.
+
+Verification detail, 2026-10-22: full receipt `scratch/repo-synthetic-rnvhxkw4/verification.json` passed before a serialization-only correction. Windows text newline translation caused first-run logical JSON hashes to differ from saved file-byte hashes. Binary exclusive writes now pin the exact saved bytes; the no-overwrite/disk-hash regression passes. Final candidate-pinned focused receipt `scratch/repo-synthetic-x06i0ljj/verification.json`: 56 passed, zero failures/errors/skips; its subset coverage exit1 is expected, not a full-gate pass. At the original local checkpoint, all 402 Python pins matched that focused receipt. The full receipt matches 400; only the offline writer and its test changed afterward. A duplicate full run at `scratch/repo-synthetic-zbs2955r` was deliberately stopped; no second full pass is claimed.
+
+Final authorized local execution, 2026-10-22: `scratch/eadro-local-sj9kh3ri/receipt.json`, 11 acquisitions, 81 episodes, 2,007,801 numeric rows, no candidate-input exclusions, no log/trace payloads. Both exact saved-file hashes verify; source pins match the final focused receipt. All parsed scoring results match the diagnostic first run; input manifests match as parsed objects, while serialized key ordering changes the manifest-byte hash metadata. IF: 69/81 five-minute indications, 20 false service-alert events; baseline: 47/81, 15 events; healthy exposure 57.15 service-hours. A/B remain blocked, all 81 longer windows censored, and one healthy evaluation recording cannot support between-recording false-alert uncertainty. Guard denied socket construction/hostname access; no network exception was granted. No OS sandbox or causal/live proof claimed. Full report and curated evidence: `docs/eadro-local-results-20261022.md`, `docs/evidence/eadro-local-verification-20261022.json`. No runtime promotion, source-data write, lab access or injection. Review boundary reached.
+
+## Eadro diagnostic follow-up — 2026-10-22
+
+Scope is the same approved aggregate numeric testbed data and labels. No new
+application, raw log/trace payload, dependency installation or operational target.
+Fixed protocol bytes were recorded before the new measurements; the original
+fault outcomes were already known, so this remains a reused-data diagnostic.
+
+| Case | Expected result / actual evidence | Owner |
+| --- | --- | --- |
+| EF-01 service identity | Exact label alias to one source/run-scoped service; wrong-service alert must not count; collisions fail | Codex: synthetic cases pass; actual 2% matched indications IF 56/81, baseline 25/81 |
+| EF-02 coincidence | Same 5,000 seeded pseudo-onsets/service assignments, full follow-up and all-service scoreability; gaps unavailable | Codex: vectorized rule matches existing exact-time kernel; all 5,000 actual windows eligible |
+| EF-03 cutoff leakage | Four predeclared targets; calibration only; fault-score changes cannot alter cutoffs | Codex: synthetic end-to-end test passes; 2% old metrics and all original row scores/events/thresholds replay exactly |
+| EF-04 incidents | Same-minute confirmations merged; adjacent minutes kept separate | Codex: grouping test passes; 2% IF 20 events to 19 incidents, baseline 15 to 15 |
+| EF-05 boundary | Protocol pin before preparation; exact read-only metrics/archive allowlist unchanged; scratch-only writes/network denial | Codex: first attempt stopped on source-document guard; bounded protocol read moved to initialization, no read permission widened; actual run completed with socket operations denied |
+| EF-06 acceptance | Full repository suite on frozen final sources before commit; focused pinned tests separate from full coverage | Codex: full gate passed, 2,114 passed/five skipped/zero failures or errors, 75.75137111517367% coverage; 69 pinned focused checks passed; all 405 source pins match both receipts |
+
+Severity high for leakage, wrong scope or falsely causal/independent evidence;
+medium for grouping/denominator errors. Retain first failed run and superseded
+partial checks. Actual run `scratch/eadro-local-fmwakj66`; exact output/source
+hashes verified. NumPy RNG seed42; no independent-window uncertainty claim.
+Semantics review leaves the unknown-unit shared-admission gate unchanged.
+Cost/hosting gates are inapplicable: no service or infrastructure is added.
+Rollback leaves the offline driver unused and retains evidence; no state store,
+source data, existing candidate or runtime deployment changed.
+
+Final follow-up acceptance: full receipt `scratch/repo-synthetic-6j14r8op/verification.json`, focused receipt `scratch/repo-synthetic-2vltxlr8/verification.json`. Both pin all 405 current Python files and all pins verify. The full suite includes the Windows saved-byte hashing regression. Focused exit1 reflects subset coverage only; it is not a failed assertion or a second full-gate claim. Source/result/input/protocol/plot hashes and original scoring parity verified in `docs/evidence/eadro-local-followup-verification-20261022.json`; final report `docs/eadro-local-followup-results-20261022.md`. No new model/source change occurred during this accepted final full run. Final XML/SVG trailing whitespace normalized without altering plotted data. Authorized local commit may now proceed; no publishing or live operation.

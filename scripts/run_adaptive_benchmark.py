@@ -93,7 +93,9 @@ def execute(declaration: dict, root: Path) -> dict:
         if total_rows > 250000 or total_rows * len(profile.columns) > 4000000:
             raise ValueError("Global benchmark budget exceeded")
         acquisitions.append(Acquisition(result, spec["sha256"], spec["role"],
-            tuple(Portion(p["purpose"], Window(**p["window"]), p["evidence"], p.get("episode"))
+            tuple(Portion(p["purpose"], Window(**p["window"]), p["evidence"], p.get("episode"),
+                          p.get("onset_seconds"), p.get("followup_end_seconds"),
+                          p.get("prior_fault_dependency_overlap", False))
                   for p in spec["portions"]), spec["review_evidence"], spec["independence_group"],
             tuple(Window(**w) for w in spec["healthy_support"])))
     output = run_comparison(tuple(acquisitions), profile, recipe)

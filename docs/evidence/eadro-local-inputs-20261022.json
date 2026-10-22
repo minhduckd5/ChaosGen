@@ -1,0 +1,4615 @@
+{
+  "schema": "eadro-local-prepared-inputs/1",
+  "protocol_commit": "48a3129",
+  "local_scope": "eadro-tt-2022-native-v1",
+  "inputs": [
+    {
+      "acquisition": "TT.2022-04-21T105158D2022-04-21T130705",
+      "purpose": "fit_calibration",
+      "label_sha256": "f7b9ff6aa4b27fedc8d3279054ebf3ab84f559a06f2b1c7bc8eb1358be4d709e",
+      "labels": {
+        "start": 1650480718.314899,
+        "faults": [],
+        "end": 1650488825.005409
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "0a4024059f175a9a7a12c9f3c16f1f76db0a11e916129b7ebee42b5af947e868",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "267d96c7a7aff69ca98538e47b890cae6e067d17185b27bda00057bf4b60ab76",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "d61be0fe0abbd03382e41038fca4c240e7af579bba139565c4edd8f84340751f",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "a4043d52f6375c83322eace74ffa16f705018929c556d7cf48b9a75834a91bb2",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "6b8208111a4247a4e4bd1588548efaf83f662731e9dcdcbcf7ec377c411e1c96",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "88af32b7aca8e3ca83028ed8a61ec7fc55541532f21c2316c8cd560d66614028",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "edcadc836aa0bbbbad17e4951b3eb2c5b5990e2b80ff1c2e8e283d0cc2ca72e7",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "58e03ac8c58ed3f8200bf1b4824fed82ca38e2d2b08bdb9fd7a1a2d48fceb529",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "7b025ab9fcee86ef5c8680f9c1cbc8b00379354b21319a75a27a5aa1b0a878ad",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "d24068a66f462d1ae386050494a252023a3cc2673fc67073afa0842c31a39b8d",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "4a58f73b2df721585e90312216bf396092b86e333ad43c67c91f21e42d471f68",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "8c5a9a8f0069353bb7a74578bbcfcd76403a8786109e13ed30ed8951ea9cd78e",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "d8907299f95932d48fa4f47fc802a21e8477f4a8972639b2906dca6454950c10",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "8401db38d4dc8910091104d24d5227a225b577d2c5477ff8c5e9442fc0065b8c",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "266b7cbc061672fd899a9662ace142422d5b6e50a78ca9300deb6ebd617a7494",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "8781395bbd8dcb993c6b74e2703494707c88fca20d594d702f3817209ad0b8d9",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "f3104687f4bf3c8cf22734cba86da5eff0b0e41be42c4c748191cda1855e1a25",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "430ab047c2cb3e854167e153f84337f236c2be4d4a116ef0ba382192e5ccd6c6",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "8c0034c1e68bed3593c586bcad528fb2ea325fcc5979803fa504aa6c126a36a7",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "ad4dfd4ba9f15e89de6d0609c93ca7c04225c5a954212d3b30cf4427371df903",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "7748d463db682d6d6e42caac9fdbae0333cea4a1d9e4c88ab5dab8c8cf04e3fa",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "75e5054bf0f7ad92640a2569df8109e98cf5410e70803b3c0d5be902202a8a3f",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "411162fb8b56aae0ef6db90140b6f10972e5c22d4cf669c62f7aa089c5a40f24",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "58a0b135e5a952bff171a6d4b2668300698effcac456d78d6ed129b135e9e659",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "ce87d246b998e253a03ae54c3ccd4f17516bed1c45a22ef67e5c31345881bd9b",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "bb9f1ff3da05e8d9f895e20562aafac8fe4e6c69e551851c951268a346c74d1a",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "25d85f62f506312ff9b259adeb4ad139a79bba2b419b495383e70c75fefe92c1",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650480718.0,
+          "last_tick": 1650488824.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-21T105158D2022-04-21T130705",
+        "start": 1650480720,
+        "end": 1650488820
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "target_fit",
+          "start": 1650481140,
+          "end": 1650482940,
+          "onset_seconds": null,
+          "followup_end_seconds": null
+        },
+        {
+          "purpose": "target_calibration",
+          "start": 1650483360,
+          "end": 1650486960,
+          "onset_seconds": null,
+          "followup_end_seconds": null
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-21T153246D2022-04-21T174753",
+      "purpose": "healthy_evaluation",
+      "label_sha256": "105f7d02177fbd09164df04c72bd645145634b3ed5955fb8e04f9b79e13fa12b",
+      "labels": {
+        "start": 1650497566.999839,
+        "faults": [],
+        "end": 1650505673.962131
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "4394a543205e809ce1b64087b79f70c891779f5892e514e8e83b328de9b02bc3",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "01c1f07a5eaf0e299394f552f096a89730f4394fd2223841071adddba65738fb",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "9dd574c24e5e4058494e69765529f7412ce7bc49d6af359b5ecff4218f72da46",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "91d4a9dd014060256a8961d949ac27e92c9f2a4dd0d774654843789f87d001ac",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "a438707ed9857d636d330b5e65170f48f78824261429ddec05289799f26868f0",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "4662748857bb8c7dac7fbe748046d20889b5a1d38b3b965d4780b4749f7fc0d3",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "67865ec0bbdc0b686443e6904fab5ac948cc7be425f4d706a4b030c4b52b9f6a",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "7e70ce43ba3819b38337d84a2a9860e74c9e3d349db793517ee41faea9ffe388",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "01eb90659f6c43827e74aa1430512ca9e64b4a2304f68c411ab089baf9401b6f",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "7c81d93530ee983f5d71ba707dde0c8a1cc5b6f0ccaa8aa02ff10bb253122389",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "bb191967e6e064a9d4adf40a1e6caed8c5bce9cfef3d5b2498d2b1b291bac8c7",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "613840d79e3f7812acfaa8ea504220cee0360b330f1785e3dedc34c7e4852097",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "aad89a89797e77a1c1103b2620f455f109efbbe3ca52152b612ed7d4138d1016",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "6b2cdb26488ffc613031861200bf9f9fd18fc0b936188c5cc069e7f91d807f77",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "a3a407ab5e837ef986963a0c64edb08ae7ca0bf6e69dd63cf2e9dd6485f0a316",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "0102a1bcb584e4f02f37539f3ea4cf65a5b4d64274c9de129f0d40adad450732",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "50c677985b7827ce925a44012e3b4dd67877779b23f6f1bcb75b47b50bf05549",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "fe79c91953b1f1e237f0bfad22874326c7f9e487d1fbcb444a2017744472d321",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "fbf5934e2fc0d58ebb294eba43624adcdee9b5f9bdbe79a69ce32d005c69f9fd",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "289e0d10ac30494ec1188befc3c3b122377942658ff8a8d1b18176ab0591e404",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "273ad55fc7c506224269a8b86ec1a1329abf3608a0d447cb0a64d619d28c8d01",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "7aa7e5d7e1a77df14de1497506fab925399d83c0d0ecad947b8129316163cb12",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "572deaad4a794e031dec267750032af4965ca0b8ba6e397f51aad286b5bf2347",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "97d41b11def85f236614a618037a5a2e11d95906889d264988c5945f70d62bc5",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "25be595ec959ab98805e712d04fcc32bb247401775a187f5bcbedca2b6491ede",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "25a58ac78c9cdc33762947588010aa3a792fa9f9430f39af50b5ef4679be4508",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "a9d740c55f04854792c9a79899024b155b16534b40327513926d7598ccbca61a",
+          "stored_rows": 8107,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650497566.0,
+          "last_tick": 1650505672.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-21T153246D2022-04-21T174753",
+        "start": 1650497580,
+        "end": 1650505620
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "healthy",
+          "start": 1650497580,
+          "end": 1650505620,
+          "onset_seconds": null,
+          "followup_end_seconds": null
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-17T212101D2022-04-17T230842",
+      "purpose": "fault_evaluation",
+      "label_sha256": "90b03cb280c12c95b1c8b3ace1af8af3f905d93f9518bb76d5a24b7d12e7c330",
+      "labels": {
+        "start": 1650172861.377429,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "cpu_load",
+            "start": 1650172864.064904,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "network_delay",
+            "start": 1650173578.637172,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-service_1",
+            "fault": "network_loss",
+            "start": 1650174303.018547,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "cpu_load",
+            "start": 1650175017.93866,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "network_delay",
+            "start": 1650175732.37853,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-service_1",
+            "fault": "network_loss",
+            "start": 1650176456.720742,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "cpu_load",
+            "start": 1650177172.111051,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "network_delay",
+            "start": 1650177886.357982,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-contacts-service_1",
+            "fault": "network_loss",
+            "start": 1650178610.640178,
+            "duration": 600
+          }
+        ],
+        "end": 1650179322.905564
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "5bee1a9fabef388a71c36cdd7c05d8f03ed9705a3c71e56435859388a844231c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "419b79de9d0ad24e4b5ffd6f5d9633d41323581ac5048b6ecf497e24a0956334",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "c9ed930b9301abd9794d68ff9b5546d669b1e8cfecacacc66fd5a7f157e0bed0",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "ef50e9376bac5b7894f0d214b5c1be8cef0e9409aa40bbdf248ce30815db0c24",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "f4a4cd066511c32ecf7ba30f5ae2052365d2d5f3dffe9b5f8c964cbf2bec92a9",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "a032f278f208b85ddd468fb57a8df9ef1081da7f063e637748cb8139e5bbec27",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "a2cdd10e5165f19ccbadb1556c2a97ed2541447c11b7835e48dc1431ec2aa6cf",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "911095be52140171f8fe542a1c4d7b2736c953e9b0ff7438adb862ccb382496e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "c744848ab82fdf5a2bc93281888e61b8312ff8b2c0ce66be2c5273881a45059e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "33809ecc8aa2f85a8a57a468a07e521f13c6179468938c2392919988a50dca7c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "6014bce2402bbbbeb6b2e746a480dda4371d91246b4eda955520e7c31ae5f0fd",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "133caa5fd2a457ad45f32253090969ab8228bc6d75bd98b2462b4726204e92db",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "c2edfd5aa3b030e31938d451dc4b268ca6ed456ead387e49693881281101e476",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "dfdb9d7d2f256f44ccb963349b45708c4654e06ee8aba301fdcad730127dd757",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "fd080fb9b39f4190af5d0c6c2edd67b6e1a4291da5f7a3d4586a9bc8f0fdbfe2",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "d78a441484fa7d1dc79c48816c7e3a447052207f98c0e829855ee79d42281bde",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "c3e2612e82b077d6d6c02ff09dec036d97beebeeea58ceaf3620c6d7032f01a8",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "bf5d7553babf0fa09fabca744ec1c97dddb7302992a3680e7f21173122c1340d",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "29162aa1fb8c5dfaa74aba448a8ced4e1519772c5da7d45253a9e5a4db6178db",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "ef047b158871df2e8252c02cfcf6c7a759c0572935f0b84dcf6f0b26476b8513",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "024ea6790261c896290581076434dec620ab47314bbb2acdf1fd4881d171bf20",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "bb61f0ed1f476ba19b28acbe5e99ba48ae613d55e9732164ec654e08359a58d5",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "5d968d4500d9b0a516ac27b56d8565ba5f5fd56c3a887d31d128821ab2fb4e0b",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "03a01f3409862211c382382f239d41f736bf76f185fd7599f035de1a38259151",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "228605848a2d6a8722c0c747c5d8f41b7ae7d99d84f9b989e0c151573dd20727",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "c1214bc49f09d6c61415beb9e0fbd98f78c55576e0646c9dea55971299aa4570",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "a0c7ebec4abbc1619d7fd443efe66a31cfc88d556800ddf6937c217701531d83",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650172861.0,
+          "last_tick": 1650179321.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-17T212101D2022-04-17T230842",
+        "start": 1650172920,
+        "end": 1650179280
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650172920,
+          "end": 1650173520,
+          "onset_seconds": 1650172864.064904,
+          "followup_end_seconds": 1650173578.637172
+        },
+        {
+          "purpose": "fault",
+          "start": 1650173580,
+          "end": 1650174300,
+          "onset_seconds": 1650173578.637172,
+          "followup_end_seconds": 1650174303.018547
+        },
+        {
+          "purpose": "fault",
+          "start": 1650174360,
+          "end": 1650174960,
+          "onset_seconds": 1650174303.018547,
+          "followup_end_seconds": 1650175017.93866
+        },
+        {
+          "purpose": "fault",
+          "start": 1650175020,
+          "end": 1650175680,
+          "onset_seconds": 1650175017.93866,
+          "followup_end_seconds": 1650175732.37853
+        },
+        {
+          "purpose": "fault",
+          "start": 1650175740,
+          "end": 1650176400,
+          "onset_seconds": 1650175732.37853,
+          "followup_end_seconds": 1650176456.720742
+        },
+        {
+          "purpose": "fault",
+          "start": 1650176460,
+          "end": 1650177120,
+          "onset_seconds": 1650176456.720742,
+          "followup_end_seconds": 1650177172.111051
+        },
+        {
+          "purpose": "fault",
+          "start": 1650177180,
+          "end": 1650177840,
+          "onset_seconds": 1650177172.111051,
+          "followup_end_seconds": 1650177886.357982
+        },
+        {
+          "purpose": "fault",
+          "start": 1650177900,
+          "end": 1650178560,
+          "onset_seconds": 1650177886.357982,
+          "followup_end_seconds": 1650178610.640178
+        },
+        {
+          "purpose": "fault",
+          "start": 1650178620,
+          "end": 1650179280,
+          "onset_seconds": 1650178610.640178,
+          "followup_end_seconds": 1650179322.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T102520D2022-04-18T121301",
+      "purpose": "fault_evaluation",
+      "label_sha256": "61bcfbf7b216c536c66c498273a28dbccce7a7d158f3b3eabbbe8dd746a5ef1e",
+      "labels": {
+        "start": 1650219920.52094,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-user-service_1",
+            "fault": "cpu_load",
+            "start": 1650219923.294469,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-user-service_1",
+            "fault": "network_delay",
+            "start": 1650220637.609615,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-user-service_1",
+            "fault": "network_loss",
+            "start": 1650221361.936631,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-notification-service_1",
+            "fault": "cpu_load",
+            "start": 1650222076.83836,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-notification-service_1",
+            "fault": "network_delay",
+            "start": 1650222791.223181,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-notification-service_1",
+            "fault": "network_loss",
+            "start": 1650223515.669701,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-inside-payment-service_1",
+            "fault": "cpu_load",
+            "start": 1650224230.608109,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-inside-payment-service_1",
+            "fault": "network_delay",
+            "start": 1650224944.868821,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-inside-payment-service_1",
+            "fault": "network_loss",
+            "start": 1650225669.352949,
+            "duration": 600
+          }
+        ],
+        "end": 1650226381.520086
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "0f1a6c1b9ffc8373799fdf49bd8032f8a39fa135f1530e374b996ce965ba760a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "936b08f40109ff3b776fae72f018e8686d33f3bdb505db1e85cf41ddb64aa5ce",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "ce8557697bf89652472e56d8fa8d9d43d207b5ada4d79a93fadd49fd82879347",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "69be5231ba37d6ef903ed4d14173f88c4801fcdb267a2690bb361b15facaf154",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "2198ceb2ba6f8ba4e5f947ed28bc33ba6c718f5c59eebf55a9bc88ef5d5b689d",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "4e00e3d786917d0369eed0758fb5135441dff69788a6d604341d5f815ca96021",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "13e8be87e99edaa0859b38f8f6b332d7154e0229d29c9711b96f122c5676118c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "6d887c8552f0f0c6c4d176cc86bf582442f0f0ec0b812c11b77b920e5d327c0b",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "ee6cc45c200603d95634567218750751152448158dac1b81fd415f71bb277b39",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "e84069567780872dc983f2c34d473afcc80eb414bd9638bb01e58ee8ab9ff2e2",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "cced55959078dfad18ead354addbd57d2484eb729e2775b116140e121951a7bc",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "1ec231e56ebce3569998caa41b248cdd8da42c403d6392f2ebad9ab64ffb0bf9",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "f73fe45c127c31eb5dd3c63e6547d2c7fadd32c34dc9b1cc0853d278591b91d4",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "ce0d161e902e65f950d9d21cf2b7008ced8ce1c63d77aac52c6feb760249de21",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "e71059ed9f0edbac0b706068b66ad2f1aa9afc999a4897896fab2b20bf92f59e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "329f37e33e09a8eafa312a2a6810f08126e599b46f2c7631c071e5afbe0ef8a0",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "626499694f42825d304093b829e701f6e989d21c85e647648b5af7bcf5e1f526",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "7fcfd2eb55e1ca6ad02103dfd577fa0fa140386979d4aeb65b37cf0265d1a097",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "9822624ef5ed5c0440a4831ef0178dcc0848aae0ee4135bb941b421a8099447a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "036905520719a83efe695835a89a666fbe854026cb6d0adc4624cdcfa1a4c0c8",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "81d9fe156aaf8d14c57a7118c419c22d3dc15aa1b30e3e020b7dd427f8d87cd5",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "36c1a2717a838dc9d46620c068ac0631c9f46fb960e08b5cb03b111f5a342ded",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "e794f328a7328576d02e502db10ed0205256657ff700b678149b004f24957c05",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "cdbcc6396ab841e63999f00ed30e5f761d6827a3cc65a6abf80f58e2786a66e4",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "10830f01020a4a6e07342eca878966aa8e15da59923af80bb9e1813af1557d4d",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "2536c4ddea6eabd7bc795bab3b50170ec959eaef9e769e0381e9c099f4ea042f",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "12a822c76afbb1d9a5e2b65a409fc9b7550d96ccc09142507364423215dfc026",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650219920.0,
+          "last_tick": 1650226380.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T102520D2022-04-18T121301",
+        "start": 1650219960,
+        "end": 1650226380
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650219960,
+          "end": 1650220620,
+          "onset_seconds": 1650219923.294469,
+          "followup_end_seconds": 1650220637.609615
+        },
+        {
+          "purpose": "fault",
+          "start": 1650220680,
+          "end": 1650221340,
+          "onset_seconds": 1650220637.609615,
+          "followup_end_seconds": 1650221361.936631
+        },
+        {
+          "purpose": "fault",
+          "start": 1650221400,
+          "end": 1650222060,
+          "onset_seconds": 1650221361.936631,
+          "followup_end_seconds": 1650222076.83836
+        },
+        {
+          "purpose": "fault",
+          "start": 1650222120,
+          "end": 1650222780,
+          "onset_seconds": 1650222076.83836,
+          "followup_end_seconds": 1650222791.223181
+        },
+        {
+          "purpose": "fault",
+          "start": 1650222840,
+          "end": 1650223500,
+          "onset_seconds": 1650222791.223181,
+          "followup_end_seconds": 1650223515.669701
+        },
+        {
+          "purpose": "fault",
+          "start": 1650223560,
+          "end": 1650224220,
+          "onset_seconds": 1650223515.669701,
+          "followup_end_seconds": 1650224230.608109
+        },
+        {
+          "purpose": "fault",
+          "start": 1650224280,
+          "end": 1650224940,
+          "onset_seconds": 1650224230.608109,
+          "followup_end_seconds": 1650224944.868821
+        },
+        {
+          "purpose": "fault",
+          "start": 1650225000,
+          "end": 1650225660,
+          "onset_seconds": 1650224944.868821,
+          "followup_end_seconds": 1650225669.352949
+        },
+        {
+          "purpose": "fault",
+          "start": 1650225720,
+          "end": 1650226380,
+          "onset_seconds": 1650225669.352949,
+          "followup_end_seconds": 1650226381.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T121515D2022-04-18T140256",
+      "purpose": "fault_evaluation",
+      "label_sha256": "db4e3d2909da138bb82a100da8e748b6c800e03d56cc3893befdb0716793d79d",
+      "labels": {
+        "start": 1650226515.379123,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-route-plan-service_1",
+            "fault": "cpu_load",
+            "start": 1650226518.11708,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-route-plan-service_1",
+            "fault": "network_delay",
+            "start": 1650227232.358939,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-route-plan-service_1",
+            "fault": "network_loss",
+            "start": 1650227956.700722,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-assurance-service_1",
+            "fault": "cpu_load",
+            "start": 1650228671.81574,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-assurance-service_1",
+            "fault": "network_delay",
+            "start": 1650229386.076203,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-assurance-service_1",
+            "fault": "network_loss",
+            "start": 1650230110.547442,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-price-service_1",
+            "fault": "cpu_load",
+            "start": 1650230825.479746,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-price-service_1",
+            "fault": "network_delay",
+            "start": 1650231539.752048,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-price-service_1",
+            "fault": "network_loss",
+            "start": 1650232264.082325,
+            "duration": 600
+          }
+        ],
+        "end": 1650232976.33525
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "c7b57ee65c3334b947c6f30ab6abb8fb3c1ff1e98b24b84c88f2d837ae649bcb",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "5630a38ba5dc2a34a72b147c23831daec41cdb1fbce83948ff43dd93abf1a3df",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "55c0ddba8aba4a63055e2cdcb73ecae35bf5498be698614e94bbe072fb859c88",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "80bed2a3a6f3561da16304031154891a88e9065b568bf7dcc53359843eeccaab",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "1849f2c85a9eee5862491a8ccece20405c67c66c61e81b5f7fa36ebd20c01d97",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "bf424452a9475c6108399e178c241e7b183ea40eb9d41be836e8e3e07985a309",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "2acff2369c2196270002ee187ff69142b6f7ee8c73ead8d2d2aa239b4b71704b",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "9eef4e72b612ffd85e645fc7b1a76059cfb6ad6088030ddd68466d07435de084",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "d022ff820e99f4cc2917f2caece67f2f03ddabab26eec7e190289e288bb5f0bf",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "b0c4dcec4026183b34a3b106b5c2e2be847f347175064fde7501244af2bf9246",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "98045bf39d06139e408cc4ac1babf6b500e6dfd59e5e6bacfde9e4d8573d40ff",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "81beeb4065fc3c322719094c6da900b876ac29827b23abd4f6ba77bef1755e2e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "975cdae5d76beba83b2eb2cf05d57db996b0bfc13499a8223d25d12f2a9fadfd",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "08e4f72cbf7aa81fbe190998c7a67605a73275edcd1bd65b018b457482821ea5",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "3b1b2a58a3a3d831ff3c891d630a9184d238ded3c7103db30eaac34fc510b694",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "3067ec5f9722925c7697c3d45e78f0a9cbf0c9e3f1985cbdc4a04a6706469570",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "9d65b4e790c5d6eca23499930d218589bfa0236a69b13d93d3f27038f88b8324",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "306a9d46b1f6bc3eba738a0641402e375b553fd0d08187ccedd8fda44a82e519",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "ea1808565fa9e5d470f4c93e7cf0a63ed15049e039c3b195c5210c778fe2b48e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "3a4a6718d2bd649de5f8316416a568f01fb98098dd30ff66fdab53b74a1139bb",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "a1388cb7fecbf5414791c735af029faa42e690dbc539129cc26cf4d478507fc4",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "ec47f84fbfc8b4e09b4dd504486c732496acc94c1cdc49868630e9e1a7c7bdf1",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "7515fb663dca3b53a1fcbd4696a7457c4f507f763e58c2aebca40515046b042c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "34babd04614e3f84f51d3713e9ad201c76accddff44739689b15e0f52462796a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "1be7016d4a48c5d796631069a0580c4c6cb97dd2ede5206986656a5c926d1c70",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "3d0151d2af48e163a7e5b2d936466590c18291e6286432a5273eb4766a703df5",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "3a78fc2d93a69c9407a9a76c0d0db33c344f397128e957720157d8d14f08ce8c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650226515.0,
+          "last_tick": 1650232975.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T121515D2022-04-18T140256",
+        "start": 1650226560,
+        "end": 1650232920
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650226560,
+          "end": 1650227220,
+          "onset_seconds": 1650226518.11708,
+          "followup_end_seconds": 1650227232.358939
+        },
+        {
+          "purpose": "fault",
+          "start": 1650227280,
+          "end": 1650227940,
+          "onset_seconds": 1650227232.358939,
+          "followup_end_seconds": 1650227956.700722
+        },
+        {
+          "purpose": "fault",
+          "start": 1650228000,
+          "end": 1650228660,
+          "onset_seconds": 1650227956.700722,
+          "followup_end_seconds": 1650228671.81574
+        },
+        {
+          "purpose": "fault",
+          "start": 1650228720,
+          "end": 1650229380,
+          "onset_seconds": 1650228671.81574,
+          "followup_end_seconds": 1650229386.076203
+        },
+        {
+          "purpose": "fault",
+          "start": 1650229440,
+          "end": 1650230100,
+          "onset_seconds": 1650229386.076203,
+          "followup_end_seconds": 1650230110.547442
+        },
+        {
+          "purpose": "fault",
+          "start": 1650230160,
+          "end": 1650230820,
+          "onset_seconds": 1650230110.547442,
+          "followup_end_seconds": 1650230825.479746
+        },
+        {
+          "purpose": "fault",
+          "start": 1650230880,
+          "end": 1650231480,
+          "onset_seconds": 1650230825.479746,
+          "followup_end_seconds": 1650231539.752048
+        },
+        {
+          "purpose": "fault",
+          "start": 1650231540,
+          "end": 1650232260,
+          "onset_seconds": 1650231539.752048,
+          "followup_end_seconds": 1650232264.082325
+        },
+        {
+          "purpose": "fault",
+          "start": 1650232320,
+          "end": 1650232920,
+          "onset_seconds": 1650232264.082325,
+          "followup_end_seconds": 1650232976.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T150729D2022-04-18T165511",
+      "purpose": "fault_evaluation",
+      "label_sha256": "c728cd2d71bfd6264e2bf30dcd5b7c5285e516cb1dd383978d5e3f04b7f7fcce",
+      "labels": {
+        "start": 1650236849.405614,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-train-service_1",
+            "fault": "cpu_load",
+            "start": 1650236852.123072,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-train-service_1",
+            "fault": "network_delay",
+            "start": 1650237566.364055,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-train-service_1",
+            "fault": "network_loss",
+            "start": 1650238290.675351,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-service_1",
+            "fault": "cpu_load",
+            "start": 1650239005.587445,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-service_1",
+            "fault": "network_delay",
+            "start": 1650239719.952695,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-service_1",
+            "fault": "network_loss",
+            "start": 1650240444.363153,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-cancel-service_1",
+            "fault": "cpu_load",
+            "start": 1650241160.518665,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-cancel-service_1",
+            "fault": "network_delay",
+            "start": 1650241874.660202,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-cancel-service_1",
+            "fault": "network_loss",
+            "start": 1650242598.972086,
+            "duration": 600
+          }
+        ],
+        "end": 1650243311.181531
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "5c9fcd4661c91d49292dec1b4325930403f8270e9abae78862d32d1ca4995aca",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "cd9f1e2f30574b17b769d83eca047f970acb1bf922b1306af4ce7188f97d4cde",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "37fafb85ed7f400e1deff485a0ecf2e3811e0a58ecdcc88b9c08865f4d446a62",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "fc6ed652ad28eb012f6ce7b3d44edd710bc472edbe1ea3b506453d23b09f10db",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "844a8959d451f0745ecd8ee609b624c8682c6b6fca76c2a12f2d1e0b3e556470",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "c6e5921af0df29f9a1e8207f1e34f586a46ef89dc4a3c4fdb083225ce7398e6c",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "68ddc353a33da05cd9a6508237a723ca84e04f92077200842633d88a89f1e5df",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "63bd1a60c0db56d21bf00e2a2dfb94b24445fceb544a0e1cf2c07093f0f62578",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "0eee0a53b4cdc7bc8600f5a4f601bf78ce0bb0d292778405b8ea6a51aa5ea9c7",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "70126d10ba1015c051bec6c1fc910a076f1577bce445b60ed2db8f747f61007c",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "d3322d159e2d190a5e886ba705334d34e3c83e7ba0031cad99bacb274f2c4cdb",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "df7c1ff33bbbb3e7df168b93dffdd17fc732ffb2d4481d01a567e873871daed3",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "70a6b0b638c9e96768d56403bee94bfa5eccab51c871fbbe418c6bd0cff20be4",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "b4bb691c70dbb778c67398daa6723e0633ca20c062c60830e1c8b2f409764cec",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "2c21b287b24704b4e6849490cbf94e46b45709d458cd331f7016ee6c64a7af7a",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "4395cabb5aca1cfe0eb0e8a1c09f407649d38bc56f319cb883acccb89c1afa44",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "bece8a822429d164f34ce0835997ae00e52478613d836a516989ea3348d355ac",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "f856f46233401665dc7f1975728418187e757ed584be1b864f39fb4392c5e40f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "8588f4b4bc85621479b4edfb344e1802e93e8619921362efda0b72e647b69063",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "3221d784a88cdb8433bf144b54dcbc4606550a910cee27987f780f986608681e",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "33a7f93df0b73eb237e16945baa63bddbc305735374fa6defedcb25beab8ed24",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "bc93060c8706e8996064c39eb132bf11109bcb8294aab9e2e79992bda9b17798",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "83e43d317c2141799761d308b7d43a3ed04f88a460f80c4f5f8e48dcc9a197b6",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "65d841072ce537771b2c62a6d4871497ae800e8f22952bef6c3d916681f5be71",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "986a5a8b476003ab791b7fe58a8708ca41471f0d503fe35e0ade850b564e719d",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "f357ac09bdda4d2c4e6348a0c1bf4a25a2a8e4ea4cedda2c023fb3951981002f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "a437131d57a0bb73fbf9049c3f57ab57fddf8fc6d6fe1c54b1ce95ab78322ebd",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650236849.0,
+          "last_tick": 1650243310.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T150729D2022-04-18T165511",
+        "start": 1650236880,
+        "end": 1650243300
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650236880,
+          "end": 1650237540,
+          "onset_seconds": 1650236852.123072,
+          "followup_end_seconds": 1650237566.364055
+        },
+        {
+          "purpose": "fault",
+          "start": 1650237600,
+          "end": 1650238260,
+          "onset_seconds": 1650237566.364055,
+          "followup_end_seconds": 1650238290.675351
+        },
+        {
+          "purpose": "fault",
+          "start": 1650238320,
+          "end": 1650238980,
+          "onset_seconds": 1650238290.675351,
+          "followup_end_seconds": 1650239005.587445
+        },
+        {
+          "purpose": "fault",
+          "start": 1650239040,
+          "end": 1650239700,
+          "onset_seconds": 1650239005.587445,
+          "followup_end_seconds": 1650239719.952695
+        },
+        {
+          "purpose": "fault",
+          "start": 1650239760,
+          "end": 1650240420,
+          "onset_seconds": 1650239719.952695,
+          "followup_end_seconds": 1650240444.363153
+        },
+        {
+          "purpose": "fault",
+          "start": 1650240480,
+          "end": 1650241140,
+          "onset_seconds": 1650240444.363153,
+          "followup_end_seconds": 1650241160.518665
+        },
+        {
+          "purpose": "fault",
+          "start": 1650241200,
+          "end": 1650241860,
+          "onset_seconds": 1650241160.518665,
+          "followup_end_seconds": 1650241874.660202
+        },
+        {
+          "purpose": "fault",
+          "start": 1650241920,
+          "end": 1650242580,
+          "onset_seconds": 1650241874.660202,
+          "followup_end_seconds": 1650242598.972086
+        },
+        {
+          "purpose": "fault",
+          "start": 1650242640,
+          "end": 1650243300,
+          "onset_seconds": 1650242598.972086,
+          "followup_end_seconds": 1650243311.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T165807D2022-04-18T184548",
+      "purpose": "fault_evaluation",
+      "label_sha256": "39d3dc8c04e5ca10304bc215232bed4da7d93da919010466ba7fee2a6a6efb24",
+      "labels": {
+        "start": 1650243487.937478,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-basic-service_1",
+            "fault": "cpu_load",
+            "start": 1650243490.643996,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-basic-service_1",
+            "fault": "network_delay",
+            "start": 1650244205.096655,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-basic-service_1",
+            "fault": "network_loss",
+            "start": 1650244929.462781,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-other-service_1",
+            "fault": "cpu_load",
+            "start": 1650245644.459863,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-other-service_1",
+            "fault": "network_delay",
+            "start": 1650246358.69964,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-order-other-service_1",
+            "fault": "network_loss",
+            "start": 1650247082.925413,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-plan-service_1",
+            "fault": "cpu_load",
+            "start": 1650247797.736095,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-plan-service_1",
+            "fault": "network_delay",
+            "start": 1650248511.985636,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel-plan-service_1",
+            "fault": "network_loss",
+            "start": 1650249236.386004,
+            "duration": 600
+          }
+        ],
+        "end": 1650249948.657332
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "bb96c0c854238e4935643236bc8ed0f7589c5a6803c3b9fbfcbe2903b742c6c4",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "9969955def5b122cca097698224aa54640d0fe690de081cb99144fe24a98b10a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "4096835db1af3caa47a017efb9976f6449f70a15c18fb4dcc50a8fb12924e464",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "f901f28e14e0e182fb7128c33db4685018658dac411f056f2719af0b18fd7099",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "5aff8a86281f7ba5cc5b94f6f24d74558a2c9201327f940db5f1ac921917e05e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "1e092bd1d6327abc9d7539fee863623313fbce4e1843fc223df9f767093977e4",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "27db46fef2560b9720b1f3387f68a01030dd435c6a25f57141ef4942ba1b87da",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "f6294160a574b750326e2d6cc90a4f49ca43a677750e3bfccae33c556410b9d3",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "a124ec010df3b2b33087aac8cdd3f91bc57e450c5051fa23bcf3ef865d021433",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "4323c3185cabfd888fc10eedd27c1b9d2cc0d3032d9a483d0ebeb4793d9a5f1e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "8ed7bdabd64e7cb1c43e20fd7502f4921d2154ec1d6ae974e3c869d79f446fc9",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "81e2f3def0c679f50790f0928adb8cb45e60cd82acbf357484370089ac3ad1f6",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "6dd153eca1d3e0dc063b7fe71e5e0559a66476714cd3742b7b2ca04e46b1bd49",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "95699fe402d632cf6e0827cd5a4bb8276ff217d191dbbcbe6b6fb39d09214add",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "bc13d166dfec345ae3d43748146a1187b397459fad53b75e127daf656c3ba41d",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "62c2cc54a79b9d12a7407ca855ee21bb49d60caa4e181f2f5d94327be0dae0b8",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "337e9cc031892165d397ac5c7e5ee50056f322ae6bcdeb35666d19e2f8834bdd",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "285e6a3240af51f184948a90419880bf0d02e92351978dc2ef862189c763ee2b",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "bf2a395c0584c2193c918bd2de9c278b114160cfa674c1080b37ff3f4854f59a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "22511b068717fc7f51fb47c97622d3fe922c34f9b1be19aeb9ddb0c91df93380",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "66776020059e5346ab1b482675f6ca3e3868edb37f2beeea515c42aecc508f20",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "b8e5bbf8f5013b90b5113f0e775816deac22f5bbb5cfecf5ab6d580b7749004e",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "85ae599b095d4af577af8e8c422ec5e66da9fe9b4e03de57ae094f968c2f436f",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "165abc9588193af3c5c993d8b662f39d7ac9a0353e8d88752e0f987b0b234dc0",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "011fe25eb4b5e028edba29b400e56a2455f1ab2c8c912fa40154960f1f35bfeb",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "edf62630c37048ea4870d39ed3a0699235eaca19f42f5e6aa11f6cca5314bc4a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "411628b6e880f5551d44abcd3233f4eddf12ff6833ad072890c37f2263b33231",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650243487.0,
+          "last_tick": 1650249947.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T165807D2022-04-18T184548",
+        "start": 1650243540,
+        "end": 1650249900
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650243540,
+          "end": 1650244200,
+          "onset_seconds": 1650243490.643996,
+          "followup_end_seconds": 1650244205.096655
+        },
+        {
+          "purpose": "fault",
+          "start": 1650244260,
+          "end": 1650244920,
+          "onset_seconds": 1650244205.096655,
+          "followup_end_seconds": 1650244929.462781
+        },
+        {
+          "purpose": "fault",
+          "start": 1650244980,
+          "end": 1650245640,
+          "onset_seconds": 1650244929.462781,
+          "followup_end_seconds": 1650245644.459863
+        },
+        {
+          "purpose": "fault",
+          "start": 1650245700,
+          "end": 1650246300,
+          "onset_seconds": 1650245644.459863,
+          "followup_end_seconds": 1650246358.69964
+        },
+        {
+          "purpose": "fault",
+          "start": 1650246360,
+          "end": 1650247080,
+          "onset_seconds": 1650246358.69964,
+          "followup_end_seconds": 1650247082.925413
+        },
+        {
+          "purpose": "fault",
+          "start": 1650247140,
+          "end": 1650247740,
+          "onset_seconds": 1650247082.925413,
+          "followup_end_seconds": 1650247797.736095
+        },
+        {
+          "purpose": "fault",
+          "start": 1650247800,
+          "end": 1650248460,
+          "onset_seconds": 1650247797.736095,
+          "followup_end_seconds": 1650248511.985636
+        },
+        {
+          "purpose": "fault",
+          "start": 1650248520,
+          "end": 1650249180,
+          "onset_seconds": 1650248511.985636,
+          "followup_end_seconds": 1650249236.386004
+        },
+        {
+          "purpose": "fault",
+          "start": 1650249240,
+          "end": 1650249900,
+          "onset_seconds": 1650249236.386004,
+          "followup_end_seconds": 1650249948.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T184759D2022-04-18T203539",
+      "purpose": "fault_evaluation",
+      "label_sha256": "1f92425b9b7fd9d710d882fcbc4d70f2ba2b257191b47962e514051e384ff6c9",
+      "labels": {
+        "start": 1650250079.575701,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-food-map-service_1",
+            "fault": "cpu_load",
+            "start": 1650250082.29745,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-map-service_1",
+            "fault": "network_delay",
+            "start": 1650250796.624081,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-food-map-service_1",
+            "fault": "network_loss",
+            "start": 1650251520.927737,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-config-service_1",
+            "fault": "cpu_load",
+            "start": 1650252235.776447,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-config-service_1",
+            "fault": "network_delay",
+            "start": 1650252950.02762,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-config-service_1",
+            "fault": "network_loss",
+            "start": 1650253674.309396,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-security-service_1",
+            "fault": "cpu_load",
+            "start": 1650254389.218774,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-security-service_1",
+            "fault": "network_delay",
+            "start": 1650255103.447273,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-security-service_1",
+            "fault": "network_loss",
+            "start": 1650255827.781035,
+            "duration": 600
+          }
+        ],
+        "end": 1650256539.950689
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "81681f1acee476ec8859c17a3ed3d0502398b8c378d39b67f6e297af9095be68",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "6ed38d7556c3086efea9587f7a36e24c24cf3ba863f9ebc90fd4ed0d89821891",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "2f0b7f042218a8e2b58b143a6a43ba88b4c9a40d870926c52fd294177f972254",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "1c08a261f821e8ebb379e0b959933db48972c95e336cc5939e0e4bb725acb0e0",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "41517fab72cd399cefad85c0a4fd63c49013261f7931f2f12fac36f5034fdec1",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "db283f7e9723ab5b4d497e8284ac505d6d24cf587d210323a6d8c50a2b3b27d2",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "c12f1f589230836a00dda4aa9e2a738c93a1e1a0b93908d6d1c7d4be60fd6a95",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "5e4dc363bad2419ed4b5ffbf2dc0f54f2ee095227499da858cc4b41982252217",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "9515a7c4fa3893f0a0e8f35e63489d8416dc8ddbefb2f3fcfff537fdfed8b980",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "d75ec1ac90de574e417c24820090962b6afc5c1119b2f0398e0ba1e15b5421a0",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "c6e2b2d327481b94159a810789854353c70f62409fd730744a35b2ebd80ce918",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "9f8758ef82cddc9d3b54bf350d81e355280e27c602fa6bb348a14674eab27213",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "c860c1df4e05c0eaba0d538469a91d26ecf0bba98a3a7e327b38099a00b391e8",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "10188294691cd1548fd6747a72c3d5243912920fa4887da20acc53fc21c6538b",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "9feb3a71a9f26abebc6927e36a358dd3b5720c5cb8537552b6512e16673c77b2",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "8fce2e0307fcce04cd0fe59125e16fa2d7652bad3e7cb5971f770d88cc8e0290",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "c31b60a26228cc96f655e13f5dd8c945e7a8a09f8c761e269a56a3d799de2e91",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "c34c56e62b6dc2213ab07aa6532c9a66efa4177c81b932e67ece55afc388701f",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "3ace6a20b7d50a0176b815389c1b5a2f5c6df8f3f5f193babbfcbd30f42227cb",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "5089b98e33a63a5dd9b4536c81cda977b97b634babaeb0786d580520249870d5",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "72e34794aa40fd1894d37bda901823b2144cf8294603e5958f65a18fe94bfae4",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "341e76d28855e0a45aabb35683fc68898c935899062be376eae91341dfae1995",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "059dc6822dd8804dcce12a76c4085a5c7bfb65a842ad1dfd4b9ddf8511bb981f",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "db9e11eb7bbc1cc69e0c1e40011802c91233a3005d3bf8d35280ca3fb6fdffac",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "b44211d8e2b2e610631282710280f41fcc907291165af6bdedf49d146ddc25cc",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "4cff748d33bd87e0cd1c523d02275d25231c030f315790ec9a377963c43125f0",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "6377adc3ac76b2aea362208c1d24735b6836fef7d99eb5cc680cd3674ffa1342",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650250079.0,
+          "last_tick": 1650256538.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T184759D2022-04-18T203539",
+        "start": 1650250080,
+        "end": 1650256500
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650250140,
+          "end": 1650250740,
+          "onset_seconds": 1650250082.29745,
+          "followup_end_seconds": 1650250796.624081
+        },
+        {
+          "purpose": "fault",
+          "start": 1650250800,
+          "end": 1650251520,
+          "onset_seconds": 1650250796.624081,
+          "followup_end_seconds": 1650251520.927737
+        },
+        {
+          "purpose": "fault",
+          "start": 1650251580,
+          "end": 1650252180,
+          "onset_seconds": 1650251520.927737,
+          "followup_end_seconds": 1650252235.776447
+        },
+        {
+          "purpose": "fault",
+          "start": 1650252240,
+          "end": 1650252900,
+          "onset_seconds": 1650252235.776447,
+          "followup_end_seconds": 1650252950.02762
+        },
+        {
+          "purpose": "fault",
+          "start": 1650252960,
+          "end": 1650253620,
+          "onset_seconds": 1650252950.02762,
+          "followup_end_seconds": 1650253674.309396
+        },
+        {
+          "purpose": "fault",
+          "start": 1650253680,
+          "end": 1650254340,
+          "onset_seconds": 1650253674.309396,
+          "followup_end_seconds": 1650254389.218774
+        },
+        {
+          "purpose": "fault",
+          "start": 1650254400,
+          "end": 1650255060,
+          "onset_seconds": 1650254389.218774,
+          "followup_end_seconds": 1650255103.447273
+        },
+        {
+          "purpose": "fault",
+          "start": 1650255120,
+          "end": 1650255780,
+          "onset_seconds": 1650255103.447273,
+          "followup_end_seconds": 1650255827.781035
+        },
+        {
+          "purpose": "fault",
+          "start": 1650255840,
+          "end": 1650256500,
+          "onset_seconds": 1650255827.781035,
+          "followup_end_seconds": 1650256539.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T203805D2022-04-18T222547",
+      "purpose": "fault_evaluation",
+      "label_sha256": "36ef51e30d419aca399c5ab6c288bbd460b196cdb4fc87b3605f25f169229bd4",
+      "labels": {
+        "start": 1650256685.50088,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-station-service_1",
+            "fault": "cpu_load",
+            "start": 1650256689.687898,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-station-service_1",
+            "fault": "network_delay",
+            "start": 1650257403.932515,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-station-service_1",
+            "fault": "network_loss",
+            "start": 1650258128.287633,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel2-service_1",
+            "fault": "cpu_load",
+            "start": 1650258843.226009,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel2-service_1",
+            "fault": "network_delay",
+            "start": 1650259557.408149,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-travel2-service_1",
+            "fault": "network_loss",
+            "start": 1650260281.719905,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-payment-service_1",
+            "fault": "cpu_load",
+            "start": 1650260996.537974,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-payment-service_1",
+            "fault": "network_delay",
+            "start": 1650261710.739907,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-payment-service_1",
+            "fault": "network_loss",
+            "start": 1650262435.018219,
+            "duration": 600
+          }
+        ],
+        "end": 1650263147.261765
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "f8fe62a4bf739a8dc8c0e2e5705ebfde997748c28a5643827ecfcebdd92985ea",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "79be5256982bc71bf52cc954270a7c8b6b82e4f885cd043e2738f73c810f0dd2",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "b49519467d5c105f2401341d562cb6479626bd81a29b35881c79b4befd41426a",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "16d972d45f052fc919c536cdb2d96f395628b1ac8180580dc54606c7740f8771",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "bcec20c4af0403b413511950f76acf5aae815bb31156a11ea5412fbb8e961d5f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "5ebde50858ee66d2d76ac7d83f9bd69239bb492d149bfa5b57d6f87bb7872166",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "1707da596156f7fd90e90b7c06dd6384125613192ecd7336465ccb0533b9954f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "9273c205c6291f6c7c277bd59b3300a68a2c69416759d9d9489c92561c9cdca2",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "c4e1693f10cfc344c0453757e36afe0c66b17f5d8ec9867f86ceeb672ed63f44",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "bfd5afbb5a784fd3d6c74fcfcc1d28373bfa805322adbc754bb54eb5881adbb4",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "7c0afc9b9a4971742b2347e07b324fb1fcdee88b813f84250f3b7a83596ff8d2",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "1d0be7f7e8b37bbd2d1877252c2f679656745b48608bc83e3a15bb402a8b5bc7",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "590b59faf01265ab0d46c992901f9a86d8ebe45306b7fb7f50b0a04193d058a5",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "e69fca11ac4b1827a2a98695f0f7745a0f821aaf0ed128b529578dfe41cda112",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "1386286956dea1df54a8cc207a17fcad1b9adf7ecfbcd7b41c199905544450fd",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "c8dcbe40cd00b438206b3dc67282b3499b698588757392ef91216d40648028fa",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "969fc00a7eb62eab8c30ff6b3a74424bad92bf1196e805bb873dccee2cb937e8",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "13f63e47562a2542e8d50b4142442a7fa6c414617a9b3356e403b536db98f8de",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "326f2839f157dbcc946b17f3747b423997160d773da95eca23a508188c9dac15",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "eec81f9f81c6640a3015f78d4de6b00d913c6852476cfba03228483446c43760",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "d830779418abef0d833dc88538f7e7d136d9c8bea1bfdd49cf17d2301756b67f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "000d827270c07ff71e3f9f62d6f22548fa114bba276bcd80d5327d5424ab4a2f",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "616fb671c6e55a92b5fc299c644645e9322a13fab7780748dbb123615f43b729",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "e37c7d517c52fefdb482b200050dd52be9491b676e0507b5fcbf65bd6c8c34a6",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "dee54e04fd07fe9effa851434247ee97182107e4e634224bdfae79bf7bf521a5",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "0f88f096a6723bdaf4e1eec9bf694fd8b710a87a703afb15188ade50210b4672",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "e96770a43db04b7bd1da867adc9cb9e33d11617eb8cce7db97e42e4854e96b46",
+          "stored_rows": 6462,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650256685.0,
+          "last_tick": 1650263146.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T203805D2022-04-18T222547",
+        "start": 1650256740,
+        "end": 1650263100
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650256740,
+          "end": 1650257400,
+          "onset_seconds": 1650256689.687898,
+          "followup_end_seconds": 1650257403.932515
+        },
+        {
+          "purpose": "fault",
+          "start": 1650257460,
+          "end": 1650258120,
+          "onset_seconds": 1650257403.932515,
+          "followup_end_seconds": 1650258128.287633
+        },
+        {
+          "purpose": "fault",
+          "start": 1650258180,
+          "end": 1650258840,
+          "onset_seconds": 1650258128.287633,
+          "followup_end_seconds": 1650258843.226009
+        },
+        {
+          "purpose": "fault",
+          "start": 1650258900,
+          "end": 1650259500,
+          "onset_seconds": 1650258843.226009,
+          "followup_end_seconds": 1650259557.408149
+        },
+        {
+          "purpose": "fault",
+          "start": 1650259560,
+          "end": 1650260280,
+          "onset_seconds": 1650259557.408149,
+          "followup_end_seconds": 1650260281.719905
+        },
+        {
+          "purpose": "fault",
+          "start": 1650260340,
+          "end": 1650260940,
+          "onset_seconds": 1650260281.719905,
+          "followup_end_seconds": 1650260996.537974
+        },
+        {
+          "purpose": "fault",
+          "start": 1650261000,
+          "end": 1650261660,
+          "onset_seconds": 1650260996.537974,
+          "followup_end_seconds": 1650261710.739907
+        },
+        {
+          "purpose": "fault",
+          "start": 1650261720,
+          "end": 1650262380,
+          "onset_seconds": 1650261710.739907,
+          "followup_end_seconds": 1650262435.018219
+        },
+        {
+          "purpose": "fault",
+          "start": 1650262440,
+          "end": 1650263100,
+          "onset_seconds": 1650262435.018219,
+          "followup_end_seconds": 1650263147.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-18T222801D2022-04-19T001541",
+      "purpose": "fault_evaluation",
+      "label_sha256": "3bd7da3eef35809a14d34a9b8d230dbe270262c42d7ff8c73c1bc2363ebf6cf1",
+      "labels": {
+        "start": 1650263281.138775,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-preserve-service_1",
+            "fault": "cpu_load",
+            "start": 1650263283.846696,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-preserve-service_1",
+            "fault": "network_delay",
+            "start": 1650263998.094308,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-preserve-service_1",
+            "fault": "network_loss",
+            "start": 1650264722.415017,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-seat-service_1",
+            "fault": "cpu_load",
+            "start": 1650265437.247674,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-seat-service_1",
+            "fault": "network_delay",
+            "start": 1650266151.512033,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-seat-service_1",
+            "fault": "network_loss",
+            "start": 1650266875.856766,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-verification-code-service_1",
+            "fault": "cpu_load",
+            "start": 1650267590.783522,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-verification-code-service_1",
+            "fault": "network_delay",
+            "start": 1650268305.077511,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-verification-code-service_1",
+            "fault": "network_loss",
+            "start": 1650269029.470916,
+            "duration": 600
+          }
+        ],
+        "end": 1650269741.722938
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "3b4540624da29f371033b078fec94faea29f3c8906ffd2d1375344d236624cc6",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "7b3622d0862197375a77c4cacea9168847ffa3971b87dac0cc76aeb971566f20",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "6ce1839e8d2d1c4660061d7b9fedbd13dbfa27d0b45cf7fe940c99b9f02a1a74",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "dafae242d9ee96f971cbdd9dafff537f65495afb08698b744090b62ccc230176",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "2a59882d19bc69a65e764d7a399a8b5486d9662b96b7e08d46c734d8b462cd40",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "3a03b5f1564a52118229f726b58adfec115dfd62e182f8381d823591d78dada5",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "a131a1ec7fad56dc1114a14ed775e9074b0a46224bb62a625e6eb5a62ed39c17",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "2b5a135e35257255a4c2ffd3b18d9f9df9c04182828b9f34a686ca7a6ba8863b",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "d5fffead8c0377e5cd5c6561e0ade48ae5cb353489e2de2c578ff8f8075cfaaa",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "666cea0daf205408ea5464d697d4785a4d11f0ca44360b65d23aa98956a817fa",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "c0393dfb1e0e4af227c88eb283edf614575e9c0c0572c5fafcc22e7f1674dbbf",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "331e3657b700b1e3741592f39bf60b92e92bcf21b0eec3fe9fd36583ddb294a6",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "4165cfb0add51215d0612b25087ec6f218e668ebb0a0a687debfb4b6ae3c0892",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "643092c626bbb1cfe962820948556c133503301d0d025047b7025428247689f1",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "e87000e276e67720d7653f6581ede4923bfca045bcb29137d18a746d7c03f144",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "f30c0fa0c3174a63a5bad72ef2dd2a1bced0ab5f806dc903256dc46dd0d9128f",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "ec4725d6842ed66b44a3b9a227e3d11e23c1ea8e65d3eda258cae312959690fc",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "ad61d36cc6375f051e9148e449a6ee4f65e9844a265045b3c29df6aedea7fc05",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "0d2a51aeae19ddd9596da85012d7ec874703a8ab62b2ef6e382d94f1f49f7f63",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "9e48407e4900911f892bfec6c0f6d1cc7e685a0783b2adf68d716aef9ee207a9",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "ecab654953e9446912a24ce945a8a50ab11d95dbe444164f072804604e712bea",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "4ebec106a51ac3196d28d510b396341d970a68c17620168f91e372ffc7f9c357",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "0e2bd5ab773d41f02611f4f910f14bf57653c8d02396004d4c2a5920eb10eafd",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "2f87ed8443ad8a0f5939b760116d53cb51b630aa16e0dd10844d2d1dbd5b68f4",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "b9c50c65943d978abf502d64ea665c6546b861de2299cdfc103c2896b099988e",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "ee68f9ce6ae650775ce4a9693efe6c9b1ecdb4100b8896ba98544d94fa2b74d2",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "b7f0146fdc9f9f4831b6e985efc1cdf88956f03f955c64a4e556954602c4c454",
+          "stored_rows": 6460,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650263281.0,
+          "last_tick": 1650269740.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-18T222801D2022-04-19T001541",
+        "start": 1650263340,
+        "end": 1650269700
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650263340,
+          "end": 1650263940,
+          "onset_seconds": 1650263283.846696,
+          "followup_end_seconds": 1650263998.094308
+        },
+        {
+          "purpose": "fault",
+          "start": 1650264000,
+          "end": 1650264720,
+          "onset_seconds": 1650263998.094308,
+          "followup_end_seconds": 1650264722.415017
+        },
+        {
+          "purpose": "fault",
+          "start": 1650264780,
+          "end": 1650265380,
+          "onset_seconds": 1650264722.415017,
+          "followup_end_seconds": 1650265437.247674
+        },
+        {
+          "purpose": "fault",
+          "start": 1650265440,
+          "end": 1650266100,
+          "onset_seconds": 1650265437.247674,
+          "followup_end_seconds": 1650266151.512033
+        },
+        {
+          "purpose": "fault",
+          "start": 1650266160,
+          "end": 1650266820,
+          "onset_seconds": 1650266151.512033,
+          "followup_end_seconds": 1650266875.856766
+        },
+        {
+          "purpose": "fault",
+          "start": 1650266880,
+          "end": 1650267540,
+          "onset_seconds": 1650266875.856766,
+          "followup_end_seconds": 1650267590.783522
+        },
+        {
+          "purpose": "fault",
+          "start": 1650267600,
+          "end": 1650268260,
+          "onset_seconds": 1650267590.783522,
+          "followup_end_seconds": 1650268305.077511
+        },
+        {
+          "purpose": "fault",
+          "start": 1650268320,
+          "end": 1650268980,
+          "onset_seconds": 1650268305.077511,
+          "followup_end_seconds": 1650269029.470916
+        },
+        {
+          "purpose": "fault",
+          "start": 1650269040,
+          "end": 1650269700,
+          "onset_seconds": 1650269029.470916,
+          "followup_end_seconds": 1650269741.0
+        }
+      ]
+    },
+    {
+      "acquisition": "TT.2022-04-19T001753D2022-04-19T020534",
+      "purpose": "fault_evaluation",
+      "label_sha256": "9f80bd85acb1be06603eddc007bb40dfc653309f199cbfbbfced928d1af02ff1",
+      "labels": {
+        "start": 1650269873.164369,
+        "faults": [
+          {
+            "name": "dockercomposemanifests_ts-auth-service_1",
+            "fault": "cpu_load",
+            "start": 1650269875.883025,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-auth-service_1",
+            "fault": "network_delay",
+            "start": 1650270590.263875,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-auth-service_1",
+            "fault": "network_loss",
+            "start": 1650271314.547678,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-route-service_1",
+            "fault": "cpu_load",
+            "start": 1650272029.484325,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-route-service_1",
+            "fault": "network_delay",
+            "start": 1650272743.955296,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-route-service_1",
+            "fault": "network_loss",
+            "start": 1650273468.331719,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-ticketinfo-service_1",
+            "fault": "cpu_load",
+            "start": 1650274183.197065,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-ticketinfo-service_1",
+            "fault": "network_delay",
+            "start": 1650274897.499906,
+            "duration": 600
+          },
+          {
+            "name": "dockercomposemanifests_ts-ticketinfo-service_1",
+            "fault": "network_loss",
+            "start": 1650275621.789632,
+            "duration": 600
+          }
+        ],
+        "end": 1650276334.046788
+      },
+      "metrics": [
+        {
+          "service": "ts-assurance-service",
+          "sha256": "e7d54d7e84524989e921985b75170a5dc496c97913240e19b3cafb6e7cbc6b4c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-auth-service",
+          "sha256": "93a9269e2f73f77d88c752e4e991c87d0c21af94b37a43a399c2c72a82d85308",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-basic-service",
+          "sha256": "d8b7fa15c3f074061520f66956814366d357f3ba9e6579a1d4718a8f7dc27822",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-cancel-service",
+          "sha256": "1c9c2490981aadcf6e6333b4d7dbd394ac2d729411acb661c42bc4b19973932d",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-config-service",
+          "sha256": "7086adc04641e124140075868d791f2e4771231685206b5a06eba2e34629b208",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-contacts-service",
+          "sha256": "2296635c01e864c4e244a0d4b056fe826204a36e6341c999ada8f81e7d0d27b8",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-food-map-service",
+          "sha256": "828c3b77311780d23c834a3659769a0300fe44ac88d4937406ba2ff4cc5f1260",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-food-service",
+          "sha256": "ddc4b9441cebfc12adc9742bf7ee75feb758df0014ce3f47bd4cbad20918efaf",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-inside-payment-service",
+          "sha256": "9b92e307cfcfd2c9f6d6fde737bb73b9297a08324454d45d6949da35f849f146",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-notification-service",
+          "sha256": "a6192ff2183a6303879b06a14a9deed7f86e66fbad61287f74d49fcdda02e2ec",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-order-other-service",
+          "sha256": "c23a58be33d53e664c8e57ae8e4e4e33c6ee16c8cdfd676fab8db688d3757de7",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-order-service",
+          "sha256": "496e80158d47c7ae731b4e41aa9719f29d920abded5b99b55f2dd3b9079cbe00",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-payment-service",
+          "sha256": "26976f3a3291a38a6489755676edea6a4ad51435c6fd304c6c0c3e88e2611a2f",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-preserve-service",
+          "sha256": "43cd7fd7d5640aed2894c646ec075ebb8766723bbbaa0e5fb321ec978a295d28",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-price-service",
+          "sha256": "738c6520c5d8bb57989d6e8fc3717f0ca7ae58ccd5aba76abe08661ecacfb716",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-route-plan-service",
+          "sha256": "b5dd84eedaab2183abdf08f8dd086fd8ff3b61893dc6656fb2c58df58e88f2df",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-route-service",
+          "sha256": "ea662372df30cc02c8274918aa6f32eff0e5a3d2625bb543c2d0a03a19d7ec87",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-seat-service",
+          "sha256": "753ceb9cb0f105ce5c3a919c07e32fafd829ad27e8d27c75cc1b4949eef6aaf9",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-security-service",
+          "sha256": "ec1c58be2bc31934f58ebda7c42933017657b8646a50308f2aee7c87cf3acd3a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-station-service",
+          "sha256": "f282fe0bf2b41ec5ea68374827b7a0c7782fa53fa9d631487f9c765ef8f35604",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-ticketinfo-service",
+          "sha256": "57566e1158f60cd63f1e170a6bb37a63a5a2b0180210af60dcb47f5099469340",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-train-service",
+          "sha256": "a9ba207a386309d262268e464c6957f6b0cef10002f61a73908e78302ea25b4a",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-travel-plan-service",
+          "sha256": "8683ae08a75acba73b0d7a50c953cecc7262ced812cf41c6aaa3e89ddc64553c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-travel-service",
+          "sha256": "20983cf6486b4781ecb41340def77b4cd82ce1ff241fca4ca8c3b33e68891d72",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-travel2-service",
+          "sha256": "0fcbb0dff9345afd360869faad4e8fd0d99a4d3807d2ef2f393d21d4474391b8",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-user-service",
+          "sha256": "16352d2ac76c335fac44968d0e401efad3760c3edbfe8a1217d96cebc39ef56c",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        },
+        {
+          "service": "ts-verification-code-service",
+          "sha256": "58786317a2a00fe3b1e092dad02657232bfc0f144b5587e5de3c54c70d6f7d08",
+          "stored_rows": 6461,
+          "malformed_cells": 0,
+          "exact_duplicates": 0,
+          "missing_native_seconds": 0,
+          "first_tick": 1650269873.0,
+          "last_tick": 1650276333.0
+        }
+      ],
+      "scope": {
+        "source": "eadro",
+        "application": "train_ticket",
+        "run": "TT.2022-04-19T001753D2022-04-19T020534",
+        "start": 1650269880,
+        "end": 1650276300
+      },
+      "exact_container_service_aliases": {
+        "dockercomposemanifests_ts-inside-payment-service_1": "ts-inside-payment-service",
+        "dockercomposemanifests_ts-preserve-service_1": "ts-preserve-service",
+        "dockercomposemanifests_ts-verification-code-service_1": "ts-verification-code-service",
+        "dockercomposemanifests_ts-order-service_1": "ts-order-service",
+        "dockercomposemanifests_ts-ticketinfo-service_1": "ts-ticketinfo-service",
+        "dockercomposemanifests_ts-assurance-service_1": "ts-assurance-service",
+        "dockercomposemanifests_ts-notification-service_1": "ts-notification-service",
+        "dockercomposemanifests_ts-train-service_1": "ts-train-service",
+        "dockercomposemanifests_ts-payment-service_1": "ts-payment-service",
+        "dockercomposemanifests_ts-cancel-service_1": "ts-cancel-service",
+        "dockercomposemanifests_ts-order-other-service_1": "ts-order-other-service",
+        "dockercomposemanifests_ts-travel-plan-service_1": "ts-travel-plan-service",
+        "dockercomposemanifests_ts-user-service_1": "ts-user-service",
+        "dockercomposemanifests_ts-route-plan-service_1": "ts-route-plan-service",
+        "dockercomposemanifests_ts-travel2-service_1": "ts-travel2-service",
+        "dockercomposemanifests_ts-seat-service_1": "ts-seat-service",
+        "dockercomposemanifests_ts-security-service_1": "ts-security-service",
+        "dockercomposemanifests_ts-station-service_1": "ts-station-service",
+        "dockercomposemanifests_ts-route-service_1": "ts-route-service",
+        "dockercomposemanifests_ts-config-service_1": "ts-config-service",
+        "dockercomposemanifests_ts-travel-service_1": "ts-travel-service",
+        "dockercomposemanifests_ts-food-map-service_1": "ts-food-map-service",
+        "dockercomposemanifests_ts-contacts-service_1": "ts-contacts-service",
+        "dockercomposemanifests_ts-basic-service_1": "ts-basic-service",
+        "dockercomposemanifests_ts-auth-service_1": "ts-auth-service",
+        "dockercomposemanifests_ts-food-service_1": "ts-food-service",
+        "dockercomposemanifests_ts-price-service_1": "ts-price-service"
+      },
+      "portions": [
+        {
+          "purpose": "fault",
+          "start": 1650269880,
+          "end": 1650270540,
+          "onset_seconds": 1650269875.883025,
+          "followup_end_seconds": 1650270590.263875
+        },
+        {
+          "purpose": "fault",
+          "start": 1650270600,
+          "end": 1650271260,
+          "onset_seconds": 1650270590.263875,
+          "followup_end_seconds": 1650271314.547678
+        },
+        {
+          "purpose": "fault",
+          "start": 1650271320,
+          "end": 1650271980,
+          "onset_seconds": 1650271314.547678,
+          "followup_end_seconds": 1650272029.484325
+        },
+        {
+          "purpose": "fault",
+          "start": 1650272040,
+          "end": 1650272700,
+          "onset_seconds": 1650272029.484325,
+          "followup_end_seconds": 1650272743.955296
+        },
+        {
+          "purpose": "fault",
+          "start": 1650272760,
+          "end": 1650273420,
+          "onset_seconds": 1650272743.955296,
+          "followup_end_seconds": 1650273468.331719
+        },
+        {
+          "purpose": "fault",
+          "start": 1650273480,
+          "end": 1650274140,
+          "onset_seconds": 1650273468.331719,
+          "followup_end_seconds": 1650274183.197065
+        },
+        {
+          "purpose": "fault",
+          "start": 1650274200,
+          "end": 1650274860,
+          "onset_seconds": 1650274183.197065,
+          "followup_end_seconds": 1650274897.499906
+        },
+        {
+          "purpose": "fault",
+          "start": 1650274920,
+          "end": 1650275580,
+          "onset_seconds": 1650274897.499906,
+          "followup_end_seconds": 1650275621.789632
+        },
+        {
+          "purpose": "fault",
+          "start": 1650275640,
+          "end": 1650276300,
+          "onset_seconds": 1650275621.789632,
+          "followup_end_seconds": 1650276334.0
+        }
+      ]
+    }
+  ],
+  "excluded": [],
+  "native_rows_read": 2007801,
+  "raw_log_trace_members_opened": 0,
+  "physical_units_verified": false,
+  "input_selection_uses_scores": false
+}
