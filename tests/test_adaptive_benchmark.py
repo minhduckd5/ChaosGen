@@ -65,7 +65,7 @@ def test_three_way_benchmark_freezes_preprocessing_and_threshold_only_calibratio
         assert local["threshold"]["rows"] == adjusted["threshold"]["rows"] == 60
         assert a["recall"]["300"]["eligible_episodes"] == 1
         assert a["recall"]["900"]["eligible_episodes"] == 1
-    assert json.loads(json.dumps(result, allow_nan=False))["schema"] == "adaptive-comparison-result/2"
+    assert json.loads(json.dumps(result, allow_nan=False))["schema"] == "adaptive-comparison-result/3"
 
 
 def test_fault_values_cannot_change_models_preprocessing_or_cutoffs():

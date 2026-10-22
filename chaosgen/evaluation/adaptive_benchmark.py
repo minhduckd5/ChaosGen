@@ -23,6 +23,7 @@ from chaosgen.evaluation.public_split_contract import (
     AcquisitionAssignment, validate_application_splits,
 )
 from chaosgen.ml.feature_contract import VALUE_COLUMNS
+from chaosgen.evaluation.local_numeric import NATIVE_VALUE_COLUMNS, LocalNumericResult
 
 DESIGN_ID = "adaptive-comparison/2-20261021"
 PURGE = 420
@@ -37,13 +38,20 @@ def digest(value) -> str:
 class Profile:
     name: str
     columns: tuple[str, ...]
-    physical_floors: tuple[float, ...]
+    physical_floors: tuple[float, ...] = ()
+    lane: str = "verified_physical"
+    local_scope: str | None = None
 
     def __post_init__(self):
-        if (not self.name or not self.columns or len(set(self.columns)) != len(self.columns)
-                or set(self.columns) - set(VALUE_COLUMNS)
-                or len(self.physical_floors) != len(self.columns)
-                or not all(math.isfinite(v) and v > 0 for v in self.physical_floors)):
+        native = self.lane == "local_only_unknown"
+        if (self.lane not in {"verified_physical", "local_only_unknown"}
+                or not self.name or not self.columns or len(set(self.columns)) != len(self.columns)
+                or set(self.columns) - set(NATIVE_VALUE_COLUMNS if native else VALUE_COLUMNS)
+                or (native and (not isinstance(self.local_scope, str) or not self.local_scope
+                                or len(self.local_scope) > 128 or self.physical_floors))
+                or (not native and (self.local_scope is not None
+                    or len(self.physical_floors) != len(self.columns)
+                    or not all(math.isfinite(v) and v > 0 for v in self.physical_floors)))):
             raise ValueError("Explicit numeric profile and positive physical floors required")
 
 
@@ -53,11 +61,22 @@ class Portion:
     window: Window
     evidence: str
     episode: str | None = None
+    onset_seconds: float | None = None
+    followup_end_seconds: float | None = None
+    prior_fault_dependency_overlap: bool = False
+
+    @property
+    def onset(self):
+        return self.window.start if self.onset_seconds is None else self.onset_seconds
+
+    @property
+    def followup_end(self):
+        return self.window.end if self.followup_end_seconds is None else self.followup_end_seconds
 
 
 @dataclass
 class Acquisition:
-    result: AdapterResult
+    result: AdapterResult | LocalNumericResult
     content_sha256: str
     role: str
     portions: tuple[Portion, ...]
@@ -100,6 +119,15 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
     contract = None
     for acq in acquisitions:
         s = acq.scope
+        native = profile.lane == "local_only_unknown"
+        if native:
+            if (not isinstance(acq.result, LocalNumericResult) or acq.role != "final_target"
+                    or s["source"] != "eadro" or s["application"] != "train_ticket"
+                    or acq.result.report.get("local_scope") != profile.local_scope
+                    or any(p.purpose.startswith("source_") for p in acq.portions)):
+                raise ValueError("Local-only unknown units forbid shared training and cross-domain use")
+        elif isinstance(acq.result, LocalNumericResult):
+            raise ValueError("Unknown native units cannot enter a verified physical profile")
         if (not acq.review_evidence or not acq.independence_group or acq.key in keys
                 or acq.content_sha256 in hashes or len(acq.result.features) > 100000
                 or not acq.portions or len(acq.portions) > 256 or len(acq.healthy_support) > 256):
@@ -138,7 +166,10 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
         if (not current or current.get("window_samples") != 6
                 or current.get("minimum_samples") != 3 or current.get("cadence_seconds") != 60
                 or not current.get("reset_on_missing")
-                or set(current.get("signal_semantics", {})) != {c.split("__")[0] for c in profile.columns}):
+                or set(current.get("signal_semantics", {})) != {
+                    c.rsplit("__", 1)[0] if native else c.split("__")[0] for c in profile.columns}
+                or (native and (current.get("lane") != profile.lane
+                                or current.get("local_scope") != profile.local_scope))):
             raise ValueError("Reviewed six-bin semantic contract required")
         if contract is not None and current != contract:
             raise ValueError("Incompatible feature semantics across acquisitions")
@@ -149,7 +180,8 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
         portions = sorted(acq.portions, key=lambda p: p.window.start)
         for healthy in acq.healthy_support:
             if (healthy.start < s["start"] or healthy.end > s["end"]
-                    or any(healthy.overlaps(p.window) for p in portions if p.purpose == "fault")):
+                    or any(healthy.overlaps(Window(p.onset, p.followup_end))
+                           for p in portions if p.purpose == "fault")):
                 raise ValueError("Healthy support must be in scope and exclude documented faults")
         for i, part in enumerate(portions):
             if (part.purpose not in allowed or not part.evidence
@@ -157,6 +189,17 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
                     or part.window.start % 60 or part.window.end % 60
                     or (part.purpose == "fault") != bool(part.episode)):
                 raise ValueError("Explicit aligned in-scope labels and role-compatible portions required")
+            if part.purpose == "fault":
+                observed_start = acq.result.report.get("observation_start_seconds", s["start"])
+                observed_end = acq.result.report.get("observation_end_seconds", s["end"])
+                if (not math.isfinite(part.onset) or not math.isfinite(part.followup_end)
+                        or not observed_start <= part.onset < part.followup_end <= observed_end
+                        or math.ceil(part.onset / 60) * 60 != part.window.start
+                        or part.window.end > part.followup_end
+                        or part.window.end != math.floor(part.followup_end / 60) * 60):
+                    raise ValueError("Exact onset/follow-up must bind aligned fully post-onset bins")
+            elif part.onset_seconds is not None or part.followup_end_seconds is not None:
+                raise ValueError("Onset/censor metadata applies only to fault evaluation")
             if i and portions[i - 1].window.overlaps(part.window):
                 raise ValueError("Labeled portions overlap")
             if part.purpose != "fault":
@@ -170,8 +213,9 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
                 for other in portions:
                     if other is part:
                         continue
-                    distance = max(other.window.start - part.window.end,
-                                   part.window.start - other.window.end)
+                    other_start = other.onset if other.purpose == "fault" else other.window.start
+                    other_end = other.followup_end if other.purpose == "fault" else other.window.end
+                    distance = max(other_start - part.window.end, part.window.start - other_end)
                     if distance < PURGE:
                         raise ValueError("Same-acquisition portions require 420-second purge")
         if s["application"] == "open5gs" and any(p.purpose.startswith("target_") for p in portions):
@@ -203,7 +247,7 @@ def _validate(acquisitions: tuple[Acquisition, ...], profile: Profile, recipe: R
                       for p in a.portions if p.purpose.startswith("target_")]
         for evaluation in (p for p in acq.portions if p.purpose in {"healthy", "fault"}):
             for history_acq, part in adaptation:
-                if part.window.end > evaluation.window.start:
+                if part.window.end > (evaluation.onset if evaluation.purpose == "fault" else evaluation.window.start):
                     if history_acq.key == acq.key:
                         raise ValueError("Later healthy support must be a separate independent acquisition")
                     if recipe.mode == "earlier_history":
@@ -294,8 +338,12 @@ class FittedDetector:
     denominator: np.ndarray
     estimator: IsolationForest | None
     identifier: str
+    lane: str = "verified_physical"
+    local_scope: str | None = None
 
-    def scores(self, values):
+    def scores(self, values, *, local_scope=None):
+        if self.lane == "local_only_unknown" and local_scope != self.local_scope:
+            raise ValueError("Local-native scoring requires its exact declared scope")
         values = np.asarray(values, dtype=float)
         if values.ndim != 2 or values.shape[1] != len(self.center) or not np.isfinite(values).all():
             raise ValueError("Finite compatible matrix required; no inference imputation")
@@ -318,7 +366,9 @@ def fit_detector(kind: str, matrix: np.ndarray, profile: Profile, recipe: Recipe
         raise ValueError("Unsupported detector or insufficient healthy fit rows")
     center = np.median(matrix, axis=0)
     q25, q75 = np.quantile(matrix, [0.25, 0.75], axis=0)
-    denominator = np.maximum(q75 - q25, profile.physical_floors)
+    floors = (np.maximum(np.abs(matrix).max(axis=0) * 1e-9, 1e-12)
+              if profile.lane == "local_only_unknown" else profile.physical_floors)
+    denominator = np.maximum(q75 - q25, floors)
     estimator = None
     if kind == "isolation_forest":
         estimator = IsolationForest(n_estimators=256, max_samples=256,
@@ -327,7 +377,7 @@ def fit_detector(kind: str, matrix: np.ndarray, profile: Profile, recipe: Recipe
     identifier = digest({"design": DESIGN_ID, "kind": kind, "profile": asdict(profile),
                          "recipe": asdict(recipe), "fit_matrix_sha256":
                          hashlib.sha256(np.asarray(matrix, dtype="<f8").tobytes()).hexdigest()})
-    return FittedDetector(kind, center, denominator, estimator, identifier)
+    return FittedDetector(kind, center, denominator, estimator, identifier, profile.lane, profile.local_scope)
 
 
 def _wilson(successes: int, total: int):
@@ -343,6 +393,9 @@ def _wilson(successes: int, total: int):
 def measure_bins(rows: list[dict], *, episode: str | None = None, onset: float | None = None,
                  end: float | None = None) -> dict:
     """Count confirmations at bin availability, resetting on gaps and abstentions."""
+    if episode is not None and onset is not None:
+        rows = [r for r in rows if r["bin_start"] >= math.ceil(onset / 60) * 60
+                and (end is None or r["bin_start"] + 60 <= end)]
     groups = {}
     for row in rows:
         groups.setdefault(row["entity"], []).append(row)
@@ -390,23 +443,27 @@ def _evaluate(acq, profile, detector, threshold):
         valid = np.isfinite(values).all(axis=1) & quality.status.eq("SCOREABLE").to_numpy()
         scores = np.full(len(frame), np.nan)
         if valid.any():
-            scores[valid] = detector.scores(values[valid])
+            scores[valid] = detector.scores(values[valid], local_scope=profile.local_scope)
         rows = [{"entity": entity, "bin_start": timestamp.timestamp(),
                  "score": float(score) if math.isfinite(score) else None,
                  "exceeds": bool(score > threshold["value"]) if math.isfinite(score) else None}
                 for (timestamp, entity), score in zip(frame.index, scores, strict=True)]
-        metrics = measure_bins(rows, episode=part.episode, onset=part.window.start, end=part.window.end)
+        metrics = measure_bins(rows, episode=part.episode, onset=part.onset, end=part.followup_end)
         # Complete temporal coverage is distinct from scoreability. Missing
         # feature rows cannot silently turn an incomplete episode into a miss.
         if part.episode:
             ticks = set(row["bin_start"] for row in rows)
             for seconds in (300, 900):
-                expected = set(np.arange(part.window.start, part.window.start + seconds, 60))
+                expected = set(np.arange(part.window.start,
+                                         math.floor((part.onset + seconds) / 60) * 60, 60))
                 if not expected.issubset(ticks):
                     metrics["windows"][str(seconds)] = {
                         "status": "UNAVAILABLE_INCOMPLETE_FOLLOWUP", "detected": None,
                         "confirmation_delay_seconds": None}
         runs.append({"purpose": part.purpose, "label_evidence": part.evidence,
+                     "exact_onset_seconds": part.onset if part.episode else None,
+                     "followup_censor_seconds": part.followup_end if part.episode else None,
+                     "prior_fault_dependency_overlap": part.prior_fault_dependency_overlap,
                      "window": asdict(part.window), "metrics": metrics, "rows": rows})
     return runs
 
@@ -457,12 +514,13 @@ def run_comparison(acquisitions: tuple[Acquisition, ...], profile: Profile,
                        "healthy_support": [asdict(w) for w in a.healthy_support],
                        "review_evidence": a.review_evidence, "portions": [asdict(p) for p in a.portions]}
                        for a in sorted(acquisitions, key=lambda a: a.key)]}
-    result = {"schema": "adaptive-comparison-result/2", "declaration": declaration,
+    result = {"schema": "adaptive-comparison-result/3", "declaration": declaration,
               "declaration_sha256": digest(declaration), "splits": split,
               "versions": {name: importlib.metadata.version(name) for name in ("numpy", "pandas", "scikit-learn")},
               "python": platform.python_version(), "results": [],
               "limitations": ["Stored-data comparison; no production or causal claim",
                               "Wilson intervals are descriptive; episodes in one run may be correlated"],
+              "lane": profile.lane, "local_scope": profile.local_scope,
               "runtime_integration": False, "model_promotion": False}
     fit, fit_support = _matrix(acquisitions, profile, "source_fit", None, recipe)
     cal, cal_support = _matrix(acquisitions, profile, "source_calibration", None, recipe)
@@ -471,7 +529,8 @@ def run_comparison(acquisitions: tuple[Acquisition, ...], profile: Profile,
     for kind in ("isolation_forest", "median_iqr"):
         shared = None
         source_threshold = None
-        if len(fit) >= recipe.minimum_fit_rows and len(cal) >= recipe.minimum_calibration_rows:
+        if (profile.lane != "local_only_unknown" and len(fit) >= recipe.minimum_fit_rows
+                and len(cal) >= recipe.minimum_calibration_rows):
             shared = fit_detector(kind, fit, profile, recipe)
             source_threshold = calibrate(shared.scores(cal))
         for application in targets:
@@ -490,7 +549,7 @@ def run_comparison(acquisitions: tuple[Acquisition, ...], profile: Profile,
                 if experiment == "C":
                     if len(target_fit) >= recipe.minimum_fit_rows and len(target_cal) >= recipe.minimum_calibration_rows:
                         local = fit_detector(kind, target_fit, profile, recipe)
-                        detector, threshold = local, calibrate(local.scores(target_cal))
+                        detector, threshold = local, calibrate(local.scores(target_cal, local_scope=profile.local_scope))
                     else:
                         reason = "insufficient verified target fit/calibration support"
                 elif experiment == "B":
@@ -500,6 +559,8 @@ def run_comparison(acquisitions: tuple[Acquisition, ...], profile: Profile,
                         reason = "insufficient shared or verified target calibration support"
                 if application == "open5gs" and experiment != "A":
                     reason = "predeclared transfer-only target"
+                if profile.lane == "local_only_unknown" and experiment != "C":
+                    reason = "LOCAL_ONLY_UNKNOWN_UNITS: shared training, transfer A and calibration B prohibited"
                 if detector is None or threshold is None:
                     reason = reason or "insufficient verified shared fit/calibration support"
                 record = {"application": application, "detector": kind, "experiment": experiment,
