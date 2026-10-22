@@ -1,0 +1,32 @@
+{
+  "schema": "eadro-freeze-and-sn-readiness/1",
+  "date": "2026-10-22",
+  "frozen_scientific_commit": "f98fad6",
+  "trainticket_replay_or_scoring": false,
+  "shared_self_baseline_status": "FUTURE_WORK_USER_REQUEST_REQUIRED",
+  "socialnetwork_status": "UNAVAILABLE_FOR_UNCHANGED_FIVE_MINUTE_EVALUATION",
+  "fault_episodes": 36,
+  "eligible_300": 0,
+  "label_files_opened": 7,
+  "metric_payloads_opened": 0,
+  "archive_members_opened": 0,
+  "model_fits_or_scores": 0,
+  "python_sources_unchanged": 407,
+  "previous_full_gate": {
+    "path": "scratch/repo-synthetic-z9yk4lxj/verification.json",
+    "passed": 2121,
+    "skipped": 5,
+    "coverage_percent": 75.81749326341854
+  },
+  "new_test_run": false,
+  "evidence_sha256": {
+    "docs/evidence/socialnetwork-label-readiness-20261022.json": "82e713cfcadf0ef034d8a911c8758e44ce8f7a810ecaccda4a9a43f9108b165c",
+    "docs/evidence/socialnetwork-readiness-audit-20261022.txt": "8c5f161db9d6f249ba892db2bcabdc26b39e8644c17c0bd54dd03d097b8387da"
+  },
+  "frozen_artifact_sha256": {
+    "docs/eadro-per-service-protocol-20261022.md": "8c6cbb69dd165e92acf0a795a9a396bc5bb75d8e01a8c4f7a692e8e786936584",
+    "docs/evidence/eadro-per-service-results-20261022.json": "4505fc3805e1d3aff1ce30dd086458a4af9bd0650db56aa0df100e092ef1aaa9",
+    "docs/evidence/eadro-local-followup-results-20261022.json": "004fc806b2eebf24a13e459b10028526ba9002ca2c84058e3275a4cbd572996d",
+    "docs/evidence/eadro-per-service-inputs-20261022.json": "cf6748a7bcba0affc25cde1b4ecd13dafda09e3d4c3f93c0cacd17f467b964dd"
+  }
+}

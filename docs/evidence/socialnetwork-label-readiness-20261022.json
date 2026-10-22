@@ -1,0 +1,469 @@
+{
+  "schema": "socialnetwork-label-readiness/1",
+  "date": "2026-10-22",
+  "label_files_opened": 7,
+  "numeric_metric_payloads_opened": 0,
+  "archive_members_opened": 0,
+  "raw_log_trace_payloads_opened": 0,
+  "model_fitting_or_scoring": false,
+  "records": [
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\no fault\\SN.fault-2022-04-20T182405D2022-04-20T184806.json",
+      "purpose": "healthy",
+      "sha256": "defe1d1aeba05f373567d036673662b4557f1165e0ed70f6110dfcb68d73f845",
+      "label_start": 1650421445.66543,
+      "label_end": 1650422886.9702,
+      "label_span_seconds": 1441.3047699928284,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": []
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\no fault\\SN.fault-2022-04-21T105249D2022-04-21T111651.json",
+      "purpose": "healthy",
+      "sha256": "cf9fdc7d1bff4fda00b8a7f3299fdda52b03fae601829aacc9d89a87b1ca453a",
+      "label_start": 1650480769.933718,
+      "label_end": 1650482211.166176,
+      "label_span_seconds": 1441.232458114624,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": []
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\no fault\\SN.fault-2022-04-21T153302D2022-04-21T155703.json",
+      "purpose": "healthy",
+      "sha256": "77c57f104e1fc889f78da9c102bba1a6a04b15ce57262e673c648d83eca94300",
+      "label_start": 1650497582.034263,
+      "label_end": 1650499023.334172,
+      "label_span_seconds": 1441.2999091148376,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": []
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\data\\SN.fault-2022-04-17T181245D2022-04-17T183616.json",
+      "purpose": "fault",
+      "sha256": "ef335f52da367d5be2bce3bc83d5b900d618b32bc1b0af56f910521a5f151cb2",
+      "label_start": 1650161565.787468,
+      "label_end": 1650162976.077176,
+      "label_span_seconds": 1410.2897081375122,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": [
+        {
+          "number": 1,
+          "target": "socialnetwork-text-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650161568.334613,
+          "duration_seconds": 120,
+          "followup_seconds": 153.14519596099854,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 2,
+          "target": "socialnetwork-text-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650161721.479809,
+          "duration_seconds": 120,
+          "followup_seconds": 162.9338629245758,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 3,
+          "target": "socialnetwork-text-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650161884.413672,
+          "duration_seconds": 120,
+          "followup_seconds": 154.10172510147095,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 4,
+          "target": "socialnetwork-home-timeline-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650162038.515397,
+          "duration_seconds": 120,
+          "followup_seconds": 153.0461049079895,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 5,
+          "target": "socialnetwork-home-timeline-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650162191.561502,
+          "duration_seconds": 120,
+          "followup_seconds": 162.96215391159058,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 6,
+          "target": "socialnetwork-home-timeline-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650162354.523656,
+          "duration_seconds": 120,
+          "followup_seconds": 154.07295513153076,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 7,
+          "target": "socialnetwork-media-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650162508.596611,
+          "duration_seconds": 120,
+          "followup_seconds": 153.03191709518433,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 8,
+          "target": "socialnetwork-media-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650162661.628528,
+          "duration_seconds": 120,
+          "followup_seconds": 162.88540387153625,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 9,
+          "target": "socialnetwork-media-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650162824.513932,
+          "duration_seconds": 120,
+          "followup_seconds": 151.56324410438538,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        }
+      ]
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\data\\SN.fault-2022-04-17T183729D2022-04-17T190100.json",
+      "purpose": "fault",
+      "sha256": "784c3f1b00e627d0c4582f7bb10a571072be91459ac03c4892def7b3cf0b0021",
+      "label_start": 1650163049.89344,
+      "label_end": 1650164460.159563,
+      "label_span_seconds": 1410.2661230564117,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": [
+        {
+          "number": 1,
+          "target": "socialnetwork-post-storage-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650163052.42589,
+          "duration_seconds": 120,
+          "followup_seconds": 153.06576108932495,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 2,
+          "target": "socialnetwork-post-storage-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650163205.491651,
+          "duration_seconds": 120,
+          "followup_seconds": 162.9053189754486,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 3,
+          "target": "socialnetwork-post-storage-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650163368.39697,
+          "duration_seconds": 120,
+          "followup_seconds": 154.03914999961853,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 4,
+          "target": "socialnetwork-social-graph-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650163522.43612,
+          "duration_seconds": 120,
+          "followup_seconds": 153.2078459262848,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 5,
+          "target": "socialnetwork-social-graph-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650163675.643966,
+          "duration_seconds": 120,
+          "followup_seconds": 162.94945693016052,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 6,
+          "target": "socialnetwork-social-graph-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650163838.593423,
+          "duration_seconds": 120,
+          "followup_seconds": 154.07176613807678,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 7,
+          "target": "socialnetwork-url-shorten-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650163992.665189,
+          "duration_seconds": 120,
+          "followup_seconds": 153.05279088020325,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 8,
+          "target": "socialnetwork-url-shorten-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650164145.71798,
+          "duration_seconds": 120,
+          "followup_seconds": 162.91842103004456,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 9,
+          "target": "socialnetwork-url-shorten-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650164308.636401,
+          "duration_seconds": 120,
+          "followup_seconds": 151.52316212654114,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        }
+      ]
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\data\\SN.fault-2022-04-17T190213D2022-04-17T192544.json",
+      "purpose": "fault",
+      "sha256": "87019511d08042e53f002420170192a973b4cd460ab50b86b4629c4b74ceffd9",
+      "label_start": 1650164533.807505,
+      "label_end": 1650165944.874139,
+      "label_span_seconds": 1411.0666341781616,
+      "maximum_complete_minutes_after_420_warmup": 15.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": [
+        {
+          "number": 1,
+          "target": "socialnetwork-nginx-thrift-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650164537.266328,
+          "duration_seconds": 120,
+          "followup_seconds": 153.02705693244934,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 2,
+          "target": "socialnetwork-nginx-thrift-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650164690.293385,
+          "duration_seconds": 120,
+          "followup_seconds": 162.96509790420532,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 3,
+          "target": "socialnetwork-nginx-thrift-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650164853.258483,
+          "duration_seconds": 120,
+          "followup_seconds": 154.10428309440613,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 4,
+          "target": "socialnetwork-unique-id-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650165007.362766,
+          "duration_seconds": 120,
+          "followup_seconds": 153.0406138896942,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 5,
+          "target": "socialnetwork-unique-id-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650165160.40338,
+          "duration_seconds": 120,
+          "followup_seconds": 162.9060821533203,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 6,
+          "target": "socialnetwork-unique-id-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650165323.309462,
+          "duration_seconds": 120,
+          "followup_seconds": 154.01578402519226,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 7,
+          "target": "socialnetwork-user-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650165477.325246,
+          "duration_seconds": 120,
+          "followup_seconds": 153.0915219783783,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 8,
+          "target": "socialnetwork-user-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650165630.416768,
+          "duration_seconds": 120,
+          "followup_seconds": 162.94410181045532,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 9,
+          "target": "socialnetwork-user-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650165793.36087,
+          "duration_seconds": 120,
+          "followup_seconds": 151.5132691860199,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        }
+      ]
+    },
+    {
+      "file": "H:\\Project\\AIO-Chaos-Tool\\data\\public-datasets\\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\\SN Dataset\\data\\SN.fault-2022-04-17T192658D2022-04-17T195031.json",
+      "purpose": "fault",
+      "sha256": "1952a946ebe1a95ee6188d1b40a5936caa8cf2b6c3c571abdcd686b54c25b780",
+      "label_start": 1650166018.384214,
+      "label_end": 1650167431.382238,
+      "label_span_seconds": 1412.9980239868164,
+      "maximum_complete_minutes_after_420_warmup": 16.0,
+      "supports_1800_second_fit_by_labels": false,
+      "supports_3600_second_calibration_by_labels": false,
+      "supports_900_second_sn_portion_by_labels": true,
+      "episodes": [
+        {
+          "number": 1,
+          "target": "socialnetwork-compose-post-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650166021.842828,
+          "duration_seconds": 120,
+          "followup_seconds": 153.11447596549988,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 2,
+          "target": "socialnetwork-compose-post-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650166174.957304,
+          "duration_seconds": 120,
+          "followup_seconds": 162.92832708358765,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 3,
+          "target": "socialnetwork-compose-post-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650166337.885631,
+          "duration_seconds": 120,
+          "followup_seconds": 154.96037697792053,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 4,
+          "target": "socialnetwork-user-timeline-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650166492.846008,
+          "duration_seconds": 120,
+          "followup_seconds": 153.09344792366028,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 5,
+          "target": "socialnetwork-user-timeline-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650166645.939456,
+          "duration_seconds": 120,
+          "followup_seconds": 162.93973302841187,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 6,
+          "target": "socialnetwork-user-timeline-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650166808.879189,
+          "duration_seconds": 120,
+          "followup_seconds": 155.05011200904846,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 7,
+          "target": "socialnetwork-user-mention-service-1",
+          "fault": "cpu_load",
+          "onset_seconds": 1650166963.929301,
+          "duration_seconds": 120,
+          "followup_seconds": 153.04531693458557,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 8,
+          "target": "socialnetwork-user-mention-service-1",
+          "fault": "network_delay",
+          "onset_seconds": 1650167116.974618,
+          "duration_seconds": 120,
+          "followup_seconds": 162.9298861026764,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        },
+        {
+          "number": 9,
+          "target": "socialnetwork-user-mention-service-1",
+          "fault": "network_loss",
+          "onset_seconds": 1650167279.904504,
+          "duration_seconds": 120,
+          "followup_seconds": 151.47773385047913,
+          "five_minute_eligible_by_labels": false,
+          "fifteen_minute_eligible_by_labels": false
+        }
+      ]
+    }
+  ],
+  "fault_episodes": 36,
+  "five_minute_eligible_by_labels": 0,
+  "fifteen_minute_eligible_by_labels": 0
+}

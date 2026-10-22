@@ -10,6 +10,8 @@ and split rules. The other sources mostly have unknown usable durations or
 different task/provenance constraints. There is no validated shared source
 bundle today; enough target history alone does not create one.
 
+**Later label-readiness update, 2026-10-22:** the [SocialNetwork check](eadro-freeze-and-socialnetwork-readiness-20261022.md) verifies empty-fault healthy labels with at most 16 post-warm-up minute bins each, but finds 0/36 fault episodes eligible for the current five-minute recall window. Thus SN cannot provide the proposed unchanged second-system evaluation, even if its shorter baseline/calibration support later proves numerically valid. TrainTicket is now frozen; the shared alternative stays future work unless the user requests it.
+
 ## What the alternative changes
 
 Each system/service would build a frozen center/scale from its own separately

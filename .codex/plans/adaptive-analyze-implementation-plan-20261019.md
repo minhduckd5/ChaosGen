@@ -4,6 +4,8 @@ Date: 2026-10-19
 
 Status: agreed implementation plan; saved for review and subsequent implementation. Saving this document does not execute training, change runtime defaults, or authorize live operations.
 
+**Current boundary, 2026-10-22:** TrainTicket scientific results are frozen at `f98fad6`; no further TrainTicket tuning, fitting, scoring or recording replay. Shared self-baseline work is future work unless explicitly requested. The authorized SocialNetwork label-readiness check found zero of 36 episodes with complete five-minute follow-up; no numeric metrics or archives were opened and no model was fitted/scored. Stop without changing the recipe. [Freeze/readiness report](../../docs/eadro-freeze-and-socialnetwork-readiness-20261022.md) records exact reasons and evidence. This boundary supersedes earlier permissions to continue TrainTicket experiments.
+
 Step-1 checkpoint, 2026-10-20: implemented and verified in this worktree; see [results](../../docs/adaptive-analyze-step1.md). User approved step 1 on 2026-10-21 and requested an additional offline session-1 parity replay.
 
 The [additional replay passed](../../docs/adaptive-session1-parity-20261021.md): 66,176 rows, 66,102 scoreable, 74 UNKNOWN; all saved entity/status counts match. Exact feature/mask/score parity against old arithmetic also passes on the approved stored capture; no fitting or live collection.

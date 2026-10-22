@@ -1,0 +1,76 @@
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import sys
+
+root=Path(r'H:\Project\AIO-Chaos-Tool\data\public-datasets\Traces, Metrics, and Logs for Anomaly Detection and Root Cause Localization in Microservices\SN Dataset')
+healthy=['2022-04-20T182405D2022-04-20T184806','2022-04-21T105249D2022-04-21T111651','2022-04-21T153302D2022-04-21T155703']
+faults=['2022-04-17T181245D2022-04-17T183616','2022-04-17T183729D2022-04-17T190100','2022-04-17T190213D2022-04-17T192544','2022-04-17T192658D2022-04-17T195031']
+sources=[(root/'no fault'/('SN.fault-'+n+'.json'),'healthy') for n in healthy]+[(root/'data'/('SN.fault-'+n+'.json'),'fault') for n in faults]
+allowed={p.resolve() for p,_ in sources}
+out=Path('scratch/socialnetwork-readiness-labels-20261022.json').resolve()
+def guard(event,args):
+    if event.startswith(('socket.','subprocess.')) or event in {'os.system','os.listdir','os.scandir'}:
+        raise PermissionError('Metadata check forbids network/process/discovery')
+    if event=='open' and not isinstance(args[0],int):
+        path=Path(args[0]).resolve()
+        writing=bool(args[2] & (os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))
+        if not ((not writing and path in allowed) or (writing and path==out)):
+            raise PermissionError('Metadata check forbids non-allowlisted file access')
+sys.addaudithook(guard)
+def unique(pairs):
+    result={}
+    for k,v in pairs:
+        if k in result: raise ValueError('Duplicate JSON key')
+        result[k]=v
+    return result
+records=[]
+for path,purpose in sources:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>8192:
+        raise ValueError('Bounded regular label required')
+    with path.open('rb') as stream: payload=stream.read(8193)
+    if len(payload)>8192: raise ValueError('Label byte budget')
+    label=json.loads(payload,object_pairs_hook=unique)
+    if (set(label)!={'start','end','faults'} or not isinstance(label['faults'],list)
+        or not all(isinstance(label[k],(float,int)) and math.isfinite(label[k]) for k in ('start','end'))
+        or label['end']<=label['start'] or len(label['faults'])>64):
+        raise ValueError('Unsupported acquisition label')
+    previous=label['start']
+    for f in label['faults']:
+        if (set(f)!={'name','fault','start','duration'} or not isinstance(f['name'],str)
+            or f['fault'] not in {'cpu_load','network_delay','network_loss'}
+            or not all(isinstance(f[k],(int,float)) and math.isfinite(f[k]) for k in ('start','duration'))
+            or f['start']<previous or f['duration']<=0 or f['start']+f['duration']>label['end']):
+            raise ValueError('Unsupported, overlapping or out-of-bounds fault schedule')
+        previous=f['start']+f['duration']
+    if (purpose=='healthy') != (not label['faults']):
+        raise ValueError('Healthy/fault purpose disagrees with labels')
+    aligned_start=math.ceil(label['start']/60)*60
+    aligned_end=math.floor(label['end']/60)*60
+    usable=max(0,aligned_end-aligned_start-420)
+    episodes=[]
+    for i,fault in enumerate(label['faults']):
+        end=min(label['end'],label['faults'][i+1]['start'] if i+1<len(label['faults']) else label['end'])
+        episodes.append({'number':i+1,'target':fault['name'],'fault':fault['fault'],
+            'onset_seconds':fault['start'],'duration_seconds':fault['duration'],
+            'followup_seconds':end-fault['start'],'five_minute_eligible_by_labels':end-fault['start']>=300,
+            'fifteen_minute_eligible_by_labels':end-fault['start']>=900})
+    records.append({'file':str(path),'purpose':purpose,'sha256':hashlib.sha256(payload).hexdigest(),
+        'label_start':label['start'],'label_end':label['end'],'label_span_seconds':label['end']-label['start'],
+        'maximum_complete_minutes_after_420_warmup':usable/60,
+        'supports_1800_second_fit_by_labels':usable>=1800,
+        'supports_3600_second_calibration_by_labels':usable>=3600,
+        'supports_900_second_sn_portion_by_labels':usable>=900,'episodes':episodes})
+all_episodes=[e for r in records for e in r['episodes']]
+result={'schema':'socialnetwork-label-readiness/1','date':'2026-10-22','label_files_opened':len(records),
+    'numeric_metric_payloads_opened':0,'archive_members_opened':0,'raw_log_trace_payloads_opened':0,
+    'model_fitting_or_scoring':False,'records':records,
+    'fault_episodes':len(all_episodes),'five_minute_eligible_by_labels':sum(e['five_minute_eligible_by_labels'] for e in all_episodes),
+    'fifteen_minute_eligible_by_labels':sum(e['fifteen_minute_eligible_by_labels'] for e in all_episodes)}
+with out.open('xb') as stream: stream.write((json.dumps(result,indent=2,allow_nan=False)+'\n').encode())
+print(json.dumps({'result':str(out),'episodes':len(all_episodes),
+    'eligible_300':result['five_minute_eligible_by_labels'],
+    'healthy_usable_minutes':[r['maximum_complete_minutes_after_420_warmup'] for r in records if r['purpose']=='healthy'],
+    'followup_min_max':[min(e['followup_seconds'] for e in all_episodes),max(e['followup_seconds'] for e in all_episodes)]}))

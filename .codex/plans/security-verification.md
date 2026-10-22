@@ -411,3 +411,26 @@ or hosting/cost change. Restore only reviewed offline source changes if needed;
 leave this extra unused and retain results. No input/store/runtime rollback.
 
 Final per-service acceptance: `scratch/repo-synthetic-z9yk4lxj/verification.json` full gate passed; `scratch/repo-synthetic-v_gdvyqp/verification.json` 76 focused assertions passed. All 407 source hashes and exact saved protocol/result/input/plot hashes verify. Original eight reference points, exact random sample plan and original scoring outputs remain unchanged. Measurements and verification copied under `docs/evidence/eadro-per-service-*`; report `docs/eadro-per-service-results-20261022.md`. At the existing 2% budget the new rule detects 54/81 injected-service windows versus IF 56/81, but has 16.01% healthy row exceedance and 100% any-service healthy-window indication. Incident-start count alone is not alarm occupancy. No retuned setting, new shared representation or runtime promotion. Self-baseline feasibility uses saved metadata/approved evidence only. Authorized local commit follows this completed gate.
+
+## TrainTicket freeze / SocialNetwork label readiness — 2026-10-22
+
+User freezes TrainTicket results, forbids further tuning/replays, and keeps the
+shared self-baseline experiment as future work unless explicitly requested.
+Only check whether SocialNetwork can support the unchanged fresh evaluation.
+
+| Case | Expected / actual evidence | Owner |
+| --- | --- | --- |
+| FR-01 freeze | No TrainTicket metric access, fit, scoring or replay; source/result artifacts retained | Codex: no replay; all 407 Python pins match prior accepted full gate and frozen artifacts hashed |
+| SN-R01 scope | Only seven bounded named experiment-label JSON files; no metrics, archive members, logs/traces or new source | Codex: three empty-fault healthy labels and four valid nine-episode schedules read; hashes and exact clocks saved |
+| SN-R02 eligibility | Stop if complete primary follow-up unavailable, without changing the recipe or counting censored episodes as misses | Codex: 0/36 eligible for 300 seconds; exact follow-up 151.47773385047913–162.96509790420532 seconds; no model imported/fitted/scored |
+| SN-R03 history | Distinguish same 30/60-minute recipe from earlier conditional 15/15-minute SN plan | Codex: each healthy label allows at most 16 post-warm-up minute bins; coverage unverified; both alternatives still blocked for five-minute recall |
+| SN-R04 verification | Source/document guard configuration is not an OS boundary or an executed denial test | Codex: exact-read allowlist and network/process/discovery denial source-reviewed; no denial probes claimed; JSON evidence reconciled and all prior Python pins unchanged |
+
+Severity high for unauthorised replay, invented healthy coverage or false recall;
+owner Codex. The metadata gate fails closed before any metric processing.
+Evidence: `docs/eadro-freeze-and-socialnetwork-readiness-20261022.md` and
+`docs/evidence/eadro-freeze-readiness-verification-20261022.json`. No fresh test
+suite claimed for this source-unchanged documentation/metadata task. No runtime,
+hosting/cost, dependency or data-store changes; rollback affects docs only and
+retains frozen scientific artifacts. A changed horizon/feature/confirmation
+recipe would be a separate later experiment, not an automatic fallback.
