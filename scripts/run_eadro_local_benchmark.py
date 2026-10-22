@@ -219,15 +219,20 @@ def main(argv=None):
     parser.add_argument("--dependencies", type=Path, action="append", required=True)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--followup", action="store_true", help="Run the predeclared service/coincidence diagnostic")
+    parser.add_argument("--per-service", action="store_true", help="Add the predeclared per-service baseline")
     args = parser.parse_args(argv)
     if not args.execute:
         parser.error("Explicit --execute required for approved local fitting/calibration/scoring")
+    if args.per_service and not args.followup:
+        parser.error("--per-service requires --followup for unchanged reference measurements")
     data_root = args.data_root.resolve()
     dependencies = [p.resolve() for p in args.dependencies]
     if any(not p.is_dir() for p in dependencies):
         parser.error("Existing dependency directories required")
     protocol_payload = (_read(ROOT / "docs/eadro-local-followup-protocol-20261022.md", 8192)
                         if args.followup else None)
+    service_protocol_payload = (_read(ROOT / "docs/eadro-per-service-protocol-20261022.md", 8192)
+                                if args.per_service else None)
     run = Path(tempfile.mkdtemp(prefix="eadro-local-", dir=ROOT / "scratch"))
     essential = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "COMSPEC", "PATHEXT") if k in os.environ}
     os.environ.clear()
@@ -264,11 +269,17 @@ def main(argv=None):
     sys.addaudithook(boundary.hook)
     print("Local Eadro run: " + str(run), flush=True)
     protocol_pin = None
+    service_protocol_pin = None
     if args.followup:
         from chaosgen.evaluation.eadro_followup import PROTOCOL_SHA256
         protocol_pin = hashlib.sha256(protocol_payload).hexdigest()
         if protocol_pin != PROTOCOL_SHA256:
             raise ValueError("Follow-up protocol byte pin mismatch; stop before numeric preparation")
+    if args.per_service:
+        from chaosgen.evaluation.per_service_baseline import PROTOCOL_SHA256 as SERVICE_PROTOCOL_SHA256
+        service_protocol_pin = hashlib.sha256(service_protocol_payload).hexdigest()
+        if service_protocol_pin != SERVICE_PROTOCOL_SHA256:
+            raise ValueError("Per-service protocol byte pin mismatch; stop before numeric preparation")
     from chaosgen.evaluation.adaptive_benchmark import Recipe, run_comparison
     acquisitions, profile, manifest = prepare(data_root)
     def save(name, value):
@@ -279,19 +290,27 @@ def main(argv=None):
     result["excluded_inputs"] = manifest["excluded"]
     result_pin = save("results.json", result)
     followup_pin = None
+    service_pin = None
     if args.followup:
         from chaosgen.evaluation.eadro_followup import run_followup
-        followup_pin = save("followup.json", run_followup(acquisitions, profile, Recipe(mode="retrospective"), manifest, result))
+        followup = run_followup(acquisitions, profile, Recipe(mode="retrospective"), manifest, result)
+        followup_pin = save("followup.json", followup)
+        if args.per_service:
+            from chaosgen.evaluation.per_service_baseline import run_per_service
+            service_pin = save("per-service.json", run_per_service(
+                acquisitions, profile, Recipe(mode="retrospective"), manifest, result, followup))
     save("receipt.json", {"schema": "eadro-local-execution/1", "result_sha256": result_pin,
         "prepared_inputs_sha256": manifest_pin, "acquisitions": len(acquisitions),
         "fault_episodes": sum(p.purpose == "fault" for a in acquisitions for p in a.portions),
         "protocol_commit": "48a3129", "lane": profile.lane, "local_scope": profile.local_scope,
         "followup_protocol_sha256": protocol_pin, "followup_sha256": followup_pin,
+        "per_service_protocol_sha256": service_protocol_pin, "per_service_sha256": service_pin,
         "network_allowed": False, "os_sandbox": False, "raw_log_trace_members_opened": 0,
         "denied_operations": boundary.denials,
         "code_sha256": {str(p.relative_to(ROOT)).replace("\\", "/"): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in [ROOT / "chaosgen/evaluation/adaptive_benchmark.py", ROOT / "chaosgen/evaluation/local_numeric.py",
-                      Path(__file__).resolve(), *([ROOT / "chaosgen/evaluation/eadro_followup.py"] if args.followup else [])]}})
+                      Path(__file__).resolve(), *([ROOT / "chaosgen/evaluation/eadro_followup.py"] if args.followup else []),
+                      *([ROOT / "chaosgen/evaluation/per_service_baseline.py"] if args.per_service else [])]}})
     print(json.dumps({"run": str(run), "acquisitions": len(acquisitions),
                       "result_sha256": result_pin, "public_local_scoring": True}), flush=True)
     return 0

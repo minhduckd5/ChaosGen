@@ -12,23 +12,35 @@ def render(result):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    if result.get("schema") != "eadro-local-followup/1" or len(result.get("results", [])) != 8:
-        raise ValueError("Expected the eight predeclared follow-up points")
+    service_extra = result.get("schema") == "eadro-per-service-comparison/1"
+    if ((not service_extra and result.get("schema") != "eadro-local-followup/1")
+            or len(result.get("results", [])) != (12 if service_extra else 8)):
+        raise ValueError("Expected the predeclared eight or twelve comparison points")
     plt.rcParams.update({"svg.hashsalt": "eadro-followup-20261022", "font.size": 10})
-    figure, axes = plt.subplots(1, 2, figsize=(11, 4.8), sharey=True, layout="constrained")
-    for axis, key, title in zip(axes, ("any_service_recall_300", "injected_service_recall_300"),
-                               ("Any of 27 services", "Exact injected service"), strict=True):
-        for kind, label, color, marker in (("isolation_forest", "Isolation Forest", "#1565c0", "o"),
-                                           ("median_iqr", "Median/IQR", "#bf4b00", "s")):
+    panels = [("any_service_recall_300", "Any of 27 services", False),
+              ("injected_service_recall_300", "Exact injected service", False)]
+    if service_extra:
+        panels.append(("injected_service_recall_300", "Persistent healthy alert load", True))
+    figure, axes = plt.subplots(1, len(panels), figsize=(5.5 * len(panels), 4.8), sharey=True, layout="constrained")
+    for axis, (key, title, occupancy) in zip(axes, panels, strict=True):
+        styles = [("isolation_forest", "Isolation Forest", "#1565c0", "o"),
+                  ("median_iqr", "Pooled median/IQR", "#bf4b00", "s")]
+        if service_extra:
+            styles.append(("per_service_median_iqr", "Per-service median/IQR", "#238443", "^"))
+        for kind, label, color, marker in styles:
             points = sorted((p for p in result["results"] if p["detector"] == kind),
                             key=lambda p: p["calibration_target"])
-            xs = [p["healthy"]["incidents_per_wall_clock_hour"] for p in points]
+            xs = [100 * p["healthy"]["row_exceedance_rate"] if occupancy else
+                  p["healthy"]["incidents_per_wall_clock_hour"] for p in points]
             ys = [100 * p[key]["value"] for p in points]
             axis.plot(xs, ys, marker=marker, color=color, label=label, linewidth=1.3)
             for x, y, p in zip(xs, ys, points, strict=True):
-                axis.annotate(f"{100*p['calibration_target']:g}%", (x, y), xytext=(5, 5 if kind == "isolation_forest" else -13),
+                below = kind == "median_iqr" or (kind == "per_service_median_iqr" and y >= 10)
+                axis.annotate(f"{100*p['calibration_target']:g}%", (x, y), xytext=(5, -13 if below else 5),
                               textcoords="offset points", fontsize=8, color=color)
-        axis.set(title=title, xlabel="Grouped healthy incidents / wall-clock hour", ylim=(-3, 103))
+        axis.set(title=title, xlabel=("Healthy service-minutes exceeding cutoff (%)" if occupancy
+                                    else "Grouped healthy incidents / wall-clock hour"), ylim=(-3, 106))
+        axis.margins(x=0.13)
         axis.grid(alpha=0.25)
         axis.legend(loc="lower right")
     axes[0].set_ylabel("Five-minute anomaly indications (%)")
@@ -37,7 +49,7 @@ def render(result):
     buffer = io.BytesIO()
     figure.savefig(buffer, format="svg", metadata={"Date": None})
     plt.close(figure)
-    return buffer.getvalue()
+    return b"\n".join(line.rstrip() for line in buffer.getvalue().splitlines()) + b"\n"
 
 
 def main(argv=None):

@@ -387,3 +387,27 @@ Rollback leaves the offline driver unused and retains evidence; no state store,
 source data, existing candidate or runtime deployment changed.
 
 Final follow-up acceptance: full receipt `scratch/repo-synthetic-6j14r8op/verification.json`, focused receipt `scratch/repo-synthetic-2vltxlr8/verification.json`. Both pin all 405 current Python files and all pins verify. The full suite includes the Windows saved-byte hashing regression. Focused exit1 reflects subset coverage only; it is not a failed assertion or a second full-gate claim. Source/result/input/protocol/plot hashes and original scoring parity verified in `docs/evidence/eadro-local-followup-verification-20261022.json`; final report `docs/eadro-local-followup-results-20261022.md`. No new model/source change occurred during this accepted final full run. Final XML/SVG trailing whitespace normalized without altering plotted data. Authorized local commit may now proceed; no publishing or live operation.
+
+## Per-service statistical extra — 2026-10-22
+
+Authorized scope: same aggregate Eadro numeric acquisitions/labels; one explicit
+per-service median/IQR baseline. Source data, network permission, held-out sources,
+selected-model inference, runtime defaults and frozen candidate remain unchanged.
+New protocol pin predates implementation/scoring; final recordings are reused.
+
+| Case | Expected / actual result | Owner |
+| --- | --- | --- |
+| PS-01 identity/support | Exact local service/domain binding; all support validated before fitting; no fallback for unknown/short support | Codex: synthetic scope/service/short/NaN tests pass; 27 actual services, 30 fit/60 calibration rows each |
+| PS-02 scales/quality | Train-only center/IQR/floor, valid zero preserved, finite flat-feature scales; missing values UNKNOWN | Codex: zero/flat/missing fixtures pass; 176/756 actual scales have zero IQR with retained floor |
+| PS-03 leakage | Fault values cannot affect fitting/cutoffs; calibration values cannot affect fitting; prior points unmodified | Codex: mutation fixtures pass; all eight committed reference points, original scores/events/thresholds and exact pseudo-onset plan match |
+| PS-04 alert evidence | Report row/time load and healthy-window indications beside grouped incident-start rates | Codex: actual 2% per-service rule 54/81 matched indications but 16.01% healthy row exceedance and 100% any-service healthy-window indication; no selected cutoff |
+| PS-05 data/feasibility | Existing bounded readers and source protocol pins; feasibility uses saved inventory/evidence, not new dataset reads | Codex: exact output/input/source hashes verify; no logs/traces/new sources/live data; socket operations denied, no OS sandbox claim |
+| PS-06 acceptance | Full repository gate before commit; final focused pin verification | Codex: 2,121 full-suite tests passed, five skipped, zero failures/errors, 75.81749326341854% coverage; 76 focused assertions passed, subset coverage exit1 expected; all 407 pins match both final receipts |
+
+High severity for leakage, wrong-scope fitting or fallback; medium for misleading
+incident denominators and falsely generalised claims. Actual output retained in
+`scratch/eadro-local-_5o_tcnq`; reports/evidence under docs. No dependency installs
+or hosting/cost change. Restore only reviewed offline source changes if needed;
+leave this extra unused and retain results. No input/store/runtime rollback.
+
+Final per-service acceptance: `scratch/repo-synthetic-z9yk4lxj/verification.json` full gate passed; `scratch/repo-synthetic-v_gdvyqp/verification.json` 76 focused assertions passed. All 407 source hashes and exact saved protocol/result/input/plot hashes verify. Original eight reference points, exact random sample plan and original scoring outputs remain unchanged. Measurements and verification copied under `docs/evidence/eadro-per-service-*`; report `docs/eadro-per-service-results-20261022.md`. At the existing 2% budget the new rule detects 54/81 injected-service windows versus IF 56/81, but has 16.01% healthy row exceedance and 100% any-service healthy-window indication. Incident-start count alone is not alarm occupancy. No retuned setting, new shared representation or runtime promotion. Self-baseline feasibility uses saved metadata/approved evidence only. Authorized local commit follows this completed gate.
