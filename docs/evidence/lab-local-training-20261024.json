@@ -1,0 +1,71 @@
+{
+  "schema": "lab-local-training-receipt/1",
+  "manifest_sha256": "d07e043044207c8b8421dbe114bfa9709d149fe2554836d1b6e6e25e8ab50059",
+  "calibration_export_replay_exact": true,
+  "support": {
+    "recommendationservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "productcatalogservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "paymentservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "shippingservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    }
+  },
+  "thresholds": {
+    "isolation_forest": {
+      "value": 0.5818551790844558,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 4,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    },
+    "pooled_median_iqr": {
+      "value": 24.96969696969697,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 4,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    },
+    "per_service_median_iqr": {
+      "value": 35714285.71428571,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 2,
+      "observed_exceedance": 0.008333333333333333,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    }
+  },
+  "healthy_evaluation_scored": false,
+  "faults_scored": false,
+  "network_allowed": false,
+  "runtime_promotion": false,
+  "local_bundle_directory": "C:\\Users\\A\\.codex\\worktrees\\lab-domain-full-synthetic\\AIO-Chaos-Tool\\models\\lab-pod-resource-provisional-20261023T1514",
+  "provisional_session_anchor": "2026-10-23T15:14:00+07:00",
+  "artifact_sha256": "b60cabc166a1e5349b97038d8cf4d0f2817f24c5d87d2b44151367f841ab5a96",
+  "artifact_bytes": 559040,
+  "runtime_pins": {
+    "joblib": "1.5.3",
+    "numpy": "2.4.3",
+    "pandas": "3.0.1",
+    "scikit-learn": "1.8.0",
+    "scipy": "1.17.1"
+  },
+  "fitting_support_is_approved_lab_numeric_aggregates": true
+}
