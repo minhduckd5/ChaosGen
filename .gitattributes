@@ -1,6 +1,7 @@
 # Keep approved helper and rehearsal artifact hashes stable across checkouts.
 scripts/lab_resource_guard.py text eol=lf
 scripts/lab_safety_control.py text eol=lf
+scripts/lab_guard_maintenance.py text eol=lf
 scripts/install_lab_rehearsal_helper.ps1 text eol=lf
 docs/lab-rehearsal-resources-20261024.json text eol=lf
 docs/evidence/lab-resource-preflight-20261023/*.json text eol=lf
