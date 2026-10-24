@@ -438,7 +438,7 @@
   "original_receipt": "scratch\\repo-synthetic-zdr1suxh\\verification.json",
   "additional_artifact_sha256": {
     "scripts/install_lab_rehearsal_helper.ps1": "e68f5c74ccf9c700107d4fed2cd02bdf365a19bd34dcc0931e90679db77ee382",
-    "docs/lab-rehearsal-resources-20261024.json": "cf6379266ce5a6a1e7bf1427d24ef64fcc5ab920db8b9d23583a048aaabd9b44"
+    "docs/lab-rehearsal-resources-20261024.json": "1bdf202c7d371a36cd06161b058b8b41d687b3b7d2a0922ea446cdbc838b25ac"
   },
   "no_lab_installation_or_fault": true
 }
