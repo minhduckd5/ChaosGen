@@ -1,0 +1,11 @@
+{
+  "schema": "lab-installer-isolated-selfcheck/1",
+  "lab_installation_executed": false,
+  "only_generated_tmp_paths": true,
+  "initial_install": true,
+  "same_bytes_idempotent": true,
+  "root_private_permissions": true,
+  "bad_packets_denied": true,
+  "different_helper_not_overwritten": true,
+  "installer_sha256": "e68f5c74ccf9c700107d4fed2cd02bdf365a19bd34dcc0931e90679db77ee382"
+}

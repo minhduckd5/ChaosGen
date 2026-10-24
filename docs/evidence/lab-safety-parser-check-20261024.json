@@ -1,0 +1,12 @@
+{
+  "synthetic_only": true,
+  "no_network_or_process_execution": true,
+  "checks": [
+    "complete_numeric_vector",
+    "duplicate_denied",
+    "unexpected_label_denied",
+    "partial_warning_denied",
+    "bad_timestamp_denied",
+    "actual_interval_metadata_parser"
+  ]
+}

@@ -1,3 +1,34 @@
+24 October safety-control final gate:2,173 passed, five skipped, zero failures/
+errors, 75.89697% coverage. All418 Python source pins match.
+Additional44 focused checks, six fabricated parser checks, isolated installer
+creation/idempotence/denial checks and latest seven-case Linux cgroup rehearsal
+pass. No worker installation or live fault. Gate A is now the required owner
+checkpoint; docs/lab-gate-a-20261024.md gives exact scope and commands.
+
+24 October real-worker qualification and offline safety-control update:
+all four actual targets pass in-memory read-only preflight on both workers:
+cgroup-v2, delegated empty Pod parents, exact limits, PID/start identity and
+headroom. No helper file, app/config mutation or fault on those nodes. Evidence:
+docs/evidence/lab-real-worker-preflight-20261024.json. SSH host-key verification
+and BatchMode remain enabled; no credential file read or password prompt.
+
+New operator controller gates heartbeats using finite/fresh frontend SLI,
+readiness and exact target metadata. Shared scratch-namespace ConfigMap uses
+resourceVersion CAS; no expiration/takeover and no release on uncertain cleanup.
+Mocked tests cover conflicts, stale data, OOM/restarts, healthy completion,
+automatic abort and unreconciled state. Installed root helper still needs actual
+worker proof; Gate A requires explicit owner go. Scratch identities cannot name
+application namespace; application identities cannot name rehearsal namespace.
+
+Installer defaults offline; root installation requires explicit switch. Exact
+source pin, restrictive root ownership/modes, no symlink and no overwrite on drift.
+PowerShell parse/default checks plus isolated Linux installation/idempotence/
+malformed-packet/existing-file denial self-check pass. No lab installation.
+Scratch manifests passed client-side dry run only. Pause image digest confirmed
+cached on both nodes. Seven scratch-only objects; no service-account token or
+network ingress/egress. Future installed helper/audit footprint is disclosed.
+See docs/lab-gate-a-20261024.md for scope, role, exclusions and live test IDs.
+
 24 October completion of local training/export: three provisional Pod-resource
 detectors saved, 120 fitting and 240 calibration rows, exact saved/reloaded
 calibration parity. No held-out healthy or fault scoring. Final synthetic gate:

@@ -4,8 +4,8 @@ Updated: **24 October 2026**. All times use **Vietnam time (+07)**.
 
 > **No live faults yet.** The capped helper and independent expiry are now built
 > and have a local Linux rehearsal. Each real worker still needs qualification,
-> the health-monitor control path needs wiring and rehearsal, and the owner must
-> approve installation and the live session. No fault has been injected.
+> the health-monitor control path is implemented and needs real-worker rehearsal;
+> the owner must approve installation and the live session. No fault has been injected.
 
 ## 1. What we are trying to find out
 
@@ -37,7 +37,9 @@ There are **two sessions**, with **eight faults in each**. Each session tests CP
 and memory once on every service. Across both sessions, that gives:
 
 - **16 faults total:** eight CPU faults and eight memory faults.
-- **Two attempts for each service/fault combination.**
+- **Two attempts for each service/fault combination.** The latest dose proposal
+  assigns one full and one low attempt, so they are not same-dose repetitions;
+  its implementation/admission follows Gate A.
 - **Only one fault active anywhere in the lab at a time.**
 
 Each service has only one running replica, so a fault can affect user requests.
@@ -52,13 +54,18 @@ and application configuration unchanged. Network delay is saved for later work.
 | Find suitable normal recordings | Recent candidates found; reselect for the actual session time |
 | Agree how lab metrics become model inputs | Named Pod-resource contract implemented; see training contract |
 | Train and save the three models, their preprocessing and alert cutoffs | Saved provisional bundle; exact reload parity passed; session admission still pending |
-| Enforce exact CPU/memory caps in the target Pod | Local Linux rehearsal; actual worker preflight still required |
+| Enforce exact CPU/memory caps in the target Pod | All four actual worker preflights pass; actual fault rehearsal pending |
 | Fault removes itself if the controller disappears | Independent watcher and 15-second lease implemented; local rehearsal only |
-| Separate operator emergency-stop path | Exact-episode node CLI implemented; console/SSH access rehearsal pending |
+| Separate operator emergency-stop path | Exact-episode node CLI and automatic safety controller implemented; independent console rehearsal pending |
 | Test stopping and recovery in an isolated environment | Isolated local Linux expiry, owner stop and process-loss checks completed |
 | Approve the final tested commands and live session | Not approved |
 
-**Do not begin fault injection until every requirement above is satisfied.**
+Read [the next-step sequence and Gate A scope](lab-gate-a-20261024.md).
+The actual Pod parents passed read-only checks on both workers on24October.
+Automatic health wiring and a shared CAS lock are implemented; live proof is
+still pending.
+
+**Do not begin service fault injection until every requirement above is satisfied.**
 The operator keeps credentials outside this document and the repository.
 
 ## 4. Use recent normal data
@@ -123,7 +130,8 @@ detection for the target service; it is not an application code fault, and a
 capped sibling need not slow requests. Do not claim otherwise.
 
 The real Pod parent must already delegate CPU, memory and process controllers,
-be empty of direct processes, and have the declared limits. If either worker
+be empty of direct processes, and have the declared limits. All four passed
+the24October read-only check; recheck immediately before actuation. If either worker
 fails that check, stop; do not change system cgroups or use host stress as fallback.
 
 Each fault lasts **two minutes**. Its strength is fixed before testing:
@@ -349,8 +357,8 @@ python -I -S scripts/review_lab_calm_export.py --self-test
 
 **Current boundary:** local implementation, isolated rehearsal and explicit
 learning-only numeric preparation. No helper is installed in the lab and no
-fault has run. Real worker qualification, complete health-monitor wiring and
-operator stop-access rehearsal remain live gates. The owner must approve the
+fault has run. Real worker qualification passed read-only. The implemented health controller
+and shared lock still need actual-worker proof and independent stop-access rehearsal. The owner must approve the
 exact setup before installation or injection.
 
 See [implementation status](lab-local-implementation-20261023.md) and

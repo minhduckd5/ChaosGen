@@ -18,6 +18,7 @@ import time
 import uuid
 
 SERVICES = {'recommendationservice','paymentservice','productcatalogservice','shippingservice'}
+REHEARSAL = {'rehearsal-worker1','rehearsal-worker2'}
 REQUIRED = {'episode','service','kind','target_cgroup','app_pid','app_start_ticks',
             'duration_seconds','cpu_limit_cores','memory_limit_bytes','pod_uid','container_id','scope'}
 STATE = Path('/var/lib/chaosgen-lab-resource')
@@ -25,9 +26,13 @@ CGROUP = Path('/sys/fs/cgroup')
 
 
 def validate_request(request):
-    if not isinstance(request,dict) or set(request)!=REQUIRED:
+    if not isinstance(request,dict) or set(request) not in (REQUIRED,REQUIRED|{'namespace'}):
         raise ValueError('Exact closed request schema required')
-    if (str(uuid.UUID(request['episode']))!=request['episode'] or request['service'] not in SERVICES
+    namespace=request.get('namespace','default')
+    if ((request['service'] in REHEARSAL and namespace!='chaosgen-lab-rehearsal')
+            or (request['service'] in SERVICES and namespace!='default')):
+        raise ValueError('Rehearsal and application namespaces cannot be interchanged')
+    if (str(uuid.UUID(request['episode']))!=request['episode'] or request['service'] not in SERVICES|REHEARSAL
             or request['kind'] not in {'cpu','memory'} or type(request['duration_seconds']) is not int
             or not 1<=request['duration_seconds']<=120
             or type(request['app_pid']) is not int or request['app_pid']<=1
@@ -128,7 +133,8 @@ def preflight(request):
 
 def resolve_identity(identity):
     """Read-only host qualification; derive only the one declared app container PID."""
-    if set(identity)!=REQUIRED-{'app_pid','app_start_ticks'}:
+    fields=REQUIRED-{'app_pid','app_start_ticks'}
+    if set(identity) not in (fields,fields|{'namespace'}):
         raise ValueError('Exact closed identity schema required')
     target=Path(identity['target_cgroup'])
     cid=identity['container_id']
@@ -322,7 +328,7 @@ def run(root,request):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['preflight','run','watch','heartbeat','stop','status'])
+    parser.add_argument('action',choices=['preflight','run','watch','heartbeat','stop','status','inventory'])
     parser.add_argument('--state-root',type=Path,default=STATE)
     parser.add_argument('--request',type=Path)
     parser.add_argument('--identity',type=Path,help='Read-only preflight input without app PID; never starts a fault')
@@ -337,9 +343,21 @@ def main():
         else:print(json.dumps(preflight(read_json(args.request))))
         return
     secure_root(args.state_root)
+    if args.action=='inventory':
+        states=[]
+        for directory in sorted(args.state_root.iterdir()):
+            if directory.is_dir() and (directory/'state.json').exists():
+                state=read_json(directory/'state.json')
+                request=validate_request(state['request'])
+                expected=Path(request['target_cgroup'])/('chaosgen-fault-'+request['episode'])
+                if state['fault_cgroup']!=str(expected):raise ValueError('Owned scope mismatch')
+                states.append({'episode':request['episode'],'stopped':(directory/'stopped.json').exists(),
+                               'fault_scope_present':expected.exists()})
+        print(json.dumps({'episodes':states}));return
     if args.action=='run':
-        if args.request is None:parser.error('--request required')
-        run(args.state_root,read_json(args.request));return
+        if (args.request is None)==(args.identity is None):parser.error('Exactly one --request or --identity required')
+        request=resolve_identity(read_json(args.identity))[0] if args.identity else read_json(args.request)
+        run(args.state_root,request);return
     if not args.episode or str(uuid.UUID(args.episode))!=args.episode:parser.error('Canonical --episode UUID required')
     if args.action=='watch':watch(args.state_root,args.episode)
     elif args.action=='heartbeat':
@@ -348,7 +366,10 @@ def main():
     elif args.action=='stop':cleanup(args.state_root,args.episode,'owner_stop')
     else:
         directory=args.state_root/args.episode
+        if not (directory/'state.json').exists():
+            print(json.dumps({'state':None,'stopped':None,'started':False}));return
         print(json.dumps({'state':read_json(directory/'state.json'),
+                          'started':(directory/'started.json').exists(),
                           'stopped':read_json(directory/'stopped.json') if (directory/'stopped.json').exists() else None}))
 
 

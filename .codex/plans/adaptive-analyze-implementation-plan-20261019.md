@@ -1,3 +1,19 @@
+24 October safety-control final gate:2,173 passed, five skipped, zero failures/
+errors, 75.89697% coverage. All418 Python source pins match.
+Additional44 focused checks, six fabricated parser checks, isolated installer
+creation/idempotence/denial checks and latest seven-case Linux cgroup rehearsal
+pass. No worker installation or live fault. Gate A is now the required owner
+checkpoint; docs/lab-gate-a-20261024.md gives exact scope and commands.
+
+24 October next checkpoint: previous preparation committed locally as f59fabb
+and fe554f8, unpushed and without co-author trailers. All four real targets pass
+read-only node qualification. Offline automatic health controller and one shared
+CAS lock are implemented; real-worker installation/rehearsal awaits Gate A.
+The full owner sequence, smaller-dose proposal and Gates A/B/C/D are recorded in
+[the Gate A pack](../../docs/lab-gate-a-20261024.md). Step4 dose support/admission,
+fresh session-specific bundle, first light, both sessions and scoring remain
+pending in order; no old TrainTicket results or defaults are changed.
+
 24 October completion of local training/export: three provisional Pod-resource
 detectors saved, 120 fitting and 240 calibration rows, exact saved/reloaded
 calibration parity. No held-out healthy or fault scoring. Final synthetic gate:

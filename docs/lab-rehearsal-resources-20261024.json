@@ -1,0 +1,395 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "chaosgen-lab-rehearsal",
+        "labels": {
+          "pod-security.kubernetes.io/enforce": "restricted",
+          "chaosgen.study": "lab2-rehearsal"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "name": "lab-resource-global",
+        "namespace": "chaosgen-lab-rehearsal"
+      },
+      "data": {
+        "phase": "idle",
+        "episode": "",
+        "worker": ""
+      }
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "metadata": {
+        "name": "deny-all",
+        "namespace": "chaosgen-lab-rehearsal"
+      },
+      "spec": {
+        "podSelector": {},
+        "policyTypes": [
+          "Ingress",
+          "Egress"
+        ],
+        "ingress": [],
+        "egress": []
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "rehearsal-worker1",
+        "namespace": "chaosgen-lab-rehearsal",
+        "labels": {
+          "app": "rehearsal-worker1",
+          "chaosgen.study": "lab2-rehearsal"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 5,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65535,
+          "runAsGroup": 65535,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "server",
+            "image": "docker.io/rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4",
+            "imagePullPolicy": "Never",
+            "resources": {
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi"
+              },
+              "limits": {
+                "cpu": "200m",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 1,
+              "failureThreshold": 2
+            },
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 1,
+              "failureThreshold": 3
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 1,
+              "timeoutSeconds": 1,
+              "failureThreshold": 30
+            }
+          }
+        ],
+        "nodeSelector": {
+          "kubernetes.io/hostname": "k3s-worker1"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "sentinel-worker1",
+        "namespace": "chaosgen-lab-rehearsal",
+        "labels": {
+          "app": "sentinel-worker1",
+          "chaosgen.study": "lab2-rehearsal"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 5,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65535,
+          "runAsGroup": 65535,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "server",
+            "image": "docker.io/rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4",
+            "imagePullPolicy": "Never",
+            "resources": {
+              "requests": {
+                "cpu": "5m",
+                "memory": "16Mi"
+              },
+              "limits": {
+                "cpu": "10m",
+                "memory": "32Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 1,
+              "failureThreshold": 2
+            },
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 1,
+              "failureThreshold": 3
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 1,
+              "timeoutSeconds": 1,
+              "failureThreshold": 30
+            }
+          }
+        ],
+        "nodeSelector": {
+          "kubernetes.io/hostname": "k3s-worker1"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "rehearsal-worker2",
+        "namespace": "chaosgen-lab-rehearsal",
+        "labels": {
+          "app": "rehearsal-worker2",
+          "chaosgen.study": "lab2-rehearsal"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 5,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65535,
+          "runAsGroup": 65535,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "server",
+            "image": "docker.io/rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4",
+            "imagePullPolicy": "Never",
+            "resources": {
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi"
+              },
+              "limits": {
+                "cpu": "200m",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 1,
+              "failureThreshold": 2
+            },
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 1,
+              "failureThreshold": 3
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 1,
+              "timeoutSeconds": 1,
+              "failureThreshold": 30
+            }
+          }
+        ],
+        "nodeSelector": {
+          "kubernetes.io/hostname": "k3s-worker2"
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "sentinel-worker2",
+        "namespace": "chaosgen-lab-rehearsal",
+        "labels": {
+          "app": "sentinel-worker2",
+          "chaosgen.study": "lab2-rehearsal"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "terminationGracePeriodSeconds": 5,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65535,
+          "runAsGroup": 65535,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "server",
+            "image": "docker.io/rancher/mirrored-pause@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4",
+            "imagePullPolicy": "Never",
+            "resources": {
+              "requests": {
+                "cpu": "5m",
+                "memory": "16Mi"
+              },
+              "limits": {
+                "cpu": "10m",
+                "memory": "32Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "readinessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 1,
+              "failureThreshold": 2
+            },
+            "livenessProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 1,
+              "failureThreshold": 3
+            },
+            "startupProbe": {
+              "exec": {
+                "command": [
+                  "/pause",
+                  "-v"
+                ]
+              },
+              "periodSeconds": 1,
+              "timeoutSeconds": 1,
+              "failureThreshold": 30
+            }
+          }
+        ],
+        "nodeSelector": {
+          "kubernetes.io/hostname": "k3s-worker2"
+        }
+      }
+    }
+  ]
+}

@@ -38,6 +38,13 @@ def test_extra_fields_denied():
     with pytest.raises(ValueError):guard.validate_request(item)
 
 
+@pytest.mark.parametrize('service,namespace',[('paymentservice','chaosgen-lab-rehearsal'),
+    ('rehearsal-worker1','default'),('rehearsal-worker2','kube-system')])
+def test_rehearsal_namespace_cannot_target_application(service,namespace):
+    guard=module();item=request();item.update(service=service,namespace=namespace)
+    with pytest.raises(ValueError):guard.validate_request(item)
+
+
 def test_node_deadline_lease_boot_and_supervisor_loss():
     guard=module();r=request()
     state={'request':r,'deadline':120.,'boot_id':'bootA'}

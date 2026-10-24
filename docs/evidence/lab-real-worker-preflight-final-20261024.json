@@ -1,0 +1,124 @@
+{
+  "schema": "lab-real-worker-preflight/1",
+  "date": "2026-10-24",
+  "source_sha256": "01bdfea5de2d6cbac1b7df620707569954ed75ed5b52daad6b5622ab6cb281dd",
+  "no_remote_files_written": true,
+  "nodes": [
+    {
+      "node": "k3s-worker1",
+      "kernel": "6.8.0-139-generic",
+      "euid": 0,
+      "read_only": true,
+      "helper_installed": false,
+      "fault_started": false,
+      "targets": [
+        {
+          "service": "recommendationservice",
+          "eligible": true,
+          "request": {
+            "container_id": "c044af3d92b951c339ae5f37669bc5e2e383d0ea622c53868faee1a51dadc822",
+            "cpu_limit_cores": 0.2,
+            "duration_seconds": 120,
+            "episode": "4ab90bcb-d15b-53d2-97f5-ff3ccdd0bf85",
+            "kind": "cpu",
+            "memory_limit_bytes": 471859200,
+            "pod_uid": "a80d98e0-0c3d-4c90-8ed0-41061cd7b800",
+            "scope": "pod",
+            "service": "recommendationservice",
+            "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-poda80d98e0_0c3d_4c90_8ed0_41061cd7b800.slice",
+            "app_pid": 2690,
+            "app_start_ticks": 44226
+          },
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 47185920,
+            "payload_bytes": 42991616,
+            "target_inode": 5902
+          }
+        },
+        {
+          "service": "paymentservice",
+          "eligible": true,
+          "request": {
+            "container_id": "91214e5f836ffd2245f5fffcb9eaaff01be3eb91a4d5b2bcad1b2d4818aa5fd9",
+            "cpu_limit_cores": 0.2,
+            "duration_seconds": 120,
+            "episode": "0bd8f896-21d9-5db2-9e33-44d528338ad4",
+            "kind": "cpu",
+            "memory_limit_bytes": 134217728,
+            "pod_uid": "c28a7498-916c-4c57-a951-3fe1ef8dffc0",
+            "scope": "pod",
+            "service": "paymentservice",
+            "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podc28a7498_916c_4c57_a951_3fe1ef8dffc0.slice",
+            "app_pid": 2719,
+            "app_start_ticks": 44281
+          },
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468,
+            "target_inode": 5988
+          }
+        }
+      ]
+    },
+    {
+      "node": "k3s-worker2",
+      "kernel": "6.8.0-139-generic",
+      "euid": 0,
+      "read_only": true,
+      "helper_installed": false,
+      "fault_started": false,
+      "targets": [
+        {
+          "service": "productcatalogservice",
+          "eligible": true,
+          "request": {
+            "container_id": "12d253a2074dff088ac24893b2e6621a873ca4eaeb607026f0fd6c74ceff0090",
+            "cpu_limit_cores": 0.2,
+            "duration_seconds": 120,
+            "episode": "2c12b209-ef37-5aa6-b30d-776cf6900c90",
+            "kind": "cpu",
+            "memory_limit_bytes": 134217728,
+            "pod_uid": "2d79000a-b13d-4c19-a63b-8217aafc27ca",
+            "scope": "pod",
+            "service": "productcatalogservice",
+            "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod2d79000a_b13d_4c19_a63b_8217aafc27ca.slice",
+            "app_pid": 3473,
+            "app_start_ticks": 45928
+          },
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468,
+            "target_inode": 6146
+          }
+        },
+        {
+          "service": "shippingservice",
+          "eligible": true,
+          "request": {
+            "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+            "cpu_limit_cores": 0.2,
+            "duration_seconds": 120,
+            "episode": "edd40307-edbe-564e-bb97-feda0e2affcf",
+            "kind": "cpu",
+            "memory_limit_bytes": 134217728,
+            "pod_uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+            "scope": "pod",
+            "service": "shippingservice",
+            "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podcd2100b2_4000_4f28_b019_950ade972dff.slice",
+            "app_pid": 3465,
+            "app_start_ticks": 45927
+          },
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468,
+            "target_inode": 6311
+          }
+        }
+      ]
+    }
+  ]
+}

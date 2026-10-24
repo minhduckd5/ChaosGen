@@ -2,6 +2,13 @@
 
 Updated: 24 October 2026, Vietnam time. Branch: `feat/api-layer-explore`.
 
+Later24October update: all four actual workers/targets pass read-only
+qualification using the current helper source. Automatic health/heartbeat wiring,
+shared CAS lock and scratch-only namespace handling are implemented and tested
+offline. Their actual-worker proof is pending Gate A. The status below describes
+the earlier local-training slice; the current sequence, commands and latest
+verification are in [the Gate A review pack](lab-gate-a-20261024.md).
+
 ## What is completed
 
 The local implementation slice is complete: a named Pod-resource input contract,
