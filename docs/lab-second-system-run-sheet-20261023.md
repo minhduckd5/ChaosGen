@@ -7,6 +7,11 @@ Updated: **24 October 2026**. All times use **Vietnam time (+07)**.
 > the health-monitor control path is implemented and needs real-worker rehearsal;
 > the owner must approve installation and the live session. No fault has been injected.
 
+Gate A was approved with conditions and both console logins confirmed, but the
+first live health admission stopped before installation on an ambiguous scrape
+job. Frontend health is not established; there are no installed helpers or faults.
+See [reconciliation/uninstall and stop record](lab-gate-a-reconciliation-20261024.md).
+
 ## 1. What we are trying to find out
 
 Can an Isolation Forest trained on this lab's normal activity detect CPU and

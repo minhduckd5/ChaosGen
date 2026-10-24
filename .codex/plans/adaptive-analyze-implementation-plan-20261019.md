@@ -1,3 +1,25 @@
+24 October maintenance final verification:2,182 passed, five skipped, zero
+failures/errors, 75.89697% coverage; all420 final Python pins
+match. Nine focused mocked cases and isolated Linux cancellation/archive checks
+pass. docs/lab-gate-a-reconciliation-20261024.md contains exact unlock/uninstall
+commands. Live Gate A remains STOPPED at source admission; no installation or
+fault. No retry after first failed condition and no relaxation of source checks.
+
+24 October Gate A owner conditions accepted; both VM211/212 Proxmox consoles
+confirmed by the owner. Offline installer plan shown, no connection or mutation.
+Added written reconciliation with a node cancellation barrier before CAS unlock;
+uninstall archives root-owned audit records and removes the executable helper
+only after both workers clear. Nine mocked cases and isolated Linux cancellation/
+unsafe-state/archive/repeat checks pass. These are not actual-worker rehearsal.
+
+FIRST LIVE ADMISSION FAILED before installation: ValueError("Ambiguous scrape
+job") while reading active-target scrape metadata. No valid frontend health
+result, helper install, scratch namespace, fault or retry. Stop live work and
+preserve evidence docs/evidence/lab-gate-a-admission-failure-20261024.json. Do not
+select/aggregate an instance automatically or weaken admission. Subsequent
+continuation must establish exact job/instance binding read-only, then fix/test
+offline. Gates B/C/D remain unapproved. Allow about2hours for later Gate A.
+
 24 October safety-control final gate:2,173 passed, five skipped, zero failures/
 errors, 75.89697% coverage. All418 Python source pins match.
 Additional44 focused checks, six fabricated parser checks, isolated installer

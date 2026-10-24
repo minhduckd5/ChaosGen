@@ -1,0 +1,17 @@
+{
+  "schema": "lab-gate-a-admission-failure/1",
+  "date": "2026-10-24",
+  "gate": "A",
+  "stage": "scrape_interval_source_binding",
+  "outcome": "STOPPED_BEFORE_INSTALLATION",
+  "exception": "ValueError",
+  "reason": "Ambiguous scrape job",
+  "interpretation": "Active-target metadata failed the job-uniqueness/finite-interval guard. Exact offending job/instance details were not collected. Frontend health evaluation was not reached.",
+  "console_access": "user confirmed both VM211/212 consoles work",
+  "installer_preview_shown": true,
+  "worker_helper_installed": false,
+  "scratch_namespace_created": false,
+  "faults_started": 0,
+  "live_retry_performed": false,
+  "next_action": "Report failure; inspect only narrow target metadata under subsequent continuation before fixing source binding. Never bypass the ambiguity check."
+}

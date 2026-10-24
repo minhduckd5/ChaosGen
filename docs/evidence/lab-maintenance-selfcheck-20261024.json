@@ -1,0 +1,15 @@
+{
+  "schema": "lab-maintenance-isolated-check/1",
+  "lab_accessed": false,
+  "only_new_tmp_paths_written": true,
+  "source_sha256": "01bdfea5de2d6cbac1b7df620707569954ed75ed5b52daad6b5622ab6cb281dd",
+  "maintenance_sha256": "8abcd59440e3ea24455b8b805ef1e22d1b2afa554392459301a49c478ea5da7a",
+  "hash_drift_denied": true,
+  "prearm_cancellation_barrier": true,
+  "repeated_cancel_safe": true,
+  "unexpected_files_denied": true,
+  "unreconciled_state_denied": true,
+  "helper_removed": true,
+  "audit_archived_not_deleted": true,
+  "repeat_uninstall_noop": true
+}
