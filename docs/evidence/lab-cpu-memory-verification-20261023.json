@@ -1,0 +1,31 @@
+{
+  "schema": "lab-cpu-memory-preparation-verification/1",
+  "scope": "offline16attemptproposal;provisionalnowanchor",
+  "synthetic_checks": [
+    "16attempts2sessionsbothworkers",
+    "networknotinjected",
+    "324minutearithmetic",
+    "deterministicschedule",
+    "liveflagdenied",
+    "recencynewestpair",
+    "partialwindowdenial",
+    "expireddata_no_oldfallback",
+    "timezone_required",
+    "missinginputsdeny_without_exportread",
+    "CLIanchorrequired",
+    "histograminvalidinput_and_gap_checks"
+  ],
+  "numeric_input_hashes_verified": 128,
+  "model_scoring_or_training": false,
+  "live_queries_or_mutations": false,
+  "node_expiry_implemented_or_rehearsed": false,
+  "full_repository_suite_run": false,
+  "source_sha256": {
+    "scripts/prepare_lab_second_system.py": "81991a6792fc6eafb15df7e8528fc7595115cd8ed8e33aa9063e364467972956",
+    "scripts/review_lab_calm_export.py": "464494117cba25a842e59c391005cf1dd4257cc980401e75106ec43d43888048",
+    "docs/lab-second-system-run-sheet-20261023.md": "ca82049fa34a627fdd6d3e84230e433a617138a85b7958bbca1c1589d50e063d",
+    "docs/lab-calm-recency-protocol-20261023.md": "e33d37c4adcaea40579356c61e2b1a750bf5c9b33ef2895d39b1b91273284b85",
+    "docs/lab-calm-recent-eligibility-20261023.md": "941feb209192ed6a54b0853faa2e5a8e7ad97f286ced55e79c7eac1fd2815a32",
+    "docs/evidence/lab-calm-recent-review-20261023.json": "431684f1882c04dc0f8766f7b3861325639191df5736c3a5eb9ba6bee9452edf"
+  }
+}

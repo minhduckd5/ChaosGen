@@ -1,0 +1,107 @@
+{
+  "purpose": "review-only identities for read-only node preflight; no run approval",
+  "namespace": "default",
+  "context": "default",
+  "snapshot_date": "2026-10-23",
+  "files": [
+    {
+      "path": "session1-recommendationservice-cpu.json",
+      "sha256": "ea054f6558d84bfdb40527421dc0f3d118b98657d0866a164bd4e04e83758ff3",
+      "node": "k3s-worker1",
+      "episode": "4ab90bcb-d15b-53d2-97f5-ff3ccdd0bf85"
+    },
+    {
+      "path": "session1-recommendationservice-memory.json",
+      "sha256": "93eb1fef87ffcff6310156cf303e6fe63be38b622f9f44117ba880e85c138a9c",
+      "node": "k3s-worker1",
+      "episode": "2d1264f3-6f59-5177-9d38-6085b2cd335a"
+    },
+    {
+      "path": "session1-productcatalogservice-cpu.json",
+      "sha256": "98b69cbdc2f8cb7326a5fae53df466f1bc1b721b9a1a5afd1f619bf2e9e09d6e",
+      "node": "k3s-worker2",
+      "episode": "2c12b209-ef37-5aa6-b30d-776cf6900c90"
+    },
+    {
+      "path": "session1-productcatalogservice-memory.json",
+      "sha256": "426bb6537a3d44e014c347fac69733ff386cfa8d5b376396ed6b20235d07d223",
+      "node": "k3s-worker2",
+      "episode": "0fe3bceb-47f2-59c9-9b5e-e61b90e892cf"
+    },
+    {
+      "path": "session1-paymentservice-cpu.json",
+      "sha256": "5b2453c2f8ae25de6e24cdb9e624bb6e7190810b187146dfc511b39c3efc9877",
+      "node": "k3s-worker1",
+      "episode": "0bd8f896-21d9-5db2-9e33-44d528338ad4"
+    },
+    {
+      "path": "session1-paymentservice-memory.json",
+      "sha256": "5a969799cda6fa5cf4981e1c590730b825d6c530e148b6b46f9a79b763127b7c",
+      "node": "k3s-worker1",
+      "episode": "90ee51bb-d86c-5bfa-ab43-6957211016aa"
+    },
+    {
+      "path": "session1-shippingservice-cpu.json",
+      "sha256": "12d6252ab32fd0f93a8167dec69ea1311ccb905ddcab546a9494d9ed314d31ea",
+      "node": "k3s-worker2",
+      "episode": "edd40307-edbe-564e-bb97-feda0e2affcf"
+    },
+    {
+      "path": "session1-shippingservice-memory.json",
+      "sha256": "e5324ed69978f76dc03a515304da42f7f25d57678643a4407a5140c028add91d",
+      "node": "k3s-worker2",
+      "episode": "c342df19-7773-5a4c-9d85-71e4d1654087"
+    },
+    {
+      "path": "session2-recommendationservice-cpu.json",
+      "sha256": "8c5e2da12c34bde5286cd015ea0d73dbeeb1149cff9bd6a81790465190f11749",
+      "node": "k3s-worker1",
+      "episode": "badf69df-ffab-5018-935d-4f68bbb6705a"
+    },
+    {
+      "path": "session2-recommendationservice-memory.json",
+      "sha256": "9d9f6b01d5906cfe83d59bb7f407490c2c946e273b8ce58d044560e668551010",
+      "node": "k3s-worker1",
+      "episode": "9525a0af-ef44-537a-b1aa-162b28cdc38e"
+    },
+    {
+      "path": "session2-productcatalogservice-cpu.json",
+      "sha256": "5909e54e3a97d8a40cab2bfe640690ca61d3ceb705499071b059d5828f798ec4",
+      "node": "k3s-worker2",
+      "episode": "0f351662-f6e4-55dd-8bc2-b718ef330e6a"
+    },
+    {
+      "path": "session2-productcatalogservice-memory.json",
+      "sha256": "060c73a1c2591ceaf84f6223efb8427fee8cdda697401e27666d0b3ec7f15c6b",
+      "node": "k3s-worker2",
+      "episode": "78de4306-6247-5fba-a564-7071c96c8171"
+    },
+    {
+      "path": "session2-paymentservice-cpu.json",
+      "sha256": "566876815796be04c3b87726bb13e2bb114bc9753548ed5c1cd4612c1341d9c4",
+      "node": "k3s-worker1",
+      "episode": "a4ee168b-9d84-554f-84c9-320b0e545912"
+    },
+    {
+      "path": "session2-paymentservice-memory.json",
+      "sha256": "4b38ce188c2060f7aa84d64a0628b8ace650937faaccb18ba44270ad60abfab6",
+      "node": "k3s-worker1",
+      "episode": "3fa26393-f16c-5dbc-91fa-89e535bd3c2e"
+    },
+    {
+      "path": "session2-shippingservice-cpu.json",
+      "sha256": "98ea589d3b03c165365251dd4fecf12d6e3284d41b2dab3d7d2ac28c33f576a8",
+      "node": "k3s-worker2",
+      "episode": "bd65c254-17b5-541b-9eee-97bfda374d71"
+    },
+    {
+      "path": "session2-shippingservice-memory.json",
+      "sha256": "30f6198a8a63d1b4c4817a86f045c6ce3ccf50e8d3df492faff761b636e12f4e",
+      "node": "k3s-worker2",
+      "episode": "b44da1a1-b9a6-5c0f-bbf8-537a25b90b4e"
+    }
+  ],
+  "requests_contain_app_pids": false,
+  "node_preflight_completed": false,
+  "live_run_approved": false
+}

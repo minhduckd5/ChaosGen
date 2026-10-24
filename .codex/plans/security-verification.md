@@ -1,3 +1,37 @@
+24 October completion of local training/export: three provisional Pod-resource
+detectors saved, 120 fitting and 240 calibration rows, exact saved/reloaded
+calibration parity. No held-out healthy or fault scoring. Final synthetic gate:
+2,146 passed, five skipped, zero failures/errors, 75.89697% coverage; all416 source
+pins match. Seven local Linux cgroup rehearsal cases pass including120-second
+expiry. See docs/lab-local-implementation-20261023.md and its evidence links.
+Actual node delegation, automated SLI/control wiring, cross-node serial ownership
+and independent operator access remain live gates. No installation/injection.
+
+# 23 October lab implementation update
+
+This status supersedes earlier entries saying the helper is unbuilt. Exact
+Pod-resource contract and immutable local model export are implemented. The
+node-local helper uses an owned capped child under an already delegated Pod:
+never moves app processes, enables target controllers or modifies Pod specs.
+Container delegation was inspected read-only and rejected; Pod delegation on
+both actual workers is not yet proven. CPU cap is 0.05 core; total memory cap is
+10% of the declared Pod limit, with 4 MiB reserved inside it for helper overhead.
+No automatic container/host fallback. Node preflight rejects absent delegation,
+unbounded/different limits, changed app identity or unsafe memory headroom.
+
+Local isolated Linux rehearsal covers independent owner stop, killed supervisor,
+killed watcher, heartbeat expiry and full 120-second expiry with kernel caps,
+repeat-safe cleanup and unrelated sentinel survival. This does not establish
+node reboot/OS-hang recovery, lab access-path independence, cross-node serial
+coordination or end-to-end SLI health wiring. No root helper installed in the
+lab. No live fault, workload/config change, raw log/trace or secret read.
+
+Only the explicitly selected 104-minute learning interval received an additional
+narrow Pod-root numeric/clock query. The reserved healthy evaluation was neither
+queried by the supplement nor used for fitting. Existing aggregate source
+provenance remains owner-approved testbed data, not certified production health.
+See docs/lab-local-implementation-20261023.md for final verification/artifact status.
+
 # Kiểm tra demo hiện hành —15/10/2026
 
 ## Adaptive Analyze step 1 — 2026-10-20
@@ -434,3 +468,56 @@ suite claimed for this source-unchanged documentation/metadata task. No runtime,
 hosting/cost, dependency or data-store changes; rollback affects docs only and
 retains frozen scientific artifacts. A changed horizon/feature/confirmation
 recipe would be a separate later experiment, not an automatic fallback.
+# Proposed second-application lab experiment, 2026-10-22
+
+Current23October revision supersedes24/60 attempts:16 CPU/memory attempts, no
+network privilege/rule mutation or netns cleanup in this study. Process ownership,
+cap enforcement, independent node-local expiry, owner stop and crash/partition
+rehearsal remain mandatory and unimplemented. Recency/TOD window selection was
+redeclared before reading replacement fit/evaluation portions; no model scoring,
+training, live access or earlier protected datasets. The "now" anchor does not
+waive unbuilt safety gates. Tests must deny absent/naive/expired/partial windows
+and preserve split separation; evidence is numerical, not source certification.
+
+Latest23October scope B:24 attempts in two sessions supersedes60/four sessions.
+Offline saved-export review uses post17October numeric metrics/metadata only,
+with hashes and a prospectively declared eligibility rule. No network calls,
+model loads/scores/fits or raw log/trace access. LAB2-DATA remains candidate
+source/workload provenance, not certified healthy. CPU/memory dose spread and
+headroom pass the numerical fit-only check; instrument resolution/actuator caps
+and per-target RPC latency admission remain unverified. Stop-path gates stay open.
+
+Expanded23October after authorized read-only kubectl inventory: proposed targets
+are four single-replica services across worker1 and worker2. New acceptance:
+global one-fault lease across both nodes; independent target-local expiry/owner
+stop on each; per-service caps, identity and RPC selectors; denial of control-plane,
+loadgenerator, Redis and observability targets. These controls are proposed, not
+implemented or live-tested. Offline schedule checks cover60 attempts/four sessions.
+
+23October revision: `docs/lab-second-system-run-sheet-20261023.md` replaces old
+window hunting with fresh acquisition planning. The stdlib schedule printer
+`scripts/prepare_lab_second_system.py` has no collection/injection capability.
+Its self-check validates split/schedule arithmetic and explicit live denial;
+this is not runtime safety or partition-proof evidence. Node supervisor/watchdog,
+independent owner stop, backend binding and isolated rehearsal remain unimplemented
+and block live approval. Historical target metadata was recovered from memory
+and saved docs; no network revalidation or credential access occurred.
+
+Scope: planning/source inspection only; see
+`docs/lab-second-system-proposal-20261022.md`. No telemetry reads, model runs,
+network probes, actuator runs, credential access or infrastructure changes.
+Owner: Codex for offline artifacts/tests, user for lab operation and live approval.
+
+| ID | Required acceptance before live execution | Current evidence/status |
+| --- | --- | --- |
+| LAB2-DATA | Approved aggregate-only provenance, unused post-16-Oct healthy portions, fit/calibration/evaluation separation | Proposed; actual coverage and eligibility unverified |
+| LAB2-TARGET | Exact Pod/container/cgroup/peer scope, RBAC and cap enforcement, identity drift denial | Proposed; historical target only, no live validation |
+| LAB2-STOP | Partition-safe120s expiry, independent owner cleanup, repeat-safe ownership checks, no broad deletion | Blocked pending exact actuator implementation/rehearsal; process cancellation alone insufficient |
+| LAB2-SLI | Valid frontend histogram/error denominator/traffic support; stale or missing telemetry aborts | Proposed, no runtime proof |
+| LAB2-LEARN | Fixed2% calibration, no evaluation learning, no inference refitting or candidate overwrite | Proposed; existing frozen evidence preserved |
+| LAB2-RECOVER | Fault removal target<=30s, outer bound<60s, independent readback plus7 clean minutes | Untested acceptance targets; no recovery claim |
+
+High-severity stop/cap/scope failures block arming. Retest with isolated synthetic
+fixtures and an owner-controlled rehearsal; record actual evidence before
+approval. No OS isolation, security certification or live resilience is claimed
+by this documentation update. No new paid resources are proposed.

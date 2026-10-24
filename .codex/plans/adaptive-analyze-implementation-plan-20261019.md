@@ -1,8 +1,63 @@
+24 October completion of local training/export: three provisional Pod-resource
+detectors saved, 120 fitting and 240 calibration rows, exact saved/reloaded
+calibration parity. No held-out healthy or fault scoring. Final synthetic gate:
+2,146 passed, five skipped, zero failures/errors, 75.89697% coverage; all416 source
+pins match. Seven local Linux cgroup rehearsal cases pass including120-second
+expiry. See docs/lab-local-implementation-20261023.md and its evidence links.
+Actual node delegation, automated SLI/control wiring, cross-node serial ownership
+and independent operator access remain live gates. No installation/injection.
+
 # Adaptive Analyze: shared features, measured model selection and opt-in routing
 
 Date: 2026-10-19
 
 Status: agreed implementation plan; saved for review and subsequent implementation. Saving this document does not execute training, change runtime defaults, or authorize live operations.
+
+23 October implementation follow-up (supersedes older "unimplemented" status):
+local Pod-resource contract, explicit training/export/no-fit loader and capped
+node helper are implemented. The container-level approach was rejected after a
+read-only kernel capability check; the proposed fault and model now explicitly
+use Pod-root resource accounting. The helper passed an isolated Linux rehearsal,
+including 120-second expiry, independent owner stop, killed supervisor/watchdog
+and heartbeat expiry. Local evidence is not qualification of either real worker.
+Target identities and learning-only numeric support are prepared; no lab helper
+is installed, no fault injected and no held-out healthy/fault scoring performed.
+Actual node preflight, SLI/control wiring and independent access rehearsal remain
+gates. See [implementation report](../../docs/lab-local-implementation-20261023.md).
+No frozen TrainTicket artifact or default Analyze bundle is changed.
+
+Current23October revision: **16 CPU/memory attempts, two8-attempt sessions**, four
+services across both workers. Network delay is deferred. New
+[recency protocol](../../docs/lab-calm-recency-protocol-20261023.md) was declared
+before replacement-window selection: latest fully qualified, matched local start
+hour within7days before session; learning before separate healthy evaluation.
+At the owner's provisional "now" anchor23Oct15:14+07, the saved export supports
+21Oct15:14–16:58 learning and22Oct15:14–17:21 evaluation. These supersede17/18Oct
+as the active proposal. Recompute for the actual approved session start. No model
+scores/fits, live queries or injection. Stop path remains unimplemented; see
+[current findings](../../docs/lab-calm-recent-eligibility-20261023.md).
+
+23October lab preparation: [fresh calm/fault run sheet](../../docs/lab-second-system-run-sheet-20261023.md)
+records scope B: saved-calm review and two proposed8-attempt fault sessions, calm-only dose admission, node-local expiry and
+owner-stop design. A stdlib offline schedule printer is executable; collector
+bindings, lab feature/export adapter and node helpers/rehearsal remain pending.
+Preparation-only authorization does not permit collection, training or faults.
+No TrainTicket replay/refit or shared-model work is reopened.
+
+Latest23October decision supersedes the60-attempt revision:24 attempts, four
+services on two workers, each CPU/memory/delay combination twice, no parallel
+faults. [Saved aggregate review](../../docs/lab-calm-eligibility-20261023.md)
+finds sufficient observed-rule support after17October00:00 for104-minute learning
+and separate127-minute healthy evaluation. No model scoring/fitting. CPU/memory
+doses pass numerical fit-only checks; per-target RPC-path latency is absent from
+this export, so network-dose admission and scoped selectors remain unresolved.
+Node-local stop implementation/rehearsal and lab contract/export remain pending.
+
+Later23October revision: read-only kubectl inventory confirmed two Ready workers.
+The lab proposal now covers recommendationservice/paymentservice on worker1 and
+productcatalogservice/shippingservice on worker2,60 fault attempts in four
+nonoverlapping sessions. One global fault at a time. The earlier one-service
+five-hour estimate is superseded, not silently stretched to cover four services.
 
 **Current boundary, 2026-10-22:** TrainTicket scientific results are frozen at `f98fad6`; no further TrainTicket tuning, fitting, scoring or recording replay. Shared self-baseline work is future work unless explicitly requested. The authorized SocialNetwork label-readiness check found zero of 36 episodes with complete five-minute follow-up; no numeric metrics or archives were opened and no model was fitted/scored. Stop without changing the recipe. [Freeze/readiness report](../../docs/eadro-freeze-and-socialnetwork-readiness-20261022.md) records exact reasons and evidence. This boundary supersedes earlier permissions to continue TrainTicket experiments.
 

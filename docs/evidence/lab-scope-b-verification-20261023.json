@@ -1,0 +1,29 @@
+{
+  "schema": "scope-b-preparation-verification/1",
+  "scope": "offline numeric export and source only",
+  "selected_eligibility_and_dose_results_exact_replay": true,
+  "numeric_file_hashes_verified": 128,
+  "self_checks_passed": [
+    "24attempts12combinations2repetitions",
+    "2sessionsbothworkers",
+    "484minuteobservation",
+    "deterministicoutput",
+    "liveflagdenial",
+    "histogramp95invalidinputs",
+    "gapandcutoff",
+    "missinginputsdenywithoutfilesystem"
+  ],
+  "full_repository_suite_run": false,
+  "model_scoring_or_training": false,
+  "live_queries_or_mutations": false,
+  "raw_logs_or_traces_read": false,
+  "node_stop_implemented_or_tested": false,
+  "source_sha256": {
+    "scripts/prepare_lab_second_system.py": "eefc20ab167550f103dc1abe6cefb2c0e3822dbbc9976b7364bff19e63d25939",
+    "scripts/review_lab_calm_export.py": "b2c421345f6ab5f33f394828133c59f563f873ebf9759fa3b7358769cee264e0",
+    "docs/lab-second-system-run-sheet-20261023.md": "c8d471cf1932849395545217514a2155e5230d486aa5efe7be278ca194e7a34d",
+    "docs/lab-calm-review-protocol-20261023.md": "658d39a254b05cb081903749a4c2ea789bcbc00d9c2880d5b74e8c510ec3a521",
+    "docs/lab-calm-eligibility-20261023.md": "ab8ffb7df8c0cedd365f5868a6748bed47964b3570286bdf5c7ced8d2e869505",
+    "docs/evidence/lab-calm-review-20261023.json": "61703f729bef9529cf97fef80e3804a64033a2b6076ed868f4eca5e6df23b757"
+  }
+}
