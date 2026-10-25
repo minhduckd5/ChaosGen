@@ -6,6 +6,7 @@ processes or changes the target's controllers/limits. The owner installs/runs it
 from __future__ import annotations
 
 import argparse
+from datetime import datetime,timezone
 import json
 import math
 import os
@@ -23,10 +24,28 @@ REQUIRED = {'episode','service','kind','target_cgroup','app_pid','app_start_tick
             'duration_seconds','cpu_limit_cores','memory_limit_bytes','pod_uid','container_id','scope'}
 STATE = Path('/var/lib/chaosgen-lab-resource')
 CGROUP = Path('/sys/fs/cgroup')
+OPTIONAL = {'namespace','dose'}
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec='microseconds')
+
+
+def dose_limits(cpu_limit_cores,memory_limit_bytes,dose='full'):
+    """Caps derive from actual capacity; dose never changes declared capacity."""
+    if (type(dose) is not str or dose not in {'full','low'}
+            or type(cpu_limit_cores) not in (int,float) or not math.isfinite(cpu_limit_cores)
+            or not .01<=cpu_limit_cores<=.5 or type(memory_limit_bytes) is not int
+            or not 64*2**20<=memory_limit_bytes<=512*2**20):
+        raise ValueError('Unsupported capacity or dose')
+    cpu_fraction,memory_fraction=(.25,.1) if dose=='full' else (.05,.05)
+    budget=math.floor(memory_fraction*memory_limit_bytes)
+    return {'cpu_quota_us':math.floor(cpu_fraction*cpu_limit_cores*100000),
+            'memory_budget_bytes':budget,'payload_bytes':max(0,budget-4*2**20)}
 
 
 def validate_request(request):
-    if not isinstance(request,dict) or set(request) not in (REQUIRED,REQUIRED|{'namespace'}):
+    if not isinstance(request,dict) or not REQUIRED<=set(request) or set(request)-REQUIRED-OPTIONAL:
         raise ValueError('Exact closed request schema required')
     namespace=request.get('namespace','default')
     if ((request['service'] in REHEARSAL and namespace!='chaosgen-lab-rehearsal')
@@ -44,6 +63,7 @@ def validate_request(request):
             or not re.fullmatch(r'[0-9a-f]{64}',request['container_id'])
             or str(uuid.UUID(request['pod_uid']))!=request['pod_uid']):
         raise ValueError('Unsupported identity, dose or duration')
+    dose_limits(request['cpu_limit_cores'],request['memory_limit_bytes'],request.get('dose','full'))
     target=Path(request['target_cgroup'])
     if not target.is_absolute() or '..' in target.parts or not target.is_relative_to(CGROUP) or target==CGROUP:
         raise ValueError('Target must be an explicit non-root cgroup')
@@ -123,18 +143,19 @@ def preflight(request):
     limit=(target/'memory.max').read_text().strip()
     if limit=='max' or int(limit)!=request['memory_limit_bytes']:
         raise ValueError('Target memory limit changed or is unbounded')
-    budget=math.floor(.1*request['memory_limit_bytes'])
+    limits=dose_limits(request['cpu_limit_cores'],request['memory_limit_bytes'],request.get('dose','full'))
+    budget=limits['memory_budget_bytes']
+    if request['kind']=='memory' and limits['payload_bytes']<=0:
+        raise ValueError('Memory dose has no positive payload after runtime reserve')
     if int((target/'memory.current').read_text())+budget>.8*request['memory_limit_bytes']:
         raise ValueError('Insufficient safe memory headroom')
-    return {'cpu_quota_us':math.floor(.25*request['cpu_limit_cores']*100000),
-            'memory_budget_bytes':budget,'payload_bytes':max(0,budget-4*2**20),
-            'target_inode':target.stat().st_ino}
+    return {**limits,'target_inode':target.stat().st_ino}
 
 
 def resolve_identity(identity):
     """Read-only host qualification; derive only the one declared app container PID."""
     fields=REQUIRED-{'app_pid','app_start_ticks'}
-    if set(identity) not in (fields,fields|{'namespace'}):
+    if not fields<=set(identity) or set(identity)-fields-OPTIONAL:
         raise ValueError('Exact closed identity schema required')
     target=Path(identity['target_cgroup'])
     cid=identity['container_id']
@@ -183,7 +204,7 @@ def _cleanup(root,episode,reason):
         try:child.rmdir()
         except FileNotFoundError:pass
     # Cleanup is convergent; never update the immutable deadline or request.
-    write_json(directory/'stopped.json',{'reason':reason,'removed_monotonic':time.monotonic(),
+    write_json(directory/'stopped.json',{'reason':reason,'removed_monotonic':time.monotonic(),'removed_utc':utc_now(),
                                        'episode':episode,'owned_workers_remaining':False,'kernel_metrics':metrics})
 
 
@@ -272,7 +293,7 @@ def run(root,request):
         state={'request':request,'limits':limits,'boot_id':boot_id(),'deadline':began+request['duration_seconds'],
                'fault_cgroup':str(child),'fault_inode':child.stat().st_ino,
                'supervisor_pid':os.getpid(),'supervisor_start_ticks':start_ticks(os.getpid()),
-               'prepared_monotonic':began}
+               'prepared_monotonic':began,'prepared_utc':utc_now()}
         write_json(directory/'state.json',state)
         write_json(directory/'lease.json',{'episode':episode,'sequence':0,'healthy':True,'written_monotonic':began})
         script=str(Path(__file__).resolve())
@@ -298,7 +319,7 @@ def run(root,request):
         if watcher.poll() is not None or (directory/'stopped.json').exists():raise RuntimeError('Watchdog lost before release')
         # Recheck target PID, limits and delegation immediately before releasing the worker.
         if preflight(request)['target_inode']!=limits['target_inode']:raise ValueError('Target changed before actuation')
-        write_json(directory/'started.json',{'onset_monotonic':time.monotonic(),'worker_pid':pid,
+        write_json(directory/'started.json',{'onset_monotonic':time.monotonic(),'onset_utc':utc_now(),'worker_pid':pid,
                                              'actual_cap':limits})
         os.kill(pid,signal.SIGCONT)
         while not (directory/'stopped.json').exists():
@@ -370,6 +391,7 @@ def main():
             print(json.dumps({'state':None,'stopped':None,'started':False}));return
         print(json.dumps({'state':read_json(directory/'state.json'),
                           'started':(directory/'started.json').exists(),
+                          'started_info':read_json(directory/'started.json') if (directory/'started.json').exists() else None,
                           'stopped':read_json(directory/'stopped.json') if (directory/'stopped.json').exists() else None}))
 
 

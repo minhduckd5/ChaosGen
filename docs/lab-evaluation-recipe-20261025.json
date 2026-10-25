@@ -1,0 +1,108 @@
+{
+  "schema": "lab-frozen-evaluation-recipe/1",
+  "session1_planning_anchor": "2026-10-25T10:03:00+07:00",
+  "session2_start": null,
+  "session2_status": "UNSCHEDULED",
+  "planning_anchor_is_not_fault_authorization": true,
+  "refresh_if_actual_counted_session_anchor_changes": true,
+  "bundle": {
+    "directory": "models/lab-pod-resource-session-20261025T1003",
+    "manifest_sha256": "4d815bbad5e41bf026bff0840857d187f3df1ea59b9975e188d87b0bae5680ba"
+  },
+  "learning": {
+    "start": "2026-10-21T10:03:00+07:00",
+    "end": "2026-10-21T11:47:00+07:00",
+    "warmup": [
+      "2026-10-21T10:03:00+07:00",
+      "2026-10-21T10:10:00+07:00"
+    ],
+    "fit": [
+      "2026-10-21T10:10:00+07:00",
+      "2026-10-21T10:40:00+07:00"
+    ],
+    "purge": [
+      "2026-10-21T10:40:00+07:00",
+      "2026-10-21T10:47:00+07:00"
+    ],
+    "calibration": [
+      "2026-10-21T10:47:00+07:00",
+      "2026-10-21T11:47:00+07:00"
+    ]
+  },
+  "healthy_evaluation_reserved": {
+    "start": "2026-10-22T10:03:00+07:00",
+    "end": "2026-10-22T12:10:00+07:00",
+    "warmup": [
+      "2026-10-22T10:03:00+07:00",
+      "2026-10-22T10:10:00+07:00"
+    ],
+    "evaluate": [
+      "2026-10-22T10:10:00+07:00",
+      "2026-10-22T12:10:00+07:00"
+    ]
+  },
+  "contract_version": "online-boutique-lab-pod-resource/1",
+  "row_calibration_budget": 0.02,
+  "comparison": "strict score > cutoff, conservative ties",
+  "consecutive_valid_bins": 2,
+  "bin_seconds": 60,
+  "primary_recall_minutes": 5,
+  "secondary_recall_minutes": 15,
+  "matching": "injected service only; any-service reported separately",
+  "coincidence": {
+    "seed": 42,
+    "windows": 5000
+  },
+  "incidents": "Group equal confirmation timestamps; report persistent rows and coverage too",
+  "detectors": [
+    "local Isolation Forest",
+    "pooled median/IQR",
+    "per-service median/IQR"
+  ],
+  "iforest": {
+    "trees": 256,
+    "max_samples": 256,
+    "effective_samples": 120,
+    "seed": 42,
+    "jobs": 1
+  },
+  "faults": {
+    "counted_attempts": 16,
+    "services": [
+      "recommendationservice",
+      "paymentservice",
+      "productcatalogservice",
+      "shippingservice"
+    ],
+    "kinds": [
+      "cpu",
+      "memory"
+    ],
+    "duration_seconds": 120,
+    "onset_spacing_seconds": 1200,
+    "pre_calm_seconds": 420,
+    "followup_seconds": 900,
+    "session1_full": [
+      "recommendationservice",
+      "paymentservice"
+    ],
+    "session1_low": [
+      "productcatalogservice",
+      "shippingservice"
+    ],
+    "session2": "Reverse doses; one trial per service/kind/dose cell"
+  },
+  "unavailable_policy": "Report and do not replace or increase dose",
+  "no_tuning_after_faults": true,
+  "gates_b_c_d_preapproved": false,
+  "first_light": {
+    "counted": false,
+    "service": "shippingservice",
+    "kind": "cpu",
+    "dose": "low",
+    "duration_seconds": 30
+  },
+  "labels": "docs/lab-fault-label-schema-20261025.json",
+  "models_promoted": false,
+  "heldout_or_fault_scores_used": false
+}

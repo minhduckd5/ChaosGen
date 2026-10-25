@@ -1,0 +1,216 @@
+{
+  "artifact": "bundle.joblib",
+  "artifact_bytes": 528218,
+  "artifact_sha256": "57d94cc626c3e47a842bd244cb9c4a171ff49522d36d562fe35284a097f2e318",
+  "bindings": {
+    "paymentservice": {
+      "namespace": "default",
+      "node": "k3s-worker1",
+      "pod": "paymentservice-567d77cd94-69nrg",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podc28a7498_916c_4c57_a951_3fe1ef8dffc0.slice",
+      "replicaset": "paymentservice-567d77cd94",
+      "resource_scope": "pod",
+      "uid": "c28a7498-916c-4c57-a951-3fe1ef8dffc0"
+    },
+    "productcatalogservice": {
+      "namespace": "default",
+      "node": "k3s-worker2",
+      "pod": "productcatalogservice-85869cff46-tq9xz",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod2d79000a_b13d_4c19_a63b_8217aafc27ca.slice",
+      "replicaset": "productcatalogservice-85869cff46",
+      "resource_scope": "pod",
+      "uid": "2d79000a-b13d-4c19-a63b-8217aafc27ca"
+    },
+    "recommendationservice": {
+      "namespace": "default",
+      "node": "k3s-worker1",
+      "pod": "recommendationservice-74959c67ff-prt9r",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-poda80d98e0_0c3d_4c90_8ed0_41061cd7b800.slice",
+      "replicaset": "recommendationservice-74959c67ff",
+      "resource_scope": "pod",
+      "uid": "a80d98e0-0c3d-4c90-8ed0-41061cd7b800"
+    },
+    "shippingservice": {
+      "namespace": "default",
+      "node": "k3s-worker2",
+      "pod": "shippingservice-7f59f55b6b-tptgt",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podcd2100b2_4000_4f28_b019_950ade972dff.slice",
+      "replicaset": "shippingservice-7f59f55b6b",
+      "resource_scope": "pod",
+      "uid": "cd2100b2-4000-4f28-b019-950ade972dff"
+    }
+  },
+  "contract": {
+    "cadence_seconds": 60,
+    "channels": {
+      "cpu_usage_system": "cores",
+      "cpu_usage_total": "cores",
+      "cpu_usage_user": "cores",
+      "memory_usage": "bytes",
+      "memory_working_set": "bytes",
+      "rx_bytes": "bytes_per_second",
+      "tx_bytes": "bytes_per_second"
+    },
+    "columns": [
+      "lab_resource__cpu_usage_system__mean",
+      "lab_resource__cpu_usage_system__std",
+      "lab_resource__cpu_usage_system__roc",
+      "lab_resource__cpu_usage_system__p95",
+      "lab_resource__cpu_usage_total__mean",
+      "lab_resource__cpu_usage_total__std",
+      "lab_resource__cpu_usage_total__roc",
+      "lab_resource__cpu_usage_total__p95",
+      "lab_resource__cpu_usage_user__mean",
+      "lab_resource__cpu_usage_user__std",
+      "lab_resource__cpu_usage_user__roc",
+      "lab_resource__cpu_usage_user__p95",
+      "lab_resource__memory_usage__mean",
+      "lab_resource__memory_usage__std",
+      "lab_resource__memory_usage__roc",
+      "lab_resource__memory_usage__p95",
+      "lab_resource__memory_working_set__mean",
+      "lab_resource__memory_working_set__std",
+      "lab_resource__memory_working_set__roc",
+      "lab_resource__memory_working_set__p95",
+      "lab_resource__rx_bytes__mean",
+      "lab_resource__rx_bytes__std",
+      "lab_resource__rx_bytes__roc",
+      "lab_resource__rx_bytes__p95",
+      "lab_resource__tx_bytes__mean",
+      "lab_resource__tx_bytes__std",
+      "lab_resource__tx_bytes__roc",
+      "lab_resource__tx_bytes__p95"
+    ],
+    "counters": "nonnegative differences divided by advancing source sample elapsed time",
+    "gauge": "end-of-minute evaluated working-set/usage snapshot, not a one-minute mean",
+    "masks": "quality metadata only; never predictor columns",
+    "minimum_bins": 3,
+    "resource_accounting": "Pod-root CPU/memory, including owned capped helper; never container/POD mixed sums",
+    "roc": "one-bin difference",
+    "scale_floor": "max(max(abs(fit_values))*1e-9,1e-12), per feature; fixed numerical guard",
+    "scope": "four declared services; no shared transfer or automatic runtime promotion",
+    "statistics": [
+      "mean",
+      "std",
+      "roc",
+      "p95"
+    ],
+    "std_ddof": 0,
+    "version": "online-boutique-lab-pod-resource/1",
+    "window_bins": 6
+  },
+  "contract_sha256": "1a234297937d3d8d486c8d415a773ee9705c957b92e641e936ae3ca30b633f22",
+  "domain": "online-boutique-lab-pod-resource/1",
+  "evidence": {
+    "eligibility_review_sha256": "2539f3f0989142d6337081f1b971f01cf5f19155c7899d1dc04db905b68fd56b",
+    "export_manifest_sha256": "5c7149f05294fd89612e12b7e5ccd28b1c71ce73a681fc42be2ffd0160563a8a",
+    "fault_data_used": false,
+    "healthy_evaluation_read_for_training": false,
+    "learning_portion": {
+      "calibration": [
+        "2026-10-21T10:47:00+07:00",
+        "2026-10-21T11:47:00+07:00"
+      ],
+      "end": "2026-10-21T11:47:00+07:00",
+      "fit": [
+        "2026-10-21T10:10:00+07:00",
+        "2026-10-21T10:40:00+07:00"
+      ],
+      "purge": [
+        "2026-10-21T10:40:00+07:00",
+        "2026-10-21T10:47:00+07:00"
+      ],
+      "start": "2026-10-21T10:03:00+07:00",
+      "warmup": [
+        "2026-10-21T10:03:00+07:00",
+        "2026-10-21T10:10:00+07:00"
+      ]
+    },
+    "numeric_inputs": [
+      {
+        "path": "prometheus/container_network/05-1792550520-1792636860.json",
+        "sha256": "7858fb56c07d8c778a2ee7b4ce4405b169094d3f454d651accf3717130aca639"
+      },
+      {
+        "path": "prometheus/container_network_sample_clock/05-1792550520-1792636860.json",
+        "sha256": "4e5948656292f1a5058a6de2cfedfc22df8227cd3d9a43939640d1aaa0c8f3ce"
+      },
+      {
+        "path": "prometheus/pod_identity/05-1792550520-1792636860.json",
+        "sha256": "85061bee6c613b366ef83eea649e6ea44588fa1f57011fbe27b0c9009705772e"
+      },
+      {
+        "path": "prometheus/pod_owner/05-1792550520-1792636860.json",
+        "sha256": "d9c1c16cd56d38e2d7f5f85b8b95e1c7c17bb52e371ffd078240259855c2e04c"
+      },
+      {
+        "path": "prometheus/replicaset_owner/05-1792550520-1792636860.json",
+        "sha256": "8bf6e52feaf9a0db7dfefc6095337ff75e07f6dc791d274cec1becec6888d8c2"
+      }
+    ],
+    "pod_resource_supplement_sha256": "8383bfc3cc0dac3c98edafd1b4a587eb3412731973beb2d0320ed02a9fee24bf",
+    "provisional_session_anchor": "2026-10-25T10:03:00+07:00",
+    "runtime_promotion": false,
+    "source_provenance": "owner-approved lab aggregates; observed-rule calm, not certified healthy",
+    "training_driver_sha256": "6f49166454b01fb1437569ed5b8e60d2e0231a040b725a92cd1a0a925f2c5435"
+  },
+  "runtime_promotion": false,
+  "schema": "lab-local-bundle/1",
+  "support": {
+    "paymentservice": {
+      "calibration_rows": 60,
+      "fit_rows": 30
+    },
+    "productcatalogservice": {
+      "calibration_rows": 60,
+      "fit_rows": 30
+    },
+    "recommendationservice": {
+      "calibration_rows": 60,
+      "fit_rows": 30
+    },
+    "shippingservice": {
+      "calibration_rows": 60,
+      "fit_rows": 30
+    }
+  },
+  "thresholds": {
+    "isolation_forest": {
+      "comparison": "score > threshold",
+      "exceedances": 4,
+      "limited_support": false,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "rows": 240,
+      "target": 0.02,
+      "value": 0.6270991723965015
+    },
+    "per_service_median_iqr": {
+      "comparison": "score > threshold",
+      "exceedances": 2,
+      "limited_support": false,
+      "observed_exceedance": 0.008333333333333333,
+      "resolution": 0.004166666666666667,
+      "rows": 240,
+      "target": 0.02,
+      "value": 2981423969.9997797
+    },
+    "pooled_median_iqr": {
+      "comparison": "score > threshold",
+      "exceedances": 4,
+      "limited_support": false,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "rows": 240,
+      "target": 0.02,
+      "value": 119.25
+    }
+  },
+  "versions": {
+    "joblib": "1.5.3",
+    "numpy": "2.4.3",
+    "pandas": "3.0.1",
+    "scikit-learn": "1.8.0",
+    "scipy": "1.17.1"
+  }
+}

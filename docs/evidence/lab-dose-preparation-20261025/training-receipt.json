@@ -1,0 +1,59 @@
+{
+  "schema": "lab-local-training-receipt/1",
+  "manifest_sha256": "4d815bbad5e41bf026bff0840857d187f3df1ea59b9975e188d87b0bae5680ba",
+  "calibration_export_replay_exact": true,
+  "support": {
+    "recommendationservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "productcatalogservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "paymentservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    },
+    "shippingservice": {
+      "fit_rows": 30,
+      "calibration_rows": 60
+    }
+  },
+  "thresholds": {
+    "isolation_forest": {
+      "value": 0.6270991723965015,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 4,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    },
+    "pooled_median_iqr": {
+      "value": 119.25,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 4,
+      "observed_exceedance": 0.016666666666666666,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    },
+    "per_service_median_iqr": {
+      "value": 2981423969.9997797,
+      "comparison": "score > threshold",
+      "target": 0.02,
+      "rows": 240,
+      "exceedances": 2,
+      "observed_exceedance": 0.008333333333333333,
+      "resolution": 0.004166666666666667,
+      "limited_support": false
+    }
+  },
+  "healthy_evaluation_scored": false,
+  "faults_scored": false,
+  "network_allowed": false,
+  "runtime_promotion": false
+}

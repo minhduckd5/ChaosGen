@@ -651,3 +651,25 @@ High-severity stop/cap/scope failures block arming. Retest with isolated synthet
 fixtures and an owner-controlled rehearsal; record actual evidence before
 approval. No OS isolation, security certification or live resilience is claimed
 by this documentation update. No new paid resources are proposed.
+# 25 October dose-preparation checkpoint
+
+Current scope is the approved lab aggregate learning supplement, offline dose
+admission/model preparation, and the conditionally approved changed-helper
+scratch rehearsal. Gate B/C/D remain unapproved. Earlier chronological entries
+below retain their original status; current evidence is
+`docs/lab-dose-readiness-20261025.md` and Gate A commit `58679b5`.
+
+- Data: the explicit 4,200-point learning-only fetch excludes held-out healthy
+  evaluation, logs and traces. Numerical admission reads only the 30-minute
+  fit portion; synthetic tests mutate non-fit data to verify this separation.
+- Scope: default full-dose arithmetic is preserved; low dose cannot falsify
+  actual cgroup capacities. Wrong enum, capacity, PID/start identity, path,
+  source hash or missing rehearsal proof denies arming.
+- Gate B's default preview performs no network operation or model
+  deserialization. Its execute flag is not owner approval. Exact service,
+  node, Pod/container identity, 30-second duration, low CPU profile and fresh
+  health are independently checked. No automatic retry or subsequent fault.
+- UTC labels preserve sub-minute onset/removal and monotonic duration. Clock
+  steps make labels unavailable rather than being rounded or silently fixed.
+- The changed helper still needs runtime scratch proof before first light.
+  Synthetic/WSL checks do not certify that proof or enterprise compliance.

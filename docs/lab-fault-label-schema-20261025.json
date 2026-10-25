@@ -1,0 +1,28 @@
+{
+  "schema": "lab-fault-label-schema/1",
+  "required": [
+    "episode",
+    "service",
+    "pod_uid",
+    "kind",
+    "dose",
+    "counted",
+    "onset_utc",
+    "removed_utc",
+    "onset_monotonic",
+    "removed_monotonic"
+  ],
+  "utc_offset_seconds": 0,
+  "time_of_capture": "Actual node timestamps during worker release/removal; no predicted onset is used as actual",
+  "onset_definition": "Release requested immediately before SIGCONT, after independent watcher is armed",
+  "round_to_metric_bins": false,
+  "clock_admission": {
+    "worker_ntp_required": true,
+    "max_worker_operator_offset_seconds": 1,
+    "max_clock_check_rtt_seconds": 2,
+    "max_wall_vs_monotonic_duration_difference_seconds": 1
+  },
+  "safety_deadline_clock": "monotonic only; UTC is for alignment and evaluation",
+  "actual_values_available_before_fault": false,
+  "predeclared_schema_committed_before_fault": true
+}

@@ -1,0 +1,259 @@
+{
+  "schema": "lab-calm-eligibility-review/2",
+  "model_scoring": false,
+  "live_access": false,
+  "selection_rule": "most_recent_matched_time_within7days",
+  "provisional_session_anchor": "2026-10-25T10:03:00+07:00",
+  "cutoff": "2026-10-17T00:00:00+07:00",
+  "manifest_sha256": "5c7149f05294fd89612e12b7e5ccd28b1c71ce73a681fc42be2ffd0160563a8a",
+  "reviewed_numeric_files_hash_verified": 128,
+  "quality_rejected_bins_by_first_reason": {
+    "frontend_5xx_at_least_1pct": 2,
+    "frontend_p95_at_least_1s": 1,
+    "restart_rollout_capacity_or_identity_change": 1,
+    "stale_source_clock": 5
+  },
+  "eligible_minute_bins": 9213,
+  "candidate_stretches": [
+    {
+      "start_epoch": 1792170000,
+      "end_epoch": 1792219140,
+      "start_local": "2026-10-17T00:00:00+07:00",
+      "end_local": "2026-10-17T13:39:00+07:00",
+      "minutes": 819,
+      "fit_eligible": true,
+      "evaluation_eligible": true
+    },
+    {
+      "start_epoch": 1792219200,
+      "end_epoch": 1792269240,
+      "start_local": "2026-10-17T13:40:00+07:00",
+      "end_local": "2026-10-18T03:34:00+07:00",
+      "minutes": 834,
+      "fit_eligible": true,
+      "evaluation_eligible": true
+    },
+    {
+      "start_epoch": 1792269300,
+      "end_epoch": 1792437240,
+      "start_local": "2026-10-18T03:35:00+07:00",
+      "end_local": "2026-10-20T02:14:00+07:00",
+      "minutes": 2799,
+      "fit_eligible": true,
+      "evaluation_eligible": true
+    },
+    {
+      "start_epoch": 1792437300,
+      "end_epoch": 1792514640,
+      "start_local": "2026-10-20T02:15:00+07:00",
+      "end_local": "2026-10-20T23:44:00+07:00",
+      "minutes": 1289,
+      "fit_eligible": true,
+      "evaluation_eligible": true
+    },
+    {
+      "start_epoch": 1792515000,
+      "end_epoch": 1792723320,
+      "start_local": "2026-10-20T23:50:00+07:00",
+      "end_local": "2026-10-23T09:42:00+07:00",
+      "minutes": 3472,
+      "fit_eligible": true,
+      "evaluation_eligible": true
+    }
+  ],
+  "selected_portions": {
+    "learning": {
+      "start": "2026-10-21T10:03:00+07:00",
+      "end": "2026-10-21T11:47:00+07:00",
+      "warmup": [
+        "2026-10-21T10:03:00+07:00",
+        "2026-10-21T10:10:00+07:00"
+      ],
+      "fit": [
+        "2026-10-21T10:10:00+07:00",
+        "2026-10-21T10:40:00+07:00"
+      ],
+      "purge": [
+        "2026-10-21T10:40:00+07:00",
+        "2026-10-21T10:47:00+07:00"
+      ],
+      "calibration": [
+        "2026-10-21T10:47:00+07:00",
+        "2026-10-21T11:47:00+07:00"
+      ]
+    },
+    "healthy_evaluation": {
+      "start": "2026-10-22T10:03:00+07:00",
+      "end": "2026-10-22T12:10:00+07:00",
+      "warmup": [
+        "2026-10-22T10:03:00+07:00",
+        "2026-10-22T10:10:00+07:00"
+      ],
+      "evaluate": [
+        "2026-10-22T10:10:00+07:00",
+        "2026-10-22T12:10:00+07:00"
+      ]
+    }
+  },
+  "selected_portion_sli_summary": {
+    "learning": {
+      "maximum_frontend_p95_seconds": 0.029249999999999974,
+      "maximum_frontend_5xx_fraction": 0.006172839506172839,
+      "minimum_requests_per_second": 2.433333333333333,
+      "maximum_requests_per_second": 3.6166666666666667
+    },
+    "healthy_evaluation": {
+      "maximum_frontend_p95_seconds": 0.061249999999999895,
+      "maximum_frontend_5xx_fraction": 0.006289308176100629,
+      "minimum_requests_per_second": 2.5,
+      "maximum_requests_per_second": 3.8
+    }
+  },
+  "selected_fit_dose_checks": {
+    "recommendationservice": {
+      "source": "selected30-minute fit portion only",
+      "cpu_cores": {
+        "rows": 30,
+        "p05": 0.008444307357755912,
+        "median": 0.009590491356240885,
+        "p95": 0.010386069118260656,
+        "maximum": 0.012153190327472663
+      },
+      "memory_working_set_bytes": {
+        "rows": 30,
+        "p05": 41254502.4,
+        "median": 41267200.0,
+        "p95": 41412812.8,
+        "maximum": 41525248.0
+      },
+      "memory_usage_bytes": {
+        "rows": 30,
+        "p05": 44015206.4,
+        "median": 44027904.0,
+        "p95": 44173516.8,
+        "maximum": 44285952.0
+      },
+      "cpu_proposed_dose_cores": 0.05,
+      "memory_proposed_dose_bytes": 47185920,
+      "cpu_dose_to_p95_p05_ratio": 25.749811854881173,
+      "memory_dose_to_p95_p05_ratio": 298.0595084087997,
+      "cpu_exceeds_twice_p95_p05": true,
+      "memory_exceeds_twice_p95_p05": true,
+      "cpu_headroom_below_80pct": true,
+      "memory_headroom_below_80pct_excluding_injector_overhead": true,
+      "instrument_resolution_and_actuator_caps_verified": false,
+      "network_dose_status": "DEFERRED_FUTURE_WORK: not included in16-attempt CPU/memory study"
+    },
+    "paymentservice": {
+      "source": "selected30-minute fit portion only",
+      "cpu_cores": {
+        "rows": 30,
+        "p05": 0.0006479417590463741,
+        "median": 0.0007420738990620639,
+        "p95": 0.001213601405778916,
+        "maximum": 0.0018770871572071626
+      },
+      "memory_working_set_bytes": {
+        "rows": 30,
+        "p05": 65217945.6,
+        "median": 65343488.0,
+        "p95": 65629184.0,
+        "maximum": 65671168.0
+      },
+      "memory_usage_bytes": {
+        "rows": 30,
+        "p05": 68871577.6,
+        "median": 68997120.0,
+        "p95": 69282816.0,
+        "maximum": 69324800.0
+      },
+      "cpu_proposed_dose_cores": 0.05,
+      "memory_proposed_dose_bytes": 13421772,
+      "cpu_dose_to_p95_p05_ratio": 88.39237567823405,
+      "memory_dose_to_p95_p05_ratio": 32.63744825385968,
+      "cpu_exceeds_twice_p95_p05": true,
+      "memory_exceeds_twice_p95_p05": true,
+      "cpu_headroom_below_80pct": true,
+      "memory_headroom_below_80pct_excluding_injector_overhead": true,
+      "instrument_resolution_and_actuator_caps_verified": false,
+      "network_dose_status": "DEFERRED_FUTURE_WORK: not included in16-attempt CPU/memory study"
+    },
+    "productcatalogservice": {
+      "source": "selected30-minute fit portion only",
+      "cpu_cores": {
+        "rows": 30,
+        "p05": 0.005880727642736209,
+        "median": 0.006433969644543253,
+        "p95": 0.0073484155712108265,
+        "maximum": 0.00762846777874997
+      },
+      "memory_working_set_bytes": {
+        "rows": 30,
+        "p05": 16284057.6,
+        "median": 16504832.0,
+        "p95": 17625907.2,
+        "maximum": 18210816.0
+      },
+      "memory_usage_bytes": {
+        "rows": 30,
+        "p05": 22452633.6,
+        "median": 22673408.0,
+        "p95": 23794483.2,
+        "maximum": 24379392.0
+      },
+      "cpu_proposed_dose_cores": 0.05,
+      "memory_proposed_dose_bytes": 13421772,
+      "cpu_dose_to_p95_p05_ratio": 34.06718760163511,
+      "memory_dose_to_p95_p05_ratio": 10.002441406250004,
+      "cpu_exceeds_twice_p95_p05": true,
+      "memory_exceeds_twice_p95_p05": true,
+      "cpu_headroom_below_80pct": true,
+      "memory_headroom_below_80pct_excluding_injector_overhead": true,
+      "instrument_resolution_and_actuator_caps_verified": false,
+      "network_dose_status": "DEFERRED_FUTURE_WORK: not included in16-attempt CPU/memory study"
+    },
+    "shippingservice": {
+      "source": "selected30-minute fit portion only",
+      "cpu_cores": {
+        "rows": 30,
+        "p05": 0.0006371796952947807,
+        "median": 0.0007741361182112567,
+        "p95": 0.0009090262656881,
+        "maximum": 0.000988961687779558
+      },
+      "memory_working_set_bytes": {
+        "rows": 30,
+        "p05": 13029376.0,
+        "median": 13094912.0,
+        "p95": 13094912.0,
+        "maximum": 13094912.0
+      },
+      "memory_usage_bytes": {
+        "rows": 30,
+        "p05": 16990208.0,
+        "median": 17055744.0,
+        "p95": 17055744.0,
+        "maximum": 17055744.0
+      },
+      "cpu_proposed_dose_cores": 0.05,
+      "memory_proposed_dose_bytes": 13421772,
+      "cpu_dose_to_p95_p05_ratio": 183.9272790076324,
+      "memory_dose_to_p95_p05_ratio": 204.79998779296875,
+      "cpu_exceeds_twice_p95_p05": true,
+      "memory_exceeds_twice_p95_p05": true,
+      "cpu_headroom_below_80pct": true,
+      "memory_headroom_below_80pct_excluding_injector_overhead": true,
+      "instrument_resolution_and_actuator_caps_verified": false,
+      "network_dose_status": "DEFERRED_FUTURE_WORK: not included in16-attempt CPU/memory study"
+    }
+  },
+  "fresh_collection_numerically_required": false,
+  "source_binding_verified": false,
+  "admission_status": "OBSERVED_RULE_CANDIDATES_ONLY",
+  "limitations": [
+    "No source authenticity/ownership proof",
+    "One-minute snapshots may miss brief events",
+    "60-second counter differences, not exact Prometheus rate extrapolation",
+    "Steady request load and deployment provenance need acceptance before fitting"
+  ]
+}

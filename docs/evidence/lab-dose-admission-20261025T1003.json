@@ -1,0 +1,414 @@
+{
+  "schema": "lab-fit-only-dose-admission/1",
+  "input_pins": {
+    "review": "2539f3f0989142d6337081f1b971f01cf5f19155c7899d1dc04db905b68fd56b",
+    "pod_resources": "8383bfc3cc0dac3c98edafd1b4a587eb3412731973beb2d0320ed02a9fee24bf",
+    "preflight": "2c9fa46f131413ffe5f9b61706bb79629bd9d57b3988a011baba379b01ef9a90"
+  },
+  "fit": [
+    "2026-10-21T10:10:00+07:00",
+    "2026-10-21T10:40:00+07:00"
+  ],
+  "bindings": {
+    "recommendationservice": {
+      "namespace": "default",
+      "pod": "recommendationservice-74959c67ff-prt9r",
+      "uid": "a80d98e0-0c3d-4c90-8ed0-41061cd7b800",
+      "node": "k3s-worker1",
+      "replicaset": "recommendationservice-74959c67ff",
+      "resource_scope": "pod",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-poda80d98e0_0c3d_4c90_8ed0_41061cd7b800.slice"
+    },
+    "productcatalogservice": {
+      "namespace": "default",
+      "pod": "productcatalogservice-85869cff46-tq9xz",
+      "uid": "2d79000a-b13d-4c19-a63b-8217aafc27ca",
+      "node": "k3s-worker2",
+      "replicaset": "productcatalogservice-85869cff46",
+      "resource_scope": "pod",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod2d79000a_b13d_4c19_a63b_8217aafc27ca.slice"
+    },
+    "paymentservice": {
+      "namespace": "default",
+      "pod": "paymentservice-567d77cd94-69nrg",
+      "uid": "c28a7498-916c-4c57-a951-3fe1ef8dffc0",
+      "node": "k3s-worker1",
+      "replicaset": "paymentservice-567d77cd94",
+      "resource_scope": "pod",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podc28a7498_916c_4c57_a951_3fe1ef8dffc0.slice"
+    },
+    "shippingservice": {
+      "namespace": "default",
+      "pod": "shippingservice-7f59f55b6b-tptgt",
+      "uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+      "node": "k3s-worker2",
+      "replicaset": "shippingservice-7f59f55b6b",
+      "resource_scope": "pod",
+      "pod_cgroup_id": "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podcd2100b2_4000_4f28_b019_950ade972dff.slice"
+    }
+  },
+  "raw_input_pins": [
+    {
+      "path": "prometheus/container_network/05-1792550520-1792636860.json",
+      "sha256": "7858fb56c07d8c778a2ee7b4ce4405b169094d3f454d651accf3717130aca639"
+    },
+    {
+      "path": "prometheus/container_network_sample_clock/05-1792550520-1792636860.json",
+      "sha256": "4e5948656292f1a5058a6de2cfedfc22df8227cd3d9a43939640d1aaa0c8f3ce"
+    },
+    {
+      "path": "prometheus/pod_identity/05-1792550520-1792636860.json",
+      "sha256": "85061bee6c613b366ef83eea649e6ea44588fa1f57011fbe27b0c9009705772e"
+    },
+    {
+      "path": "prometheus/pod_owner/05-1792550520-1792636860.json",
+      "sha256": "d9c1c16cd56d38e2d7f5f85b8b95e1c7c17bb52e371ffd078240259855c2e04c"
+    },
+    {
+      "path": "prometheus/replicaset_owner/05-1792550520-1792636860.json",
+      "sha256": "8bf6e52feaf9a0db7dfefc6095337ff75e07f6dc791d274cec1becec6888d8c2"
+    }
+  ],
+  "helper_source_sha256": "b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94",
+  "services": {
+    "recommendationservice": {
+      "fit_only_statistics": {
+        "cpu_usage_total": {
+          "rows": 30,
+          "p05": 0.008624736304497827,
+          "p95": 0.010352947154399147,
+          "maximum": 0.010485989438380706,
+          "observed_min_positive_change": 2.8870662732055283e-05
+        },
+        "memory_usage": {
+          "rows": 30,
+          "p05": 44236800.0,
+          "p95": 44253184.0,
+          "maximum": 44253184.0,
+          "observed_min_positive_change": 4096.0
+        },
+        "memory_working_set": {
+          "rows": 30,
+          "p05": 41476096.0,
+          "p95": 41492480.0,
+          "maximum": 41492480.0,
+          "observed_min_positive_change": 4096.0
+        }
+      },
+      "capacity": {
+        "cpu_limit_cores": 0.2,
+        "memory_limit_bytes": 471859200
+      },
+      "profiles": {
+        "full": {
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 47185920,
+            "payload_bytes": 42991616
+          },
+          "cpu_dose_cores": 0.05,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.05,
+              "fit_p95_minus_p05": 0.0017282108499013203,
+              "observed_step_proxy": 2.8870662732055283e-05,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 42991616,
+              "fit_p95_minus_p05": 16384.0,
+              "observed_step_proxy": 4096.0,
+              "headroom_passed": true
+            }
+          }
+        },
+        "low": {
+          "limits": {
+            "cpu_quota_us": 1000,
+            "memory_budget_bytes": 23592960,
+            "payload_bytes": 19398656
+          },
+          "cpu_dose_cores": 0.01,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.01,
+              "fit_p95_minus_p05": 0.0017282108499013203,
+              "observed_step_proxy": 2.8870662732055283e-05,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 19398656,
+              "fit_p95_minus_p05": 16384.0,
+              "observed_step_proxy": 4096.0,
+              "headroom_passed": true
+            }
+          }
+        }
+      }
+    },
+    "productcatalogservice": {
+      "fit_only_statistics": {
+        "cpu_usage_total": {
+          "rows": 30,
+          "p05": 0.005770906171810407,
+          "p95": 0.007378831745691574,
+          "maximum": 0.00758006925366846,
+          "observed_min_positive_change": 3.5193602392472045e-05
+        },
+        "memory_usage": {
+          "rows": 30,
+          "p05": 22636953.6,
+          "p95": 23465164.8,
+          "maximum": 24616960.0,
+          "observed_min_positive_change": 8192.0
+        },
+        "memory_working_set": {
+          "rows": 30,
+          "p05": 16468377.6,
+          "p95": 17296588.8,
+          "maximum": 18448384.0,
+          "observed_min_positive_change": 8192.0
+        }
+      },
+      "capacity": {
+        "cpu_limit_cores": 0.2,
+        "memory_limit_bytes": 134217728
+      },
+      "profiles": {
+        "full": {
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468
+          },
+          "cpu_dose_cores": 0.05,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.05,
+              "fit_p95_minus_p05": 0.001607925573881167,
+              "observed_step_proxy": 3.5193602392472045e-05,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 9227468,
+              "fit_p95_minus_p05": 828211.2000000011,
+              "observed_step_proxy": 8192.0,
+              "headroom_passed": true
+            }
+          }
+        },
+        "low": {
+          "limits": {
+            "cpu_quota_us": 1000,
+            "memory_budget_bytes": 6710886,
+            "payload_bytes": 2516582
+          },
+          "cpu_dose_cores": 0.01,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.01,
+              "fit_p95_minus_p05": 0.001607925573881167,
+              "observed_step_proxy": 3.5193602392472045e-05,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 2516582,
+              "fit_p95_minus_p05": 828211.2000000011,
+              "observed_step_proxy": 8192.0,
+              "headroom_passed": true
+            }
+          }
+        }
+      }
+    },
+    "paymentservice": {
+      "fit_only_statistics": {
+        "cpu_usage_total": {
+          "rows": 30,
+          "p05": 0.0006026775229298723,
+          "p95": 0.0011577698068520274,
+          "maximum": 0.0014536738150622932,
+          "observed_min_positive_change": 1.612811521648611e-06
+        },
+        "memory_usage": {
+          "rows": 30,
+          "p05": 69226086.4,
+          "p95": 69688320.0,
+          "maximum": 69734400.0,
+          "observed_min_positive_change": 4096.0
+        },
+        "memory_working_set": {
+          "rows": 30,
+          "p05": 65445478.4,
+          "p95": 65907712.0,
+          "maximum": 65953792.0,
+          "observed_min_positive_change": 4096.0
+        }
+      },
+      "capacity": {
+        "cpu_limit_cores": 0.2,
+        "memory_limit_bytes": 134217728
+      },
+      "profiles": {
+        "full": {
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468
+          },
+          "cpu_dose_cores": 0.05,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.05,
+              "fit_p95_minus_p05": 0.0005550922839221551,
+              "observed_step_proxy": 1.612811521648611e-06,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 9227468,
+              "fit_p95_minus_p05": 462233.6000000015,
+              "observed_step_proxy": 4096.0,
+              "headroom_passed": true
+            }
+          }
+        },
+        "low": {
+          "limits": {
+            "cpu_quota_us": 1000,
+            "memory_budget_bytes": 6710886,
+            "payload_bytes": 2516582
+          },
+          "cpu_dose_cores": 0.01,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.01,
+              "fit_p95_minus_p05": 0.0005550922839221551,
+              "observed_step_proxy": 1.612811521648611e-06,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 2516582,
+              "fit_p95_minus_p05": 462233.6000000015,
+              "observed_step_proxy": 4096.0,
+              "headroom_passed": true
+            }
+          }
+        }
+      }
+    },
+    "shippingservice": {
+      "fit_only_statistics": {
+        "cpu_usage_total": {
+          "rows": 30,
+          "p05": 0.0006392681519256923,
+          "p95": 0.0008997538785989699,
+          "maximum": 0.0010354656314861608,
+          "observed_min_positive_change": 6.285430083110806e-07
+        },
+        "memory_usage": {
+          "rows": 30,
+          "p05": 17219584.0,
+          "p95": 17285120.0,
+          "maximum": 17285120.0,
+          "observed_min_positive_change": 65536.0
+        },
+        "memory_working_set": {
+          "rows": 30,
+          "p05": 13258752.0,
+          "p95": 13324288.0,
+          "maximum": 13324288.0,
+          "observed_min_positive_change": 65536.0
+        }
+      },
+      "capacity": {
+        "cpu_limit_cores": 0.2,
+        "memory_limit_bytes": 134217728
+      },
+      "profiles": {
+        "full": {
+          "limits": {
+            "cpu_quota_us": 5000,
+            "memory_budget_bytes": 13421772,
+            "payload_bytes": 9227468
+          },
+          "cpu_dose_cores": 0.05,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.05,
+              "fit_p95_minus_p05": 0.0002604857266732776,
+              "observed_step_proxy": 6.285430083110806e-07,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 9227468,
+              "fit_p95_minus_p05": 65536.0,
+              "observed_step_proxy": 65536.0,
+              "headroom_passed": true
+            }
+          }
+        },
+        "low": {
+          "limits": {
+            "cpu_quota_us": 1000,
+            "memory_budget_bytes": 6710886,
+            "payload_bytes": 2516582
+          },
+          "cpu_dose_cores": 0.01,
+          "cells": {
+            "cpu": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 0.01,
+              "fit_p95_minus_p05": 0.0002604857266732776,
+              "observed_step_proxy": 6.285430083110806e-07,
+              "headroom_passed": true
+            },
+            "memory": {
+              "status": "ADMITTED_FIT_RULE_ONLY",
+              "reasons": [],
+              "bounded_dose": 2516582,
+              "fit_p95_minus_p05": 65536.0,
+              "observed_step_proxy": 65536.0,
+              "headroom_passed": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "model_scores_used": false,
+  "calibration_used_for_dose_selection": false,
+  "evaluation_used": false,
+  "faults_used": false,
+  "live_access": false,
+  "measurement_note": "Observed minimum positive fit change is an empirical resolution proxy, not independent instrument calibration; constant series remain unavailable.",
+  "runtime_admission_still_required": true
+}

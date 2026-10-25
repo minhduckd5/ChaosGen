@@ -38,6 +38,65 @@ def test_extra_fields_denied():
     with pytest.raises(ValueError):guard.validate_request(item)
 
 
+@pytest.mark.parametrize('memory',[128*2**20,450*2**20])
+def test_full_dose_arithmetic_is_exactly_legacy(memory):
+    import math
+    guard=module();budget=math.floor(.1*memory)
+    assert guard.dose_limits(.2,memory)=={
+        'cpu_quota_us':math.floor(.25*.2*100000),'memory_budget_bytes':budget,
+        'payload_bytes':max(0,budget-4*2**20)}
+    assert guard.dose_limits(.2,memory,'full')==guard.dose_limits(.2,memory)
+
+
+@pytest.mark.parametrize('memory,payload',[(128*2**20,2516582),(450*2**20,19398656)])
+def test_low_dose_uses_real_capacity_and_includes_runtime_reserve(memory,payload):
+    import math
+    limits=module().dose_limits(.2,memory,'low')
+    assert limits=={'cpu_quota_us':1000,'memory_budget_bytes':math.floor(.05*memory),'payload_bytes':payload}
+    assert limits['payload_bytes']+4*2**20==limits['memory_budget_bytes']
+
+
+@pytest.mark.parametrize('dose',['custom','FULL','',0,True,None,[],{}])
+def test_unbounded_or_ambiguous_dose_is_rejected(dose):
+    with pytest.raises(ValueError):module().dose_limits(.2,128*2**20,dose)
+
+
+def test_low_request_preserves_capacity_fields(monkeypatch,tmp_path):
+    guard=module();item=request();monkeypatch.setattr(guard,'CGROUP',tmp_path)
+    item['target_cgroup']=str(tmp_path/('kubepods-burstable-pod'+item['pod_uid'].replace('-','_')+'.slice'))
+    item['dose']='low'
+    assert guard.validate_request(item)==item
+    assert item['cpu_limit_cores']==.2 and item['memory_limit_bytes']==128*2**20
+    item['cpu_fraction']=.99
+    with pytest.raises(ValueError):guard.validate_request(item)
+
+
+def test_fault_label_clock_is_timezone_aware_utc():
+    from datetime import datetime,timedelta
+    value=module().utc_now();parsed=datetime.fromisoformat(value)
+    assert parsed.tzinfo is not None and parsed.utcoffset()==timedelta(0)
+    assert len(value.split('.')[1].split('+')[0])==6
+
+
+@pytest.mark.parametrize('field,fake',[('cpu_limit_cores',.04),('memory_limit_bytes',64*2**20)])
+def test_capacity_cannot_be_falsified_to_reduce_dose(monkeypatch,tmp_path,field,fake):
+    guard=module();item=request();monkeypatch.setattr(guard,'CGROUP',tmp_path)
+    target=tmp_path/('kubepods-burstable-pod'+item['pod_uid'].replace('-','_')+'.slice');target.mkdir()
+    item['target_cgroup']=str(target)
+    for name,value in {'cgroup.subtree_control':'cpu memory pids','cgroup.procs':'',
+        'cpu.max':'20000 100000','memory.max':str(128*2**20),'memory.current':'1024'}.items():
+        (target/name).write_text(value)
+    original=guard.Path.read_text
+    def read(path,*args,**kwargs):
+        if path.as_posix()=='/proc/500/cgroup':
+            return '0::/'+target.name+'/cri-containerd-'+item['container_id']+'.scope\n'
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(guard.Path,'read_text',read);monkeypatch.setattr(guard,'start_ticks',lambda p:42)
+    item[field]=fake
+    with pytest.raises(ValueError,match='limit changed'):
+        guard.preflight(item)
+
+
 @pytest.mark.parametrize('service,namespace',[('paymentservice','chaosgen-lab-rehearsal'),
     ('rehearsal-worker1','default'),('rehearsal-worker2','kube-system')])
 def test_rehearsal_namespace_cannot_target_application(service,namespace):

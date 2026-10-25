@@ -1,0 +1,12 @@
+{
+  "schema": "lab-physical-extraction-parity/1",
+  "legacy_commit": "58679b5",
+  "legacy_source_sha256": "714dbd49b532485f7e858b5114662f485e996fa4acde8588c5e3bc6b9e16bf3d",
+  "current_source_sha256": "6f49166454b01fb1437569ed5b8e60d2e0231a040b725a92cd1a0a925f2c5435",
+  "fit_and_calibration_exact_for_all_four_services": true,
+  "bindings_and_input_pins_exact": true,
+  "models_fitted": false,
+  "model_scores_used": false,
+  "evaluation_used": false,
+  "network_allowed": false
+}

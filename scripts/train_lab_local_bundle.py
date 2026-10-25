@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPORT = Path('H:/Project/.web/microservices-demo-1/local/observability-fetch/exports/7d-20261023T024200Z-baseline-candidate-aggregates')
 
 
-def prepare(review,pod_data):
+def prepare_physical(review,pod_data):
     import numpy as np
     import pandas as pd
     from chaosgen.evaluation.local_numeric import CHANNELS
@@ -101,7 +101,16 @@ def prepare(review,pod_data):
                 except KeyError as exc: raise ValueError('Missing resource; never zero-fill') from exc
             values.append(slot)
         raw=pd.DataFrame(values,index=pd.to_datetime(list(range(start,end,60)),unit='s',utc=True),columns=CHANNELS)
-        frames[service]=b.features(raw)
+        frames[service]=raw
+    return frames,bindings,inputs
+
+
+def prepare(review,pod_data):
+    import pandas as pd
+    from chaosgen.ml import lab_local_bundle as b
+    physical,bindings,inputs=prepare_physical(review,pod_data)
+    frames={service:b.features(raw) for service,raw in physical.items()}
+    part=review['selected_portions']['learning']
     fitting,calibration={},{}
     for service,frame in frames.items():
         def selected(bounds):
