@@ -1,0 +1,32 @@
+{
+  "episode": "f44ecc32-b0b3-46eb-a522-8c1831d5cc41",
+  "node": "k3s-worker2",
+  "completed": true,
+  "cleanup_confirmed": true,
+  "global_lock_released": true,
+  "target_readback": {
+    "target_identity_unchanged": true,
+    "app_pid": 3437771,
+    "app_start_ticks": 299828280,
+    "limits": {
+      "cpu_quota_us": 5000,
+      "memory_budget_bytes": 13421772,
+      "payload_bytes": 9227468,
+      "target_inode": 1027140
+    }
+  },
+  "stop_receipt": {
+    "episode": "f44ecc32-b0b3-46eb-a522-8c1831d5cc41",
+    "kernel_metrics": {
+      "cpu.max": "5000 100000",
+      "cpu.stat": "usage_usec 9795\nuser_usec 979\nsystem_usec 8815\ncore_sched.force_idle_usec 0\nnr_periods 6\nnr_throttled 1\nthrottled_usec 20272\nnr_bursts 0\nburst_usec 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "memory.max": "13418496",
+      "memory.peak": "9478144"
+    },
+    "owned_workers_remaining": false,
+    "reason": "duration_expired",
+    "removed_monotonic": 2999205.821783368,
+    "removed_utc": "2026-10-25T04:06:52.334470+00:00"
+  }
+}

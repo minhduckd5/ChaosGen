@@ -1,6 +1,22 @@
 # Lab experiment: operator run sheet
 
-Updated: **24 October 2026**. All times use **Vietnam time (+07)**.
+Updated: **25 October 2026**. All times use **Vietnam time (+07)**.
+
+**Latest checkpoint:** Gate A is committed (`58679b5`); fit-only dose admission,
+the new local bundle and fixed recipe are committed (`2c2d033`). Low-dose
+support required helper changes. That new hash passed 12 additional scratch
+cases (full/low CPU expiry, memory expiry and owner stop on both workers).
+The one safely aborted SSH-timeout attempt is retained. All scratch Pods were
+removed, both workers clear, original lock idle and app healthy at cleanup.
+Repository gate: 2,247 passed, five skipped, 75.90% coverage; 424 source hashes
+still match. No real-service fault or held-out scoring has run.
+
+**Next:** use the [human Gate B run sheet](lab-gate-b-20261025.md). Its preview
+passed offline; live admission is blocked by the laptop/worker clock mismatch.
+No clock settings were changed. Gate B/C/D still need separate approval;
+counted-session timing must be refreshed from the old planning anchor.
+
+### Historical 24 October Gate A record
 
 **Continuation policy approved by the owner:** scratch checker/scaffolding
 failures may be fixed offline and that worker's full seven-case rehearsal

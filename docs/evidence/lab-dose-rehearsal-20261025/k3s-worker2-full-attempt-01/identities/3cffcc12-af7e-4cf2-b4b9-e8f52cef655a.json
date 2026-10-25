@@ -1,0 +1,14 @@
+{
+  "namespace": "chaosgen-lab-rehearsal",
+  "service": "rehearsal-worker2",
+  "pod_uid": "3e16a757-97f0-4782-bc8d-7d315efa1a48",
+  "container_id": "39ad560ebdbc833fdd2b86b0992016b99b568ea8669a204a703f9c363d95fa91",
+  "scope": "pod",
+  "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod3e16a757_97f0_4782_bc8d_7d315efa1a48.slice",
+  "cpu_limit_cores": 0.2,
+  "memory_limit_bytes": 134217728,
+  "kind": "cpu",
+  "duration_seconds": 120,
+  "episode": "3cffcc12-af7e-4cf2-b4b9-e8f52cef655a",
+  "dose": "full"
+}

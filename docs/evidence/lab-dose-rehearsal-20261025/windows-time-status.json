@@ -1,0 +1,7 @@
+{
+  "command": "w32tm /query /status",
+  "exit_code": 1,
+  "service_started": false,
+  "windows_error": "0x80070426",
+  "clock_configuration_changed": false
+}

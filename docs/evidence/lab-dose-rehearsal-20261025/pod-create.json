@@ -1,0 +1,9 @@
+{
+  "exit_code": 0,
+  "names": [
+    "pod/rehearsal-worker1",
+    "pod/sentinel-worker1",
+    "pod/rehearsal-worker2",
+    "pod/sentinel-worker2"
+  ]
+}

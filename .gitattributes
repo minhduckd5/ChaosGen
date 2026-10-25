@@ -18,3 +18,4 @@ docs/evidence/lab-resource-preflight-20261023/*.json text eol=lf
 # Hash-pinned evidence must retain its exact original bytes.
 docs/evidence/lab-dose-preparation-20261025/* -text
 docs/evidence/lab-dose-rehearsal-20261025/** -text
+docs/lab-gate-b-identity-20261025.json -text

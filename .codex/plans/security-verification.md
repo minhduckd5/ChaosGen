@@ -671,5 +671,17 @@ below retain their original status; current evidence is
   health are independently checked. No automatic retry or subsequent fault.
 - UTC labels preserve sub-minute onset/removal and monotonic duration. Clock
   steps make labels unavailable rather than being rounded or silently fixed.
-- The changed helper still needs runtime scratch proof before first light.
-  Synthetic/WSL checks do not certify that proof or enterprise compliance.
+- Runtime update: the changed helper passed the required 12 scratch checks
+  across both workers and both dose profiles. One SSH-timeout attempt aborted
+  safely and is retained. Measured expiry and owner-stop bounds, kernel caps,
+  PID/start identity, resident payload, repeat cleanup and UTC duration checks
+  passed. See `docs/evidence/lab-dose-rehearsal-20261025/report.json`.
+- Cleanup verified both workers clear, original lock idle and scratch Pods
+  absent. The Gate B real-pack preview passed with network/subprocess denial,
+  no output directory and no joblib import. Full gate: 2,247 passed, five
+  skipped; all 424 tested Python source hashes still match.
+- Clock recheck still denies live admission: both workers exceed the one-second
+  laptop offset bound; worker1 also exceeded the two-second RTT bound on that
+  read. No clock or limit changes. Gates B/C/D are unapproved. Actual Gate B,
+  real-service recovery and the new history admission remain unexercised live;
+  no enterprise compliance or kernel-hang guarantee is claimed.

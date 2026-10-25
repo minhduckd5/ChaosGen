@@ -1,0 +1,16 @@
+{
+  "k3s-worker1": {
+    "ntp_synchronized": true,
+    "worker_unix_seconds": 1792900792.7553692,
+    "rtt_seconds": 0.589679479598999,
+    "offset_seconds": -13.500103950500488,
+    "admitted": false
+  },
+  "k3s-worker2": {
+    "ntp_synchronized": true,
+    "worker_unix_seconds": 1792900794.0772972,
+    "rtt_seconds": 1.3144593238830566,
+    "offset_seconds": -13.130245447158813,
+    "admitted": false
+  }
+}

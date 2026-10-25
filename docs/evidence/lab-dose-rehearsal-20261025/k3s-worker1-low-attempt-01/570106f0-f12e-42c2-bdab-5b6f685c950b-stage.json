@@ -1,0 +1,47 @@
+{
+  "identity": {
+    "namespace": "chaosgen-lab-rehearsal",
+    "service": "rehearsal-worker1",
+    "pod_uid": "2702093b-3a6e-4cce-8186-ef18df9e0a87",
+    "container_id": "400d8c6a22f5c20e6cebef5ca679a99678a5428e9fbdf276759b6bccca4b74e4",
+    "scope": "pod",
+    "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod2702093b_3a6e_4cce_8186_ef18df9e0a87.slice",
+    "cpu_limit_cores": 0.2,
+    "memory_limit_bytes": 134217728,
+    "kind": "cpu",
+    "duration_seconds": 120,
+    "episode": "570106f0-f12e-42c2-bdab-5b6f685c950b",
+    "dose": "low"
+  },
+  "request": {
+    "namespace": "chaosgen-lab-rehearsal",
+    "service": "rehearsal-worker1",
+    "pod_uid": "2702093b-3a6e-4cce-8186-ef18df9e0a87",
+    "container_id": "400d8c6a22f5c20e6cebef5ca679a99678a5428e9fbdf276759b6bccca4b74e4",
+    "scope": "pod",
+    "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod2702093b_3a6e_4cce_8186_ef18df9e0a87.slice",
+    "cpu_limit_cores": 0.2,
+    "memory_limit_bytes": 134217728,
+    "kind": "cpu",
+    "duration_seconds": 120,
+    "episode": "570106f0-f12e-42c2-bdab-5b6f685c950b",
+    "dose": "low",
+    "app_pid": 2854016,
+    "app_start_ticks": 299828674
+  },
+  "limits": {
+    "cpu_quota_us": 1000,
+    "memory_budget_bytes": 6710886,
+    "payload_bytes": 2516582,
+    "target_inode": 1094272
+  },
+  "sentinel": {
+    "pid": 2854156,
+    "ticks": 299829264,
+    "namespace_pids": [
+      2854156,
+      1
+    ]
+  },
+  "staged": true
+}

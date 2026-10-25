@@ -38,6 +38,11 @@ recorded during the trial, not pre-filled in a schedule.
 All eight service/profile pairs pass the declared fit-only numerical rule for
 both CPU and memory. This is admission for the reviewed history, not a promise
 that a detector will catch the fault or that current target metadata is valid.
+The exact capacity-input bytes used for admission are retained at
+`docs/evidence/lab-dose-preparation-20261025/capacity-input-exact-bytes.json`
+(SHA256 `2c9fa46f131413ffe5f9b61706bb79629bd9d57b3988a011baba379b01ef9a90`).
+This copy preserves provenance across Git line-ending conversions; it is not
+a fresh capacity observation.
 
 | Service | Full CPU | Low CPU | Full memory cap / touched payload | Low cap / payload |
 | --- | --- | --- | --- | --- |

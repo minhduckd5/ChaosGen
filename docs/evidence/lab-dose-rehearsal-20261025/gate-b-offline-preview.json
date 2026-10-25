@@ -1,0 +1,18 @@
+{
+  "preview": {
+    "gate": "B",
+    "execute": false,
+    "network_accessed": false,
+    "node": "k3s-worker2",
+    "service": "shippingservice",
+    "duration_seconds": 30,
+    "dose": "low",
+    "cpu_cores": 0.01,
+    "counted": false
+  },
+  "network_and_subprocess_audit_denied": true,
+  "external_attempts": [],
+  "output_directory_created": false,
+  "joblib_imported": false,
+  "all_424_tested_source_pins_match": true
+}

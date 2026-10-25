@@ -1,0 +1,18 @@
+[
+  {
+    "name": "rehearsal-worker1",
+    "uid": "2702093b-3a6e-4cce-8186-ef18df9e0a87"
+  },
+  {
+    "name": "rehearsal-worker2",
+    "uid": "3e16a757-97f0-4782-bc8d-7d315efa1a48"
+  },
+  {
+    "name": "sentinel-worker1",
+    "uid": "826111d5-6dca-4d7c-9505-8ce14c9a417f"
+  },
+  {
+    "name": "sentinel-worker2",
+    "uid": "554db65e-09e6-4b55-a350-6258b1094962"
+  }
+]

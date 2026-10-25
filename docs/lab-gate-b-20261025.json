@@ -1,0 +1,48 @@
+{
+  "schema": "lab-gate-b-pack/1",
+  "node": "k3s-worker2",
+  "identity": {
+    "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+    "cpu_limit_cores": 0.2,
+    "duration_seconds": 30,
+    "episode": "ede54a98-2e34-43ac-ab74-39f6fbef1a18",
+    "kind": "cpu",
+    "memory_limit_bytes": 134217728,
+    "pod_uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+    "scope": "pod",
+    "service": "shippingservice",
+    "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podcd2100b2_4000_4f28_b019_950ade972dff.slice",
+    "namespace": "default",
+    "dose": "low"
+  },
+  "helper_sha256": "b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94",
+  "readiness_at_preparation": "BLOCKED_CLOCK_OFFSET",
+  "clock_changes_performed": false,
+  "code_sha256": {
+    "scripts/lab_resource_guard.py": "b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94",
+    "scripts/lab_safety_control.py": "5dfc85acaab2f6052df638c77bdd2bfd04f2c4c660755003ca4416e7d84cf19d",
+    "scripts/run_lab_first_light.py": "cce32180fb9b291743b366d198bec93f2b495877785952490b5bfc13e3c1db0e",
+    "scripts/lab_guard_maintenance.py": "8abcd59440e3ea24455b8b805ef1e22d1b2afa554392459301a49c478ea5da7a",
+    "docs/lab-gate-b-identity-20261025.json": "9d24b7f071c22e0906d5163996546b8419d6323420b8faaa16293029979ae2e5"
+  },
+  "bundle": {
+    "directory": "models/lab-pod-resource-session-20261025T1003",
+    "manifest_sha256": "4d815bbad5e41bf026bff0840857d187f3df1ea59b9975e188d87b0bae5680ba"
+  },
+  "admission": {
+    "path": "docs/evidence/lab-dose-admission-20261025T1003.json",
+    "sha256": "dfbea57d400037374fe658899796bfc20f771e6e87a9f75c74e37d8cc8f54f02"
+  },
+  "rehearsal": {
+    "path": "docs/evidence/lab-dose-rehearsal-20261025/report.json",
+    "sha256": "7015d98add96b972a4abb4c19e4ad0599977594bd5b58fd15f3830b26fb283ab"
+  },
+  "recipe": {
+    "path": "docs/lab-evaluation-recipe-20261025.json",
+    "sha256": "920870a5995d65e8ad8efc2d1bb1f1abfd3f3a1f88d2e6cd1dbb365bb26197a7"
+  },
+  "label_schema": {
+    "path": "docs/lab-fault-label-schema-20261025.json",
+    "sha256": "e4325fa1fa6e004087e655251596984cac8e936fe1afba2310be661d5b802bd3"
+  }
+}

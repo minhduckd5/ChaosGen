@@ -1,0 +1,8 @@
+{
+  "prometheus_unix_seconds": 1792900847.976,
+  "laptop_midpoint_unix_seconds": 1792900861.796024,
+  "rtt_seconds": 0.2242727279663086,
+  "prometheus_minus_laptop_seconds": -13.820024013519287,
+  "read_only": true,
+  "clock_changes": false
+}

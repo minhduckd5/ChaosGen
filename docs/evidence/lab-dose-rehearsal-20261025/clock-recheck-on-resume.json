@@ -1,0 +1,23 @@
+{
+  "read_only": true,
+  "clock_changes": false,
+  "workers": {
+    "k3s-worker1": {
+      "ntp_synchronized": true,
+      "worker_unix_seconds": 1792910619.37493,
+      "rtt_seconds": 2.234503984451294,
+      "offset_seconds": -13.313774585723877,
+      "admitted": false
+    },
+    "k3s-worker2": {
+      "ntp_synchronized": true,
+      "worker_unix_seconds": 1792910620.6638088,
+      "rtt_seconds": 1.2268962860107422,
+      "offset_seconds": -13.755595684051514,
+      "admitted": false
+    }
+  },
+  "prometheus_minus_laptop_seconds": -14.462754487991333,
+  "windows_time_query_exit_code": 2147943462,
+  "windows_time_service_not_started": true
+}

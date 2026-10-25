@@ -1,0 +1,54 @@
+{
+  "transports": [
+    {
+      "worker": "k3s-worker1",
+      "began": 11707.562,
+      "inventory": {
+        "episodes": [
+          {
+            "episode": "2d61aadc-bc16-4fae-ad64-9570fd5bf337",
+            "stopped": true,
+            "fault_scope_present": false
+          }
+        ]
+      },
+      "ended": 11708.875
+    },
+    {
+      "worker": "k3s-worker2",
+      "began": 11708.875,
+      "inventory": {
+        "episodes": []
+      },
+      "ended": 11710.265
+    }
+  ],
+  "health": {
+    "signals": {
+      "p95": 0.024601724137931033,
+      "errors": 0.0,
+      "traffic": 2.4975222222222224,
+      "count_support": 3.0,
+      "bucket_support": 3.0,
+      "count_clock": 1792900427.416,
+      "bucket_clock": 1792900427.416,
+      "kube_clock": 1792900440.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792900471.1361055,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "2702093b-3a6e-4cce-8186-ef18df9e0a87",
+      "container_id": "400d8c6a22f5c20e6cebef5ca679a99678a5428e9fbdf276759b6bccca4b74e4",
+      "ready": true,
+      "restarts": 0,
+      "oom": false
+    }
+  },
+  "lock_idle": true,
+  "target_and_sentinel_pods_unchanged": true
+}

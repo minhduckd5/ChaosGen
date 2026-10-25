@@ -1,0 +1,6 @@
+{
+  "passed": false,
+  "case": "cpu_expiry",
+  "reason": "ValueError: Unexpected controller completion state",
+  "later_cases_started": false
+}

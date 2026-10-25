@@ -1,0 +1,17 @@
+{
+  "nodes": {
+    "k3s-worker1": {
+      "installed": false,
+      "verified": true,
+      "old_audit_started_episodes": 13,
+      "old_active_state_archived": true
+    },
+    "k3s-worker2": {
+      "installed": false,
+      "verified": true,
+      "old_audit_started_episodes": 7,
+      "old_active_state_archived": true
+    }
+  },
+  "original_lock_idle": true
+}

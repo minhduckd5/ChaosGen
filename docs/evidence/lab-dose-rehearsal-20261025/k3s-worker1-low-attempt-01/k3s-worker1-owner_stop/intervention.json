@@ -1,0 +1,5 @@
+{
+  "case": "owner_stop",
+  "trigger_monotonic": 2999026.180746144,
+  "separate_ssh_transport": true
+}

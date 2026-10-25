@@ -1,3 +1,16 @@
+25 October checkpoint: Gate A committed as `58679b5`; fit-only dose admission,
+low-dose implementation and frozen local bundle/recipe committed as `2c2d033`.
+The new helper hash passed 12 additional scratch cases across both dose
+profiles and workers; the safely aborted transport attempt is retained.
+Scratch Pods removed, original lock idle, workers clear and app healthy at
+cleanup. Full gate: 2,247 passed, five skipped, 75.90% coverage; all 424 Python
+source pins still match. No held-out healthy/fault scoring or real-service fault.
+Gate B pack preview passes offline, but live clock admission fails. No clock
+changes were made. Gates B/C/D remain unapproved; counted-session timing needs
+refresh. Adaptive routing remains pending evidence and is not implemented by
+this lab-preparation slice. See [Gate B run sheet](../../docs/lab-gate-b-20261025.md).
+All older checkpoint entries below are historical.
+
 24 October Gate A COMPLETE for its approved scope: seven fresh scratch safety
 drills per worker passed, followed by previewed real uninstall, independent
 absence/process/scope verification and same-hash reinstall on both workers.

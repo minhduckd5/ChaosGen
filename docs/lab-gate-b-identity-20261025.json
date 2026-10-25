@@ -1,0 +1,14 @@
+{
+  "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+  "cpu_limit_cores": 0.2,
+  "duration_seconds": 30,
+  "episode": "ede54a98-2e34-43ac-ab74-39f6fbef1a18",
+  "kind": "cpu",
+  "memory_limit_bytes": 134217728,
+  "pod_uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+  "scope": "pod",
+  "service": "shippingservice",
+  "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-podcd2100b2_4000_4f28_b019_950ade972dff.slice",
+  "namespace": "default",
+  "dose": "low"
+}

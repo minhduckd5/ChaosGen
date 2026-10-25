@@ -1,6 +1,26 @@
 # Lab local implementation status
 
-Updated: 24 October 2026, Vietnam time. Branch: `feat/api-layer-explore`.
+Updated: 25 October 2026, Vietnam time. Branch: `feat/api-layer-explore`.
+
+**Current checkpoint:** Gate A is committed (`58679b5`). The fit-only dose
+admission and fixed session bundle/recipe are committed (`2c2d033`). Low-dose
+helper hash `b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94`
+is installed and passed 12 changed-hash scratch checks across both workers.
+Cleanup removed the four scratch Pods, confirmed both workers clear and kept
+the original lock idle. No real-service fault, held-out scoring or promotion.
+
+The current local-only bundle is `models/lab-pod-resource-session-20261025T1003`;
+its manifest pin is
+`4d815bbad5e41bf026bff0840857d187f3df1ea59b9975e188d87b0bae5680ba`.
+Its calibration replay is exact. The full repository gate passed 2,247 tests
+with five skipped and 75.90% coverage; all 424 Python pins still match.
+
+The [Gate B run sheet](lab-gate-b-20261025.md) is prepared; its default preview
+passed with networking/subprocesses denied. Live admission remains blocked by
+the clock offset; no clocks were changed. Gates B/C/D remain unapproved.
+The 10:03 planning anchor does not fix an actual counted-session time.
+
+## Historical 24 October implementation record
 
 Later24October update: all four actual workers/targets pass read-only
 qualification using the current helper source. Automatic health/heartbeat wiring,
