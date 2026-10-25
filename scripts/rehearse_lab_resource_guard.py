@@ -30,6 +30,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--execute-isolated',action='store_true')
     parser.add_argument('--full-duration',action='store_true')
+    parser.add_argument('--dose',choices=['full','low'],default='full')
     args=parser.parse_args()
     if not args.execute_isolated or sys.platform!='linux' or os.geteuid()!=0:
         parser.error('Explicit isolated Linux-root rehearsal required; no lab targets accepted')
@@ -73,8 +74,10 @@ def main():
                      'duration_seconds':duration,'cpu_limit_cores':.2,'memory_limit_bytes':128*2**20,
                      'pod_uid':pod,'container_id':container,'scope':'pod'}
             identity={k:v for k,v in request.items() if k not in {'app_pid','app_start_ticks'}}
+            if args.dose=='low':
+                request['dose']='low';identity['dose']='low'
             resolved,limits=guard.resolve_identity(identity)
-            assert resolved==request and limits['cpu_quota_us']==5000
+            assert resolved==request and limits['cpu_quota_us']==(1000 if args.dose=='low' else 5000)
             result=run_case(root,request,case)
             assert guard.start_ticks(app)==request['app_start_ticks']
             assert guard.start_ticks(sentinel)>0
@@ -87,7 +90,7 @@ def main():
         report={'schema':'isolated-linux-resource-rehearsal/1','provenance':'synthetic_local_wsl_cgroups',
                 'lab_targets_accessed':False,'state_root':str(root),'cases':results,
                 'unrelated_application_and_sentinel_preserved':True,
-                'full120s_tested':args.full_duration,'real_lab_runtime_qualified':False}
+                'dose':args.dose,'full120s_tested':args.full_duration,'real_lab_runtime_qualified':False}
         guard.write_json(root/'receipt.json',report)
         print('RECEIPT '+str(root/'receipt.json'),flush=True)
     finally:

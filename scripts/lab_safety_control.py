@@ -26,6 +26,8 @@ HELPER='/opt/chaosgen-lab/lab_resource_guard.py'
 IDENTITIES='/var/lib/chaosgen-lab-resource/identities/'
 PROMETHEUS='http://10.50.1.220:9090'
 SOURCES={'otel-collector':'otel-collector:8889','kube-state-metrics':'10.50.1.210:30081'}
+HEALTH_SERVICES=('adservice','cartservice','checkoutservice','currencyservice','emailservice','frontend',
+                 'paymentservice','productcatalogservice','recommendationservice','redis-cart','shippingservice','loadgenerator')
 
 
 def safety_window_seconds(intervals):
@@ -179,12 +181,12 @@ def scrape_intervals():
     return result
 
 
-def snapshot(identity,node,intervals):
+def health_query(intervals):
     window=str(safety_window_seconds(intervals))+'s'
     frontend='job="otel-collector",instance="'+SOURCES['otel-collector']+'",service_namespace="default",service_name="frontend"'
     count='http_server_request_duration_seconds_count{'+frontend+'}'
     buckets='http_server_request_duration_seconds_bucket{'+frontend+'}'
-    services='adservice|cartservice|checkoutservice|currencyservice|emailservice|frontend|paymentservice|productcatalogservice|recommendationservice|redis-cart|shippingservice|loadgenerator'
+    services='|'.join(HEALTH_SERVICES)
     ready='kube_pod_container_status_ready{namespace="default",pod=~"('+services+')-.+",job="kube-state-metrics",instance="'+SOURCES['kube-state-metrics']+'"}'
     # A zero 5xx numerator is legitimate only when the complete count support is fresh.
     expressions={
@@ -195,7 +197,11 @@ def snapshot(identity,node,intervals):
         'bucket_support':'min(count_over_time('+buckets+'['+window+']))',
         'count_clock':'min(timestamp('+count+'))','bucket_clock':'min(timestamp('+buckets+'))',
         'kube_clock':'min(timestamp('+ready+'))','ready':'min('+ready+')','ready_count':'count('+ready+')'}
-    query=' or '.join('label_replace(('+expr+'),"signal","'+key+'","",".*")' for key,expr in expressions.items())
+    return ' or '.join('label_replace(('+expr+'),"signal","'+key+'","",".*")' for key,expr in expressions.items())
+
+
+def snapshot(identity,node,intervals):
+    query=health_query(intervals)
     now=time.time()
     body=get_json('/api/v1/query',{'query':query,'time':now,'timeout':'1s'})
     if body.get('status')!='success' or body.get('warnings') or body['data']['resultType']!='vector':
