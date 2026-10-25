@@ -6,6 +6,7 @@ No lock expiry/takeover: uncertain cleanup blocks both workers until reconciled.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -24,18 +25,27 @@ LOCK='lab-resource-global'
 HELPER='/opt/chaosgen-lab/lab_resource_guard.py'
 IDENTITIES='/var/lib/chaosgen-lab-resource/identities/'
 PROMETHEUS='http://10.50.1.220:9090'
+SOURCES={'otel-collector':'otel-collector:8889','kube-state-metrics':'10.50.1.210:30081'}
+
+
+def safety_window_seconds(intervals):
+    if set(intervals)!=set(SOURCES) or any(not math.isfinite(v) or not 0<v<=30 for v in intervals.values()):
+        raise ValueError('Unsupported scrape intervals; maximum30s required')
+    return math.ceil(4*intervals['otel-collector'])
 
 
 def healthy(snapshot,now,identity,baseline):
     """Finite, fresh, complete support only; detector scores are never an input."""
-    required={'p95','errors','traffic','count_clock','bucket_clock','kube_clock','ready','ready_count'}
+    required={'p95','errors','traffic','count_clock','bucket_clock','kube_clock','ready','ready_count',
+              'count_support','bucket_support'}
     signals=snapshot['signals']
     if set(signals)!=required or any(not math.isfinite(v) for v in signals.values()):
         raise ValueError('Missing/nonfinite health support')
     if not 0<=now-snapshot['collected_at']<=10:raise ValueError('Health snapshot expired')
     intervals=snapshot['scrape_intervals']
-    if set(intervals)!={'otel-collector','kube-state-metrics'} or any(not 0<v<=30 for v in intervals.values()):
-        raise ValueError('Unsupported scrape intervals; maximum30s required')
+    safety_window_seconds(intervals)
+    if signals['count_support']<2 or signals['bucket_support']<2:
+        raise ValueError('Insufficient per-series rate support')
     for signal,job in [('count_clock','otel-collector'),('bucket_clock','otel-collector'),('kube_clock','kube-state-metrics')]:
         if not 0<=now-signals[signal]<=2*intervals[job]:raise ValueError('Stale source clock')
     if (not 0<=signals['p95']<1 or not 0<=signals['errors']<.01 or signals['traffic']<=0
@@ -90,6 +100,49 @@ def ssh_args(node,*arguments):
 def remote(node,*arguments):return command(ssh_args(node,*arguments))
 
 
+RECORDED_TARGET_READBACK=r'''
+import hashlib,json,os,sys,uuid
+from pathlib import Path
+p=json.loads(sys.stdin.buffer.read(65537));request=p['request'];episode=request['episode']
+if str(uuid.UUID(episode))!=episode:raise ValueError('Invalid recorded episode')
+helper=Path('/opt/chaosgen-lab/lab_resource_guard.py')
+if helper.is_symlink() or helper.stat().st_uid!=0 or helper.stat().st_mode&0o077:raise ValueError('Helper ownership changed')
+source=helper.read_bytes()
+if hashlib.sha256(source).hexdigest()!=p['source_sha256']:raise ValueError('Helper source changed')
+ns={'__name__':'recorded_target_readback','__file__':str(helper)};exec(compile(source,str(helper),'exec'),ns)
+for directory in (ns['STATE'],ns['STATE']/episode):
+    if directory.is_symlink() or directory.resolve()!=directory or directory.stat().st_uid!=0 or directory.stat().st_mode&0o077:
+        raise ValueError('Episode directory ownership changed')
+def read_only(event,args):
+    if event=='open' and ((isinstance(args[1],str) and any(c in args[1] for c in 'wax+')) or
+       (isinstance(args[2],int) and args[2]&(os.O_WRONLY|os.O_RDWR|os.O_CREAT|os.O_TRUNC|os.O_APPEND))):
+        raise PermissionError('Post-removal readback is read-only')
+    if event in {'os.fork','subprocess.Popen','socket.__new__','os.system'}:raise PermissionError('Post-removal readback is read-only')
+sys.addaudithook(read_only)
+directory=ns['STATE']/episode
+if ns['read_json'](directory/'state.json')['request']!=request:raise ValueError('Recorded request changed')
+if not (directory/'stopped.json').exists():raise ValueError('Removal not recorded')
+limits=ns['preflight'](request)
+print(json.dumps({'target_identity_unchanged':True,'app_pid':request['app_pid'],
+                  'app_start_ticks':request['app_start_ticks'],'limits':limits}))
+'''
+
+
+def verify_recorded_target(node,identity,request):
+    """Verify the original PID/start identity after removal; never rediscover it."""
+    if {k:v for k,v in request.items() if k not in {'app_pid','app_start_ticks'}}!=identity:
+        raise ValueError('Recorded target differs from selected identity')
+    if node not in HOSTS:raise ValueError('Worker not allowed')
+    pin=hashlib.sha256(Path(__file__).with_name('lab_resource_guard.py').read_bytes()).hexdigest()
+    remote_command='sudo -n python3 -I -S -B -c '+shlex.quote(RECORDED_TARGET_READBACK)
+    result=command(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=2',
+                    'vagrant@'+HOSTS[node],remote_command],payload={'request':request,'source_sha256':pin},timeout=4)
+    if (result.get('target_identity_unchanged') is not True or result.get('app_pid')!=request['app_pid']
+            or result.get('app_start_ticks')!=request['app_start_ticks']):
+        raise ValueError('Recorded PID/start verification failed')
+    return result
+
+
 def workers_clear():
     for node in HOSTS:
         rows=remote(node,'inventory')['episodes']
@@ -115,26 +168,31 @@ def scrape_intervals():
     result={}
     for target in body['data']['activeTargets']:
         job=target['labels'].get('job')
-        if job not in {'otel-collector','kube-state-metrics'}:continue
+        if job not in SOURCES or target['labels'].get('instance')!=SOURCES[job]:continue
+        if target.get('health')!='up':raise ValueError('Bound scrape target is not healthy')
         value=target['scrapeInterval']
         if not value.endswith('s'):raise ValueError('Unsupported scrape interval unit')
         seconds=float(value[:-1])
         if job in result or not math.isfinite(seconds):raise ValueError('Ambiguous scrape job')
         result[job]=seconds
+    if set(result)!=set(SOURCES):raise ValueError('Bound scrape target missing')
     return result
 
 
 def snapshot(identity,node,intervals):
-    frontend='job="otel-collector",service_namespace="default",service_name="frontend"'
+    window=str(safety_window_seconds(intervals))+'s'
+    frontend='job="otel-collector",instance="'+SOURCES['otel-collector']+'",service_namespace="default",service_name="frontend"'
     count='http_server_request_duration_seconds_count{'+frontend+'}'
     buckets='http_server_request_duration_seconds_bucket{'+frontend+'}'
     services='adservice|cartservice|checkoutservice|currencyservice|emailservice|frontend|paymentservice|productcatalogservice|recommendationservice|redis-cart|shippingservice|loadgenerator'
-    ready='kube_pod_container_status_ready{namespace="default",pod=~"('+services+')-.+",job="kube-state-metrics"}'
+    ready='kube_pod_container_status_ready{namespace="default",pod=~"('+services+')-.+",job="kube-state-metrics",instance="'+SOURCES['kube-state-metrics']+'"}'
     # A zero 5xx numerator is legitimate only when the complete count support is fresh.
     expressions={
-        'p95':'histogram_quantile(0.95,sum by(le)(rate('+buckets+'[60s])))',
-        'errors':'(sum(rate(http_server_request_duration_seconds_count{'+frontend+',http_response_status_code=~"5.."}[60s])) or vector(0))/sum(rate('+count+'[60s]))',
-        'traffic':'sum(rate('+count+'[60s]))',
+        'p95':'histogram_quantile(0.95,sum by(le)(rate('+buckets+'['+window+'])))',
+        'errors':'(sum(rate(http_server_request_duration_seconds_count{'+frontend+',http_response_status_code=~"5.."}['+window+'])) or vector(0))/sum(rate('+count+'['+window+']))',
+        'traffic':'sum(rate('+count+'['+window+']))',
+        'count_support':'min(count_over_time('+count+'['+window+']))',
+        'bucket_support':'min(count_over_time('+buckets+'['+window+']))',
         'count_clock':'min(timestamp('+count+'))','bucket_clock':'min(timestamp('+buckets+'))',
         'kube_clock':'min(timestamp('+ready+'))','ready':'min('+ready+')','ready_count':'count('+ready+')'}
     query=' or '.join('label_replace(('+expr+'),"signal","'+key+'","",".*")' for key,expr in expressions.items())
@@ -175,6 +233,7 @@ def execute(identity,node,output):
     if not workers_clear():raise ValueError('Prior worker state needs reconciliation')
     held=claim(episode,node)
     process=None
+    qualified=None
     result={'episode':episode,'node':node,'completed':False,'cleanup_confirmed':False,'global_lock_released':False}
     try:
         if not workers_clear():raise ValueError('Worker state changed before arm')
@@ -223,6 +282,9 @@ def execute(identity,node,output):
             stopped=state['stopped']
             if not stopped or stopped['owned_workers_remaining'] or not workers_clear():
                 raise ValueError('Cleanup uncertain: keep global lock')
+            if qualified is None or state['state']['request']!=qualified:
+                raise ValueError('Recorded node target changed: keep global lock')
+            result['target_readback']=verify_recorded_target(node,identity,qualified)
             result['cleanup_confirmed']=True
             release(held,all_workers_clear=True)
             result['global_lock_released']=True
