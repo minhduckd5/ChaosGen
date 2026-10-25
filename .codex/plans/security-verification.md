@@ -685,3 +685,20 @@ below retain their original status; current evidence is
   read. No clock or limit changes. Gates B/C/D are unapproved. Actual Gate B,
   real-service recovery and the new history admission remain unexercised live;
   no enterprise compliance or kernel-hang guarantee is claimed.
+
+## Gate B actual-worker result
+
+After direct owner approval and current console/owner-stop confirmation,
+Windows Time was started and resynchronized to its existing source. The first
+no-time-data response was treated as failed despite exit zero; final success,
+synchronized Windows status and strict worker clock bounds were verified
+before fault admission. No peer/startup-type changes or VM clock edits.
+
+One pinned low-CPU shippingservice episode ran once for 30.015 seconds and
+expired normally. Kernel cap, unchanged recorded PID/start identity, zero
+helper-worker OOM kills, cleanup and released global lock are verified.
+The 421-second recovery watch passed 36 samples, including source freshness,
+front-end p95/errors/traffic, readiness, target restart/OOM/identity, clear
+worker inventories and original idle lock. No model learning/scoring or
+counted attempt. Gates C/D remain unapproved. Evidence and measurement limits:
+`docs/lab-gate-b-results-20261025.md` and its pinned raw receipts.

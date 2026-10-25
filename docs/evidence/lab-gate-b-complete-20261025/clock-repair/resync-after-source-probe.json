@@ -1,0 +1,22 @@
+{
+    "resync_output":  [
+                          "Sending resync command to local computer",
+                          "The command completed successfully."
+                      ],
+    "resync_exit_code":  0,
+    "success_message":  true,
+    "status":  [
+                   "Leap Indicator: 0(no warning)",
+                   "Stratum: 5 (secondary reference - syncd by (S)NTP)",
+                   "Precision: -23 (119.209ns per tick)",
+                   "Root Delay: 0.0951424s",
+                   "Root Dispersion: 7.7705828s",
+                   "ReferenceId: 0x28515E41 (source IP:  40.81.94.65)",
+                   "Last Successful Sync Time: 10/25/2026 3:00:04 PM",
+                   "Source: time.windows.com,0x9 ",
+                   "Poll Interval: 10 (1024s)",
+                   ""
+               ],
+    "configured_peers_changed":  false,
+    "faults_started":  0
+}

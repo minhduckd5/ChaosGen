@@ -1,0 +1,18 @@
+{
+  "actual-fault-label.json": "7c3bd3c06c0f29f615e224c06ff416e0d57074ee888b6098dbf504fb8a8d852f",
+  "authorization.json": "2d6813985c5e7fec540216d16c96525e8aa56a0cd7cccad6b0d809b3d476ce00",
+  "node-stage.json": "175ef604d1efde8c36574466ecebd6ded141cc9d307824c029f867b18703c121",
+  "preflight.json": "20b634b4580bbbbe99eaf94b1c41d63883384cd0649229e7e2fb5aaaa9921a51",
+  "receipt.json": "fb0e6f129001b98815ce82386b9fbb7e5928ffa82467a0a1009185c17ea1d33c",
+  "recovery-receipt.json": "ad869afccc030f99d18a612dbaa96e047df38db3c704974fdbedbecf3df6d68d",
+  "recovery-watcher.py.txt": "64c6070723d6174103a9c176b003ee72132219b037e3d96251ac33a4d8e528f1",
+  "recovery.jsonl": "4a7f3455257d86bc53a26f72a28ea2ed493055b3790b09a0dc8ac1e8d50e02e8",
+  "report.json": "4dbbbc4009b73a99f04e25c484fd8c6680092e8ffae43aa7c9e66017a2f2b4ae",
+  "clock-repair/receipt.json": "a61a1e7a5b2ff752c03e838746dc719e59d01c5ee0760d2ef06a491613fdb5c3",
+  "clock-repair/repair-clock.ps1.txt": "0f2e3ca483ca128f1e16b7eb640b5ee567f53c30b0af2e0fc09463daef8b5ae2",
+  "clock-repair/resync-after-source-probe.json": "05ae92d4545adb16bef86c3448979b97e16ddb88b6009f6ea35b14861947435e",
+  "clock-repair/resync-after-source-probe.ps1.txt": "d225821ae3f1c66522be8be3ef25b769fe043d66d2372453b6e89f37e6b03cdb",
+  "clock-repair/verified-result.json": "c90a8c34c61afa3d808d1b041a7df3dd664d13c7021c623666efce66cabfb0bd",
+  "control/health.jsonl": "03afd58dbb59f3c253e2a1070547a4fea83d6e520d367a166b16405119a0a1a3",
+  "control/receipt.json": "945db68ea5497b20a4a3b796b9d1d5f2065d61f50bcaeb8d68bf1aa9d36f91e0"
+}

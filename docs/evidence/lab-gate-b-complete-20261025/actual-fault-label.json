@@ -1,0 +1,14 @@
+{
+  "schema": "lab-actual-fault-label/1",
+  "episode": "ede54a98-2e34-43ac-ab74-39f6fbef1a18",
+  "service": "shippingservice",
+  "pod_uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+  "kind": "cpu",
+  "dose": "low",
+  "counted": false,
+  "onset_utc": "2026-10-25T08:03:46.559794+00:00",
+  "removed_utc": "2026-10-25T08:04:16.574676+00:00",
+  "onset_monotonic": 3013420.047135392,
+  "removed_monotonic": 3013450.062029097,
+  "onset_definition": "worker release requested immediately before SIGCONT; never rounded to a metric bin"
+}

@@ -1,0 +1,8 @@
+{
+  "service_started": true,
+  "resync_message_failed": true,
+  "worker2_minus_laptop_seconds": 0.5540845394134521,
+  "rtt_seconds": 1.1634857654571533,
+  "faults_started": 0,
+  "gate_b_execute_invoked": false
+}

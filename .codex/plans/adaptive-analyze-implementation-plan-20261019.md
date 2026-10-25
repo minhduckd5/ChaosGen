@@ -1,4 +1,13 @@
-25 October checkpoint: Gate A committed as `58679b5`; fit-only dose admission,
+25 October Gate B PASSED after owner approval: one uncounted, low-dose CPU
+shippingservice trial expired normally in 30.015 seconds. Recorded target
+identity and cleanup verified; 421 seconds/36 recovery observations passed,
+with both workers clear and the original global lock idle. Clock repair used
+the configured Windows time source, without peer/startup-type changes.
+No model scoring, promotion or counted attempt. Gates C/D remain unapproved;
+refresh actual session timing and calm-window/model readiness before Gate C.
+See [Gate B results](../../docs/lab-gate-b-results-20261025.md).
+
+25 October preparation checkpoint (historical): Gate A committed as `58679b5`; fit-only dose admission,
 low-dose implementation and frozen local bundle/recipe committed as `2c2d033`.
 The new helper hash passed 12 additional scratch cases across both dose
 profiles and workers; the safely aborted transport attempt is retained.

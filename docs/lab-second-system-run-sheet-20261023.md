@@ -2,6 +2,17 @@
 
 Updated: **25 October 2026**. All times use **Vietnam time (+07)**.
 
+**Gate B now passed:** the approved, uncounted shippingservice low-CPU trial
+ran once for 30.015 seconds and completed 421 seconds of clean monitored
+recovery. All 12 workloads remained ready at observations, with zero frontend
+errors and maximum p95 28.33 ms. Cleanup and original idle lock verified.
+Windows clock repair passed without peer/startup-type changes. No model
+scoring or counted attempt ran. See [Gate B results](lab-gate-b-results-20261025.md).
+**Next boundary: Gate C requires refreshed timing/readiness and owner approval;
+Gate D also remains unapproved. Do not rerun the consumed Gate B episode.**
+
+### Preparation checkpoint before Gate B (historical)
+
 **Latest checkpoint:** Gate A is committed (`58679b5`); fit-only dose admission,
 the new local bundle and fixed recipe are committed (`2c2d033`). Low-dose
 support required helper changes. That new hash passed 12 additional scratch

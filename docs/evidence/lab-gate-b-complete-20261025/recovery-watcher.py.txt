@@ -1,0 +1,73 @@
+"""Observe the approved Gate B recovery only; never starts or stops a fault."""
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def watch(check,save,now,pause):
+    began=now();count=0
+    while True:
+        observation=check();count+=1
+        elapsed=now()-began
+        save({'elapsed_seconds':elapsed,'observation':observation})
+        if elapsed>=420:return {'passed':True,'elapsed_seconds':elapsed,'observations':count}
+        pause(min(10,420-elapsed))
+
+
+def selfcheck():
+    tick=[0];rows=[]
+    result=watch(lambda:{'synthetic':True},rows.append,lambda:tick[0],lambda n:tick.__setitem__(0,tick[0]+n))
+    assert result['passed'] and result['elapsed_seconds']==420 and len(rows)==43
+    calls=[0]
+    def fail():
+        calls[0]+=1
+        raise ValueError('Synthetic failed health')
+    try:watch(fail,rows.append,lambda:0,lambda n:None)
+    except ValueError:pass
+    else:raise AssertionError('Failed condition ignored')
+    assert calls==[1]
+    return {'synthetic_recovery_checks':2,'network_accessed':False}
+
+
+def main():
+    output=ROOT/'scratch/lab-gate-b-first-light-20261025'
+    receipt=json.loads((output/'receipt.json').read_bytes())
+    if not receipt['first_light_completed'] or not receipt['cleanup_confirmed']:
+        raise ValueError('Trial did not pass; no recovery success claim')
+    if (output/'recovery.jsonl').exists():raise ValueError('Recovery already attempted; do not reset timer')
+    spec=importlib.util.spec_from_file_location('first_light_recovery',ROOT/'scripts/run_lab_first_light.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    pack=json.loads((ROOT/'docs/lab-gate-b-20261025.json').read_bytes());module.validate_pack(pack)
+    c=module.control;i=pack['identity'];node=pack['node']
+    admission=json.loads((output/'preflight.json').read_bytes())
+    first=admission['latest'];intervals=first['scrape_intervals'];baseline=first['target']
+    expected_lock=json.loads((ROOT/'docs/evidence/lab-dose-rehearsal-20261025/report.json').read_bytes())['cleanup']['original_lock_uid']
+    def check():
+        if c.scrape_intervals()!=intervals:raise ValueError('Scrape intervals changed')
+        observation=c.snapshot(i,node,intervals);c.healthy(observation,time.time(),i,baseline)
+        if not c.workers_clear():raise ValueError('Workers not clear')
+        lock=c.kubectl('get','configmap',c.LOCK,'-o','json')
+        if lock['metadata']['uid']!=expected_lock or lock['data']!={'phase':'idle','episode':'','worker':''}:
+            raise ValueError('Original lock changed or occupied')
+        return observation
+    def save(row):
+        with (output/'recovery.jsonl').open('a',encoding='utf-8') as stream:stream.write(json.dumps(row,allow_nan=False)+'\n')
+        values=row['observation']['signals']
+        print(json.dumps({'recovery_seconds':round(row['elapsed_seconds'],1),'p95':values['p95'],
+                          'errors':values['errors'],'ready':values['ready_count']}),flush=True)
+    try:result=watch(check,save,time.monotonic,time.sleep)
+    except Exception as exc:
+        result={'passed':False,'reason':type(exc).__name__+': '+str(exc)[:180],'automatic_retry':False}
+    (output/'recovery-receipt.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps(result),flush=True)
+    return 0 if result['passed'] else 2
+
+
+if __name__=='__main__':
+    if sys.argv[1:]==['--self-check']:print(json.dumps(selfcheck()))
+    elif sys.argv[1:]:raise SystemExit('No target overrides allowed')
+    else:raise SystemExit(main())

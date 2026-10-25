@@ -1,0 +1,14 @@
+{
+    "completed":  true,
+    "startup_type_changed":  false,
+    "time_servers_changed":  false,
+    "faults_started":  0,
+    "original_status":  "Stopped",
+    "original_start_type":  "Manual",
+    "resync_output":  [
+                          "Sending resync command to local computer",
+                          "The computer did not resync because no time data was available."
+                      ],
+    "resync_exit_code":  0,
+    "service_running":  true
+}

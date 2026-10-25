@@ -1,5 +1,10 @@
 # Dose and model preparation — 25 October
 
+This is the historical preparation record. Gate B was subsequently approved
+and passed; see [actual results](lab-gate-b-results-20261025.md). Gates C/D
+remain unapproved. The preparation statements below describe their original
+checkpoint and do not authorize reusing the consumed Gate B episode.
+
 Gate A is committed as `58679b5`. This preparation does not approve Gate B, C
 or D. No application service has received a fault.
 

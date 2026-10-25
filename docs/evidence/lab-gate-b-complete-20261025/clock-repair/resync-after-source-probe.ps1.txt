@@ -1,0 +1,9 @@
+$ErrorActionPreference = 'Stop'
+$labResultPath = 'C:\Users\A\.codex\worktrees\lab-domain-full-synthetic\AIO-Chaos-Tool\scratch\lab-gate-b-clock-fix-20261025\resync-after-source-probe.json'
+if (Test-Path -LiteralPath $labResultPath) { throw 'Receipt exists; no retry.' }
+$labOutput = @(& "$env:SystemRoot\System32\w32tm.exe" /resync /rediscover 2>&1 | ForEach-Object { [string]$_ })
+$labExit = $LASTEXITCODE
+$labSuccess = ($labExit -eq 0) -and (($labOutput -join "`n") -match 'The command completed successfully')
+$labStatus = @(& "$env:SystemRoot\System32\w32tm.exe" /query /status 2>&1 | ForEach-Object { [string]$_ })
+$labResult = [ordered]@{ resync_output=$labOutput; resync_exit_code=$labExit; success_message=$labSuccess; status=$labStatus; configured_peers_changed=$false; faults_started=0 }
+[IO.File]::WriteAllText($labResultPath,($labResult | ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))

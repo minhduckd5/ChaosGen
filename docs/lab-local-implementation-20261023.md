@@ -2,6 +2,14 @@
 
 Updated: 25 October 2026, Vietnam time. Branch: `feat/api-layer-explore`.
 
+**Latest:** Gate B passed after explicit owner approval and clock repair. One
+uncounted shippingservice low-CPU load expired normally after 30.015 seconds;
+421 seconds of recovery passed, with clear workers and the original lock idle.
+No model fitting/scoring, promotion or counted experiment ran. See
+[actual Gate B results](lab-gate-b-results-20261025.md). Gates C/D remain
+unapproved and need fresh session timing/readiness. The following preparation
+checkpoint is historical; its clock blocker was resolved before first light.
+
 **Current checkpoint:** Gate A is committed (`58679b5`). The fit-only dose
 admission and fixed session bundle/recipe are committed (`2c2d033`). Low-dose
 helper hash `b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94`

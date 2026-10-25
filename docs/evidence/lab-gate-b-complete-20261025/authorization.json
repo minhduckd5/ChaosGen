@@ -1,0 +1,13 @@
+{
+  "gate_b_approved_by_owner": true,
+  "consoles_and_owner_stop_confirmed_by_owner": true,
+  "gates_c_d_approved": false,
+  "clock_offset_seconds": 0.30385351181030273,
+  "clock_rtt_seconds": 0.6379187107086182,
+  "worker_ntp_synchronized": true,
+  "original_lock_idle": true,
+  "workers_clear": true,
+  "episode": "ede54a98-2e34-43ac-ab74-39f6fbef1a18",
+  "execute_limit": 1,
+  "new_episode_retry_allowed": false
+}

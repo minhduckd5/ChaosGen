@@ -1,0 +1,37 @@
+{
+  "schema": "lab-gate-b-completion/1",
+  "passed": true,
+  "episode": "ede54a98-2e34-43ac-ab74-39f6fbef1a18",
+  "service": "shippingservice",
+  "worker": "k3s-worker2",
+  "kind": "cpu",
+  "dose": "low",
+  "cpu_cap_cores": 0.01,
+  "counted": false,
+  "onset_utc": "2026-10-25T08:03:46.559794+00:00",
+  "removed_utc": "2026-10-25T08:04:16.574676+00:00",
+  "load_seconds_monotonic": 30.014893705025315,
+  "normal_expiry": true,
+  "cleanup_confirmed": true,
+  "recorded_target_identity_unchanged": true,
+  "global_lock_released": true,
+  "recovery": {
+    "passed": true,
+    "elapsed_seconds": 421.15599999999995,
+    "observations": 36
+  },
+  "recovery_p95_max_seconds": 0.02833333333333328,
+  "recovery_error_ratio_max": 0.0,
+  "recovery_ready_workloads_min": 12.0,
+  "pack_sha256": "736d3db1696f275d0961fec4f3b5bb73d88ea39b58652ebb0a85a8a8958803c6",
+  "helper_sha256": "b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94",
+  "preparation_commit": "73d6b52",
+  "gates_c_d_approved": false,
+  "model_training_or_scoring": false,
+  "clock_repair_note": "Initial resync reported no time data despite exit zero; its completed field is not synchronization proof. After a successful source probe the final resync succeeded and Windows reported synchronized. Peer configuration and service startup type were unchanged.",
+  "limits": [
+    "One uncounted low-dose CPU trial; no real-service memory trial or counted detector comparison.",
+    "Recovery observations are sampled; frontend rates use a 120-second window and 30-second scrapes.",
+    "Owner stop, process-kill recovery, network partition and reboot were not exercised during this trial."
+  ]
+}

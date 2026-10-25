@@ -1,0 +1,23 @@
+$ErrorActionPreference = 'Stop'
+$labReceiptPath = 'C:\Users\A\.codex\worktrees\lab-domain-full-synthetic\AIO-Chaos-Tool\scratch\lab-gate-b-clock-fix-20261025\receipt.json'
+if (Test-Path -LiteralPath $labReceiptPath) { throw 'Clock repair receipt already exists; do not retry blindly.' }
+$labResult = [ordered]@{ completed = $false; startup_type_changed = $false; time_servers_changed = $false; faults_started = 0 }
+try {
+    $labPrincipal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $labPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Windows administrator token required.' }
+    $labService = Get-Service -Name w32time
+    $labResult['original_status'] = [string]$labService.Status
+    $labResult['original_start_type'] = [string]$labService.StartType
+    if ($labService.StartType -eq 'Disabled') { throw 'Windows Time is disabled; no configuration override authorized by this script.' }
+    if ($labService.Status -ne 'Running') { Start-Service -Name w32time }
+    $labResult['resync_output'] = @(& "$env:SystemRoot\System32\w32tm.exe" /resync /rediscover 2>&1 | ForEach-Object { [string]$_ })
+    $labResult['resync_exit_code'] = $LASTEXITCODE
+    if ($LASTEXITCODE -ne 0) { throw 'Configured-source clock resync failed; stop without changing peers.' }
+    $labResult['service_running'] = (Get-Service -Name w32time).Status -eq 'Running'
+    $labResult['completed'] = $labResult['service_running']
+}
+catch { $labResult['failure'] = $_.Exception.Message }
+finally {
+    [System.IO.File]::WriteAllText($labReceiptPath, ($labResult | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
+}
+if (-not $labResult['completed']) { exit 1 }
