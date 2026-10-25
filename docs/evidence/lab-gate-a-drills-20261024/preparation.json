@@ -1,0 +1,40 @@
+{
+  "source_pins_match": true,
+  "operator_sha256": "bf0d2d0c2e02d950859d09ddddf5dc5d017e3f0b986964210db3d6bf4d5ac706",
+  "selfcheck": {
+    "synthetic_selector_checks": 7,
+    "node_code_compiles": true,
+    "network_accessed": false,
+    "installed_helper_changed": false
+  },
+  "retained_lock_uid": "ab0773a0-9f89-4702-9d9c-68a91f8ede12",
+  "retained_lock_resource_version": "5462751",
+  "admission": {
+    "signals": {
+      "p95": 0.024276223776223776,
+      "errors": 0.0,
+      "traffic": 2.6326850000000004,
+      "count_support": 3.0,
+      "bucket_support": 3.0,
+      "count_clock": 1792829267.416,
+      "bucket_clock": 1792829267.416,
+      "kube_clock": 1792829280.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792829306.6822362,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+      "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+      "ready": true,
+      "restarts": 1,
+      "oom": false
+    }
+  },
+  "creates_only_pods": true,
+  "resets_lock": false
+}

@@ -1,0 +1,7 @@
+namespace/chaosgen-lab-rehearsal created
+configmap/lab-resource-global created
+networkpolicy.networking.k8s.io/deny-all created
+pod/rehearsal-worker1 created
+pod/sentinel-worker1 created
+pod/rehearsal-worker2 created
+pod/sentinel-worker2 created

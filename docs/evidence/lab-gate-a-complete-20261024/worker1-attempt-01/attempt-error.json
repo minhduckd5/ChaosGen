@@ -1,0 +1,6 @@
+{
+  "case": "owner_stop",
+  "type": "RuntimeError",
+  "reason": "Bounded node command failed; no retry",
+  "later_cases_started": false
+}

@@ -1,5 +1,41 @@
 # Gate A: exact reconciliation and uninstall
 
+**Final Gate A result:** both-worker seven-case rehearsals and real
+uninstall/verify/reinstall passed. Both controller-loss drills exercised this
+reconciliation command, kept the lock occupied until cleanup, denied a competing
+worker, and proved cancellation prevented old-episode rearm. Uninstall removed
+helper/active state on both workers, independent readback checked absence and
+archived process/scope cleanup, and the same reviewed helper was reinstalled.
+Both active inventories are empty; archives and original idle lock remain.
+See the [completion report](lab-gate-a-drill-results-20261024.md).
+Earlier stop records below are historical. Do not run uninstall again merely
+because a historical section says it is pending.
+
+Latest checkpoint: three worker1 drills passed; supervisor loss removed its
+load in0.069s but failed post-verification. All later cases stopped, scratch
+Pods were removed by UID, both workers are clear and the original lock is idle.
+The owner has explicitly authorized real uninstall/verification/reinstall at
+the successful end of Gate A; no additional approval is needed for that same
+scope. It has not run yet. Preserve the failed case and use the
+[current results and continuation sequence](lab-gate-a-drill-results-20261024.md).
+
+Current24October checkpoint: monitor admission and full regression passed
+(2,198 tests, five skipped,75.89697% coverage). The reviewed helper is now
+installed on both workers. Identity staging failed before any drill/load;
+read-only reconciliation confirmed no episode/fault scope and an idle global
+lock. All four created scratch Pods were deleted with UID preconditions.
+Helpers/private directories plus namespace/idle lock remain; actual drills and
+real-worker lock-recovery rehearsal are still pending. The historical records
+below predate this installation. See the
+[current Gate A result](lab-gate-a-20261024.md) and
+[cleanup receipt](evidence/lab-gate-a-scratch-cleanup-20261024.json).
+
+Latest continuation: the original job ambiguity was resolved by explicit instance
+binding, but the next read-only health check lacked p95/traffic/error-rate outputs.
+It stopped before installation again. The historical stop record below is retained;
+the [new evidence](evidence/lab-gate-a-source-binding-20261024.json) supersedes its
+next-diagnostic status. No helper, scratch resource or fault was created.
+
 24 October2026. Gate A is approved subject to the owner's conditions; both
 Proxmox consoles are confirmed accessible. **Execution stopped before installation**
 on the first live health-admission failure: `Ambiguous scrape job`. The controller

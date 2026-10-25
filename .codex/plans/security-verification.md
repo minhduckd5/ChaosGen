@@ -1,3 +1,80 @@
+24 October Gate A COMPLETE for its approved scope:14 fresh actual-worker scratch
+drills passed (seven each), with no application-service fault or monitored health
+breach. Controller loss removed loads14.615s/14.584s; competing claims were denied,
+explicit reconciliation passed and old episodes could not rearm. Full repository
+gate2,206 passed, five skipped,75.89697% coverage;420 final Python pins match.
+Recorded PID/start post-removal verification now covers both code paths and
+holds the lock on mismatch. Helper and real resolver bytes are unchanged.
+Scratch PID1/start/cgroup identity uses the existing explicit-request helper API,
+hard-restricted in the harness; seven selector plus five binding checks pass.
+One safe staging failure led to an offline harness repair and full worker1 restart;
+failed attempts remain in the report. Real uninstall removed helper/active state
+on both workers; independent readback checked all20 archived started episodes,
+no owned scopes/processes, and retained archives. Same-hash reinstall and private
+permissions/empty state readback passed. Scratch Pods removed; original lock idle;
+app health passed. LAB2-STOP/RECOVER have scoped Gate A runtime proof, not blanket
+production or physical-partition proof. Real Prometheus outage, interactive
+console stop and node reboot were not induced. B/C/D remain unapproved.
+Evidence: docs/evidence/lab-gate-a-complete-20261024/report.json and the human
+results in docs/lab-gate-a-drill-results-20261024.md. Older checkpoints below
+are historical and do not override this result.
+
+24 October actual-worker checkpoint: scratch sentinel capture explicitly selects
+namespace PID1 and checks start identity/cgroup membership; seven synthetic
+selector cases pass. The installed helper and real-target resolver are unchanged.
+Worker1 CPU expiry120.063s, memory expiry5.077s and owner stop0.051s passed.
+Supervisor loss removed load0.069s after the owned supervisor kill, but its
+post-check failed at fresh one-process resolution; classify incomplete, not pass.
+All later cases stopped. Recorded PID/start preflight and sentinel readback pass;
+the local operator post-check is repaired to reuse that explicit identity, with
+no drill rerun. Scratch Pods removed by UID; both worker inventories clear,
+original lock idle, app health passes. Helpers/audit directories remain.
+Real uninstall/verify/reinstall is approved at Gate A's successful end but not
+executed. LAB2-STOP has partial actual-worker evidence; LAB2-RECOVER and Gate A
+remain incomplete. No Gate B/C/D or real-service fault approval is inferred.
+Repository source is unchanged: existing2,198-test gate still matches420 hashes.
+See docs/lab-gate-a-drill-results-20261024.md and its preserved receipts.
+
+24 October final continuation: full regression2,198 passed, five skipped,
+zero failures/errors,75.89697% coverage,420 source pins match. Exact-source
+scrape-derived health admission passed. The approved helper was installed on both
+workers and four scratch Pods became Ready. First identity staging failed before
+any load; no later drill was attempted. Readback exposed a one-PID sentinel
+assumption despite three processes including one namespace PID1; exact original
+stderr was not retained. No identity file, episode state or fault scope exists
+for that failed attempt. All four owned Pods were removed with UID preconditions;
+both worker inventories clear, global lock idle, application health passed.
+The helper/private directories and namespace/idle lock remain. LAB2-SLI now has
+read-only positive admission evidence; actual-worker abort/expiry/recovery proof
+is still pending. No Gate A pass or B/C/D approval is claimed. See
+docs/evidence/lab-gate-a-preinstall-20261024.json and
+docs/evidence/lab-gate-a-staging-stop-20261024.json.
+
+24 October rate-window continuation: owner-authorized bounded aggregate checks
+confirmed matching selectors, positive traffic and2/4/10 samples per series in
+60/120/300s windows. The earlier absent outputs are present on retrospective
+requery; their exact timing cause remains unproven. Window now derives as
+ceil(4 x frontend scrape interval),120s for the observed30s metadata. Minimum
+two samples per count/bucket series, complete finite outputs, positive traffic
+and the unchanged two-interval source freshness remain required. Read-only
+admission passed; actual Gate A rehearsal remains pending. LAB2-RECOVER measures
+removal after a recognized trigger, not a guaranteed physical-onset response.
+Full regression is running; no worker installation or fault yet.
+
+24 October source-binding continuation: read-only target metadata established
+frontend request metrics on otel-collector:8889 and readiness on
+10.50.1.210:30081. The controller now binds those exact instances in target
+metadata and metric selectors; duplicate matching, missing and unhealthy targets
+remain rejected. Synthetic cases cover each denial and missing-rate admission.
+The next live admission lacked frontend p95/traffic/error-rate outputs from the
+unchanged60s query; LAB2-SLI remains blocked. No installation, scratch creation,
+fault, bypass or live retry followed. The cause is unverified; this is not proof
+of frontend illness. See docs/evidence/lab-gate-a-source-binding-20261024.json.
+The full synthetic regression for this change passed:2,188 tests, five skipped,
+zero failures/errors,75.89697% coverage; all420 Python source pins match.
+Receipt: docs/evidence/lab-source-binding-verification-20261024.json.
+The results below belong to the earlier maintenance checkpoint.
+
 24 October maintenance final verification:2,182 passed, five skipped, zero
 failures/errors, 75.89697% coverage; all420 final Python pins
 match. Nine focused mocked cases and isolated Linux cancellation/archive checks

@@ -1,0 +1,120 @@
+{
+  "schema": "lab-gate-a-drill-report/1",
+  "date": "2026-10-24",
+  "gate_a_passed": false,
+  "stopped_at_first_failed_drill_condition": true,
+  "scratch_attempts_started": 4,
+  "application_service_faults_started": 0,
+  "full_cases_passed": 3,
+  "case_incomplete": 1,
+  "cases_not_run": 10,
+  "passed_cases": [
+    {
+      "case": "cpu_expiry",
+      "worker": "k3s-worker1",
+      "episode": "7e9a9364-1555-4b5e-bf9c-6d8889c9fb5b",
+      "elapsed_seconds": 120.06338125979528,
+      "reaction_seconds": null
+    },
+    {
+      "case": "memory_expiry",
+      "worker": "k3s-worker1",
+      "episode": "44b13a23-6754-4221-9f5b-da4f172b7072",
+      "elapsed_seconds": 5.076801848132163,
+      "reaction_seconds": null
+    },
+    {
+      "case": "owner_stop",
+      "worker": "k3s-worker1",
+      "episode": "f6607305-f2bc-4bab-bad8-4e10f5590173",
+      "elapsed_seconds": 1.083677468355745,
+      "reaction_seconds": 0.051486735232174397
+    }
+  ],
+  "incomplete_case": {
+    "worker": "k3s-worker1",
+    "case": "supervisor_loss",
+    "episode": "4db58faf-aac9-4302-ba8e-9b95f7a6816d",
+    "load_removal_seconds": 0.06892389012500644,
+    "failure": "Post-check invoked fresh single-process resolver while scratch container had additional processes",
+    "recorded_pid_and_start_identity_later_verified": true,
+    "rerun": false
+  },
+  "installed_helper_sha256": "01bdfea5de2d6cbac1b7df620707569954ed75ed5b52daad6b5622ab6cb281dd",
+  "helper_or_real_target_resolver_changed": false,
+  "operator_after_stop_sha256": "f92e7a5662267c7105b7789284a2896d207e4e5e91adecbdf5acfba77b5a652d",
+  "operator_source_note": "Archival local operator source includes the post-stop explicit known-process verification repair; it was self-checked and used for readback, not for a drill rerun.",
+  "synthetic_selector_check": {
+    "synthetic_selector_checks": 7,
+    "node_code_compiles": true,
+    "network_accessed": false,
+    "installed_helper_changed": false
+  },
+  "existing_repository_gate": {
+    "passed": 2198,
+    "skipped": 5,
+    "coverage_percent": 75.89697079629966,
+    "source_pins_checked": 420,
+    "all_source_pins_still_match": true,
+    "rerun_this_continuation": false
+  },
+  "cleanup": {
+    "removed": [
+      {
+        "name": "rehearsal-worker1",
+        "uid": "93fc4fd9-118e-41d4-a0bf-55bf7038bdb0"
+      },
+      {
+        "name": "rehearsal-worker2",
+        "uid": "58e7c2f5-54fc-4abd-9a07-1cf41b466cfc"
+      },
+      {
+        "name": "sentinel-worker1",
+        "uid": "892b5af1-be9a-4ae3-93b8-4162aef5d933"
+      },
+      {
+        "name": "sentinel-worker2",
+        "uid": "e53ca3a6-2929-401c-9bb7-10f254753444"
+      }
+    ],
+    "helper_retained": true,
+    "namespace_and_idle_lock_retained": true,
+    "no_later_drills": true,
+    "all_scratch_pods_absent": true,
+    "both_workers_clear": true,
+    "global_lock_idle": true,
+    "global_lock_uid_unchanged": true,
+    "post_cleanup_health": {
+      "signals": {
+        "p95": 0.024457692307692312,
+        "errors": 0.0,
+        "traffic": 2.1776825,
+        "count_support": 3.0,
+        "bucket_support": 3.0,
+        "count_clock": 1792829807.416,
+        "bucket_clock": 1792829807.416,
+        "kube_clock": 1792829820.082,
+        "ready": 1.0,
+        "ready_count": 12.0
+      },
+      "collected_at": 1792829852.3048575,
+      "scrape_intervals": {
+        "kube-state-metrics": 30.0,
+        "otel-collector": 30.0
+      },
+      "target": {
+        "uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+        "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+        "ready": true,
+        "restarts": 1,
+        "oom": false
+      }
+    }
+  },
+  "uninstall_preview_run": false,
+  "real_uninstall_run": false,
+  "reinstall_run": false,
+  "uninstall_reinstall_authorized_after_gate_a_drills": true,
+  "gates_b_c_d_approved": false,
+  "next_action": "Keep helper and real-target resolver unchanged. Resume only a fresh approved-scope rehearsal after requalification; apply the repaired known-process post-check. Finish remaining cases and then preview, uninstall, verify absence and reinstall. Preserve failed attempt."
+}

@@ -1,0 +1,5 @@
+{
+  "case": "supervisor_loss",
+  "trigger_monotonic": 2927634.680210774,
+  "separate_ssh_transport": true
+}

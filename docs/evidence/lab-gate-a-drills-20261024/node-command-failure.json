@@ -1,0 +1,6 @@
+{
+  "node": "k3s-worker1",
+  "action": "qualify",
+  "exit_code": 1,
+  "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"<string>\", line 47, in <module>\n  File \"/opt/chaosgen-lab/lab_resource_guard.py\", line 146, in resolve_identity\n    if len(pids)!=1:raise ValueError('Exactly one stable application process required for this study')\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: Exactly one stable application process required for this study\n"
+}

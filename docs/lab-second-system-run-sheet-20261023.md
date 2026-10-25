@@ -2,15 +2,49 @@
 
 Updated: **24 October 2026**. All times use **Vietnam time (+07)**.
 
-> **No live faults yet.** The capped helper and independent expiry are now built
-> and have a local Linux rehearsal. Each real worker still needs qualification,
-> the health-monitor control path is implemented and needs real-worker rehearsal;
-> the owner must approve installation and the live session. No fault has been injected.
+**Continuation policy approved by the owner:** scratch checker/scaffolding
+failures may be fixed offline and that worker's full seven-case rehearsal
+restarted without another approval, after proving timely removal, no real-service
+effect, clear workers, a consistent lock and healthy application. Keep every
+failed attempt. Stop and ask for an overdue load, real-service effect, uncertain
+cleanup, inconsistent lock, uncleared worker or failed application health check.
+Earlier instructions to stop for every harness defect are superseded by this rule.
 
-Gate A was approved with conditions and both console logins confirmed, but the
-first live health admission stopped before installation on an ambiguous scrape
-job. Frontend health is not established; there are no installed helpers or faults.
-See [reconciliation/uninstall and stop record](lab-gate-a-reconciliation-20261024.md).
+The shared controller now has an explicit post-removal read-only check of the
+PID/start identity recorded before actuation. This applies to both scratch and
+future real-session paths; it never rediscovers a process after the drill.
+Installed helper/resolver bytes are unchanged. Focused checks pass; full regression
+and the actual-worker rehearsal now pass:2,206 repository tests, five skipped,
+75.90% coverage; seven fresh drills on each worker, plus verified uninstall/reinstall.
+
+**Current Gate A status: PASS for the approved scope.** Both workers passed all
+seven drills in fresh complete sequences. Scratch targets explicitly use the
+recorded container PID1/start identity through the helper's existing request API;
+real-target strict resolution is unchanged. A safe staging failure was repaired
+offline and worker1 restarted from the beginning. Failed attempts remain recorded.
+No application service received a fault. See the
+[measured results and limits](lab-gate-a-drill-results-20261024.md).
+
+All four scratch Pods were removed with UID preconditions. Both workers have
+empty active inventories and application health passes. The helpers were
+uninstalled and independently verified absent, then reinstalled at the same
+approved hash with fresh empty state. Private audit archives, namespace and idle
+lock remain. Reuse that lock; never reset it or blindly recreate the initial
+whole manifest. Gates B/C/D remain unapproved.
+
+The frontend window is4 x the actual scrape interval:4 x30s=120s. Treat it as an
+**admission/between-episodes gate**, and a slow backstop during an episode; it
+does not guarantee detection within30s or60s of a problem starting. Faster episode
+checks use Kubernetes target readiness, restarts and current OOM state, node-local
+PID/headroom checks,15s heartbeat loss and hard120s expiry. Query/API delay applies.
+A sustained frontend violation can still cross its threshold before120s; it is
+not correct to say the monitor can never react during a fault. Removal remains
+<=30s after a recognized stop trigger;>=60s fails acceptance.
+
+Uninstall preview, real removal, independent absence verification and pinned
+reinstall all passed on both workers. Archives retain20 started scratch episodes
+across all continuations;14 belong to the successful final sequences. This is
+not real-service validation or approval for the next gates.
 
 ## 1. What we are trying to find out
 
@@ -59,16 +93,16 @@ and application configuration unchanged. Network delay is saved for later work.
 | Find suitable normal recordings | Recent candidates found; reselect for the actual session time |
 | Agree how lab metrics become model inputs | Named Pod-resource contract implemented; see training contract |
 | Train and save the three models, their preprocessing and alert cutoffs | Saved provisional bundle; exact reload parity passed; session admission still pending |
-| Enforce exact CPU/memory caps in the target Pod | All four actual worker preflights pass; actual fault rehearsal pending |
-| Fault removes itself if the controller disappears | Independent watcher and 15-second lease implemented; local rehearsal only |
-| Separate operator emergency-stop path | Exact-episode node CLI and automatic safety controller implemented; independent console rehearsal pending |
-| Test stopping and recovery in an isolated environment | Isolated local Linux expiry, owner stop and process-loss checks completed |
-| Approve the final tested commands and live session | Not approved |
+| Enforce exact CPU/memory caps in the target Pod | Read-only qualification plus capped scratch drills passed on both workers; service first light pending |
+| Fault removes itself if the controller disappears | Actual-worker controller-loss removal14.615s/14.584s; explicit lock recovery passed |
+| Separate operator emergency-stop path | Separate-SSH owner stop passed both workers; console login owner-confirmed, interactive console stop untested |
+| Test stopping and recovery in an isolated environment | Local Linux checks and seven actual-worker scratch drills each passed; uninstall/reinstall verified |
+| Approve the final tested commands and live session | Gate A passed; B/C/D remain unapproved |
 
 Read [the next-step sequence and Gate A scope](lab-gate-a-20261024.md).
 The actual Pod parents passed read-only checks on both workers on24October.
-Automatic health wiring and a shared CAS lock are implemented; live proof is
-still pending.
+Automatic health wiring, node expiry/stop and the shared CAS lock now have the
+scoped Gate A proof. This does not substitute for session-specific readiness or first light.
 
 **Do not begin service fault injection until every requirement above is satisfied.**
 The operator keeps credentials outside this document and the repository.
@@ -272,12 +306,12 @@ root-cause diagnosis, production readiness or a causal comparison of workers.
 | Fault observation, one session | 2 hours 42 minutes |
 | Fault observation, both sessions | 5 hours 24 minutes |
 | Operator time, both sessions with setup and calm checks | 7 hours 24 minutes–8 hours 24 minutes, plus recovery delays |
-| Capped helper and isolated rehearsal | Implemented locally |
+| Capped helper and isolated rehearsal | Local and both-worker Gate A checks passed |
 | Resource model contract and immutable bundle export | Implemented; training status in implementation report |
-| Actual worker qualification, health controller and owner access rehearsal | Still required before a live run |
+| Actual worker qualification, health controller and independent stop | Gate A passed; requalify before real-service first light |
 
 Dropping network delay saves an estimated4–8 engineering hours. That historical estimate is not a completion claim. Remaining work depends on
-actual node qualification; no reliable wall-clock promise is available yet. No new hosting purchase is
+session-specific dose/model readiness; no reliable wall-clock promise is available yet. No new hosting purchase is
 proposed. The main costs are engineering and operator time on the existing lab.
 
 ## Technical checklist for implementation
@@ -288,13 +322,14 @@ This section distinguishes implemented local tooling from required live gates. I
 
 Use the SAME small node helper on both workers, not a new scheduling platform:
 
-1. Owner runs serial episodes with one global study lease. A node refuses to arm
+1. Owner runs serial episodes with one non-expiring global study lock. A node refuses to arm
    until exact target, owned-worker/rule state, cap and cleanup checks pass.
-2. Node-local supervisor owns a non-extendable 120s monotonic deadline and an
-   authenticated 5s heartbeat lease that expires within 15s. A client/API failure
-   cannot extend it. Messages bind study/session/episode and increasing sequence.
+2. Node-local supervisor owns a non-extendable120s monotonic deadline and root-owned
+   increasing-sequence heartbeats over pinned SSH, with a15s lease expiry.
+   Controller cadence is about1s plus bounded RPC/query time. A client/API failure
+   cannot extend the deadline. Messages bind the exact episode and sequence.
 3. Arm a separate node-local cleanup watchdog BEFORE actuation. It owns the same
-   deadline/state, polls at 1s with explicit timer accuracy and survives loss of
+   deadline/state, polls at0.1s and survives loss of
    SSH, ChaosGen, the actuator and the supervisor. An unarmed watchdog denies start.
 4. CPU/memory workers also have their own timeout; keep them inside the target
    accounting scope with exact owned process identities and enforced caps. A
@@ -308,9 +343,10 @@ Use the SAME small node helper on both workers, not a new scheduling platform:
    no episode resumes after crash/reboot, no timeout retry, no deadline reset.
 
 Existing process-local DMS, killing CTK and Kubernetes CR duration do not prove
-remote expiry. Reuse them only as extra layers. Installed node/runtime/systemd
-capabilities need checking under the separately approved scope. No helper/unit
-files have been installed or represented as ready.
+remote expiry. Reuse them only as extra layers. The approved helper is installed
+and Gate A has now tested the selected expiry/stop/lock paths on both workers.
+No systemd unit was installed, no kernel-hang guarantee is made, and real-service
+session admission remains separate.
 
 Rehearse normal expiry, owner/SLI abort, lost connection/API, killed actuator,
 killed supervisor, stale monitor, duplicate/replayed requests, partial arm,
@@ -360,11 +396,12 @@ python -I -S scripts/review_lab_calm_export.py --self-test
 - Recorded cluster context/namespace:`default` / `default`; API 10.50.1.210:6443;
   Prometheus 10.50.1.220:9090. Revalidate before use; never put credentials here.
 
-**Current boundary:** local implementation, isolated rehearsal and explicit
-learning-only numeric preparation. No helper is installed in the lab and no
-fault has run. Real worker qualification passed read-only. The implemented health controller
-and shared lock still need actual-worker proof and independent stop-access rehearsal. The owner must approve the
-exact setup before installation or injection.
+**Current boundary:** Gate A passed, including14 fresh scratch drills and real
+uninstall/verify/reinstall on both workers. Helpers are installed again with
+empty active state; audit archives and the original idle lock remain. No
+application service fault, counted experiment, model promotion or scoring ran.
+Dose admission/low-dose support and session-specific model readiness come next;
+B/C/D remain unapproved. Detailed limits are in the results report.
 
 See [implementation status](lab-local-implementation-20261023.md) and
 [the Pod-resource training contract](lab-local-training-contract-20261023.md).

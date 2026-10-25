@@ -1,0 +1,64 @@
+{
+  "identity_file_present": false,
+  "episode_state_present": false,
+  "fault_scope_present": false,
+  "preflight": {
+    "request": {
+      "container_id": "f0dfb04b354f99a355424f9e2cd2c235b45c4a51f5a94be1739d0ccef9366471",
+      "cpu_limit_cores": 0.2,
+      "duration_seconds": 120,
+      "episode": "02aaae01-ca78-4168-80d7-3906b9707bda",
+      "kind": "cpu",
+      "memory_limit_bytes": 134217728,
+      "namespace": "chaosgen-lab-rehearsal",
+      "pod_uid": "88b3cfed-0974-40a7-abf9-bf626fba131b",
+      "scope": "pod",
+      "service": "rehearsal-worker1",
+      "target_cgroup": "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod88b3cfed_0974_40a7_abf9_bf626fba131b.slice",
+      "app_pid": 2723586,
+      "app_start_ticks": 292579947
+    },
+    "limits": {
+      "cpu_quota_us": 5000,
+      "memory_budget_bytes": 13421772,
+      "payload_bytes": 9227468,
+      "target_inode": 1026480
+    }
+  },
+  "sentinel_scope_present": true,
+  "sentinel_pid_count": 3,
+  "both_workers_clear": true,
+  "lock": {
+    "episode": "",
+    "phase": "idle",
+    "worker": ""
+  },
+  "faults_started": 0,
+  "gate_a": "STOPPED_AT_FIRST_STAGING_FAILURE",
+  "failed_episode": "02aaae01-ca78-4168-80d7-3906b9707bda",
+  "sentinel_process_metadata": [
+    {
+      "host_pid": 2723716,
+      "namespace_pids": [
+        2723716,
+        1
+      ]
+    },
+    {
+      "host_pid": 2725875,
+      "namespace_pids": [
+        2725875,
+        219
+      ]
+    },
+    {
+      "host_pid": 2725933,
+      "namespace_pids": [
+        2725933,
+        225
+      ]
+    }
+  ],
+  "read_only": true,
+  "interpretation": "Staging assumed one sentinel PID; readback found three. Container probes can add transient processes. Main namespace-init identity must be established explicitly, never by taking the first PID. The original staging command stderr was not retained, so its exact assertion cannot be proved retrospectively."
+}

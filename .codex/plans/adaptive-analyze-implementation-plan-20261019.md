@@ -1,3 +1,19 @@
+24 October Gate A COMPLETE for its approved scope: seven fresh scratch safety
+drills per worker passed, followed by previewed real uninstall, independent
+absence/process/scope verification and same-hash reinstall on both workers.
+Original global lock UID retained and idle; scratch Pods removed; fresh active
+inventories empty and app health passed. Helpers/private archives remain.
+Shared post-removal checks now verify the recorded PID/start, not rediscovery;
+real-target resolver/helper bytes are unchanged. A scratch-only explicit-request
+harness repair was tested offline and worker1 restarted from its first case;
+all failed attempts remain preserved. Full source gate2,206 passed, five skipped,
+75.89697% coverage;420 final Python source pins match. See
+[final Gate A evidence](../../docs/lab-gate-a-drill-results-20261024.md).
+Next in order: dose admission/low-dose implementation, session-specific calm
+bundle/readiness, then Gate B first-light approval and separate C/D approvals.
+No real-service fault, evaluation scoring, promotion or shared-model claim.
+Older checkpoint entries below are historical and superseded by this status.
+
 24 October maintenance final verification:2,182 passed, five skipped, zero
 failures/errors, 75.89697% coverage; all420 final Python pins
 match. Nine focused mocked cases and isolated Linux cancellation/archive checks

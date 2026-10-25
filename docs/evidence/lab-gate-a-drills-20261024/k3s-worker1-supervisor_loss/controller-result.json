@@ -1,0 +1,21 @@
+{
+  "episode": "4db58faf-aac9-4302-ba8e-9b95f7a6816d",
+  "node": "k3s-worker1",
+  "completed": false,
+  "cleanup_confirmed": true,
+  "global_lock_released": true,
+  "abort_reason": "ValueError: Episode ended early or without normal expiry",
+  "stop_receipt": {
+    "episode": "4db58faf-aac9-4302-ba8e-9b95f7a6816d",
+    "kernel_metrics": {
+      "cpu.max": "5000 100000",
+      "cpu.stat": "usage_usec 45104\nuser_usec 45104\nsystem_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 10\nnr_throttled 9\nthrottled_usec 817316\nnr_bursts 0\nburst_usec 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "memory.max": "13418496",
+      "memory.peak": "262144"
+    },
+    "owned_workers_remaining": false,
+    "reason": "supervisor_lost",
+    "removed_monotonic": 2927634.749134664
+  }
+}

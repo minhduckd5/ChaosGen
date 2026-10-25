@@ -1,0 +1,11 @@
+{
+  "reconciled": true,
+  "episode": "c3fa2bff-9823-4e0f-9943-dea4c4f80d08",
+  "barrier": {
+    "cancelled": true,
+    "episode": "c3fa2bff-9823-4e0f-9943-dea4c4f80d08",
+    "fault_scope_present": false,
+    "barrier_installed": true
+  },
+  "global_lock_released": true
+}

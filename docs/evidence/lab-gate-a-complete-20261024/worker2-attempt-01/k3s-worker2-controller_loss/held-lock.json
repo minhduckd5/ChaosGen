@@ -1,0 +1,16 @@
+{
+  "apiVersion": "v1",
+  "data": {
+    "episode": "c3fa2bff-9823-4e0f-9943-dea4c4f80d08",
+    "phase": "active",
+    "worker": "k3s-worker2"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+    "creationTimestamp": "2026-10-24T07:43:18Z",
+    "name": "lab-resource-global",
+    "namespace": "chaosgen-lab-rehearsal",
+    "resourceVersion": "5501101",
+    "uid": "ab0773a0-9f89-4702-9d9c-68a91f8ede12"
+  }
+}

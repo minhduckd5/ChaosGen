@@ -1,0 +1,32 @@
+{
+  "episode": "5fd8efc0-4b5f-4a59-a06b-efa81e55c5be",
+  "node": "k3s-worker2",
+  "completed": false,
+  "cleanup_confirmed": true,
+  "global_lock_released": true,
+  "abort_reason": "ValueError: Stale source clock",
+  "target_readback": {
+    "target_identity_unchanged": true,
+    "app_pid": 3351620,
+    "app_start_ticks": 294731364,
+    "limits": {
+      "cpu_quota_us": 5000,
+      "memory_budget_bytes": 13421772,
+      "payload_bytes": 9227468,
+      "target_inode": 987271
+    }
+  },
+  "stop_receipt": {
+    "episode": "5fd8efc0-4b5f-4a59-a06b-efa81e55c5be",
+    "kernel_metrics": {
+      "cpu.max": "5000 100000",
+      "cpu.stat": "usage_usec 64793\nuser_usec 63893\nsystem_usec 899\ncore_sched.force_idle_usec 0\nnr_periods 14\nnr_throttled 13\nthrottled_usec 1202656\nnr_bursts 0\nburst_usec 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "memory.max": "13418496",
+      "memory.peak": "262144"
+    },
+    "owned_workers_remaining": false,
+    "reason": "owner_stop",
+    "removed_monotonic": 2949624.952769399
+  }
+}

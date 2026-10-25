@@ -1,0 +1,20 @@
+[
+  {
+    "worker": "k3s-worker1",
+    "case": "cpu_expiry",
+    "episode": "45e4f215-eab5-440f-af6a-59e543cce7a0",
+    "passed": true,
+    "elapsed_seconds": 120.08046992076561,
+    "reaction_seconds": null,
+    "reason": "duration_expired"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "memory_expiry",
+    "episode": "6aef4228-2ec3-4b84-9d4e-e769ddae0714",
+    "passed": true,
+    "elapsed_seconds": 5.081807106267661,
+    "reaction_seconds": null,
+    "reason": "duration_expired"
+  }
+]

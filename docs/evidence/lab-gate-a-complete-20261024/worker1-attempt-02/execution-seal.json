@@ -1,0 +1,41 @@
+{
+  "operator_sha256": "d5e33304395c38d06ff569b44d39d39020f6896e11f3094b3104b55cd2d00ea4",
+  "full_repository_gate_passed": true,
+  "repository_pins_match": true,
+  "selfcheck": {
+    "synthetic_selector_checks": 7,
+    "scratch_binding_checks": 5,
+    "node_code_compiles": true,
+    "network_accessed": false,
+    "installed_helper_changed": false,
+    "real_resolver_unchanged": true
+  },
+  "fresh_health": {
+    "signals": {
+      "p95": 0.024791666666666663,
+      "errors": 0.0,
+      "traffic": 3.0555216053154965,
+      "count_support": 4.0,
+      "bucket_support": 4.0,
+      "count_clock": 1792851137.417,
+      "bucket_clock": 1792851137.417,
+      "kube_clock": 1792851150.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792851165.6799107,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "7b22dbb8-8695-4418-8dad-2906674e6cba",
+      "container_id": "933af85a927b91d2c9a6b346fdae8729a155aedc17d343d46e032381818cf21e",
+      "ready": true,
+      "restarts": 0,
+      "oom": false
+    }
+  },
+  "lock_uid": "ab0773a0-9f89-4702-9d9c-68a91f8ede12",
+  "scratch_explicit_request_api": true
+}

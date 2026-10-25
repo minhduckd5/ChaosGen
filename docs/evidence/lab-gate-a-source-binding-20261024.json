@@ -1,0 +1,30 @@
+{
+  "schema": "lab-gate-a-source-binding/1",
+  "date": "2026-10-24",
+  "scope": "Read-only aggregate health and non-secret target metadata; no application data",
+  "observed_targets": [
+    {"job": "kube-state-metrics", "instance": "10.50.1.210:30081", "interval": "30s", "health": "up"},
+    {"job": "otel-collector", "instance": "otel-collector:8888", "interval": "30s", "health": "up"},
+    {"job": "otel-collector", "instance": "otel-collector:8889", "interval": "30s", "health": "up"}
+  ],
+  "metric_support": {
+    "frontend_count_series": {"instance": "otel-collector:8889", "count": 8},
+    "default_readiness_series": {"instance": "10.50.1.210:30081", "count": 12}
+  },
+  "binding": {"otel-collector": "otel-collector:8889", "kube-state-metrics": "10.50.1.210:30081"},
+  "next_admission": {
+    "collected_at": 1792815778.3366659,
+    "scrape_intervals": {"kube-state-metrics": 30.0, "otel-collector": 30.0},
+    "signals": {"count_clock": 1792815737.416, "bucket_clock": 1792815737.416, "kube_clock": 1792815750.082, "ready": 1.0, "ready_count": 12.0},
+    "missing_signals": ["p95", "errors", "traffic"],
+    "target": {"service": "shippingservice", "uid": "cd2100b2-4000-4f28-b019-950ade972dff", "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad", "ready": true, "restarts": 1, "oom": false},
+    "outcome": "STOPPED_BEFORE_INSTALLATION",
+    "reason": "Missing/nonfinite health support"
+  },
+  "interpretation": "Exact source binding resolves duplicate job names. Missing frontend rate/latency outputs prevent health admission; this is not proof of frontend illness or its cause.",
+  "worker_helper_installed": false,
+  "scratch_namespace_created": false,
+  "faults_started": 0,
+  "live_retry_performed": false,
+  "next_action": "In a subsequent continuation, inspect bounded frontend scrape/rate support to determine why the fixed 60-second health query has no rate outputs. Do not zero-fill, widen freshness, or change the health window to force admission."
+}

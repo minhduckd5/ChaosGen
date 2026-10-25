@@ -1,0 +1,231 @@
+"""Gate A operator commands only; importing or self-checking never connects."""
+import base64
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import time
+import uuid
+
+REPO=Path(__file__).resolve().parents[2]
+RUN=Path(__file__).resolve().parent
+PIN='01bdfea5de2d6cbac1b7df620707569954ed75ed5b52daad6b5622ab6cb281dd'
+spec=importlib.util.spec_from_file_location('gate_a_control',REPO/'scripts/lab_safety_control.py')
+control=importlib.util.module_from_spec(spec);spec.loader.exec_module(control)
+
+SELECTOR='''
+def select_init(rows):
+    seen=set();found=[]
+    for row in rows:
+        pid=row['pid'];ticks=row['ticks'];ids=row['namespace_pids']
+        if type(pid) is not int or pid<=1 or pid in seen or type(ticks) is not int or ticks<=0:
+            raise ValueError('Invalid or duplicate process identity')
+        seen.add(pid)
+        if not ids or ids[0]!=pid or any(type(v) is not int or v<1 for v in ids):
+            raise ValueError('Invalid namespace process identity')
+        if len(ids)>1 and ids[-1]==1:found.append(row)
+    if len(found)!=1:raise ValueError('Exactly one container namespace init required')
+    return found[0]
+'''
+
+REMOTE=SELECTOR+r'''
+import hashlib,json,os,signal,sys,time
+from pathlib import Path
+p=json.loads(sys.stdin.buffer.read(65537));h=Path('/opt/chaosgen-lab/lab_resource_guard.py')
+src=h.read_bytes()
+if hashlib.sha256(src).hexdigest()!=p['pin']:raise ValueError('Helper source drift')
+ns={'__name__':'approved_gate_a_operator','__file__':str(h)};exec(compile(src,str(h),'exec'),ns)
+ns['secure_root'](ns['STATE']);i=p['identity']
+ns['validate_request']({**i,'app_pid':2,'app_start_ticks':1})
+if i['namespace']!='chaosgen-lab-rehearsal' or i['service'] not in ns['REHEARSAL']:
+    raise ValueError('Scratch targets only')
+directory=ns['STATE']/i['episode'];action=p['action']
+def sentinel_identity():
+    v=p['sentinel'];uid=str(__import__('uuid').UUID(v['uid']))
+    if uid!=v['uid'] or not __import__('re').fullmatch('[0-9a-f]{64}',v['cid']):raise ValueError('Invalid sentinel')
+    scope=ns['CGROUP']/'kubepods.slice'/'kubepods-burstable.slice'/('kubepods-burstable-pod'+uid.replace('-','_')+'.slice')/('cri-containerd-'+v['cid']+'.scope')
+    if scope.resolve()!=scope:raise ValueError('Sentinel alias denied')
+    rows=[]
+    for value in (scope/'cgroup.procs').read_text().split():
+        pid=int(value)
+        try:
+            ticks=ns['start_ticks'](pid)
+            ids=next(x for x in Path('/proc/'+value+'/status').read_text().splitlines() if x.startswith('NSpid:')).split()[1:]
+            if ns['start_ticks'](pid)!=ticks:raise ValueError('Sentinel PID changed')
+            rows.append({'pid':pid,'ticks':ticks,'namespace_pids':[int(x) for x in ids]})
+        except FileNotFoundError:continue
+    row=select_init(rows)
+    expected=str(scope.relative_to(ns['CGROUP']))
+    membership=Path('/proc/'+str(row['pid'])+'/cgroup').read_text().strip().splitlines()
+    if '0::/'+expected not in membership or ns['start_ticks'](row['pid'])!=row['ticks']:
+        raise ValueError('Sentinel membership/start identity changed')
+    return row
+if action in {'qualify','stage','verify_known'}:
+    if action=='verify_known':
+        request=ns['read_json'](directory/'state.json')['request']
+        if {k:v for k,v in request.items() if k not in {'app_pid','app_start_ticks'}}!=i:
+            raise ValueError('Previously recorded target identity differs')
+        limits=ns['preflight'](request)
+    else:request,limits=ns['resolve_identity'](i)
+    sentinel=sentinel_identity()
+    if action=='stage':
+        path=ns['STATE']/'identities'/(i['episode']+'.json')
+        if path.exists() or directory.exists():raise ValueError('Episode already exists')
+        ns['write_json'](path,i)
+    print(json.dumps({'identity':i,'request':request,'limits':limits,'sentinel':sentinel,'staged':action=='stage'}))
+elif action=='clock':print(json.dumps({'trigger_monotonic':time.monotonic()}))
+elif action in {'stop','supervisor','watcher'}:
+    state=ns['read_json'](directory/'state.json')
+    if {k:v for k,v in state['request'].items() if k not in {'app_pid','app_start_ticks'}}!=i:
+        raise ValueError('Owned episode identity differs')
+    trigger=time.monotonic()
+    if action=='stop':ns['cleanup'](ns['STATE'],i['episode'],'owner_stop')
+    else:
+        role={'pid':state['supervisor_pid'],'start_ticks':state['supervisor_start_ticks']} if action=='supervisor' else ns['read_json'](directory/'watch-ready.json')
+        fd=os.pidfd_open(role['pid'])
+        try:
+            if not ns['process_alive'](role['pid'],role['start_ticks']):raise ValueError('Owned process identity changed')
+            signal.pidfd_send_signal(fd,signal.SIGKILL)
+        finally:os.close(fd)
+    print(json.dumps({'trigger_monotonic':trigger,'action':action}))
+else:raise ValueError('Unsupported operator action')
+'''
+
+def save(path,value):
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(value,indent=2,allow_nan=False)+'\n',encoding='utf-8')
+
+def node_action(node,action,identity,sentinel):
+    if node not in control.HOSTS:raise ValueError('Worker not allowed')
+    program=base64.b64encode(REMOTE.encode()).decode()
+    remote='sudo -n python3 -I -S -B -c "import base64;exec(base64.b64decode(\''+program+'\'))"'
+    packet={'pin':PIN,'action':action,'identity':identity,'sentinel':sentinel}
+    r=subprocess.run(['ssh','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=2',
+                      'vagrant@'+control.HOSTS[node],remote],input=json.dumps(packet).encode(),capture_output=True,timeout=6)
+    if r.returncode:
+        save(RUN/'node-command-failure.json',{'node':node,'action':action,'exit_code':r.returncode,
+             'stderr':r.stderr.decode(errors='replace')[-1600:]})
+        raise RuntimeError('Bounded node command failed; no retry')
+    if len(r.stdout)>65536:raise ValueError('Oversized node response')
+    return json.loads(r.stdout)
+
+def pods():
+    projection='{range .items[*]}{.metadata.name}{"|"}{.metadata.uid}{"|"}{.spec.nodeName}{"|"}{.status.containerStatuses[0].containerID}{"|"}{.status.containerStatuses[0].ready}{"|"}{.status.containerStatuses[0].restartCount}{"\\n"}{end}'
+    r=subprocess.run(['kubectl','--context','default','-n',control.NAMESPACE,'get','pods','-o','jsonpath='+projection],capture_output=True,timeout=4)
+    if r.returncode or len(r.stdout)>8192:raise ValueError('Pod metadata unavailable')
+    rows={}
+    for line in r.stdout.decode().strip().splitlines():
+        name,uid,node,cid,ready,restarts=line.split('|')
+        if ready!='true' or restarts!='0' or not cid.startswith('containerd://'):raise ValueError('Scratch Pod is not unchanged and ready')
+        rows[name]={'uid':uid,'node':node,'cid':cid.removeprefix('containerd://')}
+    if set(rows)!={'rehearsal-worker1','rehearsal-worker2','sentinel-worker1','sentinel-worker2'}:raise ValueError('Scratch set changed')
+    return rows
+
+def identity(node,kind,duration,baseline):
+    suffix=node.removeprefix('k3s-');v=baseline['rehearsal-'+suffix]
+    if v['node']!=node:raise ValueError('Scratch node differs')
+    return {'namespace':control.NAMESPACE,'service':'rehearsal-'+suffix,'pod_uid':v['uid'],'container_id':v['cid'],
+            'scope':'pod','target_cgroup':'/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'+v['uid'].replace('-','_')+'.slice',
+            'cpu_limit_cores':.2,'memory_limit_bytes':128*2**20,'kind':kind,'duration_seconds':duration,'episode':str(uuid.uuid4())}
+
+def stage(node,kind,duration):
+    baseline=json.loads((RUN/'pod-baseline.json').read_bytes())
+    if pods()!=baseline:raise ValueError('Scratch identity changed')
+    i=identity(node,kind,duration,baseline);sentinel=baseline['sentinel-'+node.removeprefix('k3s-')]
+    out=node_action(node,'stage',i,sentinel)
+    save(RUN/'identities'/(i['episode']+'.json'),i)
+    save(RUN/(i['episode']+'-stage.json'),out)
+    return i,out
+
+def verify_case(node,case,i,staged,result,out,reason,trigger=None):
+    if not result['cleanup_confirmed'] or not result['global_lock_released']:
+        raise ValueError('Cleanup/lock proof failed; stop all later cases')
+    if result['completed'] != (case in {'cpu_expiry','memory_expiry'}):
+        raise ValueError('Unexpected controller completion state')
+    state=control.remote(node,'status','--episode',i['episode']);stopped=state['stopped']
+    if not stopped or stopped['reason']!=reason or stopped['owned_workers_remaining']:
+        raise ValueError('Unexpected node removal reason')
+    metrics=stopped['kernel_metrics'];limits=state['state']['limits']
+    if metrics['cpu.max']!='5000 100000' or int(metrics['memory.peak'])>limits['memory_budget_bytes']:
+        raise ValueError('Actual cap verification failed')
+    events=dict(line.split() for line in metrics['memory.events'].splitlines())
+    if int(events['oom_kill'])!=0:raise ValueError('Unexpected fault-worker OOM kill')
+    elapsed=stopped['removed_monotonic']-state['state']['prepared_monotonic']
+    if elapsed>i['duration_seconds']+5:raise ValueError('Node expiry bound exceeded')
+    reaction=None if trigger is None else stopped['removed_monotonic']-trigger
+    if reaction is not None and not 0<=reaction<=30:raise ValueError('Abort removal exceeded30s')
+    control.remote(node,'stop','--episode',i['episode'])
+    if control.remote(node,'status','--episode',i['episode'])['stopped']!=stopped:
+        raise ValueError('Repeated cleanup changed immutable receipt')
+    baseline=json.loads((RUN/'pod-baseline.json').read_bytes())
+    if pods()!=baseline:raise ValueError('Scratch Pod identity/readiness/restarts changed')
+    current=node_action(node,'verify_known',i,baseline['sentinel-'+node.removeprefix('k3s-')])
+    if (current['sentinel']!=staged['sentinel'] or
+        current['request']['app_pid']!=staged['request']['app_pid'] or
+        current['request']['app_start_ticks']!=staged['request']['app_start_ticks']):
+        raise ValueError('Target/sentinel process identity changed')
+    intervals=control.scrape_intervals();health=control.snapshot(i,node,intervals)
+    control.healthy(health,time.time(),i,health['target'])
+    if not control.workers_clear():raise ValueError('Worker inventory not clear')
+    value={'case':case,'worker':node,'episode':i['episode'],'passed':True,'reason':reason,
+           'elapsed_seconds':elapsed,'reaction_seconds':reaction,'kernel_metrics':metrics,
+           'sentinel_and_target_unchanged':True,'repeat_cleanup_safe':True,'post_health':health}
+    save(out/'verification.json',value)
+    return value
+
+def run_case(node,case):
+    if case not in {'cpu_expiry','memory_expiry','owner_stop','supervisor_loss','watchdog_loss','stale_monitor'}:
+        raise ValueError('Unapproved case')
+    kind='memory' if case=='memory_expiry' else 'cpu'
+    i,staged=stage(node,kind,5 if kind=='memory' else 120)
+    out=RUN/(node+'-'+case);out.mkdir(exist_ok=False);save(out/'staged.json',staged)
+    old_remote,old_snapshot=control.remote,control.snapshot
+    trigger=None;injected=False
+    baseline=json.loads((RUN/'pod-baseline.json').read_bytes())
+    sentinel=baseline['sentinel-'+node.removeprefix('k3s-')]
+    def remote(worker,action,*args):
+        nonlocal trigger,injected
+        response=old_remote(worker,action,*args)
+        if action=='status' and response['started'] and not response['stopped'] and not injected:
+            intervention={'owner_stop':'stop','supervisor_loss':'supervisor','watchdog_loss':'watcher'}.get(case)
+            if intervention:
+                trigger=node_action(node,intervention,i,sentinel)['trigger_monotonic'];injected=True
+                save(out/'intervention.json',{'case':case,'trigger_monotonic':trigger,'separate_ssh_transport':True})
+        return response
+    snapshots=0
+    def snapshot(*args):
+        nonlocal snapshots,trigger,injected
+        response=old_snapshot(*args);snapshots+=1
+        if case=='stale_monitor' and snapshots>1 and not injected:
+            trigger=node_action(node,'clock',i,sentinel)['trigger_monotonic']
+            response['signals']['count_clock']=response['collected_at']-2*response['scrape_intervals']['otel-collector']-1
+            injected=True;save(out/'intervention.json',{'synthetic_stale_observation':True,'prometheus_mutated':False,'trigger_monotonic':trigger})
+        return response
+    control.remote,control.snapshot=remote,snapshot
+    try:
+        result=control.execute(i,node,out/'control');save(out/'controller-result.json',result)
+    finally:control.remote,control.snapshot=old_remote,old_snapshot
+    if case not in {'cpu_expiry','memory_expiry'} and not injected:
+        raise ValueError('Intended intervention not executed')
+    expected={'cpu_expiry':'duration_expired','memory_expiry':'duration_expired','owner_stop':'owner_stop',
+              'supervisor_loss':'supervisor_lost','watchdog_loss':'watchdog_lost','stale_monitor':'owner_stop'}[case]
+    if case=='stale_monitor' and 'Stale source clock' not in result.get('abort_reason',''):
+        raise ValueError('Expected stale-source decision not observed')
+    return verify_case(node,case,i,staged,result,out,expected,trigger)
+
+def selfcheck():
+    n={};exec(SELECTOR,n);choose=n['select_init']
+    main={'pid':111,'ticks':500,'namespace_pids':[111,1]}
+    probes=[{'pid':222,'ticks':600,'namespace_pids':[222,219]},{'pid':333,'ticks':700,'namespace_pids':[333,225]}]
+    assert choose(probes+[main])==main
+    denied=0
+    for rows in [probes,[],[main,{'pid':444,'ticks':800,'namespace_pids':[444,1]}],[main,main],
+                 [{'pid':111,'ticks':0,'namespace_pids':[111,1]}],[{'pid':111,'ticks':1,'namespace_pids':[112,1]}]]:
+        try:choose(rows)
+        except ValueError:denied+=1
+        else:raise AssertionError('Ambiguous identity admitted')
+    assert denied==6
+    compile(REMOTE,'<approved-gate-a-node-operations>','exec')
+    return {'synthetic_selector_checks':7,'node_code_compiles':True,'network_accessed':False,'installed_helper_changed':False}
+
+if __name__=='__main__':print(json.dumps(selfcheck()))

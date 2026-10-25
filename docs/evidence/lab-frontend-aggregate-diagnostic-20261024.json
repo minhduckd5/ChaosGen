@@ -1,0 +1,491 @@
+{
+  "schema": "lab-frontend-aggregate-diagnostic/1",
+  "evaluated_at": 1792826828.5185802,
+  "query": "label_replace((count(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"})),\"signal\",\"count_series\",\"\",\".*\") or label_replace((count(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"})),\"signal\",\"bucket_series\",\"\",\".*\") or label_replace((time()-min(timestamp(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}))),\"signal\",\"count_age_max\",\"\",\".*\") or label_replace((time()-min(timestamp(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}))),\"signal\",\"bucket_age_max\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"count_samples_min_60\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"count_samples_max_60\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"bucket_samples_min_60\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"bucket_samples_max_60\",\"\",\".*\") or label_replace((sum(increase(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"counter_increase_60\",\"\",\".*\") or label_replace((sum(rate(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s]))),\"signal\",\"traffic_60\",\"\",\".*\") or label_replace((histogram_quantile(0.95,sum by(le)(rate(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[60s])))),\"signal\",\"p95_60\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"count_samples_min_120\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"count_samples_max_120\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"bucket_samples_min_120\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"bucket_samples_max_120\",\"\",\".*\") or label_replace((sum(increase(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"counter_increase_120\",\"\",\".*\") or label_replace((sum(rate(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s]))),\"signal\",\"traffic_120\",\"\",\".*\") or label_replace((histogram_quantile(0.95,sum by(le)(rate(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[120s])))),\"signal\",\"p95_120\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"count_samples_min_300\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"count_samples_max_300\",\"\",\".*\") or label_replace((min(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"bucket_samples_min_300\",\"\",\".*\") or label_replace((max(count_over_time(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"bucket_samples_max_300\",\"\",\".*\") or label_replace((sum(increase(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"counter_increase_300\",\"\",\".*\") or label_replace((sum(rate(http_server_request_duration_seconds_count{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s]))),\"signal\",\"traffic_300\",\"\",\".*\") or label_replace((histogram_quantile(0.95,sum by(le)(rate(http_server_request_duration_seconds_bucket{job=\"otel-collector\",instance=\"otel-collector:8889\",service_namespace=\"default\",service_name=\"frontend\"}[300s])))),\"signal\",\"p95_300\",\"\",\".*\")",
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {
+            "signal": "count_series"
+          },
+          "value": [
+            1792826828.519,
+            "8"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_series"
+          },
+          "value": [
+            1792826828.519,
+            "120"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_age_max"
+          },
+          "value": [
+            1792826828.519,
+            "21.103000164031982"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_age_max"
+          },
+          "value": [
+            1792826828.519,
+            "21.103000164031982"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_min_60"
+          },
+          "value": [
+            1792826828.519,
+            "2"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_max_60"
+          },
+          "value": [
+            1792826828.519,
+            "2"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_min_60"
+          },
+          "value": [
+            1792826828.519,
+            "2"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_max_60"
+          },
+          "value": [
+            1792826828.519,
+            "2"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "counter_increase_60"
+          },
+          "value": [
+            1792826828.519,
+            "190"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "traffic_60"
+          },
+          "value": [
+            1792826828.519,
+            "3.1666666666666665"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "p95_60"
+          },
+          "value": [
+            1792826828.519,
+            "0.02460820895522388"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_min_120"
+          },
+          "value": [
+            1792826828.519,
+            "4"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_max_120"
+          },
+          "value": [
+            1792826828.519,
+            "4"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_min_120"
+          },
+          "value": [
+            1792826828.519,
+            "4"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_max_120"
+          },
+          "value": [
+            1792826828.519,
+            "4"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "counter_increase_120"
+          },
+          "value": [
+            1792826828.519,
+            "364"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "traffic_120"
+          },
+          "value": [
+            1792826828.519,
+            "3.0333333333333328"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "p95_120"
+          },
+          "value": [
+            1792826828.519,
+            "0.02464772727272727"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_min_300"
+          },
+          "value": [
+            1792826828.519,
+            "10"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "count_samples_max_300"
+          },
+          "value": [
+            1792826828.519,
+            "10"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_min_300"
+          },
+          "value": [
+            1792826828.519,
+            "10"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "bucket_samples_max_300"
+          },
+          "value": [
+            1792826828.519,
+            "10"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "counter_increase_300"
+          },
+          "value": [
+            1792826828.519,
+            "910.0033703828533"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "traffic_300"
+          },
+          "value": [
+            1792826828.519,
+            "3.0333445679428443"
+          ]
+        },
+        {
+          "metric": {
+            "signal": "p95_300"
+          },
+          "value": [
+            1792826828.519,
+            "0.02459991638795987"
+          ]
+        }
+      ]
+    }
+  },
+  "targets": [
+    {
+      "job": "kube-state-metrics",
+      "instance": "10.50.1.210:30081",
+      "scrapeInterval": "30s",
+      "lastScrape": "2026-10-24T07:26:30.082663542Z",
+      "health": "up"
+    },
+    {
+      "job": "otel-collector",
+      "instance": "otel-collector:8889",
+      "scrapeInterval": "30s",
+      "lastScrape": "2026-10-24T07:26:54.625945993Z",
+      "health": "up"
+    }
+  ],
+  "mutations": false,
+  "previous_failed_admission": {
+    "evaluated_at": 1792815778.3366659,
+    "response": {
+      "status": "success",
+      "data": {
+        "resultType": "vector",
+        "result": [
+          {
+            "metric": {
+              "signal": "count_series"
+            },
+            "value": [
+              1792815778.337,
+              "8"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_series"
+            },
+            "value": [
+              1792815778.337,
+              "120"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_age_max"
+            },
+            "value": [
+              1792815778.337,
+              "10.921000003814697"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_age_max"
+            },
+            "value": [
+              1792815778.337,
+              "10.921000003814697"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_min_60"
+            },
+            "value": [
+              1792815778.337,
+              "2"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_max_60"
+            },
+            "value": [
+              1792815778.337,
+              "2"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_min_60"
+            },
+            "value": [
+              1792815778.337,
+              "2"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_max_60"
+            },
+            "value": [
+              1792815778.337,
+              "2"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "counter_increase_60"
+            },
+            "value": [
+              1792815778.337,
+              "188"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "traffic_60"
+            },
+            "value": [
+              1792815778.337,
+              "3.1333333333333333"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "p95_60"
+            },
+            "value": [
+              1792815778.337,
+              "0.024847826086956522"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_min_120"
+            },
+            "value": [
+              1792815778.337,
+              "4"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_max_120"
+            },
+            "value": [
+              1792815778.337,
+              "4"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_min_120"
+            },
+            "value": [
+              1792815778.337,
+              "4"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_max_120"
+            },
+            "value": [
+              1792815778.337,
+              "4"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "counter_increase_120"
+            },
+            "value": [
+              1792815778.337,
+              "364"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "traffic_120"
+            },
+            "value": [
+              1792815778.337,
+              "3.033333333333333"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "p95_120"
+            },
+            "value": [
+              1792815778.337,
+              "0.024798223350253813"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_min_300"
+            },
+            "value": [
+              1792815778.337,
+              "10"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "count_samples_max_300"
+            },
+            "value": [
+              1792815778.337,
+              "10"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_min_300"
+            },
+            "value": [
+              1792815778.337,
+              "10"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "bucket_samples_max_300"
+            },
+            "value": [
+              1792815778.337,
+              "10"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "counter_increase_300"
+            },
+            "value": [
+              1792815778.337,
+              "885.5555555555557"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "traffic_300"
+            },
+            "value": [
+              1792815778.337,
+              "2.9518518518518517"
+            ]
+          },
+          {
+            "metric": {
+              "signal": "p95_300"
+            },
+            "value": [
+              1792815778.337,
+              "0.024641810344827583"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

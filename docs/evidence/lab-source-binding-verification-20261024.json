@@ -1,0 +1,19 @@
+{
+  "schema": "repository-synthetic-verification/1",
+  "provenance": "generated_synthetic_only",
+  "exit_status": 0,
+  "collected": 2193,
+  "passed": 2188,
+  "failed": 0,
+  "skipped": 5,
+  "errors": 0,
+  "coverage_percent": 75.89697079629966,
+  "full_gate_passed": true,
+  "network_allowed": false,
+  "real_data_allowed": false,
+  "receipt": "scratch/repo-synthetic-18xx9yyg/verification.json",
+  "source_pins_checked": 420,
+  "source_pins_match": true,
+  "source_binding_evidence": "docs/evidence/lab-gate-a-source-binding-20261024.json",
+  "gate_a": "STOPPED_BEFORE_INSTALLATION"
+}

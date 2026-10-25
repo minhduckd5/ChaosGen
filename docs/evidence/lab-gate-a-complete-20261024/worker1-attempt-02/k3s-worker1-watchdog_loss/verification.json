@@ -1,0 +1,44 @@
+{
+  "case": "watchdog_loss",
+  "worker": "k3s-worker1",
+  "episode": "531ca662-012f-4806-8cfe-06f9c07788ae",
+  "passed": true,
+  "reason": "watchdog_lost",
+  "elapsed_seconds": 1.0029790899716318,
+  "reaction_seconds": 0.19450039975345135,
+  "kernel_metrics": {
+    "cpu.max": "5000 100000",
+    "cpu.stat": "usage_usec 45964\nuser_usec 45080\nsystem_usec 883\ncore_sched.force_idle_usec 0\nnr_periods 10\nnr_throttled 9\nthrottled_usec 836088\nnr_bursts 0\nburst_usec 0",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+    "memory.max": "13418496",
+    "memory.peak": "262144"
+  },
+  "sentinel_and_target_unchanged": true,
+  "repeat_cleanup_safe": true,
+  "post_health": {
+    "signals": {
+      "p95": 0.024592857142857142,
+      "errors": 0.0,
+      "traffic": 2.6111111111111107,
+      "count_support": 4.0,
+      "bucket_support": 4.0,
+      "count_clock": 1792851317.416,
+      "bucket_clock": 1792851317.416,
+      "kube_clock": 1792851300.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792851340.8762422,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "7b22dbb8-8695-4418-8dad-2906674e6cba",
+      "container_id": "933af85a927b91d2c9a6b346fdae8729a155aedc17d343d46e032381818cf21e",
+      "ready": true,
+      "restarts": 0,
+      "oom": false
+    }
+  }
+}

@@ -1,0 +1,65 @@
+[
+  {
+    "worker": "k3s-worker1",
+    "case": "cpu_expiry",
+    "episode": "248ea406-d61d-4fd0-867a-3453776967de",
+    "passed": true,
+    "elapsed_seconds": 120.12674870109186,
+    "reaction_seconds": null,
+    "reason": "duration_expired"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "memory_expiry",
+    "episode": "9ad76d2c-c315-41dc-915b-356c3e244f14",
+    "passed": true,
+    "elapsed_seconds": 5.076713148038834,
+    "reaction_seconds": null,
+    "reason": "duration_expired"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "owner_stop",
+    "episode": "8a4e4870-4ca0-44b1-a8db-0ef194767d0a",
+    "passed": true,
+    "elapsed_seconds": 0.8603062611073256,
+    "reaction_seconds": 0.05174785293638706,
+    "reason": "owner_stop"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "supervisor_loss",
+    "episode": "9220b97e-8d11-4665-bdf0-9132d3353384",
+    "passed": true,
+    "elapsed_seconds": 0.9403624855913222,
+    "reaction_seconds": 0.11759598273783922,
+    "reason": "supervisor_lost"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "watchdog_loss",
+    "episode": "531ca662-012f-4806-8cfe-06f9c07788ae",
+    "passed": true,
+    "elapsed_seconds": 1.0029790899716318,
+    "reaction_seconds": 0.19450039975345135,
+    "reason": "watchdog_lost"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "controller_loss",
+    "episode": "86127660-c317-49cf-afdd-759c4e6b5cf0",
+    "passed": true,
+    "elapsed_seconds": 16.685339937917888,
+    "reaction_seconds": 14.614819379057735,
+    "reason": "lease_expired_or_unhealthy"
+  },
+  {
+    "worker": "k3s-worker1",
+    "case": "stale_monitor",
+    "episode": "3d0c50ce-8e75-4a7e-898c-381c8441fd53",
+    "passed": true,
+    "elapsed_seconds": 1.5622957539744675,
+    "reaction_seconds": 0.4045601668767631,
+    "reason": "owner_stop"
+  }
+]

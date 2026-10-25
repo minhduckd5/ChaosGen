@@ -1,0 +1,11 @@
+{
+  "target_identity_unchanged": true,
+  "app_pid": 2762268,
+  "app_start_ticks": 294731768,
+  "limits": {
+    "cpu_quota_us": 5000,
+    "memory_budget_bytes": 13421772,
+    "payload_bytes": 9227468,
+    "target_inode": 1048179
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "verification": "scratch/repo-synthetic-0yedpguw/verification.json",
+  "passed": 2206,
+  "coverage": 75.89697079629966,
+  "source_pins_match": true,
+  "operator_sha256": "a69cd42ed1a0cc9da4d4a67084b271ce0f8749071e360ef635983ff9d9c0b5e8",
+  "lock_uid": "ab0773a0-9f89-4702-9d9c-68a91f8ede12",
+  "fresh_health": {
+    "signals": {
+      "p95": 0.024811023622047245,
+      "errors": 0.0,
+      "traffic": 2.0309855555555556,
+      "count_support": 3.0,
+      "bucket_support": 3.0,
+      "count_clock": 1792850657.416,
+      "bucket_clock": 1792850657.416,
+      "kube_clock": 1792850670.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792850707.3978024,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "7b22dbb8-8695-4418-8dad-2906674e6cba",
+      "container_id": "933af85a927b91d2c9a6b346fdae8729a155aedc17d343d46e032381818cf21e",
+      "ready": true,
+      "restarts": 0,
+      "oom": false
+    }
+  }
+}

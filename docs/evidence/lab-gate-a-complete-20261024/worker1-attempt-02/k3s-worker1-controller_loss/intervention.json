@@ -1,0 +1,7 @@
+{
+  "owned_local_controller_pid": 38580,
+  "controller_terminated": true,
+  "heartbeat_transport_stopped": true,
+  "node_watchdog_not_killed": true,
+  "trigger_monotonic": 2949331.978020934
+}

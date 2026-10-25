@@ -1,0 +1,16 @@
+{
+  "k3s-worker1": {
+    "helper_absent": true,
+    "active_state_absent": true,
+    "archive_retained": "/var/lib/chaosgen-lab-resource-archive-d4ba4f25-c13b-499d-a3c1-db1dd53e24a7",
+    "owned_scopes_and_processes_absent": true,
+    "archived_episodes_checked": 13
+  },
+  "k3s-worker2": {
+    "helper_absent": true,
+    "active_state_absent": true,
+    "archive_retained": "/var/lib/chaosgen-lab-resource-archive-d4ba4f25-c13b-499d-a3c1-db1dd53e24a7",
+    "owned_scopes_and_processes_absent": true,
+    "archived_episodes_checked": 7
+  }
+}

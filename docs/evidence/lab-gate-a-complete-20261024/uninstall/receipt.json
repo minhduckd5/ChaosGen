@@ -1,0 +1,18 @@
+{
+  "maintenance_id": "d4ba4f25-c13b-499d-a3c1-db1dd53e24a7",
+  "nodes": {
+    "k3s-worker1": {
+      "uninstalled": true,
+      "archive": "/var/lib/chaosgen-lab-resource-archive-d4ba4f25-c13b-499d-a3c1-db1dd53e24a7",
+      "helper_removed": true,
+      "audit_deleted": false
+    },
+    "k3s-worker2": {
+      "uninstalled": true,
+      "archive": "/var/lib/chaosgen-lab-resource-archive-d4ba4f25-c13b-499d-a3c1-db1dd53e24a7",
+      "helper_removed": true,
+      "audit_deleted": false
+    }
+  },
+  "global_lock_released": true
+}

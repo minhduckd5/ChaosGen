@@ -1,0 +1,45 @@
+{
+  "pre_health": {
+    "signals": {
+      "p95": 0.024623170731707316,
+      "errors": 0.0,
+      "traffic": 3.144479383104257,
+      "count_support": 4.0,
+      "bucket_support": 4.0,
+      "count_clock": 1792849307.416,
+      "bucket_clock": 1792849307.416,
+      "kube_clock": 1792849290.082,
+      "ready": 1.0,
+      "ready_count": 12.0
+    },
+    "collected_at": 1792849330.8655832,
+    "scrape_intervals": {
+      "kube-state-metrics": 30.0,
+      "otel-collector": 30.0
+    },
+    "target": {
+      "uid": "cd2100b2-4000-4f28-b019-950ade972dff",
+      "container_id": "92a5aca9aec74c0f0349da46178c3ba26b00be244b9109b8838f727b5caf0aad",
+      "ready": true,
+      "restarts": 1,
+      "oom": false
+    }
+  },
+  "retained_lock_uid": "ab0773a0-9f89-4702-9d9c-68a91f8ede12",
+  "retained_lock_version": "5465842",
+  "helper_source_pin": "01bdfea5de2d6cbac1b7df620707569954ed75ed5b52daad6b5622ab6cb281dd",
+  "operator_source_pin": "bf661aa4d959135a64549e05f70fd919677933ed9c6cdcf938a3325ce0e73711",
+  "selfcheck": {
+    "synthetic_selector_checks": 7,
+    "node_code_compiles": true,
+    "network_accessed": false,
+    "installed_helper_changed": false
+  },
+  "faults_started": 0,
+  "created_pods": [
+    "pod/rehearsal-worker1",
+    "pod/sentinel-worker1",
+    "pod/rehearsal-worker2",
+    "pod/sentinel-worker2"
+  ]
+}

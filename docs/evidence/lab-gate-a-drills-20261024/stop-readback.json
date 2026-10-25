@@ -1,0 +1,25 @@
+{
+  "gate_a": "STOPPED_ON_FIRST_FAILED_POSTCHECK",
+  "failed_case": "worker1 supervisor_loss",
+  "load_removed_seconds_after_supervisor_kill": 0.06892389012500644,
+  "original_postcheck_error": {
+    "node": "k3s-worker1",
+    "action": "qualify",
+    "exit_code": 1,
+    "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"<string>\", line 47, in <module>\n  File \"/opt/chaosgen-lab/lab_resource_guard.py\", line 146, in resolve_identity\n    if len(pids)!=1:raise ValueError('Exactly one stable application process required for this study')\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: Exactly one stable application process required for this study\n"
+  },
+  "exact_recorded_target_and_sentinel_unchanged_on_readback": true,
+  "explicit_request_preflight_passed": true,
+  "both_workers_clear": true,
+  "lock_idle": true,
+  "lock_uid_unchanged": true,
+  "installed_helper_unchanged": true,
+  "selfcheck": {
+    "synthetic_selector_checks": 7,
+    "node_code_compiles": true,
+    "network_accessed": false,
+    "installed_helper_changed": false
+  },
+  "later_drills_not_run": true,
+  "uninstall_reinstall_not_run": true
+}

@@ -1,0 +1,22 @@
+{
+  "rehearsal-worker1": {
+    "uid": "7b22dbb8-8695-4418-8dad-2906674e6cba",
+    "node": "k3s-worker1",
+    "cid": "933af85a927b91d2c9a6b346fdae8729a155aedc17d343d46e032381818cf21e"
+  },
+  "rehearsal-worker2": {
+    "uid": "6af47a16-6dd3-41e7-be1e-7187a9ab27a3",
+    "node": "k3s-worker2",
+    "cid": "16f071025586329c86b6c9a28b91b29bbc36cdd79cf557a2fbf24a56497a8f33"
+  },
+  "sentinel-worker1": {
+    "uid": "207eafb3-fb62-4f7c-b47f-a65dd52a4551",
+    "node": "k3s-worker1",
+    "cid": "29bad40b9ccd4c94b15f55a089b17ae87dcc86a097467ee17679ba40060a3409"
+  },
+  "sentinel-worker2": {
+    "uid": "55ff8118-99e2-46bc-a256-0632671668d3",
+    "node": "k3s-worker2",
+    "cid": "534d23017933185d3ac49459e63563e07cd6269914bdd0404bee746fc1829e7b"
+  }
+}
