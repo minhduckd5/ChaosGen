@@ -20,3 +20,6 @@ docs/evidence/lab-dose-preparation-20261025/* -text
 docs/evidence/lab-dose-rehearsal-20261025/** -text
 docs/lab-gate-b-identity-20261025.json -text
 docs/evidence/lab-gate-b-complete-20261025/** -text
+# Preserve hash-pinned generator evidence and criteria byte for byte.
+scratch/generator-only-baseline-20261027/** -text
+scratch/generator-after-review-20261027/** -text
