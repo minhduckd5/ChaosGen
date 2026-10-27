@@ -384,6 +384,7 @@ def run_advisor_pipeline(
             preferred_inject_targets=list(
                 getattr(settings.advisor, "preferred_inject_targets", None) or []
             ),
+            lab_cpu_profile=getattr(settings.advisor, "lab_cpu_profile", None),
         )
         hypotheses = advisor.interpret_anomalies(
             chaos_summaries,
@@ -397,6 +398,10 @@ def run_advisor_pipeline(
             hypotheses, chaos_summaries
         )
         candidate_hypotheses = list(hypotheses)
+        if getattr(generator, "lab_cpu_profile", None):
+            from chaosgen.advisor.lab_cpu_profile import contexts_from_audits
+            generator.evidence_contexts = contexts_from_audits(
+                hypotheses, chaos_summaries, advisor.grounding_audits)
         compiler = RunnableScenarioCompiler(settings=settings, generator=generator)
         compile_results, experiments, ready_hypotheses = compiler.compile_batch(
             hypotheses, available_targets=available_targets

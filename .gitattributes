@@ -23,3 +23,4 @@ docs/evidence/lab-gate-b-complete-20261025/** -text
 # Preserve hash-pinned generator evidence and criteria byte for byte.
 scratch/generator-only-baseline-20261027/** -text
 scratch/generator-after-review-20261027/** -text
+scratch/lab-cpu-after-20261027/** -text whitespace=cr-at-eol

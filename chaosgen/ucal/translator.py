@@ -117,6 +117,8 @@ class ChaosTranslator:
     def translate(self, experiment: ChaosExperiment) -> List[ActionPlan]:
         plans: List[ActionPlan] = []
         for idx, fault in enumerate(experiment.faults):
+            if getattr(fault, "cpu_cores", None) is not None:
+                raise ValueError("Absolute CPU dose requires the unimplemented lab-helper bridge")
             plan = self._map_fault_to_tool(
                 experiment.target.type, fault, experiment.target, fault_index=idx
             )

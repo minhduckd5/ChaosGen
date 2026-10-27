@@ -267,6 +267,7 @@ class AdvisorSettings(BaseModel):
     """Scenario generation / describe sensitivity knobs."""
 
     confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    lab_cpu_profile: Literal["lab-cpu-0.01core-30s/v1"] | None = None
     top_n_scenarios: int = Field(default=5, ge=1, le=50)
     describer_max_retries: int = Field(default=2, ge=0, le=10)
     # MODIFIED: demo narrative pin — prefer these service names when generating

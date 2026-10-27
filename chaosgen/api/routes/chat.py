@@ -248,6 +248,8 @@ def _card_to_experiment(card: ActionCardPayload) -> ChaosExperiment:
             loss_percentage=params.get("loss_percentage"),
         )
     elif fault_type == FaultType.RESOURCE_EXHAUSTION:
+        if "cpu_cores" in params:
+            raise HTTPException(status_code=422, detail="Absolute CPU dose is unsupported by the chat executor")
         fault = ResourceFaultSpec(
             fault_type=fault_type,
             duration=duration,

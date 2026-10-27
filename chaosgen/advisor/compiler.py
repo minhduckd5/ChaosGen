@@ -9,7 +9,7 @@ from chaosgen.advisor.scenario_generator import ScenarioGenerator
 from chaosgen.advisor.target_inventory import KubernetesInventory
 from chaosgen.config.infra_id import resolve_infra_id_from_settings
 from chaosgen.evaluation.target_contract import has_target_verification
-from chaosgen.schemas.faults import ChaosExperiment, TargetSpec
+from chaosgen.schemas.faults import ChaosExperiment, TargetSpec, ResourceFaultSpec
 from chaosgen.schemas.scenarios import (
     CompileStatus,
     FaultHypothesis,
@@ -91,6 +91,17 @@ class RunnableScenarioCompiler:
                 target=target,
                 scenario_name=experiment.name,
             ), None
+
+        if any(isinstance(fault, ResourceFaultSpec) and fault.cpu_cores is not None
+               for fault in experiment.faults):
+            from chaosgen.advisor.lab_cpu_profile import BACKEND, validate_lab_cpu_experiment
+            try:
+                validate_lab_cpu_experiment(experiment, backend=BACKEND)
+            except ValueError as exc:
+                return self._result(hypothesis, CompileStatus.UNSUPPORTED_FAULT, str(exc), target=target), None
+            return self._result(hypothesis, CompileStatus.REQUIRES_SETUP,
+                                "Absolute CPU contract valid; lab-helper bridge and live admission missing",
+                                target=target, scenario_name=experiment.name), None
 
         annotate_experiments_readiness([experiment], settings=self.settings)
         state = experiment.readiness_state or "missing_adapter"

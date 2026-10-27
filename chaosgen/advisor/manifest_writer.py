@@ -161,6 +161,8 @@ class ManifestWriter:
         ephemeral: str = "true",
     ) -> Dict[str, Any]:
         """Build the Jinja2 template context from experiment + fault."""
+        if isinstance(fault, ResourceFaultSpec) and fault.cpu_cores is not None:
+            raise ValueError("Absolute CPU dose cannot be rendered as percentage stress; lab-helper bridge required")
         # Prefer selector label value when present
         target_name = experiment.target.name
         if experiment.target.selector and label_key in experiment.target.selector:

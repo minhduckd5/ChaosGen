@@ -1,6 +1,6 @@
 from enum import Enum
 from typing import Dict, Any, Optional, List
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, validator, model_validator, field_validator, SerializeAsAny
 
 class FaultType(str, Enum):
     NETWORK_LATENCY = "network_latency"
@@ -40,8 +40,16 @@ class NetworkFaultSpec(FaultSpec):
 class ResourceFaultSpec(FaultSpec):
     """Specification for resource exhaustion faults."""
     cpu_percent: Optional[int] = Field(None, ge=0, le=100, description="CPU usage percentage")
+    cpu_cores: Optional[float] = Field(None, gt=0, allow_inf_nan=False, strict=True,
+                                     description="Absolute CPU dose; requires compatible executor")
     memory_percent: Optional[int] = Field(None, ge=0, le=100, description="Memory usage percentage")
     memory_bytes: Optional[str] = Field(None, description="Absolute memory to consume")
+
+    @model_validator(mode="after")
+    def exclusive_cpu_units(self):
+        if self.cpu_cores is not None and self.cpu_percent is not None:
+            raise ValueError("Absolute CPU dose and CPU percentage are mutually exclusive")
+        return self
 
 class ProcessFaultSpec(FaultSpec):
     """Specification for process-level faults."""
@@ -56,9 +64,31 @@ class ChaosExperiment(BaseModel):
     compile_revision: Optional[str] = None
     description: Optional[str] = None
     target: TargetSpec
-    faults: List[FaultSpec]
+    faults: List[SerializeAsAny[FaultSpec]]
     steady_state_check: Optional[Dict[str, Any]] = Field(None, description="Steady state hypothesis definition")
     rollback: bool = Field(True, description="Whether to rollback automatically")
+
+    @field_validator("faults", mode="before")
+    @classmethod
+    def restore_fault_units(cls, faults):
+        if not isinstance(faults, (list, tuple)):
+            return faults
+        restored = []
+        for fault in faults:
+            if isinstance(fault, dict):
+                kind = FaultType(fault.get("fault_type"))
+                if "cpu_cores" in fault and fault["cpu_cores"] is not None and kind != FaultType.RESOURCE_EXHAUSTION:
+                    raise ValueError("Absolute CPU dose requires a resource fault")
+                fault_class = {
+                    FaultType.RESOURCE_EXHAUSTION: ResourceFaultSpec,
+                    FaultType.NETWORK_LATENCY: NetworkFaultSpec,
+                    FaultType.PACKET_LOSS: NetworkFaultSpec,
+                    FaultType.PROCESS_KILL: ProcessFaultSpec,
+                    FaultType.SERVICE_FAILURE: ProcessFaultSpec,
+                }.get(kind, FaultSpec)
+                fault = fault_class.model_validate(fault)
+            restored.append(fault)
+        return restored
     # --- START MODIFICATION ---
     # MS-Q0: Connect profile pin at stage time (G2=A honesty).
     pinned_infra_id: Optional[str] = Field(
