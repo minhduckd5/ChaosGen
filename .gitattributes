@@ -36,5 +36,6 @@ scripts/lab_replay_owner.py text eol=lf
 scripts/archive_lab_chain.py text eol=lf
 scripts/lab_one_advice_owner.py text eol=lf
 scratch/chain-review-20261028-r2/** -text whitespace=cr-at-eol
+scratch/chain-sheets-20261028-r3/** -text whitespace=cr-at-eol
 docs/lab-chain-pre-go-review-20261028.md -text whitespace=cr-at-eol
 docs/evidence/chain-pre-go-20261028/** -text whitespace=cr-at-eol
