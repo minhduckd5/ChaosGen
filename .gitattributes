@@ -24,3 +24,13 @@ docs/evidence/lab-gate-b-complete-20261025/** -text
 scratch/generator-only-baseline-20261027/** -text
 scratch/generator-after-review-20261027/** -text
 scratch/lab-cpu-after-20261027/** -text whitespace=cr-at-eol
+scratch/chain-review-20261027/** -text whitespace=cr-at-eol
+chaosgen/lab/approved_bridge.py text eol=lf
+chaosgen/advisor/lab_replay_adapter.py text eol=lf
+chaosgen/advisor/lab_cpu_profile.py text eol=lf
+chaosgen/evaluation/lab_model_selection.py text eol=lf
+chaosgen/evaluation/local_numeric.py text eol=lf
+chaosgen/ml/lab_local_bundle.py text eol=lf
+scripts/lab_chain_owner.py text eol=lf
+scripts/lab_replay_owner.py text eol=lf
+scripts/archive_lab_chain.py text eol=lf
