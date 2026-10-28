@@ -47,7 +47,7 @@ def remote(action, directory):
     return json.loads(result.stdout) if action == 'status' else None
 
 
-def measure(pack, call, report):
+def measure(pack, call, report, ready=lambda: None):
     until = time.monotonic() + 180
     while time.monotonic() < until:
         status = call('status')
@@ -65,6 +65,7 @@ def measure(pack, call, report):
                 raise ValueError('Owner/worker clock mismatch')
             if since >= 10:
                 break
+        ready()
         time.sleep(0.25)
     else:
         raise ValueError('No observed onset within owner wait budget')
@@ -92,18 +93,36 @@ def measure(pack, call, report):
 
 
 def main():
+    global PACK, PACK_SHA, EPISODE, OUTPUT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--owner-run', action='store_true')
+    parser.add_argument('--pack', type=Path, default=PACK)
+    parser.add_argument('--sha256', default=PACK_SHA)
+    parser.add_argument('--episode', default=EPISODE)
+    parser.add_argument('--output', type=Path, default=OUTPUT)
     args = parser.parse_args()
+    PACK, PACK_SHA, EPISODE, OUTPUT = args.pack, args.sha256, args.episode, args.output
     pack = checked_pack()
+    if pack.get('observer_directory') and OUTPUT.resolve() != Path(pack['observer_directory']).resolve():
+        raise ValueError('Observer output must match reviewed pack')
     if not args.owner_run:
         print('Offline preflight: exact drill pins checked; no network or approval created.'); return 0
     OUTPUT.mkdir(exist_ok=False)
     report = {'episode': EPISODE, 'scope': 'independent helper stop only', 'stop_attempted': False,
               'overall_drill_pass': False, 'automatic_retry': False}
     (OUTPUT / 'attempt.json').write_text(json.dumps(report, indent=2) + '\n')
+    announced = False
+    def ready(phase='OBSERVING'):
+        nonlocal announced
+        temporary = OUTPUT / ('ready-' + str(time.monotonic_ns()) + '.tmp')
+        temporary.write_text(json.dumps({'run_id': EPISODE, 'pack_sha256': PACK_SHA,
+                                        'phase': phase, 'updated_unix': time.time()}) + '\n')
+        temporary.replace(OUTPUT / 'ready.json')
+        if phase == 'OBSERVING' and not announced:
+            print('Observer ready: ' + EPISODE + '; start the approved drill now.', flush=True)
+            announced = True
     try:
-        passed = measure(pack, lambda action: remote(action, OUTPUT), report)
+        passed = measure(pack, lambda action: remote(action, OUTPUT), report, ready)
         return 0 if passed else 2
     except (Exception, KeyboardInterrupt) as exc:
         report.update(removal_result='UNKNOWN', exception_type=type(exc).__name__,
@@ -111,6 +130,7 @@ def main():
         return 2
     finally:
         (OUTPUT / 'owner-stop-measurement.json').write_text(json.dumps(report, indent=2) + '\n')
+        ready('STOPPED')
         hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in OUTPUT.iterdir() if p.is_file()}
         (OUTPUT / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
 

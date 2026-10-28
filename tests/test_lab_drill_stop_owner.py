@@ -85,7 +85,7 @@ def test_post_stop_parse_error_still_saves_unknown_measurement(module, monkeypat
     monkeypatch.setattr(module, 'checked_pack', lambda: {})
     monkeypatch.setattr(module, 'OUTPUT', tmp_path / 'owner-results')
     monkeypatch.setattr(sys, 'argv', ['stop-owner', '--owner-run'])
-    def measure(pack, call, report):
+    def measure(pack, call, report, ready=None):
         report.update(stop_attempted=True, stop_requested_utc='2026-10-28T00:00:00+00:00')
         raise json.JSONDecodeError('synthetic post-stop parse failure', '', 0)
     monkeypatch.setattr(module, 'measure', measure)
@@ -100,3 +100,19 @@ def test_default_preflight_never_calls_remote(module, monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['stop-owner'])
     monkeypatch.setattr(module, 'remote', lambda *args: pytest.fail('preflight cannot connect'))
     assert module.main() == 0
+
+
+def test_fresh_attempt_arguments_and_observer_heartbeat(module, monkeypatch, tmp_path):
+    output = tmp_path / 'new-observer'
+    monkeypatch.setattr(module, 'checked_pack', lambda: {'observer_directory': str(output)})
+    monkeypatch.setattr(sys, 'argv', ['stop-owner', '--owner-run', '--pack', str(tmp_path / 'pack.json'),
+        '--sha256', 'synthetic-pin', '--episode', '753bf0f7-ae21-4a22-b430-0772a86a0d5b', '--output', str(output)])
+    def measure(pack, call, report, ready):
+        ready()
+        value = json.loads((output / 'ready.json').read_text())
+        assert value['phase'] == 'OBSERVING' and value['pack_sha256'] == 'synthetic-pin'
+        assert value['run_id'] == '753bf0f7-ae21-4a22-b430-0772a86a0d5b'
+        return False
+    monkeypatch.setattr(module, 'measure', measure)
+    assert module.main() == 2
+    assert json.loads((output / 'ready.json').read_text())['phase'] == 'STOPPED'

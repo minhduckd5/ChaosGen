@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT), str(Path(sys.executable).parent.parent / 'Lib/site-pa
 def main():
     from chaosgen.lab.approved_bridge import Bridge, RehearsedExecutor, checked_pack
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['preview', 'approve', 'start', 'halt'])
+    parser.add_argument('action', choices=['preview', 'preflight', 'approve', 'start', 'halt'])
     parser.add_argument('--pack', type=Path, required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--run-directory', type=Path, required=True)
@@ -26,7 +26,25 @@ def main():
     if not args.owner_approved:
         raise ValueError('Owner-only command; review and GO required')
     bridge = Bridge(args.pack, args.sha256, args.run_directory)
-    if args.action == 'approve':
+    if args.action == 'preflight':
+        from chaosgen.lab.approved_bridge import write
+        import time
+        directory = Path(pack['preflight_directory'])
+        if directory.resolve() == args.run_directory.resolve():
+            raise ValueError('Preflight evidence must be outside the approval directory')
+        directory.mkdir(parents=True, exist_ok=False)
+        result = {'run_id': pack['run_id'], 'pack_sha256': args.sha256, 'passed': False, 'remote_read_only': True}
+        try:
+            RehearsedExecutor().preflight(pack, directory)
+            result['passed'] = True
+        except Exception as exc:
+            result['exception_type'] = type(exc).__name__
+            raise
+        finally:
+            result['finished_unix'] = time.time()
+            write(directory / 'result.json', result)
+        print(json.dumps(result))
+    elif args.action == 'approve':
         bridge.approve(args.owner)
     elif args.action == 'start':
         bridge.start(RehearsedExecutor())

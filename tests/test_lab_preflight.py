@@ -1,0 +1,133 @@
+"""Read-only qualification and observer gates, using only synthetic transports."""
+import ast
+import json
+import shlex
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from chaosgen.lab import approved_bridge as module
+from tests.test_lab_chain_offline import create_bridge, FakeExecutor
+
+
+def gated_bridge(tmp_path):
+    bridge = create_bridge(tmp_path)
+    pack = bridge.pack
+    pack.update(preflight_directory=str(tmp_path / 'preflight'), observer_directory=str(tmp_path / 'observer'))
+    bridge.pack_path.write_text(json.dumps(pack))
+    bridge = module.Bridge(bridge.pack_path, module.pin(bridge.pack_path), bridge.directory)
+    return bridge
+
+
+def preflight_receipt(bridge, *, finished=1000, passed=True):
+    directory = Path(bridge.pack['preflight_directory']); directory.mkdir()
+    module.write(directory / 'result.json', {'run_id': bridge.pack['run_id'], 'pack_sha256': bridge.sha256,
+                                           'passed': passed, 'finished_unix': finished})
+
+
+def observer_receipt(bridge, phase='OBSERVING', updated=1000):
+    directory = Path(bridge.pack['observer_directory']); directory.mkdir(exist_ok=True)
+    module.write(directory / 'ready.json', {'run_id': bridge.pack['run_id'], 'pack_sha256': bridge.sha256,
+                                          'phase': phase, 'updated_unix': updated})
+
+
+@pytest.mark.parametrize('passed,finished', [(False, 1000), (True, 900), (True, 1002)])
+def test_no_approval_without_fresh_passing_preflight(tmp_path, passed, finished):
+    bridge = gated_bridge(tmp_path); preflight_receipt(bridge, finished=finished, passed=passed)
+    with pytest.raises(ValueError): bridge.approve('synthetic-owner', now=1001)
+    assert not bridge.directory.exists()
+
+
+@pytest.mark.parametrize('phase,updated', [('STOPPED', 1000), ('OBSERVING', 990)])
+def test_observer_gate_does_not_consume_approval(tmp_path, monkeypatch, phase, updated):
+    bridge = gated_bridge(tmp_path); preflight_receipt(bridge); bridge.approve('synthetic-owner', now=1000)
+    observer_receipt(bridge, phase, updated); monkeypatch.setattr(module.time, 'time', lambda: 1001)
+    executor = FakeExecutor()
+    with pytest.raises(ValueError): bridge.start(executor, now=1001)
+    assert executor.runs == 0 and not (bridge.directory / 'started.json').exists()
+
+
+def test_observer_loss_during_admission_prevents_arm(tmp_path, monkeypatch):
+    bridge = gated_bridge(tmp_path); preflight_receipt(bridge); bridge.approve('synthetic-owner', now=1000)
+    observer_receipt(bridge); monkeypatch.setattr(module.time, 'time', lambda: 1001)
+    class LostObserver(FakeExecutor):
+        def prepare(self, *args): observer_receipt(bridge, 'STOPPED', 1001)
+    executor = LostObserver()
+    with pytest.raises(ValueError): bridge.start(executor, now=1001)
+    assert executor.runs == 0
+    assert json.loads((bridge.directory / 'state.json').read_text())['phase'] == 'FAILED_RECONCILE'
+
+
+def test_qualified_start_with_observer(tmp_path, monkeypatch):
+    bridge = gated_bridge(tmp_path); preflight_receipt(bridge); bridge.approve('synthetic-owner', now=1000)
+    observer_receipt(bridge); monkeypatch.setattr(module.time, 'time', lambda: 1001)
+    executor = FakeExecutor(); bridge.start(executor, now=1001)
+    assert executor.runs == 1
+
+
+@pytest.mark.parametrize('offset,occupied', [(0, False), (2, False), (0, True)])
+def test_preflight_reuses_reads_and_saves_failed_clock(tmp_path, monkeypatch, offset, occupied):
+    executor = object.__new__(module.RehearsedExecutor); calls = []
+    executor.first = SimpleNamespace(validate_pack=lambda pack: None,
+                                    calm_history=lambda *args: {'synthetic': True})
+    def command(args, *, payload, timeout):
+        calls.append(payload)
+        assert shlex.split(args[-1])[-1] == module.READ_ONLY_PROBE
+        return {'worker_unix_seconds': 1000.2 + offset + (len(calls)-1), 'ntp_synchronized': True,
+                'inventory': [], 'read_only': True}
+    executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic-1', 'k3s-worker2': 'synthetic-2'},
+        LOCK='synthetic-lock', scrape_intervals=lambda: {}, command=command,
+        kubectl=lambda *args: {'data': {'phase': 'active' if occupied else 'idle', 'episode': '', 'worker': ''}})
+    wall, mono = iter([1000, 1000.4, 1001, 1001.4]), iter([500, 500.4, 501, 501.4])
+    monkeypatch.setattr(module.time, 'time', lambda: next(wall))
+    monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
+    pack = {'gate_b': {'identity': {'synthetic': True}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
+    if offset or occupied:
+        with pytest.raises(ValueError): executor.preflight(pack, tmp_path)
+    else:
+        executor.preflight(pack, tmp_path)
+        assert len(calls) == 2 and calls[0]['identity'] is None and calls[1]['identity'] == {'synthetic': True}
+    if offset:
+        saved = json.loads((tmp_path / 'k3s-worker1-readback.json').read_text())
+        assert saved['worker_minus_operator_seconds'] == pytest.approx(2)
+        assert saved['roundtrip_seconds'] == pytest.approx(.4)
+    if occupied: assert not calls
+
+
+def test_remote_probe_contains_no_state_write_or_mutating_helper_call():
+    tree = ast.parse(module.READ_ONLY_PROBE)
+    denied = {'mkdir', 'write_text', 'write_bytes', 'unlink', 'chmod', 'chown', 'replace', 'write_json', 'secure_root'}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute): assert node.func.attr not in denied
+            if isinstance(node.func, ast.Subscript) and isinstance(node.func.slice, ast.Constant):
+                assert node.func.slice.value not in denied | {'run', 'cleanup', 'heartbeat'}
+
+
+def test_cli_preflight_never_creates_approval_directory(tmp_path, monkeypatch):
+    from scripts import lab_chain_owner as cli
+    bridge = gated_bridge(tmp_path)
+    monkeypatch.setattr(module, 'RehearsedExecutor', lambda: SimpleNamespace(preflight=lambda pack, directory: None))
+    monkeypatch.setattr('sys.argv', ['owner', 'preflight', '--pack', str(bridge.pack_path), '--sha256', bridge.sha256,
+        '--run-directory', str(bridge.directory), '--owner-approved'])
+    assert cli.main() == 0
+    assert not bridge.directory.exists()
+    result = json.loads((Path(bridge.pack['preflight_directory']) / 'result.json').read_text())
+    assert result['passed'] and result['pack_sha256'] == bridge.sha256
+
+
+def test_failed_admission_preserves_actual_clock_values(tmp_path, monkeypatch):
+    executor = object.__new__(module.RehearsedExecutor)
+    executor.first = SimpleNamespace(validate_pack=lambda pack: None,
+        calm_history=lambda *args: {'synthetic': True}, STAGE='synthetic-stage')
+    executor.control = SimpleNamespace(HOSTS={'k3s-worker2': 'synthetic'}, LOCK='synthetic-lock',
+        scrape_intervals=lambda: {}, workers_clear=lambda: True,
+        kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
+        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2})
+    ticks = iter([1000, 1000.4]); monkeypatch.setattr(module.time, 'time', lambda: next(ticks))
+    pack = {'gate_b': {'identity': {}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
+    with pytest.raises(ValueError): executor.prepare(pack, tmp_path, lambda: False)
+    value = json.loads((tmp_path / 'admission-clock.json').read_text())
+    assert value['roundtrip_seconds'] == pytest.approx(.4)
+    assert value['worker_minus_operator_seconds'] == pytest.approx(2)

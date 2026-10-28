@@ -17,6 +17,39 @@ REHEARSED = {
     'scripts/run_lab_first_light.py': 'cce32180fb9b291743b366d198bec93f2b495877785952490b5bfc13e3c1db0e',
 }
 
+READ_ONLY_PROBE = r'''
+import hashlib,json,subprocess,sys,time
+from pathlib import Path
+p=json.load(sys.stdin);helper=Path('/opt/chaosgen-lab/lab_resource_guard.py')
+if helper.is_symlink() or helper.stat().st_uid!=0 or helper.stat().st_mode&0o077:
+    raise ValueError('Helper ownership/mode differs')
+source=helper.read_bytes()
+if hashlib.sha256(source).hexdigest()!=p['helper_sha256']:raise ValueError('Helper hash differs')
+ns={'__name__':'readonly_probe','__file__':str(helper)};exec(compile(source,str(helper),'exec'),ns)
+root=ns['STATE']
+if root.is_symlink() or not root.is_dir() or root.stat().st_uid!=0 or root.stat().st_mode&0o077:
+    raise ValueError('Existing secure state root required; no creation allowed')
+rows=[]
+for directory in sorted(root.iterdir()):
+    state=directory/'state.json'
+    if directory.is_dir() and state.exists():
+        if directory.is_symlink() or state.is_symlink():raise ValueError('State alias denied')
+        value=ns['read_json'](state);request=ns['validate_request'](value['request'])
+        scope=Path(request['target_cgroup'])/('chaosgen-fault-'+request['episode'])
+        if value['fault_cgroup']!=str(scope):raise ValueError('Owned scope differs')
+        rows.append({'episode':request['episode'],'stopped':(directory/'stopped.json').exists(),
+                     'fault_scope_present':scope.exists()})
+identity=p.get('identity');qualified=None
+if identity:
+    if (root/'identities'/(identity['episode']+'.json')).exists() or (root/identity['episode']).exists():
+        raise ValueError('Episode already staged or used')
+    request,limits=ns['resolve_identity'](identity);qualified={'request':request,'limits':limits}
+ntp=subprocess.run(['timedatectl','show','--property=NTPSynchronized','--value'],capture_output=True,timeout=2)
+print(json.dumps({'inventory':rows,'qualification':qualified,'helper_sha256':p['helper_sha256'],
+                  'ntp_synchronized':ntp.returncode==0 and ntp.stdout.strip()==b'yes',
+                  'worker_unix_seconds':time.time(),'read_only':True}))
+'''
+
 
 def pin(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -78,12 +111,31 @@ class Bridge:
 
     def approve(self, owner, *, now=None):
         now = time.time() if now is None else now
+        self.require_preflight(now)
         if not owner.strip() or self.directory.exists():
             raise ValueError('Named owner and unused run directory required')
         self.directory.mkdir(parents=True)
         write(self.directory / 'approval.json', {'run_id': self.pack['run_id'], 'pack_sha256': self.sha256,
               'owner': owner, 'expires_unix': now + 7200, 'scope': 'one CPU fault and recovery; no AI calls'})
         write(self.directory / 'state.json', {'run_id': self.pack['run_id'], 'phase': 'APPROVED'})
+
+    def require_preflight(self, now):
+        if 'preflight_directory' not in self.pack:
+            return
+        result = json.loads((Path(self.pack['preflight_directory']) / 'result.json').read_text())
+        if (result.get('passed') is not True or result.get('run_id') != self.pack['run_id']
+                or result.get('pack_sha256') != self.sha256
+                or not 0 <= now - result['finished_unix'] <= 60):
+            raise ValueError('Fresh passing preflight required; maximum age60s')
+
+    def require_observer(self):
+        if 'observer_directory' not in self.pack:
+            return
+        ready = json.loads((Path(self.pack['observer_directory']) / 'ready.json').read_text())
+        if (ready.get('phase') != 'OBSERVING' or ready.get('run_id') != self.pack['run_id']
+                or ready.get('pack_sha256') != self.sha256
+                or not 0 <= time.time() - ready['updated_unix'] <= 5):
+            raise ValueError('Fresh live observer heartbeat required')
 
     def cancelled(self):
         return (self.directory / 'cancel.json').exists()
@@ -94,6 +146,8 @@ class Bridge:
         if (approval['pack_sha256'] != self.sha256 or approval['run_id'] != self.pack['run_id']
                 or now >= approval['expires_unix'] or (self.directory / 'started.json').exists()):
             raise ValueError('Approval expired, changed or already consumed')
+        self.require_preflight(now)
+        self.require_observer()
         checked_pack(self.pack_path, self.sha256)
         with (self.directory / 'started.json').open('x', encoding='utf-8') as stream:
             json.dump({'run_id': self.pack['run_id'], 'approval': approval}, stream)
@@ -109,6 +163,7 @@ class Bridge:
             checked_pack(self.pack_path, self.sha256)
             if time.time() >= approval['expires_unix']:
                 raise ValueError('Approval expired during admission')
+            self.require_observer()
             phase('ARMING')
             receipt = executor.run(self.pack, self.directory)
             if receipt.get('episode') != self.pack['run_id']:
@@ -147,6 +202,35 @@ class RehearsedExecutor:
         self.first = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.first)
         self.control = self.first.control
 
+    def preflight(self, pack, directory):
+        """Remote reads only; local evidence is separate from the approval directory."""
+        self.first.validate_pack(pack['gate_b'])
+        identity, node = pack['gate_b']['identity'], pack['gate_b']['node']
+        intervals = self.control.scrape_intervals()
+        write(directory / 'health-and-calm.json', self.first.calm_history(identity, node, intervals))
+        lock = self.control.kubectl('get', 'configmap', self.control.LOCK, '-o', 'json')
+        write(directory / 'lock.json', lock)
+        if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
+            raise ValueError('Study lock occupied')
+        import shlex
+        for worker, host in self.control.HOSTS.items():
+            began, monotonic = time.time(), time.monotonic()
+            value = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                '-o', 'ConnectTimeout=2', 'vagrant@' + host,
+                'sudo -n python3 -I -S -B -c ' + shlex.quote(READ_ONLY_PROBE)],
+                payload={'identity': identity if worker == node else None,
+                         'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
+            ended, elapsed = time.time(), time.monotonic() - monotonic
+            timing = {'roundtrip_seconds': elapsed, 'wall_elapsed_seconds': ended - began,
+                      'worker_minus_operator_seconds': value['worker_unix_seconds'] - (began + ended) / 2,
+                      'operator_start_unix': began, 'operator_end_unix': ended, 'probe': value}
+            write(directory / (worker + '-readback.json'), timing)
+            if (elapsed > 2 or abs(ended - began - elapsed) > 0.1
+                    or abs(timing['worker_minus_operator_seconds']) > 1 or not value['ntp_synchronized']):
+                raise ValueError('Clock offset, synchronization or roundtrip exceeds preflight bound')
+            if any(not row['stopped'] or row['fault_scope_present'] for row in value['inventory']):
+                raise ValueError('Prior worker state needs reconciliation')
+
     def prepare(self, pack, directory, cancelled):
         self.first.validate_pack(pack['gate_b'])
         identity, node = pack['gate_b']['identity'], pack['gate_b']['node']
@@ -167,9 +251,12 @@ class RehearsedExecutor:
              'sudo -n python3 -I -S -B -c ' + shlex.quote(self.first.STAGE)],
              payload={'identity': identity, 'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
         ended = time.time()
+        write(directory / 'node-stage.json', stage)
+        write(directory / 'admission-clock.json', {'operator_start_unix': began, 'operator_end_unix': ended,
+              'roundtrip_seconds': ended - began,
+              'worker_minus_operator_seconds': stage['worker_unix_seconds'] - (began + ended) / 2})
         if ended - began > 2 or abs(stage['worker_unix_seconds'] - (began + ended) / 2) > 1:
             raise ValueError('Clock offset or roundtrip exceeds admission bound')
-        write(directory / 'node-stage.json', stage)
 
     def run(self, pack, directory):
         result = self.control.execute(pack['gate_b']['identity'], pack['gate_b']['node'], directory / 'control')
