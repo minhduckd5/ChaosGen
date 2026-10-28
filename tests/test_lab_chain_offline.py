@@ -117,6 +117,15 @@ def test_uncertain_cleanup_never_recovers_or_unlocks(tmp_path):
     assert json.loads((bridge.directory / 'state.json').read_text())['phase'] == 'UNCERTAIN_CLEANUP'
 
 
+def test_extra_measurement_file_does_not_change_run_binding(tmp_path):
+    bridge = create_bridge(tmp_path); bridge.approve('synthetic-owner')
+    (bridge.directory / 'owner-stop-measurement.json').write_text('{"synthetic": true}')
+    reopened = Bridge(bridge.pack_path, bridge.sha256, bridge.directory)
+    executor = FakeExecutor(); reopened.start(executor)
+    assert executor.runs == 1
+    assert json.loads((bridge.directory / 'state.json').read_text())['phase'] == 'COMPLETE'
+
+
 @pytest.mark.parametrize('failures,winerror,expected_calls', [(2, 5, 3), (8, 5, 4), (2, 32, 1)])
 def test_atomic_state_write_retries_only_bounded_winerror5(tmp_path, monkeypatch, failures, winerror, expected_calls):
     from chaosgen.lab import approved_bridge as module

@@ -1,0 +1,123 @@
+"""Independent owner-only helper stop; default preflight never connects."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+PACK = ROOT / 'scratch/chain-review-20261028-r2/halt-drill-pack.json'
+PACK_SHA = 'c3cd27d2fa3f8d2ad9e8271655ff372cf18892cf031dee645d56fe403cb49867'
+EPISODE = 'c705f4f3-1409-4e59-ae89-79046b1ace0a'
+OUTPUT = ROOT / 'scratch/drill-stop-review-20261028-r4/owner-stop-results'
+
+
+def checked_pack():
+    if hashlib.sha256(PACK.read_bytes()).hexdigest() != PACK_SHA:
+        raise ValueError('Drill pack changed')
+    pack = json.loads(PACK.read_text())
+    if pack['run_id'] != EPISODE or pack['gate_b']['identity']['episode'] != EPISODE:
+        raise ValueError('Unexpected drill episode')
+    for name, expected in pack['source_sha256'].items():
+        path = (ROOT / name).resolve()
+        if not path.is_relative_to(ROOT) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError('Reviewed drill source changed')
+    return pack
+
+
+def remote(action, directory):
+    args = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+            '-o', 'ConnectTimeout=2', 'vagrant@10.50.1.212',
+            'sudo -n python3 -I -S -B /opt/chaosgen-lab/lab_resource_guard.py '
+            + action + ' --episode ' + EPISODE]
+    stamp = str(time.monotonic_ns())
+    try:
+        result = subprocess.run(args, capture_output=True, timeout=4)
+    except subprocess.TimeoutExpired as exc:
+        (directory / (stamp + '-' + action + '.stdout')).write_bytes(exc.stdout or b'')
+        (directory / (stamp + '-' + action + '.stderr')).write_bytes(exc.stderr or b'')
+        raise
+    # Save native bytes before any JSON parse or receipt validation can fail.
+    (directory / (stamp + '-' + action + '.stdout')).write_bytes(result.stdout)
+    (directory / (stamp + '-' + action + '.stderr')).write_bytes(result.stderr)
+    if result.returncode != 0:
+        raise ValueError('Helper command failed; no retry')
+    return json.loads(result.stdout) if action == 'status' else None
+
+
+def measure(pack, call, report):
+    until = time.monotonic() + 180
+    while time.monotonic() < until:
+        status = call('status')
+        if status.get('stopped'):
+            raise ValueError('Already stopped; no new attempt')
+        if status.get('started'):
+            request = status['state']['request']
+            if any(request.get(k) != v for k, v in pack['gate_b']['identity'].items()):
+                raise ValueError('Helper target identity drift')
+            onset = datetime.fromisoformat(status['started_info']['onset_utc'])
+            if onset.utcoffset() != timezone.utc.utcoffset(onset):
+                raise ValueError('UTC onset required')
+            since = time.time() - onset.timestamp()
+            if since < -1:
+                raise ValueError('Owner/worker clock mismatch')
+            if since >= 10:
+                break
+        time.sleep(0.25)
+    else:
+        raise ValueError('No observed onset within owner wait budget')
+    requested = time.time()
+    began = time.monotonic()
+    report.update(stop_requested_utc=datetime.fromtimestamp(requested, timezone.utc).isoformat(),
+                  onset_relative_request_seconds=requested - onset.timestamp(), stop_attempted=True)
+    call('stop')
+    after = call('status')
+    elapsed = time.monotonic() - began
+    stopped = after.get('stopped') or {}
+    report.update(removal_upper_bound_seconds=elapsed, helper=after,
+                  removal_confirmed_utc=datetime.now(timezone.utc).isoformat())
+    valid = (stopped.get('episode') == EPISODE and stopped.get('reason') == 'owner_stop'
+             and stopped.get('owned_workers_remaining') is False
+             and after.get('state', {}).get('request') == request
+             and after.get('started_info') == status['started_info'])
+    report['removal_receipt_valid'] = valid
+    report['around_ten_seconds'] = 9 <= report['onset_relative_request_seconds'] <= 12
+    report['removal_result'] = ('UNKNOWN' if not valid else 'FAIL_GE_60_SECONDS' if elapsed >= 60
+                              else 'MISSED_30_SECOND_TARGET' if elapsed > 30 else 'REMOVAL_TARGET_MET')
+    report['overall_drill_pass'] = False
+    report['remaining'] = 'Controller cleanup, lock release, actual labels and seven-minute recovery require separate review'
+    return valid and elapsed <= 30 and report['around_ten_seconds']
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--owner-run', action='store_true')
+    args = parser.parse_args()
+    pack = checked_pack()
+    if not args.owner_run:
+        print('Offline preflight: exact drill pins checked; no network or approval created.'); return 0
+    OUTPUT.mkdir(exist_ok=False)
+    report = {'episode': EPISODE, 'scope': 'independent helper stop only', 'stop_attempted': False,
+              'overall_drill_pass': False, 'automatic_retry': False}
+    (OUTPUT / 'attempt.json').write_text(json.dumps(report, indent=2) + '\n')
+    try:
+        passed = measure(pack, lambda action: remote(action, OUTPUT), report)
+        return 0 if passed else 2
+    except (Exception, KeyboardInterrupt) as exc:
+        report.update(removal_result='UNKNOWN', exception_type=type(exc).__name__,
+                      reconcile_no_retry=True)
+        return 2
+    finally:
+        (OUTPUT / 'owner-stop-measurement.json').write_text(json.dumps(report, indent=2) + '\n')
+        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in OUTPUT.iterdir() if p.is_file()}
+        (OUTPUT / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print('Stopped: ' + type(exc).__name__ + '; no automatic retry.')
+        raise SystemExit(2)
