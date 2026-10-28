@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import subprocess
 from pathlib import Path
 import time
 import uuid
@@ -213,23 +214,35 @@ class RehearsedExecutor:
         if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
             raise ValueError('Study lock occupied')
         import shlex
+        failures = []
         for worker, host in self.control.HOSTS.items():
-            began, monotonic = time.time(), time.monotonic()
-            value = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-                '-o', 'ConnectTimeout=2', 'vagrant@' + host,
-                'sudo -n python3 -I -S -B -c ' + shlex.quote(READ_ONLY_PROBE)],
-                payload={'identity': identity if worker == node else None,
-                         'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
-            ended, elapsed = time.time(), time.monotonic() - monotonic
-            timing = {'roundtrip_seconds': elapsed, 'wall_elapsed_seconds': ended - began,
-                      'worker_minus_operator_seconds': value['worker_unix_seconds'] - (began + ended) / 2,
-                      'operator_start_unix': began, 'operator_end_unix': ended, 'probe': value}
-            write(directory / (worker + '-readback.json'), timing)
-            if (elapsed > 2 or abs(ended - began - elapsed) > 0.1
-                    or abs(timing['worker_minus_operator_seconds']) > 1 or not value['ntp_synchronized']):
-                raise ValueError('Clock offset, synchronization or roundtrip exceeds preflight bound')
-            if any(not row['stopped'] or row['fault_scope_present'] for row in value['inventory']):
-                raise ValueError('Prior worker state needs reconciliation')
+            try:
+                began, monotonic = time.time(), time.monotonic()
+                value = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                    '-o', 'ConnectTimeout=2', 'vagrant@' + host,
+                    'sudo -n python3 -I -S -B -c ' + shlex.quote(READ_ONLY_PROBE)],
+                    payload={'identity': identity if worker == node else None,
+                             'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
+                ended, elapsed = time.time(), time.monotonic() - monotonic
+                timing = {'roundtrip_seconds': elapsed, 'wall_elapsed_seconds': ended - began,
+                          'worker_minus_operator_seconds': value['worker_unix_seconds'] - (began + ended) / 2,
+                          'operator_start_unix': began, 'operator_end_unix': ended, 'probe': value}
+                timing['checks'] = {'roundtrip': elapsed <= 2,
+                    'wall_clock_stable': abs(ended - began - elapsed) <= 0.1,
+                    'offset': abs(timing['worker_minus_operator_seconds']) <= 1,
+                    'ntp_synchronized': value['ntp_synchronized'],
+                    'inventory_clear': all(row['stopped'] and not row['fault_scope_present'] for row in value['inventory'])}
+                write(directory / (worker + '-readback.json'), timing)
+                if not all(timing['checks'].values()):
+                    raise ValueError('Worker clock or clear-state qualification failed')
+            except (OSError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as exc:
+                failure = {'worker': worker, 'exception_type': type(exc).__name__}
+                failures.append(failure)
+                write(directory / (worker + '-failure.json'), failure)
+        write(directory / 'workers-summary.json', {'checked_workers': list(self.control.HOSTS),
+                                                  'passed': not failures, 'failures': failures})
+        if failures:
+            raise ValueError('Worker preflight failed; all worker results preserved')
 
     def prepare(self, pack, directory, cancelled):
         self.first.validate_pack(pack['gate_b'])

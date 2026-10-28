@@ -92,7 +92,30 @@ def test_preflight_reuses_reads_and_saves_failed_clock(tmp_path, monkeypatch, of
         saved = json.loads((tmp_path / 'k3s-worker1-readback.json').read_text())
         assert saved['worker_minus_operator_seconds'] == pytest.approx(2)
         assert saved['roundtrip_seconds'] == pytest.approx(.4)
+        assert len(calls) == 2
+        assert (tmp_path / 'k3s-worker2-readback.json').exists()
+        assert json.loads((tmp_path / 'workers-summary.json').read_text())['passed'] is False
     if occupied: assert not calls
+
+
+def test_worker1_transport_failure_does_not_hide_worker2(tmp_path, monkeypatch):
+    executor = object.__new__(module.RehearsedExecutor); calls = []
+    executor.first = SimpleNamespace(validate_pack=lambda pack: None, calm_history=lambda *args: {})
+    def command(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1: raise RuntimeError('synthetic worker1 transport failure')
+        return {'worker_unix_seconds': 1000, 'ntp_synchronized': True, 'inventory': []}
+    executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic1', 'k3s-worker2': 'synthetic2'},
+        LOCK='synthetic', scrape_intervals=lambda: {}, command=command,
+        kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}})
+    monkeypatch.setattr(module.time, 'time', lambda: 1000)
+    monkeypatch.setattr(module.time, 'monotonic', lambda: 1000)
+    pack = {'gate_b': {'identity': {}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
+    with pytest.raises(ValueError): executor.preflight(pack, tmp_path)
+    assert len(calls) == 2
+    assert json.loads((tmp_path / 'k3s-worker2-readback.json').read_text())['checks']['offset'] is True
+    summary = json.loads((tmp_path / 'workers-summary.json').read_text())
+    assert summary['failures'] == [{'worker': 'k3s-worker1', 'exception_type': 'RuntimeError'}]
 
 
 def test_remote_probe_contains_no_state_write_or_mutating_helper_call():
