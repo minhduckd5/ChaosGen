@@ -26,7 +26,15 @@ def write(path, data):
     path = Path(path)
     temporary = path.with_name(path.name + '.' + str(uuid.uuid4()) + '.tmp')
     temporary.write_text(json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + '\n', encoding='utf-8')
-    temporary.replace(path)
+    # Windows scanners/readers can briefly deny rename; never fall back to a partial write.
+    for attempt in range(4):
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError as exc:
+            if getattr(exc, 'winerror', None) != 5 or attempt == 3:
+                raise
+            time.sleep(0.02 * (attempt + 1))
 
 
 def checked_pack(path, sha256):

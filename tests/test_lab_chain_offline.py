@@ -7,6 +7,7 @@ import uuid
 import numpy as np
 import pandas as pd
 import pytest
+from pathlib import Path
 
 from chaosgen.advisor.lab_cpu_profile import profile_fault
 from chaosgen.advisor.lab_replay_adapter import LabReplayAdapter
@@ -114,6 +115,83 @@ def test_uncertain_cleanup_never_recovers_or_unlocks(tmp_path):
             raise AssertionError('Uncertain cleanup cannot be treated as recovery')
     bridge = create_bridge(tmp_path); bridge.approve('synthetic-owner'); bridge.start(Uncertain())
     assert json.loads((bridge.directory / 'state.json').read_text())['phase'] == 'UNCERTAIN_CLEANUP'
+
+
+@pytest.mark.parametrize('failures,winerror,expected_calls', [(2, 5, 3), (8, 5, 4), (2, 32, 1)])
+def test_atomic_state_write_retries_only_bounded_winerror5(tmp_path, monkeypatch, failures, winerror, expected_calls):
+    from chaosgen.lab import approved_bridge as module
+    path = tmp_path / 'state.json'; path.write_text('{"old": true}')
+    original, calls, waits = Path.replace, [], []
+    def replace(source, target):
+        calls.append(source)
+        assert json.loads(path.read_text()) == {'old': True}
+        if len(calls) <= failures:
+            error = PermissionError('synthetic rename denial'); error.winerror = winerror
+            raise error
+        return original(source, target)
+    monkeypatch.setattr(Path, 'replace', replace)
+    monkeypatch.setattr(module.time, 'sleep', waits.append)
+    if failures >= expected_calls:
+        with pytest.raises(PermissionError): module.write(path, {'new': True})
+        assert json.loads(path.read_text()) == {'old': True}
+    else:
+        module.write(path, {'new': True})
+        assert json.loads(path.read_text()) == {'new': True}
+    assert len(calls) == expected_calls
+    assert len(waits) == expected_calls - 1
+
+
+def test_failed_admission_write_never_executes(tmp_path, monkeypatch):
+    from chaosgen.lab import approved_bridge as module
+    bridge = create_bridge(tmp_path); bridge.approve('synthetic-owner'); executor = FakeExecutor()
+    original = Path.replace
+    def replace(source, target):
+        if json.loads(source.read_text()).get('phase') == 'ADMISSION':
+            error = PermissionError('synthetic rename denial'); error.winerror = 5
+            raise error
+        return original(source, target)
+    monkeypatch.setattr(Path, 'replace', replace)
+    monkeypatch.setattr(module.time, 'sleep', lambda seconds: None)
+    with pytest.raises(PermissionError): bridge.start(executor)
+    assert executor.runs == 0
+    assert json.loads((bridge.directory / 'state.json').read_text())['phase'] == 'FAILED_RECONCILE'
+
+
+@pytest.mark.parametrize('owner', [False, True])
+def test_one_advice_runner_never_executes_fault_or_retries(tmp_path, monkeypatch, owner):
+    import importlib.util
+    import sys
+    import types
+    import httpx
+    import openai
+    from chaosgen.lab.approved_bridge import ROOT, write
+    spec = importlib.util.spec_from_file_location('single_advice_test', ROOT / 'scripts/lab_one_advice_owner.py')
+    runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+    calls = []
+    class Client:
+        def __init__(self, **kwargs):
+            assert kwargs.get('max_retries', 0) == 0
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+    module = types.SimpleNamespace(base=types.SimpleNamespace(write_json=write, update_manifest=lambda path: None),
+        execute=lambda client, output, rules, cases, sensitive: calls.append(len(cases)) or [{'classification': 'PROVIDER_ERROR'}])
+    monkeypatch.setattr(runner, 'REVIEW', tmp_path)
+    monkeypatch.setattr(runner, 'load', lambda: (module, {}, [('one',)]))
+    monkeypatch.setattr(sys, 'argv', ['single-advice'] + (['--owner-run'] if owner else []))
+    credentials = []
+    fake_secrets = types.ModuleType('chaosgen.config.secrets')
+    fake_secrets.load_secrets = lambda: credentials.append(True) or {'OPENAI_API_KEY': 'synthetic-only-key'}
+    monkeypatch.setitem(sys.modules, 'chaosgen.config.secrets', fake_secrets)
+    monkeypatch.setattr(httpx, 'Client', Client)
+    monkeypatch.setattr(httpx, 'HTTPTransport', lambda **kwargs: None)
+    monkeypatch.setattr(openai, 'OpenAI', Client)
+    assert runner.main() == (2 if owner else 0)
+    assert calls == ([1] if owner else [])
+    assert credentials == ([True] if owner else [])
+    if owner:
+        with pytest.raises(ValueError, match='Existing attempt'): runner.main()
+        assert calls == [1]
+        assert json.loads((tmp_path / 'live-ai-owner-results/finished.json').read_text())['fault_authorized'] is False
 
 
 def test_cancel_during_admission_does_not_arm(tmp_path):
