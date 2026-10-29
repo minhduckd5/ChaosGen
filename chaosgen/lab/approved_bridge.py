@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import shlex
 import subprocess
 from pathlib import Path
 import time
@@ -12,6 +13,7 @@ from chaosgen.advisor.lab_cpu_profile import BACKEND, validate_lab_cpu_experimen
 from chaosgen.schemas.faults import ChaosExperiment
 
 ROOT = Path(__file__).resolve().parents[2]
+CLOCK_PROBE = "import json,time;print(json.dumps({'worker_unix_seconds':time.time(),'wall_resolution_seconds':time.get_clock_info('time').resolution}))"
 REHEARSED = {
     'scripts/lab_resource_guard.py': 'b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94',
     'scripts/lab_safety_control.py': '5dfc85acaab2f6052df638c77bdd2bfd04f2c4c660755003ca4416e7d84cf19d',
@@ -203,6 +205,46 @@ class RehearsedExecutor:
         self.first = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.first)
         self.control = self.first.control
 
+    def measure_clock(self, worker, directory, prefix):
+        samples = []
+        resolutions = {name: time.get_clock_info(name).resolution for name in ('time', 'monotonic')}
+        for index in range(5):
+            sample = {'index': index + 1, 'passed': False}
+            try:
+                began, tick = time.time(), time.monotonic()
+                value = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                    '-o', 'ConnectTimeout=2', 'vagrant@' + self.control.HOSTS[worker],
+                    'python3 -I -S -B -c ' + shlex.quote(CLOCK_PROBE)], timeout=4)
+                ended, tock = time.time(), time.monotonic()
+                peer, resolution = value['worker_unix_seconds'], value['wall_resolution_seconds']
+                numbers = [began, ended, tick, tock, peer, resolution, *resolutions.values()]
+                if any(type(x) not in (int, float) or not math.isfinite(x) for x in numbers):
+                    raise ValueError('Clock values must be finite numbers')
+                if min(resolution, *resolutions.values()) <= 0:
+                    raise ValueError('Clock resolutions must be positive')
+                rtt, wall = tock - tick, ended - began
+                uncertainty = max(rtt, wall) / 2 + 2 * resolutions['time'] + resolutions['monotonic'] + resolution
+                sample.update(operator_start_unix=began, operator_end_unix=ended,
+                    monotonic_start=tick, monotonic_end=tock, worker_unix_seconds=peer,
+                    peer_wall_resolution_seconds=resolution, roundtrip_seconds=rtt, wall_elapsed_seconds=wall,
+                    worker_minus_operator_seconds=peer - (began + ended) / 2,
+                    uncertainty_seconds=uncertainty, passed=rtt >= 0 and wall >= 0 and abs(wall - rtt) <= 0.1)
+            except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                sample['exception_type'] = type(exc).__name__
+            samples.append(sample)
+            write(directory / (prefix + '-' + worker + '-sample-' + str(index + 1) + '.json'), sample)
+        valid = [sample for sample in samples if sample['passed']]
+        selected = min(valid, key=lambda row: row['roundtrip_seconds']) if valid else None
+        stable = len(valid) == 5 and abs((samples[-1]['operator_end_unix'] - samples[0]['operator_start_unix'])
+            - (samples[-1]['monotonic_end'] - samples[0]['monotonic_start'])) <= 0.1
+        bound = abs(selected['worker_minus_operator_seconds']) + selected['uncertainty_seconds'] if selected else None
+        result = {'samples': samples, 'operator_resolution_seconds': resolutions, 'selected': selected,
+                  'first_clock_only_sample': samples[0], 'absolute_offset_upper_bound_seconds': bound,
+                  'batch_clock_stable': stable,
+                  'passed': bool(stable and bound <= 1 and selected['roundtrip_seconds'] <= 2)}
+        write(directory / (prefix + '-' + worker + '-clock.json'), result)
+        return result
+
     def preflight(self, pack, directory):
         """Remote reads only; local evidence is separate from the approval directory."""
         self.first.validate_pack(pack['gate_b'])
@@ -213,7 +255,6 @@ class RehearsedExecutor:
         write(directory / 'lock.json', lock)
         if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
             raise ValueError('Study lock occupied')
-        import shlex
         failures = []
         for worker, host in self.control.HOSTS.items():
             try:
@@ -227,11 +268,14 @@ class RehearsedExecutor:
                 timing = {'roundtrip_seconds': elapsed, 'wall_elapsed_seconds': ended - began,
                           'worker_minus_operator_seconds': value['worker_unix_seconds'] - (began + ended) / 2,
                           'operator_start_unix': began, 'operator_end_unix': ended, 'probe': value}
-                timing['checks'] = {'roundtrip': elapsed <= 2,
+                timing['checks'] = {
                     'wall_clock_stable': abs(ended - began - elapsed) <= 0.1,
-                    'offset': abs(timing['worker_minus_operator_seconds']) <= 1,
                     'ntp_synchronized': value['ntp_synchronized'],
                     'inventory_clear': all(row['stopped'] and not row['fault_scope_present'] for row in value['inventory'])}
+                write(directory / (worker + '-readback.json'), timing)
+                clock = self.measure_clock(worker, directory, 'preflight')
+                timing['clock_estimate'] = clock
+                timing['checks']['clock_estimate'] = clock['passed']
                 write(directory / (worker + '-readback.json'), timing)
                 if not all(timing['checks'].values()):
                     raise ValueError('Worker clock or clear-state qualification failed')
@@ -257,19 +301,22 @@ class RehearsedExecutor:
         lock = self.control.kubectl('get', 'configmap', self.control.LOCK, '-o', 'json')
         if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
             raise ValueError('Study lock occupied')
-        import shlex
-        began = time.time()
+        began, tick = time.time(), time.monotonic()
         stage = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
              '-o', 'ConnectTimeout=2', 'vagrant@' + self.control.HOSTS[node],
              'sudo -n python3 -I -S -B -c ' + shlex.quote(self.first.STAGE)],
              payload={'identity': identity, 'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
-        ended = time.time()
+        ended, elapsed = time.time(), time.monotonic() - tick
         write(directory / 'node-stage.json', stage)
         write(directory / 'admission-clock.json', {'operator_start_unix': began, 'operator_end_unix': ended,
               'roundtrip_seconds': ended - began,
+              'monotonic_roundtrip_seconds': elapsed,
               'worker_minus_operator_seconds': stage['worker_unix_seconds'] - (began + ended) / 2})
-        if ended - began > 2 or abs(stage['worker_unix_seconds'] - (began + ended) / 2) > 1:
-            raise ValueError('Clock offset or roundtrip exceeds admission bound')
+        clocks = {worker: self.measure_clock(worker, directory, 'admission') for worker in self.control.HOSTS}
+        write(directory / 'admission-clocks.json', {'legacy_stage_clock':
+            json.loads((directory / 'admission-clock.json').read_text()), 'workers': clocks})
+        if abs(ended - began - elapsed) > 0.1 or not all(clock['passed'] for clock in clocks.values()):
+            raise ValueError('Clock offset plus uncertainty exceeds admission bound or measurement invalid')
 
     def run(self, pack, directory):
         result = self.control.execute(pack['gate_b']['identity'], pack['gate_b']['node'], directory / 'control')

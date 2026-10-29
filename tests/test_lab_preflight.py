@@ -79,6 +79,7 @@ def test_preflight_reuses_reads_and_saves_failed_clock(tmp_path, monkeypatch, of
     executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic-1', 'k3s-worker2': 'synthetic-2'},
         LOCK='synthetic-lock', scrape_intervals=lambda: {}, command=command,
         kubectl=lambda *args: {'data': {'phase': 'active' if occupied else 'idle', 'episode': '', 'worker': ''}})
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': not offset})
     wall, mono = iter([1000, 1000.4, 1001, 1001.4]), iter([500, 500.4, 501, 501.4])
     monkeypatch.setattr(module.time, 'time', lambda: next(wall))
     monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
@@ -110,10 +111,11 @@ def test_worker1_transport_failure_does_not_hide_worker2(tmp_path, monkeypatch):
         kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}})
     monkeypatch.setattr(module.time, 'time', lambda: 1000)
     monkeypatch.setattr(module.time, 'monotonic', lambda: 1000)
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': True})
     pack = {'gate_b': {'identity': {}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
     with pytest.raises(ValueError): executor.preflight(pack, tmp_path)
     assert len(calls) == 2
-    assert json.loads((tmp_path / 'k3s-worker2-readback.json').read_text())['checks']['offset'] is True
+    assert json.loads((tmp_path / 'k3s-worker2-readback.json').read_text())['checks']['clock_estimate'] is True
     summary = json.loads((tmp_path / 'workers-summary.json').read_text())
     assert summary['failures'] == [{'worker': 'k3s-worker1', 'exception_type': 'RuntimeError'}]
 
@@ -144,13 +146,94 @@ def test_failed_admission_preserves_actual_clock_values(tmp_path, monkeypatch):
     executor = object.__new__(module.RehearsedExecutor)
     executor.first = SimpleNamespace(validate_pack=lambda pack: None,
         calm_history=lambda *args: {'synthetic': True}, STAGE='synthetic-stage')
-    executor.control = SimpleNamespace(HOSTS={'k3s-worker2': 'synthetic'}, LOCK='synthetic-lock',
+    executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic1', 'k3s-worker2': 'synthetic2'}, LOCK='synthetic-lock',
         scrape_intervals=lambda: {}, workers_clear=lambda: True,
         kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
         command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2})
     ticks = iter([1000, 1000.4]); monkeypatch.setattr(module.time, 'time', lambda: next(ticks))
+    mono = iter([500, 500.4]); monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
+    measured = []
+    def clock(worker, *args):
+        measured.append(worker)
+        return {'passed': False, 'synthetic': True}
+    monkeypatch.setattr(executor, 'measure_clock', clock)
     pack = {'gate_b': {'identity': {}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
     with pytest.raises(ValueError): executor.prepare(pack, tmp_path, lambda: False)
     value = json.loads((tmp_path / 'admission-clock.json').read_text())
     assert value['roundtrip_seconds'] == pytest.approx(.4)
     assert value['worker_minus_operator_seconds'] == pytest.approx(2)
+    assert measured == ['k3s-worker1', 'k3s-worker2']
+    assert json.loads((tmp_path / 'admission-clocks.json').read_text())['workers']['k3s-worker1']['passed'] is False
+
+
+def clock_transport(monkeypatch, *, offsets=None, rtts=None, bad_index=None, clock_step=False):
+    executor = object.__new__(module.RehearsedExecutor)
+    rtts = rtts or [1.25, .25, .25, .5, .75]
+    offsets = offsets or [1.2, .6, .1, .2, .1]
+    wall, mono, replies = [], [], []
+    for index, (rtt, offset) in enumerate(zip(rtts, offsets)):
+        began = 1000 + 10 * index + (1 if clock_step and index >= 2 else 0)
+        wall.extend([began, began + rtt]); mono.extend([500 + 10 * index, 500 + 10 * index + rtt])
+        replies.append({'worker_unix_seconds': began + rtt / 2 + offset, 'wall_resolution_seconds': 1e-9})
+    wall, mono = iter(wall), iter(mono)
+    monkeypatch.setattr(module.time, 'time', lambda: next(wall))
+    monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
+    monkeypatch.setattr(module.time, 'get_clock_info', lambda name: SimpleNamespace(resolution=1e-9))
+    calls = []
+    def command(args, *, timeout):
+        index = len(calls); calls.append(args)
+        assert shlex.split(args[-1])[-1] == module.CLOCK_PROBE and timeout == 4
+        value = replies[index]
+        if index == bad_index: value.pop('wall_resolution_seconds')
+        return value
+    executor.control = SimpleNamespace(HOSTS={'synthetic': 'synthetic-host'}, command=command)
+    return executor, calls
+
+
+def test_min_rtt_not_min_offset_and_earliest_tie(monkeypatch, tmp_path):
+    executor, calls = clock_transport(monkeypatch)
+    result = executor.measure_clock('synthetic', tmp_path, 'test')
+    assert len(calls) == 5 and all(call == calls[0] for call in calls)
+    assert result['selected']['index'] == 2
+    assert result['first_clock_only_sample']['worker_minus_operator_seconds'] == pytest.approx(1.2)
+    assert result['absolute_offset_upper_bound_seconds'] == pytest.approx(.725, abs=1e-7)
+    assert result['passed'] and len(list(tmp_path.glob('*sample-*.json'))) == 5
+
+
+@pytest.mark.parametrize('changes', [
+    {'offsets': [.9] * 5}, {'rtts': [2.1] * 5}, {'bad_index': 2},
+    {'offsets': [float('nan')] * 5}, {'clock_step': True},
+])
+def test_clock_uncertainty_invalid_samples_and_steps_fail_closed(monkeypatch, tmp_path, changes):
+    executor, calls = clock_transport(monkeypatch, **changes)
+    result = executor.measure_clock('synthetic', tmp_path, 'test')
+    assert len(calls) == 5 and result['passed'] is False
+
+
+def test_clock_transport_failure_is_saved_without_replacement_probe(monkeypatch, tmp_path):
+    executor = object.__new__(module.RehearsedExecutor); calls = []
+    monkeypatch.setattr(module.time, 'time', lambda: 1000)
+    monkeypatch.setattr(module.time, 'monotonic', lambda: 500)
+    def command(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 2: raise RuntimeError('synthetic transport failure')
+        return {'worker_unix_seconds': 1000, 'wall_resolution_seconds': 1e-9}
+    executor.control = SimpleNamespace(HOSTS={'synthetic': 'host'}, command=command)
+    result = executor.measure_clock('synthetic', tmp_path, 'test')
+    assert len(calls) == 5 and result['passed'] is False
+    assert result['samples'][1]['exception_type'] == 'RuntimeError'
+
+
+def test_admission_uses_new_estimator_despite_legacy_offset(monkeypatch, tmp_path):
+    executor = object.__new__(module.RehearsedExecutor)
+    executor.first = SimpleNamespace(validate_pack=lambda pack: None, calm_history=lambda *args: {}, STAGE='stage')
+    executor.control = SimpleNamespace(HOSTS={'synthetic': 'host'}, LOCK='lock', scrape_intervals=lambda: {},
+        workers_clear=lambda: True, kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
+        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2})
+    wall, mono = iter([1000, 1000.4]), iter([500, 500.4])
+    monkeypatch.setattr(module.time, 'time', lambda: next(wall))
+    monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': True})
+    pack = {'gate_b': {'identity': {}, 'node': 'synthetic', 'helper_sha256': 'synthetic'}}
+    executor.prepare(pack, tmp_path, lambda: False)
+    assert json.loads((tmp_path / 'admission-clock.json').read_text())['worker_minus_operator_seconds'] == pytest.approx(2)

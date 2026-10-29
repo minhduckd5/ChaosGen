@@ -40,6 +40,7 @@ scratch/chain-sheets-20261028-r3/** -text whitespace=cr-at-eol
 scratch/drill-stop-review-20261028-r4/** -text whitespace=cr-at-eol
 scratch/halt-drill-review-20261028-r5/** -text whitespace=cr-at-eol
 scratch/clock-measurement-review-20261028-r6/** -text whitespace=cr-at-eol
+scratch/halt-drill-review-20261029-r7/** -text whitespace=cr-at-eol
 tests/test_lab_preflight.py text eol=lf
 scripts/lab_drill_stop_owner.py text eol=lf
 tests/test_lab_drill_stop_owner.py text eol=lf
