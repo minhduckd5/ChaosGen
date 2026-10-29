@@ -33,7 +33,8 @@ def main():
         if directory.resolve() == args.run_directory.resolve():
             raise ValueError('Preflight evidence must be outside the approval directory')
         directory.mkdir(parents=True, exist_ok=False)
-        result = {'run_id': pack['run_id'], 'pack_sha256': args.sha256, 'passed': False, 'remote_read_only': True}
+        result = {'run_id': pack['run_id'], 'pack_sha256': args.sha256, 'passed': False, 'remote_read_only': True,
+                  'operator_utc_status': 'uncorrected'}
         try:
             RehearsedExecutor().preflight(pack, directory)
             result['passed'] = True

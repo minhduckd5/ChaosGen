@@ -11,6 +11,11 @@ from chaosgen.lab import approved_bridge as module
 from tests.test_lab_chain_offline import create_bridge, FakeExecutor
 
 
+def synthetic_clock(passed=True, offset=0, uncertainty=.1):
+    return {'passed': passed, 'selected': {'worker_minus_operator_seconds': offset,
+        'uncertainty_seconds': uncertainty, 'operator_start_unix': 1000, 'monotonic_start': 500}}
+
+
 def gated_bridge(tmp_path):
     bridge = create_bridge(tmp_path)
     pack = bridge.pack
@@ -79,7 +84,7 @@ def test_preflight_reuses_reads_and_saves_failed_clock(tmp_path, monkeypatch, of
     executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic-1', 'k3s-worker2': 'synthetic-2'},
         LOCK='synthetic-lock', scrape_intervals=lambda: {}, command=command,
         kubectl=lambda *args: {'data': {'phase': 'active' if occupied else 'idle', 'episode': '', 'worker': ''}})
-    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': not offset})
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: synthetic_clock(not offset))
     wall, mono = iter([1000, 1000.4, 1001, 1001.4]), iter([500, 500.4, 501, 501.4])
     monkeypatch.setattr(module.time, 'time', lambda: next(wall))
     monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
@@ -111,13 +116,14 @@ def test_worker1_transport_failure_does_not_hide_worker2(tmp_path, monkeypatch):
         kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}})
     monkeypatch.setattr(module.time, 'time', lambda: 1000)
     monkeypatch.setattr(module.time, 'monotonic', lambda: 1000)
-    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': True})
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: synthetic_clock())
     pack = {'gate_b': {'identity': {}, 'node': 'k3s-worker2', 'helper_sha256': 'synthetic'}}
     with pytest.raises(ValueError): executor.preflight(pack, tmp_path)
     assert len(calls) == 2
     assert json.loads((tmp_path / 'k3s-worker2-readback.json').read_text())['checks']['clock_estimate'] is True
     summary = json.loads((tmp_path / 'workers-summary.json').read_text())
-    assert summary['failures'] == [{'worker': 'k3s-worker1', 'exception_type': 'RuntimeError'}]
+    assert summary['failures'][0] == {'worker': 'k3s-worker1', 'exception_type': 'RuntimeError'}
+    assert summary['passed'] is False
 
 
 def test_remote_probe_contains_no_state_write_or_mutating_helper_call():
@@ -149,7 +155,7 @@ def test_failed_admission_preserves_actual_clock_values(tmp_path, monkeypatch):
     executor.control = SimpleNamespace(HOSTS={'k3s-worker1': 'synthetic1', 'k3s-worker2': 'synthetic2'}, LOCK='synthetic-lock',
         scrape_intervals=lambda: {}, workers_clear=lambda: True,
         kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
-        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2})
+        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2, 'ntp_synchronized': True})
     ticks = iter([1000, 1000.4]); monkeypatch.setattr(module.time, 'time', lambda: next(ticks))
     mono = iter([500, 500.4]); monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
     measured = []
@@ -201,7 +207,7 @@ def test_min_rtt_not_min_offset_and_earliest_tie(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('changes', [
-    {'offsets': [.9] * 5}, {'rtts': [2.1] * 5}, {'bad_index': 2},
+    {'rtts': [2.1] * 5}, {'bad_index': 2},
     {'offsets': [float('nan')] * 5}, {'clock_step': True},
 ])
 def test_clock_uncertainty_invalid_samples_and_steps_fail_closed(monkeypatch, tmp_path, changes):
@@ -227,13 +233,36 @@ def test_clock_transport_failure_is_saved_without_replacement_probe(monkeypatch,
 def test_admission_uses_new_estimator_despite_legacy_offset(monkeypatch, tmp_path):
     executor = object.__new__(module.RehearsedExecutor)
     executor.first = SimpleNamespace(validate_pack=lambda pack: None, calm_history=lambda *args: {}, STAGE='stage')
-    executor.control = SimpleNamespace(HOSTS={'synthetic': 'host'}, LOCK='lock', scrape_intervals=lambda: {},
+    executor.control = SimpleNamespace(HOSTS={'one': 'host1', 'synthetic': 'host2'}, LOCK='lock', scrape_intervals=lambda: {},
         workers_clear=lambda: True, kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
-        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2})
+        command=lambda *args, **kwargs: {'worker_unix_seconds': 1002.2, 'ntp_synchronized': True})
     wall, mono = iter([1000, 1000.4]), iter([500, 500.4])
     monkeypatch.setattr(module.time, 'time', lambda: next(wall))
     monkeypatch.setattr(module.time, 'monotonic', lambda: next(mono))
-    monkeypatch.setattr(executor, 'measure_clock', lambda *args: {'passed': True})
+    monkeypatch.setattr(executor, 'measure_clock', lambda *args: synthetic_clock())
     pack = {'gate_b': {'identity': {}, 'node': 'synthetic', 'helper_sha256': 'synthetic'}}
     executor.prepare(pack, tmp_path, lambda: False)
     assert json.loads((tmp_path / 'admission-clock.json').read_text())['worker_minus_operator_seconds'] == pytest.approx(2)
+
+
+def test_large_absolute_offset_is_metadata_only(monkeypatch, tmp_path):
+    executor, calls = clock_transport(monkeypatch, offsets=[100] * 5)
+    result = executor.measure_clock('synthetic', tmp_path, 'test')
+    assert result['passed'] and not result['legacy_laptop_gate_passed']
+    assert result['operator_utc_status'] == 'uncorrected' and len(calls) == 5
+
+
+@pytest.mark.parametrize('offset,uncertainty,ntp,expected', [
+    (.05, .1, True, True), (.9, .1, True, False), (.05, .6, True, False), (.05, .1, False, False),
+])
+def test_relative_worker_gate_includes_both_uncertainties(offset, uncertainty, ntp, expected):
+    clocks = {'one': synthetic_clock(offset=100, uncertainty=uncertainty),
+              'two': synthetic_clock(offset=100+offset, uncertainty=uncertainty)}
+    result = module.clock_relation(clocks, {'one': True, 'two': ntp})
+    assert result['passed'] is expected
+
+
+def test_relative_gate_rejects_operator_step_between_batches():
+    clocks = {'one': synthetic_clock(), 'two': synthetic_clock()}
+    clocks['two']['selected']['operator_start_unix'] += 1
+    assert not module.clock_relation(clocks, {'one': True, 'two': True})['passed']

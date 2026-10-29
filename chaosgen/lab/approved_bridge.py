@@ -14,6 +14,7 @@ from chaosgen.schemas.faults import ChaosExperiment
 
 ROOT = Path(__file__).resolve().parents[2]
 CLOCK_PROBE = "import json,time;print(json.dumps({'worker_unix_seconds':time.time(),'wall_resolution_seconds':time.get_clock_info('time').resolution}))"
+NTP_PROBE = "import json,subprocess;r=subprocess.run(['timedatectl','show','--property=NTPSynchronized','--value'],capture_output=True,timeout=2);print(json.dumps({'ntp_synchronized':r.returncode==0 and r.stdout.strip()==b'yes'}))"
 REHEARSED = {
     'scripts/lab_resource_guard.py': 'b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94',
     'scripts/lab_safety_control.py': '5dfc85acaab2f6052df638c77bdd2bfd04f2c4c660755003ca4416e7d84cf19d',
@@ -56,6 +57,23 @@ print(json.dumps({'inventory':rows,'qualification':qualified,'helper_sha256':p['
 
 def pin(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def clock_relation(clocks, ntp):
+    result = {'passed': False, 'operator_utc_status': 'uncorrected', 'workers': clocks,
+              'ntp_synchronized': ntp}
+    if len(clocks) != 2 or set(clocks) != set(ntp) or not all(ntp[x] is True and clocks[x]['passed'] for x in clocks):
+        return result
+    first, second = [clock['selected'] for clock in clocks.values()]
+    difference = second['worker_minus_operator_seconds'] - first['worker_minus_operator_seconds']
+    bridge = abs((second['operator_start_unix'] - first['operator_start_unix'])
+                 - (second['monotonic_start'] - first['monotonic_start']))
+    uncertainty = first['uncertainty_seconds'] + second['uncertainty_seconds'] + bridge
+    result.update(relative_offset_seconds=difference, uncertainty_seconds=uncertainty,
+                  operator_clock_bridge_discrepancy_seconds=bridge,
+                  absolute_relative_offset_upper_bound_seconds=abs(difference) + uncertainty,
+                  passed=bridge <= 0.1 and abs(difference) + uncertainty <= 1)
+    return result
 
 
 def write(path, data):
@@ -119,6 +137,7 @@ class Bridge:
             raise ValueError('Named owner and unused run directory required')
         self.directory.mkdir(parents=True)
         write(self.directory / 'approval.json', {'run_id': self.pack['run_id'], 'pack_sha256': self.sha256,
+              'operator_utc_status': 'uncorrected',
               'owner': owner, 'expires_unix': now + 7200, 'scope': 'one CPU fault and recovery; no AI calls'})
         write(self.directory / 'state.json', {'run_id': self.pack['run_id'], 'phase': 'APPROVED'})
 
@@ -187,7 +206,8 @@ class Bridge:
     def halt(self, executor):
         # Durable intent is independent of the controller process and is never an unlock.
         self.directory.mkdir(parents=True, exist_ok=True)
-        write(self.directory / 'cancel.json', {'run_id': self.pack['run_id'], 'requested_unix': time.time()})
+        write(self.directory / 'cancel.json', {'run_id': self.pack['run_id'], 'requested_unix': time.time(),
+                                             'operator_utc_status': 'uncorrected'})
         state_path = self.directory / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {'phase': 'NOT_STARTED'}
         if state['phase'] in ('APPROVED', 'CANCELLED_BEFORE_ARM'):
@@ -199,7 +219,7 @@ class Bridge:
 
 
 class RehearsedExecutor:
-    """Live methods are owner-only; no method is called by offline tests."""
+    """Live calls are owner-only; tests supply synthetic transports."""
     def __init__(self):
         spec = importlib.util.spec_from_file_location('pinned_first_light', ROOT / 'scripts/run_lab_first_light.py')
         self.first = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.first)
@@ -240,8 +260,9 @@ class RehearsedExecutor:
         bound = abs(selected['worker_minus_operator_seconds']) + selected['uncertainty_seconds'] if selected else None
         result = {'samples': samples, 'operator_resolution_seconds': resolutions, 'selected': selected,
                   'first_clock_only_sample': samples[0], 'absolute_offset_upper_bound_seconds': bound,
-                  'batch_clock_stable': stable,
-                  'passed': bool(stable and bound <= 1 and selected['roundtrip_seconds'] <= 2)}
+                  'batch_clock_stable': stable, 'operator_utc_status': 'uncorrected',
+                  'legacy_laptop_gate_passed': bool(stable and bound <= 1 and selected['roundtrip_seconds'] <= 2),
+                  'passed': bool(stable and selected['roundtrip_seconds'] <= 2)}
         write(directory / (prefix + '-' + worker + '-clock.json'), result)
         return result
 
@@ -255,7 +276,7 @@ class RehearsedExecutor:
         write(directory / 'lock.json', lock)
         if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
             raise ValueError('Study lock occupied')
-        failures = []
+        failures, clocks, ntp = [], {}, {}
         for worker, host in self.control.HOSTS.items():
             try:
                 began, monotonic = time.time(), time.monotonic()
@@ -266,6 +287,7 @@ class RehearsedExecutor:
                              'helper_sha256': pack['gate_b']['helper_sha256']}, timeout=8)
                 ended, elapsed = time.time(), time.monotonic() - monotonic
                 timing = {'roundtrip_seconds': elapsed, 'wall_elapsed_seconds': ended - began,
+                          'operator_utc_status': 'uncorrected',
                           'worker_minus_operator_seconds': value['worker_unix_seconds'] - (began + ended) / 2,
                           'operator_start_unix': began, 'operator_end_unix': ended, 'probe': value}
                 timing['checks'] = {
@@ -274,6 +296,7 @@ class RehearsedExecutor:
                     'inventory_clear': all(row['stopped'] and not row['fault_scope_present'] for row in value['inventory'])}
                 write(directory / (worker + '-readback.json'), timing)
                 clock = self.measure_clock(worker, directory, 'preflight')
+                clocks[worker], ntp[worker] = clock, value['ntp_synchronized']
                 timing['clock_estimate'] = clock
                 timing['checks']['clock_estimate'] = clock['passed']
                 write(directory / (worker + '-readback.json'), timing)
@@ -283,6 +306,10 @@ class RehearsedExecutor:
                 failure = {'worker': worker, 'exception_type': type(exc).__name__}
                 failures.append(failure)
                 write(directory / (worker + '-failure.json'), failure)
+        relation = clock_relation(clocks, ntp)
+        write(directory / 'preflight-clock-relation.json', relation)
+        if not relation['passed']:
+            failures.append({'qualification': 'worker-relative-clock', 'passed': False})
         write(directory / 'workers-summary.json', {'checked_workers': list(self.control.HOSTS),
                                                   'passed': not failures, 'failures': failures})
         if failures:
@@ -309,14 +336,24 @@ class RehearsedExecutor:
         ended, elapsed = time.time(), time.monotonic() - tick
         write(directory / 'node-stage.json', stage)
         write(directory / 'admission-clock.json', {'operator_start_unix': began, 'operator_end_unix': ended,
+              'operator_utc_status': 'uncorrected',
               'roundtrip_seconds': ended - began,
               'monotonic_roundtrip_seconds': elapsed,
               'worker_minus_operator_seconds': stage['worker_unix_seconds'] - (began + ended) / 2})
-        clocks = {worker: self.measure_clock(worker, directory, 'admission') for worker in self.control.HOSTS}
+        clocks, ntp = {}, {}
+        for worker, host in self.control.HOSTS.items():
+            clocks[worker] = self.measure_clock(worker, directory, 'admission')
+            try:
+                ntp[worker] = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                    '-o', 'ConnectTimeout=2', 'vagrant@' + host,
+                    'python3 -I -S -B -c ' + shlex.quote(NTP_PROBE)], timeout=4)['ntp_synchronized']
+            except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                ntp[worker] = {'exception_type': type(exc).__name__}
+        relation = clock_relation(clocks, ntp)
         write(directory / 'admission-clocks.json', {'legacy_stage_clock':
-            json.loads((directory / 'admission-clock.json').read_text()), 'workers': clocks})
-        if abs(ended - began - elapsed) > 0.1 or not all(clock['passed'] for clock in clocks.values()):
-            raise ValueError('Clock offset plus uncertainty exceeds admission bound or measurement invalid')
+            json.loads((directory / 'admission-clock.json').read_text()), 'workers': clocks, 'relation': relation})
+        if abs(ended - began - elapsed) > 0.1 or not relation['passed']:
+            raise ValueError('Worker relative clock or synchronization unqualified')
 
     def run(self, pack, directory):
         result = self.control.execute(pack['gate_b']['identity'], pack['gate_b']['node'], directory / 'control')

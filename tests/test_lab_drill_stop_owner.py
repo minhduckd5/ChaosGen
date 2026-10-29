@@ -38,16 +38,54 @@ def test_polls_onset_then_single_stop_and_classifies(module, monkeypatch, durati
         calls.append(action)
         if action == 'stop': clock[0] += duration; return None
         result = copy.deepcopy(before)
+        if len(calls) == 1: result['started'] = False
         if 'stop' in calls:
             result['stopped'] = {'episode': module.EPISODE, 'reason': reason, 'owned_workers_remaining': False}
         return result
     report = {}
     passed = module.measure(pack, call, report)
     assert calls.count('stop') == 1
-    assert report['onset_relative_request_seconds'] == 10
+    assert report['observation_relative_request_seconds'] == 10
+    assert report['onset_relative_request_upper_seconds'] == 10.25
+    assert report['polling_uncertainty_seconds'] == .25
     assert report['removal_result'] == expected
     assert passed is (expected == 'REMOVAL_TARGET_MET')
     assert report['overall_drill_pass'] is False
+
+
+def test_monotonic_dispatch_ignores_laptop_utc_and_records_slow_poll(module, monkeypatch):
+    before = status(module); clock, calls = [0.0], []
+    monkeypatch.setattr(module.time, 'time', lambda: 2000000)
+    monkeypatch.setattr(module.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(module.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    def call(action):
+        calls.append(action); clock[0] += .5
+        result = copy.deepcopy(before)
+        if len(calls) == 1: result['started'] = False
+        if 'stop' in calls:
+            result['stopped'] = {'episode': module.EPISODE, 'reason': 'owner_stop', 'owned_workers_remaining': False}
+        return result
+    report = {}
+    assert module.measure({'gate_b': {'identity': before['state']['request']}}, call, report)
+    assert calls.count('stop') == 1
+    assert report['polling_uncertainty_seconds'] == 1.25
+    assert 10 <= report['observation_relative_request_seconds'] <= 12
+    assert report['operator_utc_status'] == 'uncorrected'
+
+
+def test_no_negative_poll_means_unqualified_onset_timing(module, monkeypatch):
+    before = status(module); clock, calls = [0.0], []
+    monkeypatch.setattr(module.time, 'time', lambda: 1000)
+    monkeypatch.setattr(module.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(module.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    def call(action):
+        calls.append(action); result = copy.deepcopy(before)
+        if 'stop' in calls:
+            result['stopped'] = {'episode': module.EPISODE, 'reason': 'owner_stop', 'owned_workers_remaining': False}
+        return result
+    report = {}
+    assert not module.measure({'gate_b': {'identity': before['state']['request']}}, call, report)
+    assert report['onset_timing_bounded'] is False and report['polling_uncertainty_seconds'] is None
 
 
 def test_drift_or_already_stopped_never_sends_stop(module):

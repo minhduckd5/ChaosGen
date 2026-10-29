@@ -49,8 +49,11 @@ def remote(action, directory):
 
 def measure(pack, call, report, ready=lambda: None):
     until = time.monotonic() + 180
+    observed, last_negative, onset_lower, first_info = None, None, None, None
     while time.monotonic() < until:
+        poll_start = time.monotonic()
         status = call('status')
+        poll_end = time.monotonic()
         if status.get('stopped'):
             raise ValueError('Already stopped; no new attempt')
         if status.get('started'):
@@ -60,11 +63,21 @@ def measure(pack, call, report, ready=lambda: None):
             onset = datetime.fromisoformat(status['started_info']['onset_utc'])
             if onset.utcoffset() != timezone.utc.utcoffset(onset):
                 raise ValueError('UTC onset required')
-            since = time.time() - onset.timestamp()
-            if since < -1:
-                raise ValueError('Owner/worker clock mismatch')
-            if since >= 10:
+            if observed is None:
+                observed, onset_lower = poll_end, last_negative
+                first_info = status['started_info']
+                report.update(observed_onset_monotonic=observed, worker_onset_utc=onset.isoformat(),
+                    onset_poll_lower_monotonic=onset_lower, onset_poll_upper_monotonic=poll_end,
+                    polling_uncertainty_seconds=None if onset_lower is None else poll_end - onset_lower,
+                    operator_utc_status='uncorrected', timing_basis='10 seconds after first observed onset')
+            elif status['started_info'] != first_info:
+                raise ValueError('Onset receipt changed; reconcile')
+            if poll_end - observed >= 10:
                 break
+        elif observed is not None:
+            raise ValueError('Observed onset disappeared; reconcile')
+        else:
+            last_negative = poll_start
         ready()
         time.sleep(0.25)
     else:
@@ -72,7 +85,11 @@ def measure(pack, call, report, ready=lambda: None):
     requested = time.time()
     began = time.monotonic()
     report.update(stop_requested_utc=datetime.fromtimestamp(requested, timezone.utc).isoformat(),
-                  onset_relative_request_seconds=requested - onset.timestamp(), stop_attempted=True)
+                  operator_utc_status='uncorrected', stop_requested_monotonic=began,
+                  observation_relative_request_seconds=began - observed,
+                  onset_relative_request_lower_seconds=began - observed,
+                  onset_relative_request_upper_seconds=None if onset_lower is None else began - onset_lower,
+                  stop_attempted=True)
     call('stop')
     after = call('status')
     elapsed = time.monotonic() - began
@@ -84,12 +101,13 @@ def measure(pack, call, report, ready=lambda: None):
              and after.get('state', {}).get('request') == request
              and after.get('started_info') == status['started_info'])
     report['removal_receipt_valid'] = valid
-    report['around_ten_seconds'] = 9 <= report['onset_relative_request_seconds'] <= 12
+    report['around_ten_seconds_after_observation'] = 9 <= report['observation_relative_request_seconds'] <= 12
+    report['onset_timing_bounded'] = onset_lower is not None
     report['removal_result'] = ('UNKNOWN' if not valid else 'FAIL_GE_60_SECONDS' if elapsed >= 60
                               else 'MISSED_30_SECOND_TARGET' if elapsed > 30 else 'REMOVAL_TARGET_MET')
     report['overall_drill_pass'] = False
     report['remaining'] = 'Controller cleanup, lock release, actual labels and seven-minute recovery require separate review'
-    return valid and elapsed <= 30 and report['around_ten_seconds']
+    return valid and elapsed <= 30 and report['around_ten_seconds_after_observation'] and report['onset_timing_bounded']
 
 
 def main():
@@ -109,14 +127,15 @@ def main():
         print('Offline preflight: exact drill pins checked; no network or approval created.'); return 0
     OUTPUT.mkdir(exist_ok=False)
     report = {'episode': EPISODE, 'scope': 'independent helper stop only', 'stop_attempted': False,
-              'overall_drill_pass': False, 'automatic_retry': False}
+              'overall_drill_pass': False, 'automatic_retry': False, 'operator_utc_status': 'uncorrected'}
     (OUTPUT / 'attempt.json').write_text(json.dumps(report, indent=2) + '\n')
     announced = False
     def ready(phase='OBSERVING'):
         nonlocal announced
         temporary = OUTPUT / ('ready-' + str(time.monotonic_ns()) + '.tmp')
         temporary.write_text(json.dumps({'run_id': EPISODE, 'pack_sha256': PACK_SHA,
-                                        'phase': phase, 'updated_unix': time.time()}) + '\n')
+                                        'phase': phase, 'updated_unix': time.time(),
+                                        'operator_utc_status': 'uncorrected'}) + '\n')
         temporary.replace(OUTPUT / 'ready.json')
         if phase == 'OBSERVING' and not announced:
             print('Observer ready: ' + EPISODE + '; start the approved drill now.', flush=True)
