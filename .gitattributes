@@ -83,3 +83,6 @@ tests/test_memory_pilot.py text eol=lf
 # Preserve failed memory evidence and read-only follow-up receipts byte-for-byte.
 docs/evidence/memory-pilot-failed-20261030-060e3234/** -text whitespace=cr-at-eol
 docs/lab-followup-20261030/** -text whitespace=cr-at-eol
+# Preserve reviewed memory cap correction and literal fixture provenance.
+scratch/memory-cap-fix-review-20261030/** -text whitespace=cr-at-eol
+tests/lab_kernel_readbacks_fixture.py text eol=lf

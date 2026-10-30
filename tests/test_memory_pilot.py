@@ -25,6 +25,7 @@ def fixture(tmp_path, service='recommendationservice'):
     for key in ('identity', 'request'):
         target[key].update(service=service, kind='memory')
     target['baseline_memory_events'] = {'oom': 0, 'oom_kill': 0}
+    target['worker_page_size_bytes'] = 4096  # Explicit synthetic worker measurement, not inferred live evidence.
     return m.MemoryPilot(path, m.cpu.pin(path)), target
 
 
@@ -97,7 +98,8 @@ def status(pack):
         'started_info': {'actual_cap': pack['binding']['limits'], 'onset_monotonic': 10., 'onset_utc': '2026-10-30T09:00:00+00:00'},
         'stopped': {'episode': pack['run_id'], 'reason': pack['termination'], 'owned_workers_remaining': False,
             'removed_monotonic': 40., 'removed_utc': '2026-10-30T09:00:30+00:00',
-            'kernel_metrics': {'memory.max': str(pack['binding']['limits']['memory_budget_bytes']),
+            'kernel_metrics': {'memory.max': str(m.kernel_memory_cap(pack['binding']['limits']['memory_budget_bytes'], pack['binding']['worker_page_size_bytes'])),
+                'cpu.max': '1000 100000',
                 'memory.peak': str(pack['binding']['limits']['payload_bytes']+1), 'memory.events': 'oom 0\noom_kill 0'}}}
 
 
@@ -185,8 +187,9 @@ def test_memory_read_rejects_wrong_swap_cap(tmp_path):
     pilot, target = fixture(tmp_path)
     executor = object.__new__(m.MemoryExecutor)
     value = {'request': target['request'], 'limits': target['limits'], 'current': 0,
-        'events': target['baseline_memory_events'],
-        'child_caps': {'memory.max': str(target['limits']['memory_budget_bytes']), 'memory.swap.max': 'max'}}
+        'events': target['baseline_memory_events'], 'worker_page_size_bytes': 4096,
+        'page_size_source': 'worker os.sysconf(SC_PAGE_SIZE)',
+        'child_caps': {'memory.max': str(target['limits']['memory_budget_bytes']), 'memory.swap.max': 'max', 'cpu.max': '1000 100000'}}
     executor.control = SimpleNamespace(HOSTS={pilot.pack['worker']: 'SYNTHETIC_HOST'}, command=lambda *a, **k: value)
     with pytest.raises(ValueError):
         executor.memory_read({**pilot.pack, 'binding': target}, tmp_path)
@@ -202,3 +205,64 @@ def test_uncertain_memory_cleanup_blocks_recovery(tmp_path):
     pilot.start(executor)
     assert json.loads((pilot.directory/'state.json').read_bytes())['phase'] == 'UNCERTAIN_CLEANUP'
     assert executor.recoveries == 0
+
+
+@pytest.mark.parametrize('page', [4096, 8192, 16384, 65536])
+def test_page_alignment_is_exact_and_never_raises_budget(page):
+    budget = 6710886
+    normalized = m.kernel_memory_cap(budget, page)
+    assert 0 < normalized <= budget and normalized % page == 0
+    limits = {'memory_budget_bytes': budget, 'cpu_quota_us': 1000}
+    caps = {'memory.max': str(normalized), 'memory.swap.max': '0', 'cpu.max': '1000 100000'}
+    assert m.validate_child_caps(limits, caps, page) == normalized
+    for wrong in (normalized+page, normalized-page, budget+1):
+        with pytest.raises(ValueError):
+            m.validate_child_caps(limits, {**caps, 'memory.max': str(wrong)}, page)
+
+
+@pytest.mark.parametrize('page', [None, True, 0, -4096, 3000, 1.5, '4096', 2**30])
+def test_unknown_or_invalid_page_size_fails_closed(page):
+    with pytest.raises(ValueError):
+        m.kernel_memory_cap(6710886, page)
+
+
+def test_saved_live_memory_and_cpu_readbacks_are_not_synthetic_numbers():
+    from tests.lab_kernel_readbacks_fixture import READBACKS
+    records = READBACKS
+    for record in records:
+        assert len(record['source_sha256']) == 64
+        assert record['worker_page_size_bytes'] is None
+        assert m.validate_child_caps(record['requested_limits'], record['kernel_metrics'], 4096, swap_required=False) <= record['requested_limits']['memory_budget_bytes']
+    assert records[0]['kernel_metrics']['memory.max'] == '6709248'
+    assert records[1]['kernel_metrics']['memory.max'] == '23592960'
+
+
+@pytest.mark.parametrize('quota', ['1001 100000', '1000 99999', 'max 100000', '1 100'])
+def test_cpu_quota_and_period_do_not_gain_a_rounding_tolerance(quota):
+    with pytest.raises(ValueError):
+        m.validate_child_caps({'memory_budget_bytes': 6710886, 'cpu_quota_us': 1000},
+            {'memory.max': '6709248', 'memory.swap.max': '0', 'cpu.max': quota}, 4096)
+
+
+def test_removal_accepts_real_page_rounded_cap_with_unchanged_payload(tmp_path):
+    pilot, target = fixture(tmp_path)
+    pack = {**pilot.pack, 'binding': target}
+    value = status(pack)
+    value['stopped']['kernel_metrics']['memory.peak'] = '2695168'
+    m.validate_removal(pack, value)
+    assert target['limits']['memory_budget_bytes'] == 6710886
+    assert target['limits']['payload_bytes'] == 2516582
+    value['stopped']['kernel_metrics']['memory.peak'] = '6713344'
+    with pytest.raises(ValueError):
+        m.validate_removal(pack, value)
+
+
+def test_worker_page_size_drift_blocks_readback(tmp_path):
+    pilot, target = fixture(tmp_path)
+    executor = object.__new__(m.MemoryExecutor)
+    value = {'request': target['request'], 'limits': target['limits'], 'current': 0,
+        'events': target['baseline_memory_events'], 'child_caps': None,
+        'worker_page_size_bytes': 8192, 'page_size_source': 'worker os.sysconf(SC_PAGE_SIZE)'}
+    executor.control = SimpleNamespace(HOSTS={pilot.pack['worker']: 'SYNTHETIC_HOST'}, command=lambda *a, **k: value)
+    with pytest.raises(ValueError):
+        executor.memory_read({**pilot.pack, 'binding': target}, tmp_path)

@@ -16,6 +16,22 @@ PROFILES = {'shippingservice': ('k3s-worker2', 'owner_stop'),
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'scripts/lab_memory_pilot_owner.py')
 
 
+def kernel_memory_cap(budget, page_size):
+    if (type(budget) is not int or type(page_size) is not int or page_size <= 0
+            or page_size & (page_size-1) or budget < page_size):
+        raise ValueError('Positive budget and measured power-of-two worker page size required')
+    return budget//page_size*page_size
+
+
+def validate_child_caps(limits, caps, page_size, *, swap_required=True):
+    expected = kernel_memory_cap(limits['memory_budget_bytes'], page_size)
+    if (int(caps['memory.max']) != expected or int(caps['memory.max']) > limits['memory_budget_bytes']
+            or tuple(int(v) for v in caps['cpu.max'].split()) != (limits['cpu_quota_us'], 100000)
+            or swap_required and int(caps['memory.swap.max']) != 0):
+        raise ValueError('Kernel memory/CPU/no-swap cap differs')
+    return expected
+
+
 def headroom(memory, current, limits):
     budget = math.floor(.05*memory)
     if (type(current) is not int or current < 0 or limits['memory_budget_bytes'] != budget
@@ -33,6 +49,10 @@ def validate_binding(binding, episode):
         normalized[key].update(service='recommendationservice', kind='cpu')
     cpu.validate_binding(normalized, episode)
     headroom(identity['memory_limit_bytes'], 0, binding['limits'])
+    page_size = binding['worker_page_size_bytes']
+    kernel_memory_cap(binding['limits']['memory_budget_bytes'], page_size)
+    if identity['memory_limit_bytes'] % page_size:
+        raise ValueError('Pod limit not page-aligned; unchanged helper must not reinterpret capacity')
     events = binding['baseline_memory_events']
     if set(events) != {'oom', 'oom_kill'} or any(type(v) is not int or v < 0 for v in events.values()):
         raise ValueError('Explicit target OOM baseline required')
@@ -90,7 +110,7 @@ class MemoryPilot(cpu.CpuPilot):
 
 
 MEMORY_READ = r'''
-import hashlib,json,sys,time
+import hashlib,json,os,sys,time
 from pathlib import Path
 p=json.load(sys.stdin);h=Path('/opt/chaosgen-lab/lab_resource_guard.py')
 if h.is_symlink() or h.stat().st_uid!=0 or h.stat().st_mode&0o077:raise ValueError('Unsafe helper')
@@ -100,8 +120,9 @@ ns={'__name__':'memory_check','__file__':str(h)};exec(compile(src,str(h),'exec')
 request,limits=ns['resolve_identity'](p['identity'])
 target=Path(request['target_cgroup']);events=dict(row.split() for row in (target/'memory.events').read_text().splitlines())
 child=target/('chaosgen-fault-'+request['episode'])
-caps={k:(child/k).read_text().strip() for k in ('memory.max','memory.swap.max')} if child.exists() else None
+caps={k:(child/k).read_text().strip() for k in ('memory.max','memory.swap.max','cpu.max')} if child.exists() else None
 print(json.dumps({'request':request,'limits':limits,'child_caps':caps,'current':int((target/'memory.current').read_text()),
+ 'worker_page_size_bytes':os.sysconf('SC_PAGE_SIZE'),'page_size_source':'worker os.sysconf(SC_PAGE_SIZE)',
  'events':{k:int(events[k]) for k in ('oom','oom_kill')},'worker_utc':time.time()}))
 '''
 
@@ -144,8 +165,15 @@ class MemoryExecutor(cpu.CpuPilotExecutor):
         value['collected_monotonic'] = time.monotonic()
         cpu.write(directory/'memory.json', value)
         headroom(identity['memory_limit_bytes'], value['current'], value['limits'])
-        if value.get('child_caps') is not None and value['child_caps'] != {'memory.max': str(value['limits']['memory_budget_bytes']), 'memory.swap.max': '0'}:
-            raise ValueError('Child hard cap/no-swap differs')
+        page_size = value['worker_page_size_bytes']
+        kernel_memory_cap(value['limits']['memory_budget_bytes'], page_size)
+        if (value['page_size_source'] != 'worker os.sysconf(SC_PAGE_SIZE)'
+                or identity['memory_limit_bytes'] % page_size
+                or 'worker_page_size_bytes' in pack.get('binding', {})
+                and page_size != pack['binding']['worker_page_size_bytes']):
+            raise ValueError('Worker page-size receipt/capacity differs')
+        if value.get('child_caps') is not None:
+            validate_child_caps(value['limits'], value['child_caps'], page_size)
         return value
 
     def qualify(self, pack, directory):
@@ -153,7 +181,7 @@ class MemoryExecutor(cpu.CpuPilotExecutor):
         value = self.memory_read({**pack, 'binding': binding}, directory)
         if value['request'] != binding['request'] or value['limits'] != binding['limits']:
             raise ValueError('Memory read target drift')
-        return {**binding, 'baseline_memory_events': value['events']}
+        return {**binding, 'baseline_memory_events': value['events'], 'worker_page_size_bytes': value['worker_page_size_bytes']}
 
     def prepare(self, pack, directory, cancelled):
         super().prepare(pack, directory, cancelled)
@@ -199,9 +227,9 @@ def validate_removal(pack, status):
         raise ValueError('Memory target/cap/termination differs')
     metrics = stopped['kernel_metrics']
     events = dict(row.split() for row in metrics['memory.events'].splitlines())
-    if (int(metrics['memory.max']) != limits['memory_budget_bytes']
-            or any(int(events[k]) != 0 for k in ('oom', 'oom_kill'))
-            or int(metrics['memory.peak']) < limits['payload_bytes']):
+    actual_cap = validate_child_caps(limits, metrics, binding['worker_page_size_bytes'], swap_required=False)
+    if (any(int(events[k]) != 0 for k in ('oom', 'oom_kill'))
+            or not limits['payload_bytes'] <= int(metrics['memory.peak']) <= actual_cap):
         raise ValueError('Child memory cap/payload/OOM proof failed')
     duration = stopped['removed_monotonic']-onset['onset_monotonic']
     wall = (datetime.fromisoformat(stopped['removed_utc'])-datetime.fromisoformat(onset['onset_utc'])).total_seconds()
