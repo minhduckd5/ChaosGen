@@ -10,8 +10,11 @@ from chaosgen.lab.counted_admission import identity_hash, validate_cells, valida
 
 class CountedSession:
     """Executor supplies admit/observe/labels plus unchanged control.execute signature."""
+    validate_input = staticmethod(validate_cells)
+    validate_actual_label = staticmethod(validate_label)
+
     def __init__(self, session, cells, directory, *, clock=time):
-        self.cells = copy.deepcopy(validate_cells(session, cells))
+        self.cells = copy.deepcopy(self.validate_input(session, cells))
         self.directory, self.clock = Path(directory), clock
         self.state = {'session': session, 'phase': 'NOT_STARTED', 'auto_resume': False,
             'cells': [{'slot': cell['slot'], 'episode': cell['identity']['episode'],
@@ -84,7 +87,7 @@ class CountedSession:
                 self.save()
                 label = executor.labels(copy.deepcopy(cell), receipt)
                 write(directory / 'actual-label.json', label)
-                validate_label(cell['identity'], label)
+                self.validate_actual_label(cell['identity'], label)
                 next_start = returned + 1200
                 self.observe(executor, directory, 'FOLLOWUP', 900)
                 row['status'] = 'COMPLETE'

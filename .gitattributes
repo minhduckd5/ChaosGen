@@ -87,3 +87,14 @@ docs/lab-followup-20261030/** -text whitespace=cr-at-eol
 scratch/memory-cap-fix-review-20261030/** -text whitespace=cr-at-eol
 tests/lab_kernel_readbacks_fixture.py text eol=lf
 scratch/memory-serial-review-20261030/** -text whitespace=cr-at-eol
+# Preserve closed shipping and remaining-chain review bytes.
+docs/evidence/memory-shipping-attempt02-20261030/** -text whitespace=cr-at-eol
+scratch/memory-recommendation-serial-20261030/** -text whitespace=cr-at-eol
+scratch/session-adapter-review-20261030/** -text whitespace=cr-at-eol
+docs/lab-counted-label-schema-v2-20261030.json -text whitespace=cr-at-eol
+chaosgen/lab/counted_executor.py text eol=lf
+chaosgen/lab/counted_session.py text eol=lf
+chaosgen/lab/counted_admission.py text eol=lf
+scripts/lab_session_owner.py text eol=lf
+scripts/archive_lab_pilot.py text eol=lf
+tests/test_counted_executor.py text eol=lf

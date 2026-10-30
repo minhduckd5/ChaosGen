@@ -120,7 +120,12 @@ ns={'__name__':'memory_check','__file__':str(h)};exec(compile(src,str(h),'exec')
 request,limits=ns['resolve_identity'](p['identity'])
 target=Path(request['target_cgroup']);events=dict(row.split() for row in (target/'memory.events').read_text().splitlines())
 child=target/('chaosgen-fault-'+request['episode'])
-caps={k:(child/k).read_text().strip() for k in ('memory.max','memory.swap.max','cpu.max')} if child.exists() else None
+def read_caps(child,started):
+ if not started or not child.exists():return None
+ try:return {k:(child/k).read_text().strip() for k in ('memory.max','memory.swap.max','cpu.max')}
+ except FileNotFoundError:
+  if child.exists():raise
+caps=read_caps(child,(ns['STATE']/request['episode']/'started.json').exists())
 print(json.dumps({'request':request,'limits':limits,'child_caps':caps,'current':int((target/'memory.current').read_text()),
  'worker_page_size_bytes':os.sysconf('SC_PAGE_SIZE'),'page_size_source':'worker os.sysconf(SC_PAGE_SIZE)',
  'events':{k:int(events[k]) for k in ('oom','oom_kill')},'worker_utc':time.time()}))
@@ -245,7 +250,7 @@ def observe(pilot, executor):
     directory.mkdir(exist_ok=False)
     approval = json.loads((pilot.directory/'approval.json').read_bytes())
     result = {'run_id': pack['run_id'], 'pack_sha256': pilot.sha256, 'binding_sha256': approval['binding_sha256'],
-              'termination': pack['termination'], 'passed': False, 'stop_attempted': False}
+              'termination': pack['termination'], 'passed': False, 'stop_attempted': False, 'kernel_caps_observed': False}
     announced = False
     deadline, first_seen, last_negative, onset_lower, onset = time.monotonic()+180, None, None, None, None
     try:
@@ -265,6 +270,8 @@ def observe(pilot, executor):
                 if status.get('started'):
                     memory = executor.memory_read(pack, directory)
                     cpu.write(directory/('memory-check-'+str(time.monotonic_ns())+'.json'), memory)
+                    if memory.get('child_caps') is not None:
+                        result['kernel_caps_observed'] = True
                     if memory['request'] != pack['binding']['request'] or memory['events'] != pack['binding']['baseline_memory_events']:
                         raise ValueError('Target memory/PID/OOM drift')
                     if status['state']['request'] != pack['binding']['request'] or onset is not None and onset != status['started_info']:
@@ -276,6 +283,8 @@ def observe(pilot, executor):
                     last_negative = began
                 if status.get('stopped'):
                     validate_removal(pack, status)
+                    if not result['kernel_caps_observed']:
+                        raise ValueError('Runtime child caps were not observed')
                     if pack['termination'] == 'owner_stop':
                         raise ValueError('Expired/removed before deliberate owner stop')
                     result.update(passed=True, onset=onset, removal=status['stopped'])
@@ -291,7 +300,7 @@ def observe(pilot, executor):
                     elapsed = time.monotonic()-requested
                     cpu.write(directory/'after-stop.json', after)
                     validate_removal(pack, after)
-                    if (after['started_info'] != onset or onset_lower is None
+                    if (not result['kernel_caps_observed'] or after['started_info'] != onset or onset_lower is None
                             or not 9 <= requested-first_seen <= 12 or elapsed > 30):
                         raise ValueError('Stop/onset bound unqualified; >=60 s is failure')
                     result.update(passed=True, removal_upper_bound_seconds=elapsed, onset=onset, removal=after['stopped'])

@@ -12,6 +12,19 @@ sys.path[:0]=[str(ROOT),'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
 from chaosgen.lab.cpu_pilot import CpuPilot, checked_pack, pin, write
 
 
+def require_prerequisites(pack, now=None):
+    now=time.time() if now is None else now
+    if pack.get('not_before_unix') is not None and now < pack['not_before_unix']:
+        raise ValueError('Required clean interval has not elapsed')
+    for record in pack.get('prerequisites', []):
+        path=(ROOT/record['path']).resolve()
+        if not path.is_relative_to(ROOT) or pin(path)!=record['sha256']:
+            raise ValueError('Prerequisite evidence changed')
+        value=json.loads(path.read_bytes())
+        if value.get('status')!='COMPLETE' or value.get('episode')!=record['episode']:
+            raise ValueError('Prior pilot did not qualify')
+
+
 def wait_ready(pilot, observer, *, timeout=10, clock=time):
     """The existing bound heartbeat is authoritative; stdout is never inspected."""
     deadline=clock.monotonic()+timeout
@@ -125,6 +138,7 @@ def main():
     until=datetime.fromisoformat(args.until)
     if until.tzinfo is None or (until-datetime.now(timezone.utc)).total_seconds()<900:
         raise ValueError('At least15 minutes of reachable-owner window required')
+    require_prerequisites(pilot.pack)
     def spawn(action):
         command=[sys.executable,'-u','-I','-S','-B',str(ROOT/'scripts'/owner_cli),action,
                  '--pack',str(args.pack),'--sha256',args.sha256,'--owner-approved']

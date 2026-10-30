@@ -140,3 +140,15 @@ def test_memory_sequence_uses_memory_contract_without_console_gate(tmp_path):
     assert result['status']=='COMPLETE'
     assert order==['preflight','approve','observe','start']
     assert executor.executions==1
+
+
+def test_future_or_failed_prerequisite_cannot_start(tmp_path,monkeypatch):
+    monkeypatch.setattr(launcher,'ROOT',tmp_path)
+    path=tmp_path/'prior.json'
+    path.write_text(json.dumps({'status':'COMPLETE','episode':'SYNTHETIC_PRIOR'}))
+    pack={'not_before_unix':100,'prerequisites':[{'path':'prior.json','sha256':p.pin(path),'episode':'SYNTHETIC_PRIOR'}]}
+    with pytest.raises(ValueError):launcher.require_prerequisites(pack,now=99)
+    launcher.require_prerequisites(pack,now=100)
+    path.write_text(json.dumps({'status':'FAILED','episode':'SYNTHETIC_PRIOR'}))
+    pack['prerequisites'][0]['sha256']=p.pin(path)
+    with pytest.raises(ValueError):launcher.require_prerequisites(pack,now=100)

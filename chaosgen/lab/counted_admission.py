@@ -110,7 +110,9 @@ def staging_design(session, cells, fit_admission, inventory):
 
 
 def validate_label(identity, label):
-    if (label['schema'] != 'lab-actual-fault-label/1' or label['counted'] is not True
+    if (label['schema'] not in {'lab-actual-fault-label/1', 'lab-actual-fault-label/2'}
+            or label['schema'] == 'lab-actual-fault-label/2' and label.get('clock_contract') != 'lab-source-clock/2'
+            or label['counted'] is not True
             or any(label[k] != identity[k] for k in ('episode', 'service', 'pod_uid', 'kind', 'dose'))):
         raise ValueError('Actual label does not match counted identity')
     start, end = [datetime.fromisoformat(label[k]) for k in ('onset_utc', 'removed_utc')]

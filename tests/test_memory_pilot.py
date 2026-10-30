@@ -141,7 +141,8 @@ def test_memory_stage_is_complete_and_closed():
 
 
 @pytest.mark.parametrize('service', list(m.PROFILES))
-def test_observer_uses_exact_stop_or_expiry_without_retries(tmp_path, monkeypatch, service):
+@pytest.mark.parametrize('caps_observed', [True, False])
+def test_observer_uses_exact_stop_or_expiry_without_retries(tmp_path, monkeypatch, service, caps_observed):
     pilot, target = fixture(tmp_path, service)
     pilot.preflight(Executor(target))
     pilot.approve('SYNTHETIC_OWNER')
@@ -161,9 +162,14 @@ def test_observer_uses_exact_stop_or_expiry_without_retries(tmp_path, monkeypatc
             return final
         return {**final, 'stopped': None}
     executor = SimpleNamespace(observer_remote=remote,
-        memory_read=lambda pack, directory: {'request': target['request'], 'events': target['baseline_memory_events']})
-    result = m.observe(pilot, executor)
-    assert result['passed'] is True
+        memory_read=lambda pack, directory: {'request': target['request'], 'events': target['baseline_memory_events'],
+            'child_caps': {'memory.max': '6709248', 'memory.swap.max': '0', 'cpu.max': '1000 100000'} if caps_observed else None})
+    if caps_observed:
+        result = m.observe(pilot, executor)
+        assert result['passed'] is True
+    else:
+        with pytest.raises(ValueError):
+            m.observe(pilot, executor)
     assert calls.count('stop') == (1 if service == 'shippingservice' else 0)
 
 
@@ -266,3 +272,22 @@ def test_worker_page_size_drift_blocks_readback(tmp_path):
     executor.control = SimpleNamespace(HOSTS={pilot.pack['worker']: 'SYNTHETIC_HOST'}, command=lambda *a, **k: value)
     with pytest.raises(ValueError):
         executor.memory_read({**pilot.pack, 'binding': target}, tmp_path)
+
+
+def test_read_caps_skips_prestart_and_handles_whole_cgroup_removal():
+    import ast
+    tree = ast.parse(m.MEMORY_READ)
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'read_caps')
+    namespace = {}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), '<isolated-read-caps>', 'exec'), namespace)
+    class Removed:
+        def __init__(self, remains): self.calls, self.remains = 0, remains
+        def exists(self):
+            self.calls += 1
+            return True if self.calls == 1 else self.remains
+        def __truediv__(self, key): return self
+        def read_text(self): raise FileNotFoundError('SYNTHETIC removed cgroup')
+    assert namespace['read_caps'](Removed(False), False) is None
+    assert namespace['read_caps'](Removed(False), True) is None
+    with pytest.raises(FileNotFoundError):
+        namespace['read_caps'](Removed(True), True)

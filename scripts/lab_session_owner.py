@@ -1,0 +1,80 @@
+"""Reviewed session CLI; offline preview is the default, no auto-resume."""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
+from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, reviewed_pack
+from chaosgen.lab.approved_bridge import write
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--pack', type=Path, required=True)
+    parser.add_argument('--sha256', required=True)
+    parser.add_argument('--owner-approved', action='store_true')
+    parser.add_argument('--owner', default='')
+    parser.add_argument('--until')
+    parser.add_argument('--cancel', action='store_true')
+    args = parser.parse_args()
+    pack = reviewed_pack(args.pack, args.sha256)
+    directory = Path(pack['evidence_directory'])
+    if not args.owner_approved:
+        print(json.dumps({'status': 'REVIEW_REQUIRED', 'mode': pack['mode'], 'cells': len(pack['cells']), 'network_accessed': False}))
+        return 0
+    if not args.owner.strip():
+        raise PermissionError('Named reachable owner required')
+    if args.cancel:
+        if not directory.exists():
+            raise ValueError('No session exists to cancel')
+        write(directory/'cancel.json', {'session_id': pack['session_id'], 'owner': args.owner})
+        state = json.loads((directory/'session.json').read_bytes())
+        confirmed = None
+        if state['phase'] == 'EXECUTING':
+            cell = next(c for c in pack['cells'] if c['slot'] == state['active_slot'])
+            control = CountedExecutor(args.pack, args.sha256).control
+            control.remote(cell['worker'], 'stop', '--episode', cell['identity']['episode'])
+            status = control.remote(cell['worker'], 'status', '--episode', cell['identity']['episode'])
+            confirmed = bool(status.get('stopped') and status['stopped']['owned_workers_remaining'] is False
+                             and status['stopped']['episode'] == cell['identity']['episode'])
+        print(json.dumps({'status': 'CANCEL_REQUESTED', 'removal_confirmed': confirmed,
+                          'qualification': 'Inspect session/worker cleanup; cancellation is not proof of removal'}))
+        return 0 if confirmed is not False else 2
+    until = datetime.fromisoformat(args.until) if args.until else None
+    seconds = 3900 if pack['mode'] == 'rehearsal' else 18000
+    if until is None or until.tzinfo is None or (until-datetime.now(timezone.utc)).total_seconds() < seconds:
+        raise ValueError('Insufficient explicit owner window for the complete session')
+    not_before = pack.get('not_before_unix')
+    if not_before is not None and time.time() < not_before:
+        raise ValueError('Required post-fault clean gap has not elapsed')
+    for record in pack.get('prerequisites', []):
+        from chaosgen.lab.approved_bridge import pin
+        path = (ROOT/record['path']).resolve()
+        if not path.is_relative_to(ROOT) or pin(path) != record['sha256']:
+            raise ValueError('Prerequisite evidence changed')
+        prior = json.loads(path.read_bytes())
+        if prior.get('status') != 'COMPLETE' or prior.get('episode') != record['episode']:
+            raise ValueError('Required pilot did not qualify')
+    runner_type = RehearsalSession if pack['mode'] == 'rehearsal' else CountedSession
+    runner = runner_type(pack['mode'], pack['cells'], directory)
+    executor = CountedExecutor(args.pack, args.sha256)
+    executor.owner_approval = {'owner': args.owner, 'pack_sha256': args.sha256,
+                               'session_id': pack['session_id'], 'until': args.until}
+    # The runner creates its exclusive directory before the first observation.
+    result = runner.run(executor, owner_approved=True)
+    write(directory/'owner-receipt.json', {'owner': args.owner, 'session_id': pack['session_id'],
+                                         'phase': result['phase'], 'pack_sha256': args.sha256})
+    print(json.dumps({'status': result['phase'], 'cells': result['cells']}), flush=True)
+    return 0 if result['phase'] == 'COMPLETE' else 2
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(json.dumps({'status': 'STOPPED_NO_RESUME', 'exception_type': type(exc).__name__}), flush=True)
+        raise SystemExit(2)
