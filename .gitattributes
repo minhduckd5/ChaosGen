@@ -67,3 +67,7 @@ scripts/lab_cpu_pilot_owner.py text eol=lf
 tests/test_lab_clock_alignment.py text eol=lf
 tests/test_lab_cpu_pilot.py text eol=lf
 docs/evidence/cpu-pilot-attempt-20261030/** -text whitespace=cr-at-eol
+# Preserve sealed launcher review bytes and source line endings.
+scratch/cpu-pilot-review-20261030-r2/** -text whitespace=cr-at-eol
+scripts/launch_lab_cpu_pilot.py text eol=lf
+tests/test_cpu_pilot_launcher.py text eol=lf
