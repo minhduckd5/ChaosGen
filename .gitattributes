@@ -80,3 +80,6 @@ chaosgen/lab/memory_pilot.py text eol=lf
 scripts/lab_memory_pilot_owner.py text eol=lf
 scripts/review_cpu_pilot_evidence.py text eol=lf
 tests/test_memory_pilot.py text eol=lf
+# Preserve failed memory evidence and read-only follow-up receipts byte-for-byte.
+docs/evidence/memory-pilot-failed-20261030-060e3234/** -text whitespace=cr-at-eol
+docs/lab-followup-20261030/** -text whitespace=cr-at-eol
