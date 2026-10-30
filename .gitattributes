@@ -56,3 +56,13 @@ tests/test_lab_drill_stop_owner.py text eol=lf
 tests/test_lab_chain_offline.py text eol=lf
 docs/lab-chain-pre-go-review-20261028.md -text whitespace=cr-at-eol
 docs/evidence/chain-pre-go-20261028/** -text whitespace=cr-at-eol
+# Preserve the reviewed CPU pilot and clock-v2 evidence exactly as hashed.
+scratch/cpu-pilot-review-20261030/** -text whitespace=cr-at-eol
+scratch/clock-contract-v2-20261030/** -text whitespace=cr-at-eol
+docs/lab-clock-contract-v2-20261030.json -text whitespace=cr-at-eol
+chaosgen/lab/clock_alignment.py text eol=lf
+chaosgen/lab/cpu_pilot.py text eol=lf
+scripts/probe_lab_clock_alignment.py text eol=lf
+scripts/lab_cpu_pilot_owner.py text eol=lf
+tests/test_lab_clock_alignment.py text eol=lf
+tests/test_lab_cpu_pilot.py text eol=lf
