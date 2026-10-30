@@ -14,7 +14,7 @@ from chaosgen.lab.counted_admission import identity_hash, load_rehearsed, stagin
 from chaosgen.lab.counted_session import CountedSession
 
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
-    'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'scripts/lab_session_owner.py')
+    'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py', 'scripts/lab_session_owner.py')
 
 
 def rehearsal_cells(session, cells):
@@ -177,6 +177,8 @@ class CountedExecutor(cpu.CpuPilotExecutor):
 
     def execute(self, identity, worker, output):
         self.require_approval()
+        if (datetime.fromisoformat(self.owner_approval['until'])-datetime.now(timezone.utc)).total_seconds() < identity['duration_seconds']+60:
+            raise ValueError('Owner window cannot cover fault and removal confirmation')
         reviewed_pack(self.path, self.digest)
         cell = next(c for c in self.review['cells'] if c['identity'] == identity and c['worker'] == worker)
         before = Path(output).parent/'before-arm'
@@ -193,7 +195,9 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         cpu.write(before/'staged.json', staged)
         if staged['request'] != binding['request'] or staged['limits'] != binding['limits']:
             raise ValueError('Staged target changed')
-        self.clock(before)
+        prearm_clock = before/'prearm-clock'
+        prearm_clock.mkdir()
+        self.clock(prearm_clock)
         if (Path(self.review['evidence_directory'])/'cancel.json').exists():
             raise ValueError('Session cancelled before arm; staged identity retained, no reuse')
         # The controller retains lock/heartbeat/cleanup ownership; the observer only reads or stops its exact episode.
@@ -201,6 +205,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
             future = pool.submit(self.control.execute, identity, worker, output)
             try:
                 while not future.done():
+                    self.require_approval()
                     check = before/'runtime'/str(time.monotonic_ns())
                     check.mkdir(parents=True)
                     current = self.memory_snapshot(cell, check, binding)
@@ -258,6 +263,9 @@ class CountedExecutor(cpu.CpuPilotExecutor):
             self.control.healthy(observation, time.time(), identity, baseline)
         if not self.control.workers_clear():
             raise ValueError('Unexpected active worker during session observations')
+        lock = self.control.kubectl('get', 'configmap', self.control.LOCK, '-o', 'json')
+        if lock['data'] != {'phase': 'idle', 'episode': '', 'worker': ''}:
+            raise ValueError('Session observation requires a currently idle global lock')
         for cell in cells:
             binding = self.bindings.get(cell['identity']['episode'])
             if binding is not None:
@@ -266,4 +274,5 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                 current = self.memory_snapshot(cell, directory, binding)
                 if current != {k: binding[k] for k in current}:
                     raise ValueError('Target OOM/page-size changed during follow-up')
-        return {'passed': True, 'operator_utc_uncorrected': datetime.now(timezone.utc).isoformat(), 'services': len(self.baselines)}
+        return {'passed': True, 'operator_utc_uncorrected': datetime.now(timezone.utc).isoformat(),
+                'services': len(self.baselines), 'lock': lock['data'], 'workers_clear': True}

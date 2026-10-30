@@ -98,3 +98,7 @@ chaosgen/lab/counted_admission.py text eol=lf
 scripts/lab_session_owner.py text eol=lf
 scripts/archive_lab_pilot.py text eol=lf
 tests/test_counted_executor.py text eol=lf
+# Closed recommendation evidence and final rehearsal pins.
+docs/evidence/memory-recommendation-pilot-20261030/** -text whitespace=cr-at-eol
+scratch/session-rehearsal-live-20261030-r3/** -text whitespace=cr-at-eol
+chaosgen/lab/telemetry_export.py text eol=lf

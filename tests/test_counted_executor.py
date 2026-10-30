@@ -157,8 +157,11 @@ def test_controller_keeps_execution_ownership_and_monitor_stops_exact_episode(tm
     executor.review = {'cells': [cell], 'evidence_directory': str(directory)}
     executor.owner_approval = {'owner': 'SYNTHETIC_OWNER', 'pack_sha256': executor.digest, 'until': '2099-01-01T00:00:00+00:00'}
     executor.bindings, executor.statuses, executor.observed_caps = {identity['episode']: binding}, {}, set()
-    executor.qualify_cell = lambda *args: copy.deepcopy(binding)
-    executor.clock = lambda directory: None
+    def qualify(cell, directory):
+        c.cpu.write(directory/'clock-result.json', {'phase':'PRE_STAGE'})
+        return copy.deepcopy(binding)
+    executor.qualify_cell = qualify
+    executor.clock = lambda directory: c.cpu.write(directory/'clock-result.json', {'phase':'PRE_ARM'})
     monkeypatch.setattr(c, 'reviewed_pack', lambda *args: executor.review)
     calls = []
     def execute(*args):
@@ -186,3 +189,46 @@ def test_controller_keeps_execution_ownership_and_monitor_stops_exact_episode(tm
         assert executor.execute(identity, cell['worker'], output)['completed'] is True
         assert 'stop' not in calls
     assert calls.count('execute') == 1
+    before=directory/cell['slot']/'before-arm'
+    assert json.loads((before/'clock-result.json').read_bytes())['phase']=='PRE_STAGE'
+    assert json.loads((before/'prearm-clock/clock-result.json').read_bytes())['phase']=='PRE_ARM'
+
+
+def test_export_saves_exact_queries_once_and_stops_on_first_error(tmp_path):
+    from chaosgen.lab.telemetry_export import export_session, QUERIES
+    calls=[]
+    def get_json(path, params):
+        calls.append(params['query'])
+        role=next(k for k,v in QUERIES.items() if v==params['query'])
+        metrics=['container_network_receive_bytes_total','container_network_transmit_bytes_total'] if role.startswith('network') else [
+            'container_cpu_system_seconds_total','container_cpu_usage_seconds_total','container_cpu_user_seconds_total',
+            'container_memory_usage_bytes','container_memory_working_set_bytes']
+        rows=[{'metric':{'namespace':'default','pod':service+'-SYNTHETIC','source_metric':metric},'values':[[0,'1'],[60,'2']]}
+              for service in ['recommendationservice','paymentservice','productcatalogservice','shippingservice'] for metric in metrics]
+        return {'status':'success','data':{'resultType':'matrix','result':rows}}
+    result=export_session(SimpleNamespace(get_json=get_json),tmp_path/'good',0,60)
+    assert result['status']=='EXPORTED' and calls==list(QUERIES.values())
+    calls.clear()
+    def failing(path,params):
+        calls.append(params['query'])
+        raise TimeoutError('SYNTHETIC export failure')
+    with pytest.raises(TimeoutError):
+        export_session(SimpleNamespace(get_json=failing),tmp_path/'failed',0,60)
+    assert len(calls)==1
+    assert json.loads((tmp_path/'failed/failure.json').read_bytes())['retries']==0
+
+
+def test_real_observer_records_idle_lock_and_refuses_foreign_holder(tmp_path,monkeypatch):
+    executor=object.__new__(c.CountedExecutor)
+    executor.path,executor.digest=tmp_path/'pack.json','SYNTHETIC'
+    executor.review={'evidence_directory':str(tmp_path)}
+    executor.owner_approval={'owner':'SYNTHETIC','pack_sha256':'SYNTHETIC','until':'2099-01-01T00:00:00+00:00'}
+    executor.baselines,executor.bindings={},{}
+    lock={'data':{'phase':'idle','episode':'','worker':''}}
+    executor.control=SimpleNamespace(LOCK='SYNTHETIC_LOCK',scrape_intervals=lambda:{},
+        snapshot=lambda *args:{'target':{'uid':'SYNTHETIC_UID'}},healthy=lambda *args:None,
+        workers_clear=lambda:True,kubectl=lambda *args:lock)
+    monkeypatch.setattr(c,'reviewed_pack',lambda *args:executor.review)
+    assert executor.observe(two_cells())['lock']['phase']=='idle'
+    lock['data']['phase']='executing'
+    with pytest.raises(ValueError):executor.observe(two_cells())

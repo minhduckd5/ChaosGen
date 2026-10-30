@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
 from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, reviewed_pack
 from chaosgen.lab.approved_bridge import write
+from chaosgen.lab.telemetry_export import export_session
 
 
 def main():
@@ -63,9 +64,16 @@ def main():
     runner = runner_type(pack['mode'], pack['cells'], directory)
     executor = CountedExecutor(args.pack, args.sha256)
     executor.owner_approval = {'owner': args.owner, 'pack_sha256': args.sha256,
-                               'session_id': pack['session_id'], 'until': args.until}
+                               'session_id': pack['session_id'], 'until': args.until,
+                               'approved_at_utc_uncorrected': datetime.now(timezone.utc).isoformat(),
+                               'approved_monotonic': time.monotonic()}
     # The runner creates its exclusive directory before the first observation.
-    result = runner.run(executor, owner_approved=True)
+    began = time.time()
+    try:
+        result = runner.run(executor, owner_approved=True)
+    finally:
+        if directory.exists():
+            export_session(executor.control, directory/'telemetry', began-420, time.time()-60)
     write(directory/'owner-receipt.json', {'owner': args.owner, 'session_id': pack['session_id'],
                                          'phase': result['phase'], 'pack_sha256': args.sha256})
     print(json.dumps({'status': result['phase'], 'cells': result['cells']}), flush=True)
