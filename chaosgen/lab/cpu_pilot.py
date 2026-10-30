@@ -77,9 +77,15 @@ def checked_pack(path, sha256):
 
 class CpuPilot(Bridge):
     """Reuse approval/lease/atomic evidence primitives without changing the r8 bridge."""
+    check_pack = staticmethod(checked_pack)
+    validate_binding = staticmethod(validate_binding)
+
+    def completion_ok(self, receipt, observed):
+        return receipt.get('completed') is True
+
     def __init__(self, path, sha256):
         self.pack_path, self.sha256 = Path(path), sha256
-        self.pack = checked_pack(path, sha256)
+        self.pack = self.check_pack(path, sha256)
         self.directory = Path(self.pack['run_directory'])
 
     def preflight(self, executor):
@@ -88,7 +94,7 @@ class CpuPilot(Bridge):
         result = {'run_id': self.pack['run_id'], 'pack_sha256': self.sha256, 'passed': False, 'remote_read_only': True}
         try:
             binding = executor.qualify(self.pack, directory)
-            validate_binding(binding, self.pack['run_id'])
+            self.validate_binding(binding, self.pack['run_id'])
             write(directory/'binding.json', binding)
             result.update(passed=True, binding_sha256=pin(directory/'binding.json'))
         except Exception as exc:
@@ -107,7 +113,7 @@ class CpuPilot(Bridge):
             raise ValueError('Stale preflight or local wall/monotonic step')
 
     def approve(self, owner, *, now=None):
-        self.pack = checked_pack(self.pack_path, self.sha256)
+        self.pack = self.check_pack(self.pack_path, self.sha256)
         if 'binding' not in self.pack:
             raise ValueError('Read-only target binding must precede approval')
         super().approve(owner, now=now)
@@ -125,7 +131,7 @@ class CpuPilot(Bridge):
             raise ValueError('Observer binding/monotonic lease differs')
 
     def start(self, executor):
-        self.pack = checked_pack(self.pack_path, self.sha256)
+        self.pack = self.check_pack(self.pack_path, self.sha256)
         approval = json.loads((self.directory/'approval.json').read_bytes())
         if (approval['run_id'] != self.pack['run_id'] or approval['pack_sha256'] != self.sha256
                 or time.time() >= approval['expires_unix'] or time.monotonic() >= approval['expires_monotonic']):
@@ -140,7 +146,7 @@ class CpuPilot(Bridge):
                 return
             write(self.directory/'state.json', {'phase': 'ADMISSION', 'run_id': self.pack['run_id']})
             executor.prepare(self.pack, self.directory, self.cancelled)
-            checked_pack(self.pack_path, self.sha256)
+            self.check_pack(self.pack_path, self.sha256)
             self.require_observer()
             if self.cancelled() or time.monotonic() >= approval['expires_monotonic'] or time.time() >= approval['expires_unix']:
                 raise ValueError('Cancelled or expired before arm')
@@ -158,7 +164,7 @@ class CpuPilot(Bridge):
             while not observer.exists() and time.monotonic() < deadline:
                 time.sleep(.1)
             observed = json.loads(observer.read_bytes()) if observer.exists() else {}
-            success = (receipt.get('completed') is True and receipt.get('target_readback', {}).get('target_identity_unchanged') is True
+            success = (self.completion_ok(receipt, observed) and receipt.get('target_readback', {}).get('target_identity_unchanged') is True
                        and recovery.get('passed') is True and observed.get('passed') is True
                        and observed.get('run_id') == self.pack['run_id'] and observed.get('pack_sha256') == self.sha256
                        and observed.get('binding_sha256') == approval['binding_sha256'] and not self.cancelled())
@@ -193,15 +199,20 @@ print(json.dumps({'request':request,'limits':limits,'identity_staged':True}))
 
 
 class CpuPilotExecutor(RehearsedExecutor):
+    stage_source = STAGE
+
+    def parse_discovered(self, text, pack):
+        return parse_target(text, pack['run_id'])
+
     def discover(self, pack):
         projection = ('{range .items[*]}{.metadata.name}{"|"}{.metadata.uid}{"|"}{.spec.nodeName}{"|"}'
                       '{range .spec.containers[*]}{.name}{","}{.resources.limits.cpu}{","}{.resources.limits.memory}{";"}{end}{"|"}'
                       '{range .status.containerStatuses[*]}{.name}{","}{.containerID}{","}{.ready}{","}{.restartCount}{","}{.state.terminated.reason}{";"}{end}{"\\n"}{end}')
         result = subprocess.run(['kubectl', '--context', 'default', '--namespace', 'default', 'get', 'pods',
-                                 '-l', 'app=recommendationservice', '-o', 'jsonpath='+projection], capture_output=True, timeout=2)
+                                 '-l', 'app='+pack['service'], '-o', 'jsonpath='+projection], capture_output=True, timeout=2)
         if result.returncode or len(result.stdout) > 4096:
             raise ValueError('Target metadata unavailable')
-        return parse_target(result.stdout.decode(), pack['run_id'])
+        return self.parse_discovered(result.stdout.decode(), pack)
 
     def clock(self, directory):
         wall, began = time.time(), time.monotonic()
@@ -263,7 +274,7 @@ class CpuPilotExecutor(RehearsedExecutor):
             return
         staged = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                  '-o', 'ConnectTimeout=2', 'vagrant@'+self.control.HOSTS[pack['worker']],
-                 'sudo -n python3 -I -S -B -c '+shlex.quote(STAGE)],
+                 'sudo -n python3 -I -S -B -c '+shlex.quote(self.stage_source)],
                  payload={**current, 'helper_sha256': REHEARSED['scripts/lab_resource_guard.py']}, timeout=8)
         write(directory/'node-stage.json', staged)
         if staged.get('request') != current['request'] or staged.get('limits') != current['limits'] or staged.get('identity_staged') is not True:
@@ -299,14 +310,15 @@ class CpuPilotExecutor(RehearsedExecutor):
         return recovery
 
 
-def parse_target(text, episode):
+def parse_target(text, episode, *, service='recommendationservice', worker='k3s-worker1', kind='cpu'):
+    expected_worker = worker
     rows = text.strip().splitlines()
     if len(rows) != 1:
         raise ValueError('Exactly one target Pod required')
     name, uid, worker, containers, statuses = rows[0].split('|')
     definitions = [row.split(',') for row in containers.split(';') if row]
     states = [row.split(',') for row in statuses.split(';') if row]
-    if (worker != 'k3s-worker1' or not name.startswith('recommendationservice-')
+    if (worker != expected_worker or not name.startswith(service+'-')
             or len(definitions) != 1 or len(states) != 1 or definitions[0][0] != states[0][0]
             or states[0][2] != 'true' or states[0][4] == 'OOMKilled'):
         raise ValueError('Single healthy target on worker1 required')
@@ -319,8 +331,8 @@ def parse_target(text, episode):
     amount = int(match[1])*{None: 1, 'Ki': 2**10, 'Mi': 2**20, 'Gi': 2**30}[match[2]]
     if not 64*2**20 <= amount <= 512*2**20:
         raise ValueError('Memory capacity outside helper envelope')
-    return {'episode': episode, 'service': 'recommendationservice', 'namespace': 'default', 'scope': 'pod',
-            'kind': 'cpu', 'dose': 'low', 'duration_seconds': 30, 'cpu_limit_cores': .2,
+    return {'episode': episode, 'service': service, 'namespace': 'default', 'scope': 'pod',
+            'kind': kind, 'dose': 'low', 'duration_seconds': 30, 'cpu_limit_cores': .2,
             'memory_limit_bytes': amount, 'pod_uid': uid, 'container_id': states[0][1].removeprefix('containerd://'),
             'target_cgroup': '/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'+uid.replace('-', '_')+'.slice'}
 

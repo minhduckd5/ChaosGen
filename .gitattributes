@@ -71,3 +71,12 @@ docs/evidence/cpu-pilot-attempt-20261030/** -text whitespace=cr-at-eol
 scratch/cpu-pilot-review-20261030-r2/** -text whitespace=cr-at-eol
 scripts/launch_lab_cpu_pilot.py text eol=lf
 tests/test_cpu_pilot_launcher.py text eol=lf
+# Preserve memory review/evidence bytes and reproducible source pins.
+scratch/memory-pilot-review-20261030/** -text whitespace=cr-at-eol
+scratch/memory-pilot-review-20261030-r2/** -text whitespace=cr-at-eol
+docs/lab-study-20261030/** -text whitespace=cr-at-eol
+docs/evidence/cpu-pilot-success-20261030-b96f3f1f/** -text whitespace=cr-at-eol
+chaosgen/lab/memory_pilot.py text eol=lf
+scripts/lab_memory_pilot_owner.py text eol=lf
+scripts/review_cpu_pilot_evidence.py text eol=lf
+tests/test_memory_pilot.py text eol=lf
