@@ -229,6 +229,14 @@ def test_real_observer_records_idle_lock_and_refuses_foreign_holder(tmp_path,mon
         snapshot=lambda *args:{'target':{'uid':'SYNTHETIC_UID'}},healthy=lambda *args:None,
         workers_clear=lambda:True,kubectl=lambda *args:lock)
     monkeypatch.setattr(c,'reviewed_pack',lambda *args:executor.review)
-    assert executor.observe(two_cells())['lock']['phase']=='idle'
+    result=executor.observe(two_cells())
+    assert result['lock']['phase']=='idle'
+    assert len(result['observations'])==2
+    assert result['observations'][0]['service']=='recommendationservice'
     lock['data']['phase']='executing'
     with pytest.raises(ValueError):executor.observe(two_cells())
+    lock['data']['phase']='idle'
+    def unhealthy(*args):raise ValueError('SYNTHETIC SLI failure')
+    executor.control.healthy=unhealthy
+    with pytest.raises(ValueError):executor.observe(two_cells())
+    assert json.loads((tmp_path/'failed-health.json').read_bytes())['observation']['target']['uid']=='SYNTHETIC_UID'

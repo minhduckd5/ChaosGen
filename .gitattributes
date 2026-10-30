@@ -102,3 +102,5 @@ tests/test_counted_executor.py text eol=lf
 docs/evidence/memory-recommendation-pilot-20261030/** -text whitespace=cr-at-eol
 scratch/session-rehearsal-live-20261030-r3/** -text whitespace=cr-at-eol
 chaosgen/lab/telemetry_export.py text eol=lf
+docs/evidence/session-no-load-stop-20261030/** -text whitespace=cr-at-eol
+scratch/session-rehearsal-live-20261030-r4/** -text whitespace=cr-at-eol

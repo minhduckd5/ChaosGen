@@ -256,11 +256,18 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         self.require_approval()
         reviewed_pack(self.path, self.digest)
         intervals = self.control.scrape_intervals()
+        observations = []
         for cell in cells:
             identity = cell['identity']
             observation = self.control.snapshot(identity, cell['worker'], intervals)
             baseline = self.baselines.setdefault(identity['service'], observation['target'])
-            self.control.healthy(observation, time.time(), identity, baseline)
+            try:
+                self.control.healthy(observation, time.time(), identity, baseline)
+            except Exception as exc:
+                cpu.write(Path(self.review['evidence_directory'])/'failed-health.json',
+                          {'service': identity['service'], 'observation': observation, 'exception_type': type(exc).__name__})
+                raise
+            observations.append({'service': identity['service'], **observation})
         if not self.control.workers_clear():
             raise ValueError('Unexpected active worker during session observations')
         lock = self.control.kubectl('get', 'configmap', self.control.LOCK, '-o', 'json')
@@ -275,4 +282,5 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                 if current != {k: binding[k] for k in current}:
                     raise ValueError('Target OOM/page-size changed during follow-up')
         return {'passed': True, 'operator_utc_uncorrected': datetime.now(timezone.utc).isoformat(),
-                'services': len(self.baselines), 'lock': lock['data'], 'workers_clear': True}
+                'services': len(self.baselines), 'lock': lock['data'], 'workers_clear': True,
+                'observations': observations}
