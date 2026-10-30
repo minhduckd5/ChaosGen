@@ -86,3 +86,4 @@ docs/lab-followup-20261030/** -text whitespace=cr-at-eol
 # Preserve reviewed memory cap correction and literal fixture provenance.
 scratch/memory-cap-fix-review-20261030/** -text whitespace=cr-at-eol
 tests/lab_kernel_readbacks_fixture.py text eol=lf
+scratch/memory-serial-review-20261030/** -text whitespace=cr-at-eol

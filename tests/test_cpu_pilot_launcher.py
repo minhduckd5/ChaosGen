@@ -117,3 +117,26 @@ def test_failed_preflight_prevents_approval_and_observer(tmp_path):
     with pytest.raises(ValueError):
         launcher.run_sequence(pilot,spawn,tmp_path/'launcher',owner_approved=True)
     assert order==['preflight'] and not pilot.directory.exists()
+
+
+def test_memory_sequence_uses_memory_contract_without_console_gate(tmp_path):
+    from tests.test_memory_pilot import fixture, Executor
+    pilot,target=fixture(tmp_path,'shippingservice')
+    executor=Executor(target)
+    observer=FakeChild(3,None)
+    order=[]
+    def spawn(stage):
+        order.append(stage)
+        if stage=='preflight': pilot.preflight(executor)
+        elif stage=='approve': pilot.approve('SYNTHETIC_OWNER')
+        elif stage=='observe':
+            ready(pilot)
+            return observer
+        else:
+            pilot.start(executor)
+            observer.code=0
+        return FakeChild(len(order))
+    result=launcher.run_sequence(pilot,spawn,tmp_path/'launcher',owner_approved=True)
+    assert result['status']=='COMPLETE'
+    assert order==['preflight','approve','observe','start']
+    assert executor.executions==1

@@ -55,7 +55,7 @@ def run_sequence(pilot, spawn, directory, *, owner_approved=False, clock=time):
             event(stage+'_finished',pid=child.pid,exit_code=code)
             if code!=0:
                 raise ValueError(stage+' failed; no retry')
-            pilot.pack=checked_pack(pilot.pack_path,pilot.sha256)
+            pilot.pack=pilot.check_pack(pilot.pack_path,pilot.sha256)
         observer=spawn('observe')
         event('observer_spawned',pid=observer.pid)
         wait_ready(pilot,observer,clock=clock)
@@ -63,7 +63,7 @@ def run_sequence(pilot, spawn, directory, *, owner_approved=False, clock=time):
         # Revalidate immediately; no model/tool boundary or console-output gate here.
         pilot.require_preflight(clock.time())
         pilot.require_observer()
-        checked_pack(pilot.pack_path,pilot.sha256)
+        pilot.check_pack(pilot.pack_path,pilot.sha256)
         start_dispatched=True
         result['start_dispatched']=True
         child=spawn('start')
@@ -96,13 +96,18 @@ def run_sequence(pilot, spawn, directory, *, owner_approved=False, clock=time):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--profile',choices=('cpu','memory'),default='cpu')
     parser.add_argument('--pack',type=Path,required=True)
     parser.add_argument('--sha256',required=True)
     parser.add_argument('--owner',default='A')
     parser.add_argument('--until',help='Explicit timezone-aware owner availability end for a newly approved live run')
     parser.add_argument('--owner-approved',action='store_true')
     args=parser.parse_args()
-    pilot=CpuPilot(args.pack,args.sha256)
+    pilot_type, owner_cli = CpuPilot, 'lab_cpu_pilot_owner.py'
+    if args.profile == 'memory':
+        from chaosgen.lab.memory_pilot import MemoryPilot
+        pilot_type, owner_cli = MemoryPilot, 'lab_memory_pilot_owner.py'
+    pilot=pilot_type(args.pack,args.sha256)
     if pilot.pack.get('launcher_sha256')!=pin(Path(__file__)):
         raise ValueError('Reviewed launcher source pin differs')
     directory=Path(pilot.pack['launcher_directory'])
@@ -121,7 +126,7 @@ def main():
     if until.tzinfo is None or (until-datetime.now(timezone.utc)).total_seconds()<900:
         raise ValueError('At least15 minutes of reachable-owner window required')
     def spawn(action):
-        command=[sys.executable,'-u','-I','-S','-B',str(ROOT/'scripts/lab_cpu_pilot_owner.py'),action,
+        command=[sys.executable,'-u','-I','-S','-B',str(ROOT/'scripts'/owner_cli),action,
                  '--pack',str(args.pack),'--sha256',args.sha256,'--owner-approved']
         if action=='approve':
             command+=['--owner',args.owner]
