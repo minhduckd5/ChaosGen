@@ -66,3 +66,4 @@ scripts/probe_lab_clock_alignment.py text eol=lf
 scripts/lab_cpu_pilot_owner.py text eol=lf
 tests/test_lab_clock_alignment.py text eol=lf
 tests/test_lab_cpu_pilot.py text eol=lf
+docs/evidence/cpu-pilot-attempt-20261030/** -text whitespace=cr-at-eol
