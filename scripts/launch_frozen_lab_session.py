@@ -51,12 +51,16 @@ def wait_anchor(anchor, until, cancel, *, clock=time):
         raise ValueError('Late anchor or insufficient owner window; no automatic reschedule')
     while True:
         now = clock.time()
+        current_mono = clock.monotonic()
         if cancel.exists(): raise PermissionError('Scheduled launch cancelled; no auto-resume')
-        if abs((now-wall)-(clock.monotonic()-mono)) > .1:
+        if abs((now-wall)-(current_mono-mono)) > .1:
             raise ValueError('Operator wall clock stepped; no clock changes or automatic reschedule')
+        wall, mono = now, current_mono
         if until-now < 18000:
             raise ValueError('Owner window no longer covers the session')
-        if now >= anchor: return
+        if now >= anchor:
+            if now-anchor > 60: raise ValueError('Frozen anchor missed; no automatic reschedule')
+            return
         clock.sleep(min(1, anchor-now))
 
 

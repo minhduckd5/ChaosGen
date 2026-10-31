@@ -34,6 +34,23 @@ def test_unsafe_schedules_stop_without_dispatch(tmp_path, case):
         value.wait_anchor(anchor, until, cancel, clock=clock)
 
 
+def test_normal_gradual_slew_does_not_look_like_an_abrupt_clock_step(tmp_path):
+    value = module(); wall, mono = [100.], [100.]
+    def sleep(seconds):
+        wall[0] += seconds*1.001; mono[0] += seconds
+    clock = SimpleNamespace(time=lambda: wall[0], monotonic=lambda: mono[0], sleep=sleep)
+    value.wait_anchor(300, 30000, tmp_path/'cancel.json', clock=clock)
+    assert wall[0] >= 300 and wall[0]-mono[0] > .1
+
+
+def test_suspend_past_anchor_refuses_instead_of_starting_with_wrong_time_match(tmp_path):
+    value = module(); now = [100]
+    clock = SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0],
+        sleep=lambda seconds: now.__setitem__(0, now[0]+120))
+    with pytest.raises(ValueError, match='anchor missed'):
+        value.wait_anchor(105, 30000, tmp_path/'cancel.json', clock=clock)
+
+
 def test_scheduled_cancel_is_forwarded_after_controller_dispatch(tmp_path, monkeypatch):
     value = module(); output = tmp_path/'run'
     pack = {'mode': 'gate-c-amended7', 'not_before_unix': 100, 'evidence_directory': str(output),
