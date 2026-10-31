@@ -123,3 +123,6 @@ docs/evidence/session-no-load-stop-20261030/** -text whitespace=cr-at-eol
 scratch/session-rehearsal-live-20261030-r4/** -text whitespace=cr-at-eol
 docs/evidence/session-rehearsal-complete-20261030/** -text whitespace=cr-at-eol
 docs/lab-chain-final-20261030/** -text whitespace=cr-at-eol
+docs/gate-c-relaunch-20261031/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261031T1445/** -text whitespace=cr-at-eol
+scratch/gate-c-relaunch-20261031/** -text whitespace=cr-at-eol
