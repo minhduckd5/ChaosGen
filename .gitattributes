@@ -11,6 +11,8 @@ tests/test_gate_c_amendment.py text eol=lf
 tests/test_session_failure_evidence.py text eol=lf
 tests/test_readonly_recovery.py text eol=lf
 scripts/attest_lab_recovery.py text eol=lf
+scripts/launch_frozen_lab_session.py text eol=lf
+tests/test_frozen_session_launcher.py text eol=lf
 models/lab-pod-resource-gate-c-20261031T1130/** -text
 docs/gate-c-preparation-20261031/** -text whitespace=cr-at-eol
 docs/gate-c-execution-20261031/** -text whitespace=cr-at-eol

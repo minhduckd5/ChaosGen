@@ -24,7 +24,7 @@ class CountedSession:
         write(self.directory / 'session.json', self.state)
 
     def check_cancel(self):
-        if (self.directory / 'cancel.json').exists():
+        if (self.directory / 'cancel.json').exists() or (self.directory.parent / 'launch-cancel.json').exists():
             raise ValueError('Session cancelled; no further start')
 
     def observe(self, executor, directory, phase, seconds):

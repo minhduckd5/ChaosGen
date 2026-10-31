@@ -2,14 +2,36 @@
 import hashlib
 import json
 import math
+import subprocess
 import time
 
-VERSION = 'lab-counter-error-safety/1'
+VERSION = 'lab-counter-error-safety/2'
 SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespace="default",service_name="frontend"'
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
 QUERY = ('label_replace('+COUNT+',"sample_kind","count","",".*") or '
          'label_replace(timestamp('+COUNT+'),"sample_kind","clock","",".*")')
 LABELS = set('__name__ cluster deployment_environment environment exported_job http_request_method http_response_status_code instance job network_protocol_name network_protocol_version server_address server_port service_name service_namespace telemetry_sdk_language telemetry_sdk_name telemetry_sdk_version url_scheme sample_kind'.split())
+
+
+def target_metadata(identity, node):
+    if (identity['service'] not in {'recommendationservice', 'paymentservice', 'productcatalogservice', 'shippingservice'}
+            or identity.get('namespace', 'default') != 'default' or node not in {'k3s-worker1', 'k3s-worker2'}):
+        raise ValueError('Target metadata scope differs')
+    projection = '{range .items[*]}{.metadata.uid}{"|"}{.spec.nodeName}{"|"}{.status.containerStatuses[0].containerID}{"|"}{.status.containerStatuses[0].ready}{"|"}{.status.containerStatuses[0].restartCount}{"|"}{.status.containerStatuses[0].state.terminated.reason}{"\\n"}{end}'
+    began = time.monotonic()
+    result = subprocess.run(['kubectl', '--context', 'default', '--namespace', 'default', '--request-timeout=1s',
+        'get', 'pods', '-l', 'app='+identity['service'], '-o', 'jsonpath='+projection], capture_output=True, timeout=5)
+    elapsed = time.monotonic()-began
+    if result.returncode or len(result.stdout) > 4096:
+        raise ValueError('Target metadata unavailable under the one-second API request deadline')
+    rows = result.stdout.decode().strip().splitlines()
+    if len(rows) != 1: raise ValueError('Exactly one target metadata row required')
+    uid, actual_node, cid, ready, restarts, reason = rows[0].split('|')
+    if (actual_node != node or not cid.startswith('containerd://') or ready not in {'true', 'false'}
+            or not restarts.isdigit()):
+        raise ValueError('Target metadata node/runtime differs')
+    return {'uid': uid, 'container_id': cid.removeprefix('containerd://'), 'ready': ready == 'true',
+            'restarts': int(restarts), 'oom': reason == 'OOMKilled'}, elapsed
 
 
 def decode(body):
@@ -109,11 +131,24 @@ def fetch(control, start, end):
 
 def install(control, first):
     """Bind explicitly to one fresh executor; imports and installation do not connect."""
-    original_snapshot, original_healthy = control.snapshot, control.healthy
+    original_healthy = control.healthy
 
     def snapshot(identity, node, intervals):
-        value = original_snapshot(identity, node, intervals)
-        tick = value['collected_at']
+        tick = time.time()
+        body = control.get_json('/api/v1/query', {'query': control.health_query(intervals), 'time': tick, 'timeout': '1s'})
+        if (body.get('status') != 'success' or body.get('warnings') or body.get('infos')
+                or body['data']['resultType'] != 'vector'):
+            raise ValueError('Incomplete numeric safety response')
+        signals = {}
+        for row in body['data']['result']:
+            name = row['metric'].get('signal')
+            if set(row['metric']) != {'signal'} or name in signals or abs(float(row['value'][0])-tick) > 1:
+                raise ValueError('Ambiguous or mismatched safety response')
+            signals[name] = float(row['value'][1])
+        target, elapsed = target_metadata(identity, node)
+        value = {'signals': signals, 'target': target, 'collected_at': tick, 'scrape_intervals': intervals,
+                 'metadata_transport': {'process_budget_seconds': 5, 'api_request_timeout_seconds': 1,
+                                        'elapsed_seconds': elapsed}}
         series, _ = fetch(control, tick-390, tick)
         value['error_counts'] = counts(series, tick)
         return value

@@ -62,11 +62,17 @@ def test_source_quality_is_not_silently_repaired(change):
     with pytest.raises(ValueError): e.counts(e.decode(body), 630)
 
 
-def test_binding_replaces_only_ratio_decision_and_retains_original_evidence():
+def test_binding_replaces_only_ratio_decision_and_retains_original_evidence(monkeypatch):
     snapshot = {'collected_at': 630, 'signals': {'errors': .02}, 'target': {}}
     checked = []
-    control = SimpleNamespace(snapshot=lambda *a: copy.deepcopy(snapshot),
-        healthy=lambda value, *a: checked.append(value) or True, get_json=lambda *a: raw_body())
+    def get_json(path, params):
+        if path.endswith('query_range'): return raw_body()
+        return {'status': 'success', 'data': {'resultType': 'vector', 'result': [
+            {'metric': {'signal': 'errors'}, 'value': [630, '.02']}]}}
+    control = SimpleNamespace(healthy=lambda value, *a: checked.append(value) or True,
+        get_json=get_json, health_query=lambda *a: 'synthetic')
+    monkeypatch.setattr(e, 'target_metadata', lambda *a: ({}, .01))
+    monkeypatch.setattr(e, 'time', SimpleNamespace(time=lambda: 630))
     first = SimpleNamespace(calm_history=None)
     e.install(control, first)
     observed = control.snapshot({}, '', {})
@@ -76,6 +82,30 @@ def test_binding_replaces_only_ratio_decision_and_retains_original_evidence():
     bad = copy.deepcopy(observed); bad['error_counts']['slow']['failed'] = 6
     with pytest.raises(ValueError): control.healthy(bad, 630, {}, {})
     assert len(checked) == 1
+
+
+def test_target_metadata_separates_api_deadline_from_process_budget(monkeypatch):
+    calls = []
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=0, stdout=('uid|k3s-worker1|containerd://'+'a'*64+'|true|1|\n').encode())
+    monkeypatch.setattr(e.subprocess, 'run', run)
+    target, elapsed = e.target_metadata({'service': 'recommendationservice', 'namespace': 'default'}, 'k3s-worker1')
+    assert target['ready'] and target['restarts'] == 1 and elapsed >= 0
+    assert '--request-timeout=1s' in calls[0][0] and calls[0][1]['timeout'] == 5
+    assert any(arg.startswith('jsonpath=') for arg in calls[0][0])
+    with pytest.raises(ValueError): e.target_metadata({'service': 'other-business', 'namespace': 'default'}, 'k3s-worker1')
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('kind', ['error', 'duplicate', 'wrong_node', 'oversize'])
+def test_bad_target_metadata_never_becomes_healthy(monkeypatch, kind):
+    row = 'uid|k3s-worker1|containerd://'+'a'*64+'|true|1|\n'
+    if kind == 'duplicate': row += row
+    if kind == 'wrong_node': row = row.replace('k3s-worker1', 'k3s-worker2')
+    if kind == 'oversize': row = 'x'*4097
+    monkeypatch.setattr(e.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=int(kind == 'error'), stdout=row.encode()))
+    with pytest.raises(ValueError): e.target_metadata({'service': 'recommendationservice'}, 'k3s-worker1')
 
 
 def one_cell():

@@ -16,7 +16,7 @@ from chaosgen.lab import error_safety
 
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
     'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py',
-    'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py')
+    'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py', 'scripts/launch_frozen_lab_session.py')
 
 
 def rehearsal_cells(session, cells):
@@ -187,6 +187,10 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         return {'run_id': cell['identity']['episode'], 'service': cell['identity']['service'],
                 'worker': cell['worker'], 'cell': cell}
 
+    def cancelled(self):
+        directory = Path(self.review['evidence_directory'])
+        return (directory/'cancel.json').exists() or (directory.parent/'launch-cancel.json').exists()
+
     def memory_snapshot(self, cell, directory, binding):
         value = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
             '-o', 'ConnectTimeout=2', 'vagrant@'+self.control.HOSTS[cell['worker']],
@@ -236,7 +240,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         binding = self.qualify_cell(cell, before)
         if binding != self.bindings[identity['episode']]:
             raise ValueError('Approved binding drift before stage')
-        if (Path(self.review['evidence_directory'])/'cancel.json').exists():
+        if self.cancelled():
             raise ValueError('Session cancelled before stage')
         staged = self.control.command(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
             '-o', 'ConnectTimeout=2', 'vagrant@'+self.control.HOSTS[worker],
@@ -248,7 +252,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         prearm_clock = before/'prearm-clock'
         prearm_clock.mkdir()
         self.clock(prearm_clock)
-        if (Path(self.review['evidence_directory'])/'cancel.json').exists():
+        if self.cancelled():
             raise ValueError('Session cancelled before arm; staged identity retained, no reuse')
         # The controller retains lock/heartbeat/cleanup ownership; the observer only reads or stops its exact episode.
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -261,7 +265,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                     current = self.memory_snapshot(cell, check, binding)
                     if current != {k: binding[k] for k in current}:
                         raise ValueError('Runtime target OOM/page-size drift')
-                    if (Path(self.review['evidence_directory'])/'cancel.json').exists():
+                    if self.cancelled():
                         raise ValueError('Session cancelled during execution')
                     time.sleep(.25)
             except BaseException:
