@@ -308,7 +308,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         reviewed_pack(self.path, self.digest)
         intervals = self.control.scrape_intervals()
         observations = []
-        for cell in cells:
+        for cell in {cell['identity']['service']: cell for cell in cells}.values():
             identity = cell['identity']
             observation = self.control.snapshot(identity, cell['worker'], intervals)
             baseline = self.baselines.setdefault(identity['service'], observation['target'])

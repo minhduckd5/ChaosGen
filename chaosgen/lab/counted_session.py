@@ -100,7 +100,11 @@ class CountedSession:
         except BaseException as exc:
             if row is not None and row['status'] == 'RUNNING':
                 row['status'] = 'UNKNOWN' if dispatched else 'NOT_RUN'
-            self.state.update(phase='STOPPED_NO_RESUME', exception_type=type(exc).__name__,
+            operation = getattr(exc, 'cmd', None)
+            executable = Path(operation[0]).name if isinstance(operation, (list, tuple)) and operation else None
+            self.state.update(failed_phase=self.state['phase'], timeout_seconds=getattr(exc, 'timeout', None),
+                              command_executable=executable,
+                              phase='STOPPED_NO_RESUME', exception_type=type(exc).__name__,
                               reconciliation_required=True)
             self.save()
             raise

@@ -69,11 +69,24 @@ def main():
                                'approved_monotonic': time.monotonic()}
     # The runner creates its exclusive directory before the first observation.
     began = time.time()
+    primary_failure = None
     try:
         result = runner.run(executor, owner_approved=True)
+    except BaseException as exc:
+        primary_failure = exc
+        if directory.exists():
+            write(directory/'session-failure.json', {'exception_type': type(exc).__name__,
+                'timeout_seconds': getattr(exc, 'timeout', None), 'auto_resume': False})
+        raise
     finally:
         if directory.exists():
-            export_session(executor.control, directory/'telemetry', began-420, time.time()-60)
+            try:
+                export_session(executor.control, directory/'telemetry', began-420, time.time()-60)
+            except Exception as exc:
+                if primary_failure is None:
+                    raise
+                print(json.dumps({'export_exception_type': type(exc).__name__,
+                                  'preserved_primary_exception_type': type(primary_failure).__name__}), flush=True)
     write(directory/'owner-receipt.json', {'owner': args.owner, 'session_id': pack['session_id'],
                                          'phase': result['phase'], 'pack_sha256': args.sha256})
     print(json.dumps({'status': result['phase'], 'cells': result['cells']}), flush=True)
