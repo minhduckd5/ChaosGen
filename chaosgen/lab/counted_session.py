@@ -6,6 +6,7 @@ from pathlib import Path
 
 from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.counted_admission import identity_hash, validate_cells, validate_label
+from chaosgen.lab.error_safety import CounterIntervalError
 
 
 _TRACE_FILES = {'counted_session.py', 'counted_executor.py', 'error_safety.py',
@@ -47,8 +48,11 @@ def failure_diagnostic(exc):
                                'function': function, 'line': tb.tb_lineno})
         tb = tb.tb_next
     reason = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else None
-    return {'reason': reason if reason in _SAFE_REASONS else 'UNCLASSIFIED',
-            'source_frames': frames[-12:]}
+    result = {'reason': reason if reason in _SAFE_REASONS else 'UNCLASSIFIED',
+              'source_frames': frames[-12:]}
+    if isinstance(exc, CounterIntervalError):
+        result['counter_support'] = exc.support
+    return result
 
 
 class CountedSession:

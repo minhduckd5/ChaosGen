@@ -5,12 +5,20 @@ import math
 import subprocess
 import time
 
-VERSION = 'lab-counter-error-safety/2'
+VERSION = 'lab-counter-error-safety/3'
+MAX_WINDOW_JITTER_SECONDS = 1.0
 SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespace="default",service_name="frontend"'
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
 QUERY = ('label_replace('+COUNT+',"sample_kind","count","",".*") or '
          'label_replace(timestamp('+COUNT+'),"sample_kind","clock","",".*")')
 LABELS = set('__name__ cluster deployment_environment environment exported_job http_request_method http_response_status_code instance job network_protocol_name network_protocol_version server_address server_port service_name service_namespace telemetry_sdk_language telemetry_sdk_name telemetry_sdk_version url_scheme sample_kind'.split())
+
+
+class CounterIntervalError(ValueError):
+    """Incomplete observed support; never infer missing counter values."""
+    def __init__(self, support):
+        super().__init__('Incomplete raw frontend interval')
+        self.support = support
 
 
 def target_metadata(identity, node):
@@ -88,8 +96,18 @@ def counts(series, tick):
                 raise ValueError('Stale raw frontend counter')
             end, latest = points[-1]
             before = [(stamp, value) for stamp, value in points if stamp <= end-duration]
-            if not before or end-before[-1][0] > duration+30:
-                raise ValueError('Incomplete raw frontend interval')
+            if not before or end-before[-1][0] > duration+30+MAX_WINDOW_JITTER_SECONDS:
+                raise CounterIntervalError({
+                    'window': name, 'required_seconds': duration,
+                    'series_sha256': item['series_sha256'], 'status': item['status'],
+                    'evaluation_epoch': tick, 'sample_count': len(points),
+                    'oldest_source_epoch': points[0][0], 'latest_source_epoch': end,
+                    'latest_age_seconds': tick-end,
+                    'nearest_start_source_epoch': before[-1][0] if before else None,
+                    'nearest_span_seconds': end-before[-1][0] if before else None,
+                    'max_source_gap_seconds': max((b[0]-a[0] for a, b in zip(points, points[1:])), default=0),
+                    'condition': 'nearest_start_too_old' if before else 'no_start_sample',
+                })
             start, first = before[-1]
             support = [(stamp, value) for stamp, value in points if stamp >= start]
             if any(b[0]-a[0] > 60 or b[1] < a[1] for a, b in zip(support, support[1:])):
@@ -113,7 +131,7 @@ def require_safe(value):
         row = value[name]
         if (any(type(row[k]) is not int for k in ('total', 'failed'))
                 or not 0 <= row['failed'] <= row['total'] or row['total'] <= 0
-                or not duration <= row['span_seconds'] <= duration+30):
+                or not duration <= row['span_seconds'] <= duration+30+MAX_WINDOW_JITTER_SECONDS):
             raise ValueError('Counter safety support invalid')
     slow, fast = value['slow'], value['fast']
     if slow['total'] < 500:

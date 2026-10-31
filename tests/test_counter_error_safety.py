@@ -33,6 +33,82 @@ def test_native_counters_use_actual_shared_source_endpoints_not_rate_extrapolati
     assert e.require_safe(counts)
 
 
+@pytest.mark.parametrize('samples, condition, nearest_span', [
+    ([(390, 0), (420, 1), (630, 3)], 'no_start_sample', None),
+    ([(298.999, 0), (330.010, 1), (630.001, 3)], 'nearest_start_too_old', 331.002),
+])
+def test_incomplete_interval_diagnostic_is_bounded_and_still_stops(samples, condition, nearest_span):
+    series = [{'series_sha256': 'a'*64, 'status': '500', 'samples': samples}]
+    with pytest.raises(e.CounterIntervalError, match='Incomplete raw frontend interval') as caught:
+        e.counts(series, 630.5)
+    support = caught.value.support
+    assert support['condition'] == condition and support['window'] == 'slow'
+    assert support['series_sha256'] == 'a'*64 and support['status'] == '500'
+    assert support['sample_count'] == len(samples)
+    if nearest_span is None:
+        assert support['nearest_span_seconds'] is None
+    else:
+        assert support['nearest_span_seconds'] == pytest.approx(nearest_span)
+    assert set(support) == {'window', 'required_seconds', 'series_sha256', 'status',
+        'evaluation_epoch', 'sample_count', 'oldest_source_epoch', 'latest_source_epoch',
+        'latest_age_seconds', 'nearest_start_source_epoch', 'nearest_span_seconds',
+        'max_source_gap_seconds', 'condition'}
+
+
+def test_interval_support_survives_session_failure_without_counter_values(tmp_path):
+    from chaosgen.lab.counted_session import CountedSession
+    from tests.test_counted_session import FakeExecutor
+    class Executor(FakeExecutor):
+        def observe(self, selected):
+            e.counts([{'series_sha256': 'b'*64, 'status': '500',
+                       'samples': [(390, 123456789), (630, 123456790)]}], 630)
+    clock = Clock(); runner = CountedSession('gate-c', cells(), tmp_path/'run', clock=clock)
+    with pytest.raises(e.CounterIntervalError):
+        runner.run(Executor(clock), owner_approved=True)
+    text = (runner.directory/'session.json').read_text()
+    record = json.loads(text)
+    assert record['phase'] == 'STOPPED_NO_RESUME'
+    assert record['diagnostic']['counter_support']['condition'] == 'no_start_sample'
+    assert '123456789' not in text and '123456790' not in text
+
+
+def test_incomplete_followup_stops_before_next_cell(tmp_path):
+    from chaosgen.lab.counted_session import CountedSession
+    from tests.test_counted_session import FakeExecutor
+    class Executor(FakeExecutor):
+        def observe(self, selected):
+            if self.starts:
+                e.counts([{'series_sha256': 'b'*64, 'status': '500',
+                           'samples': [(390, 0), (630, 1)]}], 630)
+            return super().observe(selected)
+    clock = Clock(); executor = Executor(clock)
+    runner = CountedSession('gate-c', cells(), tmp_path/'run', clock=clock)
+    with pytest.raises(e.CounterIntervalError):
+        runner.run(executor, owner_approved=True)
+    state = json.loads((runner.directory/'session.json').read_bytes())
+    assert state['phase'] == 'STOPPED_NO_RESUME' and state['failed_phase'] == 'FOLLOWUP'
+    assert state['cells'][0]['status'] == 'EXECUTED' and len(executor.starts) == 1
+    assert all(cell['status'] == 'NOT_RUN' for cell in state['cells'][1:])
+
+
+def test_small_scrape_jitter_at_fast_interval_boundary_is_supported():
+    # Real source timestamps can drift just beyond the 30-second scrape interval.
+    points = [(300.0, 0), (330.0, 60), (360.001, 120), (390.001, 180),
+              (420.001, 240), (450.001, 300), (480.0, 360), (510.002, 420),
+              (540.001, 480), (570.001, 540), (600.001, 600), (630.001, 660)]
+    result = e.counts([{'series_sha256': 'c'*64, 'status': '200', 'samples': points}], 630.5)
+    assert result['fast']['span_seconds'] == pytest.approx(150.001)
+    assert result['slow']['span_seconds'] == pytest.approx(300.001)
+    assert e.require_safe(result)
+    too_old = [(478.999 if t == 480.0 else t, n) for t, n in points]
+    with pytest.raises(e.CounterIntervalError) as caught:
+        e.counts([{'series_sha256': 'c'*64, 'status': '200', 'samples': too_old}], 630.5)
+    assert caught.value.support['window'] == 'fast'
+    assert caught.value.support['nearest_span_seconds'] == pytest.approx(151.002)
+    result['fast']['span_seconds'] = 151.001
+    with pytest.raises(ValueError): e.require_safe(result)
+
+
 @pytest.mark.parametrize('value', [decision(499), decision(600, 6), decision(600, 0, 150, 3),
                                   decision(600, 0, 0), decision(600, -1), decision(600, 601)])
 def test_minimum_volume_exact_thresholds_and_bad_counts_fail_closed(value):
