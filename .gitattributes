@@ -7,6 +7,7 @@ scripts/prepare_gate_c_review.py text eol=lf
 tests/test_counter_error_safety.py text eol=lf
 tests/test_gate_c_export.py text eol=lf
 tests/test_gate_c_preparation.py text eol=lf
+tests/test_gate_c_amendment.py text eol=lf
 docs/gate-c-preparation-20261031/** -text whitespace=cr-at-eol
 docs/gate-c-execution-20261031/** -text whitespace=cr-at-eol
 scratch/gate-c-start-20261031/** -text whitespace=cr-at-eol

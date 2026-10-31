@@ -74,6 +74,8 @@ def main():
         parser.add_argument('--'+name,type=Path,required=True)
         parser.add_argument('--'+name+'-sha256',required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--export',type=Path,required=True)
+    parser.add_argument('--exclusions',type=Path,required=True)
     parser.add_argument('--dependencies',type=Path,action='append',required=True)
     args=parser.parse_args()
     if args.output.exists():parser.error('Output exists; never overwrite admission evidence')
@@ -84,6 +86,8 @@ def main():
         if pin!=getattr(args,name+'_sha256'):parser.error('Input pin mismatch: '+name)
         loaded[name]=json.loads(data);pins[name]=pin
     review,pod,preflight=(loaded[k] for k in ['review','pod_resources','preflight'])
+    if hashlib.sha256(args.exclusions.read_bytes()).hexdigest()!=review.get('exclusions_sha256'):
+        parser.error('Current reviewed exclusion ledger pin required')
     if review['model_scoring'] or review['live_access'] or not review['selected_portions']:
         parser.error('Pinned saved-data review required')
     if pod['review_sha256']!=pins['review']:parser.error('Pod supplement/review mismatch')
@@ -100,7 +104,7 @@ def main():
     sys.addaudithook(denied)
     sys.path[:0]=[str(ROOT),*[str(p.resolve()) for p in args.dependencies]]
     train=load_script('train_lab_local_bundle');guard=load_script('lab_resource_guard')
-    physical,bindings,inputs=train.prepare_physical(review,pod)
+    physical,bindings,inputs=train.prepare_physical(review,pod,args.export)
     for service,binding in bindings.items():
         matches=[t['request'] for n in preflight['nodes'] for t in n['targets'] if t['request']['service']==service]
         if len(matches)!=1 or matches[0]['pod_uid']!=binding['uid']:

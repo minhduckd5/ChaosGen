@@ -87,7 +87,7 @@ def reviewed_pack(path, digest):
     if cpu.pin(path) != digest:
         raise ValueError('Session review changed')
     pack = json.loads(path.read_bytes())
-    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'memory-qualification', 'gate-c', 'gate-d'}
+    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'memory-qualification', 'gate-c', 'gate-d', 'gate-c-amended7'}
             or str(uuid.UUID(pack['session_id'])) != pack['session_id']
             or pack['clock_contract'] != 'lab-source-clock/2' or set(pack['source_sha256']) != set(SOURCES)):
         raise ValueError('Closed session contract/pins required')
@@ -107,7 +107,18 @@ def reviewed_pack(path, digest):
         if (policy['version'] != error_safety.VERSION or policy['status'] != 'ACCEPTED_PROSPECTIVE'
                 or policy['implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/error_safety.py')):
             raise ValueError('Prospective safety implementation/policy differs')
-    if pack['mode'] in {'gate-c', 'gate-d'}:
+    if pack['mode'] == 'gate-c-amended7':
+        ref = pack['amendment']; path = (cpu.ROOT/ref['path']).resolve()
+        if not path.is_relative_to(cpu.ROOT) or cpu.pin(path) != ref['sha256']:
+            raise ValueError('Prospective seven-cell amendment must be pinned')
+        amendment = json.loads(path.read_bytes())
+        if (amendment['schema'] != 'lab-gate-c-amendment/1' or amendment['mode'] != pack['mode']
+                or amendment['original_cells'] != 8 or amendment['executable_cells'] != 7
+                or amendment['omitted_slot'] != 'gate-c-attempt-06'
+                or amendment['omission_status'] != 'UNAVAILABLE_BEFORE_COUNTED_DATA'
+                or amendment['doses_changed'] is not False):
+            raise ValueError('Closed seven-cell amendment differs')
+    if pack['mode'] in {'gate-c', 'gate-d', 'gate-c-amended7'}:
         freeze = pack['freeze']
         if (freeze['fixed_baseline'] is not True or freeze['heldout_used_for_selection'] is not False
                 or freeze['gates_preapproved'] is not False):
@@ -288,7 +299,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
             raise ValueError('Cleanup/lock not currently clear')
         label = self.first.labels(identity, status)
         label.update(schema='lab-actual-fault-label/2', clock_contract='lab-source-clock/2',
-                     kind=identity['kind'], dose=identity['dose'], counted=self.review['mode'] in {'gate-c', 'gate-d'})
+                     kind=identity['kind'], dose=identity['dose'], counted=self.review['mode'] in {'gate-c', 'gate-d', 'gate-c-amended7'})
         validator = {'rehearsal': rehearsal_label, 'memory-qualification': qualification_label}.get(self.review['mode'], validate_label)
         return validator(identity, label)
 

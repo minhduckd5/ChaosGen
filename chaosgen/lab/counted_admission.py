@@ -32,12 +32,15 @@ def identity_hash(identity):
 
 
 def validate_cells(session, cells):
-    if session not in {'gate-c', 'gate-d'} or len(cells) != 8:
-        raise ValueError('Exactly eight cells in Gate C or D required')
+    amended = session == 'gate-c-amended7'
+    indices = (0, 1, 2, 3, 4, 6, 7) if amended else tuple(range(8))
+    if session not in {'gate-c', 'gate-d', 'gate-c-amended7'} or len(cells) != len(indices):
+        raise ValueError('Exact original eight-cell or prospectively amended seven-cell design required')
     guard = load_rehearsed('lab_resource_guard')
     episodes, bindings = set(), {}
-    for index, cell in enumerate(cells):
-        if set(cell) != {'slot', 'worker', 'identity'} or cell['slot'] != f'{session}-attempt-{index+1:02d}':
+    for index, cell in zip(indices, cells):
+        prefix = 'gate-c' if amended else session
+        if set(cell) != {'slot', 'worker', 'identity'} or cell['slot'] != f'{prefix}-attempt-{index+1:02d}':
             raise ValueError('Closed, ordered cell schema required')
         identity = cell['identity']
         if set(identity) != guard.REQUIRED - {'app_pid', 'app_start_ticks'} | guard.OPTIONAL:
