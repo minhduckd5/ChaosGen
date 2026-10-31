@@ -1,5 +1,15 @@
 # Keep approved helper and rehearsal artifact hashes stable across checkouts.
 scripts/lab_resource_guard.py text eol=lf
+chaosgen/lab/error_safety.py text eol=lf
+scripts/export_gate_c_aggregates.py text eol=lf
+scripts/review_lab_calm_export.py text eol=lf
+scripts/prepare_gate_c_review.py text eol=lf
+tests/test_counter_error_safety.py text eol=lf
+tests/test_gate_c_export.py text eol=lf
+tests/test_gate_c_preparation.py text eol=lf
+docs/gate-c-preparation-20261031/** -text whitespace=cr-at-eol
+docs/gate-c-execution-20261031/** -text whitespace=cr-at-eol
+scratch/gate-c-start-20261031/** -text whitespace=cr-at-eol
 scripts/lab_safety_control.py text eol=lf
 scripts/lab_guard_maintenance.py text eol=lf
 scripts/install_lab_rehearsal_helper.ps1 text eol=lf

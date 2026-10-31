@@ -12,9 +12,11 @@ from chaosgen.lab import cpu_pilot as cpu
 from chaosgen.lab.memory_pilot import MEMORY_READ, kernel_memory_cap, validate_child_caps
 from chaosgen.lab.counted_admission import identity_hash, load_rehearsed, staging_design, validate_cells, validate_label
 from chaosgen.lab.counted_session import CountedSession
+from chaosgen.lab import error_safety
 
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
-    'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py', 'scripts/lab_session_owner.py')
+    'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py',
+    'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py')
 
 
 def rehearsal_cells(session, cells):
@@ -54,16 +56,43 @@ class RehearsalSession(CountedSession):
     validate_actual_label = staticmethod(rehearsal_label)
 
 
+def qualification_cells(session, cells):
+    if session != 'memory-qualification' or len(cells) != 1:
+        raise ValueError('Separate single-cell memory qualification required')
+    cell = cells[0]; identity = cell['identity']
+    load_rehearsed('lab_resource_guard').validate_request({**identity, 'app_pid': 2, 'app_start_ticks': 1})
+    if (set(cell) != {'slot', 'worker', 'identity'} or cell['slot'] != 'memory-qualification-attempt-01'
+            or cell['worker'] != 'k3s-worker1' or identity['service'] != 'recommendationservice'
+            or identity['kind'] != 'memory' or identity['dose'] != 'full' or identity['duration_seconds'] != 120
+            or identity.get('namespace') != 'default' or identity['scope'] != 'pod'
+            or identity['target_cgroup'] != '/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'+identity['pod_uid'].replace('-', '_')+'.slice'):
+        raise ValueError('Memory qualification identity/dose/order differs')
+    return cells
+
+
+def qualification_label(identity, label):
+    if label['counted'] is not False or label['schema'] != 'lab-actual-fault-label/2':
+        raise ValueError('Qualification must remain uncounted with worker-clock labels')
+    validate_label(identity, {**label, 'counted': True})
+    return label
+
+
+class MemoryQualificationSession(CountedSession):
+    validate_input = staticmethod(qualification_cells)
+    validate_actual_label = staticmethod(qualification_label)
+
+
 def reviewed_pack(path, digest):
     path = Path(path)
     if cpu.pin(path) != digest:
         raise ValueError('Session review changed')
     pack = json.loads(path.read_bytes())
-    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'gate-c', 'gate-d'}
+    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'memory-qualification', 'gate-c', 'gate-d'}
             or str(uuid.UUID(pack['session_id'])) != pack['session_id']
             or pack['clock_contract'] != 'lab-source-clock/2' or set(pack['source_sha256']) != set(SOURCES)):
         raise ValueError('Closed session contract/pins required')
-    (rehearsal_cells if pack['mode'] == 'rehearsal' else validate_cells)(pack['mode'], pack['cells'])
+    validator = {'rehearsal': rehearsal_cells, 'memory-qualification': qualification_cells}.get(pack['mode'], validate_cells)
+    validator(pack['mode'], pack['cells'])
     for name, expected in pack['source_sha256'].items():
         if cpu.pin(cpu.ROOT/name) != expected or name in cpu.REHEARSED and expected != cpu.REHEARSED[name]:
             raise ValueError('Session source drift')
@@ -71,6 +100,14 @@ def reviewed_pack(path, digest):
     if directory.is_symlink() or directory.resolve().parent != path.resolve().parent:
         raise ValueError('Local exclusive session evidence directory required')
     if pack['mode'] != 'rehearsal':
+        ref = pack['error_policy']; source = (cpu.ROOT/ref['path']).resolve()
+        if not source.is_relative_to(cpu.ROOT) or cpu.pin(source) != ref['sha256']:
+            raise ValueError('Explicit prospective error-policy pin required')
+        policy = json.loads(source.read_bytes())
+        if (policy['version'] != error_safety.VERSION or policy['status'] != 'ACCEPTED_PROSPECTIVE'
+                or policy['implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/error_safety.py')):
+            raise ValueError('Prospective safety implementation/policy differs')
+    if pack['mode'] in {'gate-c', 'gate-d'}:
         freeze = pack['freeze']
         if (freeze['fixed_baseline'] is not True or freeze['heldout_used_for_selection'] is not False
                 or freeze['gates_preapproved'] is not False):
@@ -116,6 +153,8 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         self.observed_caps = set()
         self.guard = load_rehearsed('lab_resource_guard')
         self.owner_approval = None
+        if 'error_policy' in self.review:
+            error_safety.install(self.control, self.first)
 
     def require_approval(self):
         value = self.owner_approval
@@ -249,8 +288,9 @@ class CountedExecutor(cpu.CpuPilotExecutor):
             raise ValueError('Cleanup/lock not currently clear')
         label = self.first.labels(identity, status)
         label.update(schema='lab-actual-fault-label/2', clock_contract='lab-source-clock/2',
-                     kind=identity['kind'], dose=identity['dose'], counted=self.review['mode'] != 'rehearsal')
-        return (rehearsal_label if self.review['mode'] == 'rehearsal' else validate_label)(identity, label)
+                     kind=identity['kind'], dose=identity['dose'], counted=self.review['mode'] in {'gate-c', 'gate-d'})
+        validator = {'rehearsal': rehearsal_label, 'memory-qualification': qualification_label}.get(self.review['mode'], validate_label)
+        return validator(identity, label)
 
     def observe(self, cells):
         self.require_approval()

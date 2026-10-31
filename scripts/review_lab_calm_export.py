@@ -126,15 +126,16 @@ def self_test():
     print('PASS: p95 arithmetic, invalid histograms, gap isolation, timezone cutoff')
 
 
-def load():
-    payload=(EXPORT/'manifest.json').read_bytes()
+def load(export=EXPORT):
+    export=Path(export)
+    payload=(export/'manifest.json').read_bytes()
     manifest=json.loads(payload)
     manifest['_manifest_sha256']=hashlib.sha256(payload).hexdigest()
     data={q:{} for q in QUERIES | {q+'_sample_clock' for q in CLOCKS}}
     verified=0
     for entry in manifest['files']:
-        path=(EXPORT/entry['path']).resolve()
-        if not path.is_relative_to(EXPORT.resolve()): raise ValueError('out_of_scope_path')
+        path=(export/entry['path']).resolve()
+        if not path.is_relative_to(export.resolve()): raise ValueError('out_of_scope_path')
         name=path.parent.name
         if name not in data: continue
         # Chunks entirely before the allowed support are not opened.
@@ -155,8 +156,31 @@ def load():
     return manifest,data,verified
 
 
-def review(session_start=None):
-    manifest,data,verified=load()
+def exclusion_intervals(payload):
+    record=json.loads(payload)
+    if record['schema']!='manual-fault-exclusion-record/2' or not record['events']:
+        raise ValueError('Explicit nonempty current exclusion ledger required')
+    intervals=[]
+    for event in record['events']:
+        start,end=(event['conservative_exclude_'+name+'_epoch'] for name in ('start','end'))
+        onset,removed=(datetime.fromisoformat(event['actual_label'][name]) for name in ('onset_utc','removed_utc'))
+        if (any(type(v) not in (int,float) or not math.isfinite(v) for v in (start,end))
+                or onset.tzinfo is None or removed.tzinfo is None or removed<onset
+                or start>onset.timestamp()-420 or end<removed.timestamp()+840):
+            raise ValueError('Unknown or insufficient fault exclusion support')
+        intervals.append((start,end))
+    return intervals
+
+
+def support_excluded(tick,intervals):
+    # Two one-minute endpoints can each refer to a source sample up to 90 seconds old.
+    return any(tick-150<=end and tick>=start for start,end in intervals)
+
+
+def review(session_start=None, *, export=None, exclusions=None):
+    manifest,data,verified=load() if export is None else load(export)
+    exclusion_bytes=None if exclusions is None else Path(exclusions).read_bytes()
+    intervals=[] if exclusion_bytes is None else exclusion_intervals(exclusion_bytes)
     reasons=Counter()
     good=[]
     slis={}
@@ -179,6 +203,7 @@ def review(session_start=None):
     required_network={'container_network_receive_bytes_total','container_network_transmit_bytes_total'}
     for tick in range(CUTOFF+60,manifest['end_epoch']+1,60):
         try:
+            if support_excluded(tick,intervals): fail('raw_support_overlaps_fault_exclusion')
             for query in CLOCKS:
                 for row in data[query+'_sample_clock'].values():
                     for stamp in (tick-60,tick):
@@ -309,6 +334,9 @@ def review(session_start=None):
                 'minimum_requests_per_second':min(v[2] for v in observations),
                 'maximum_requests_per_second':max(v[2] for v in observations)}
     return {'schema':'lab-calm-eligibility-review/2','model_scoring':False,'live_access':False,
+        'exclusions_sha256':None if exclusion_bytes is None else hashlib.sha256(exclusion_bytes).hexdigest(),
+        'raw_support_exclusion_seconds':150,
+        'exclusion_scope':'known ledger only; activity completeness remains an admission requirement',
         'selection_rule':'most_recent_matched_time_within7days',
         'provisional_session_anchor':None if session_start is None else session_start.astimezone(LOCAL).isoformat(),
         'cutoff':local(CUTOFF),'manifest_sha256':manifest['_manifest_sha256'],
@@ -326,12 +354,15 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test',action='store_true')
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--export',type=Path,default=EXPORT,help='Saved aggregate export; never fetches data')
+    parser.add_argument('--exclusions',type=Path,help='Current pinned actual-label exclusion ledger')
     parser.add_argument('--session-start',help='Explicit ISO8601 timezone-aware minute; selection only, never starts a session')
     args=parser.parse_args()
     if args.self_test:
         self_test()
         return
     if args.output is None: parser.error('--output is required; existing output is never overwritten')
+    if args.exclusions is None: parser.error('--exclusions is required for prospective window selection')
     if args.output.exists(): parser.error('output already exists')
     if not args.session_start: parser.error('--session-start is required before replacement-window selection')
     try:
@@ -340,7 +371,7 @@ def main():
             raise ValueError('invalid session timestamp')
     except ValueError:
         parser.error('--session-start requires a timezone and whole-minute precision')
-    result=review(session_start)
+    result=review(session_start,export=args.export,exclusions=args.exclusions)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     with args.output.open('x',encoding='utf-8') as handle:
         json.dump(result,handle,indent=2,allow_nan=False)

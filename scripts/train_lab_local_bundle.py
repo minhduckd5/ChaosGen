@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPORT = Path('H:/Project/.web/microservices-demo-1/local/observability-fetch/exports/7d-20261023T024200Z-baseline-candidate-aggregates')
 
 
-def prepare_physical(review,pod_data):
+def prepare_physical(review,pod_data,export=EXPORT):
     import numpy as np
     import pandas as pd
     from chaosgen.evaluation.local_numeric import CHANNELS
@@ -21,7 +21,8 @@ def prepare_physical(review,pod_data):
     start, end = (int(datetime.fromisoformat(part[k]).timestamp()) for k in ('start','end'))
     if start < int(datetime.fromisoformat('2026-10-17T00:00:00+07:00').timestamp()) or end-start!=6240:
         raise ValueError('Explicit104-minute post-cutoff learning support required')
-    content = (EXPORT/'manifest.json').read_bytes()
+    export=Path(export)
+    content = (export/'manifest.json').read_bytes()
     if hashlib.sha256(content).hexdigest()!=review['manifest_sha256']:
         raise ValueError('Reviewed export pin changed')
     manifest = json.loads(content)
@@ -33,8 +34,8 @@ def prepare_physical(review,pod_data):
     data={q:{} for q in queries}
     inputs=[]
     for entry in manifest['files']:
-        path = (EXPORT/entry['path']).resolve()
-        if not path.is_relative_to(EXPORT.resolve()): raise ValueError('Export path escape')
+        path = (export/entry['path']).resolve()
+        if not path.is_relative_to(export.resolve()): raise ValueError('Export path escape')
         query=path.parent.name
         if query not in data or entry['end']<start or entry['start']>end: continue
         payload=path.read_bytes()
@@ -105,10 +106,10 @@ def prepare_physical(review,pod_data):
     return frames,bindings,inputs
 
 
-def prepare(review,pod_data):
+def prepare(review,pod_data,export=EXPORT):
     import pandas as pd
     from chaosgen.ml import lab_local_bundle as b
-    physical,bindings,inputs=prepare_physical(review,pod_data)
+    physical,bindings,inputs=prepare_physical(review,pod_data,export)
     frames={service:b.features(raw) for service,raw in physical.items()}
     part=review['selected_portions']['learning']
     fitting,calibration={},{}
@@ -126,6 +127,8 @@ def prepare(review,pod_data):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--review',type=Path,required=True)
+    parser.add_argument('--export',type=Path,default=EXPORT,help='Saved aggregate export matching the review hash')
+    parser.add_argument('--exclusions',type=Path,help='Same exclusion ledger used by the prospective review')
     parser.add_argument('--review-sha256',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--dependencies',type=Path,action='append',required=True)
@@ -140,6 +143,9 @@ def main():
     content=args.review.read_bytes()
     if hashlib.sha256(content).hexdigest()!=args.review_sha256: parser.error('Review pin mismatch')
     review=json.loads(content)
+    if (not review.get('exclusions_sha256') or args.exclusions is None
+            or hashlib.sha256(args.exclusions.read_bytes()).hexdigest()!=review['exclusions_sha256']):
+        parser.error('Prospective training requires the reviewed exclusion ledger and its unchanged hash')
     if review['model_scoring'] or review['live_access'] or not review['selected_portions']:
         parser.error('Explicit no-score saved-data eligibility review required')
     sys.path[:0]=[str(ROOT),*[str(p.resolve()) for p in args.dependencies]]
@@ -153,7 +159,7 @@ def main():
     if hashlib.sha256(pod_content).hexdigest()!=args.pod_resources_sha256:parser.error('Pod resource pin mismatch')
     pod_data=json.loads(pod_content)
     if pod_data['review_sha256']!=args.review_sha256:parser.error('Pod supplement/review mismatch')
-    fitting,calibration,bindings,inputs=prepare(review,pod_data)
+    fitting,calibration,bindings,inputs=prepare(review,pod_data,args.export)
     evidence={'eligibility_review_sha256':args.review_sha256,'export_manifest_sha256':review['manifest_sha256'],
               'learning_portion':review['selected_portions']['learning'],'numeric_inputs':inputs,
               'pod_resource_supplement_sha256':args.pod_resources_sha256,

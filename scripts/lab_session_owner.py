@@ -8,7 +8,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
-from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, reviewed_pack
+from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, MemoryQualificationSession, reviewed_pack
 from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.telemetry_export import export_session
 
@@ -46,7 +46,7 @@ def main():
                           'qualification': 'Inspect session/worker cleanup; cancellation is not proof of removal'}))
         return 0 if confirmed is not False else 2
     until = datetime.fromisoformat(args.until) if args.until else None
-    seconds = 3900 if pack['mode'] == 'rehearsal' else 18000
+    seconds = {'rehearsal': 3900, 'memory-qualification': 3600}.get(pack['mode'], 18000)
     if until is None or until.tzinfo is None or (until-datetime.now(timezone.utc)).total_seconds() < seconds:
         raise ValueError('Insufficient explicit owner window for the complete session')
     not_before = pack.get('not_before_unix')
@@ -60,7 +60,7 @@ def main():
         prior = json.loads(path.read_bytes())
         if prior.get('status') != 'COMPLETE' or prior.get('episode') != record['episode']:
             raise ValueError('Required pilot did not qualify')
-    runner_type = RehearsalSession if pack['mode'] == 'rehearsal' else CountedSession
+    runner_type = {'rehearsal': RehearsalSession, 'memory-qualification': MemoryQualificationSession}.get(pack['mode'], CountedSession)
     runner = runner_type(pack['mode'], pack['cells'], directory)
     executor = CountedExecutor(args.pack, args.sha256)
     executor.owner_approval = {'owner': args.owner, 'pack_sha256': args.sha256,
