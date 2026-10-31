@@ -14,6 +14,35 @@ from chaosgen.lab.counted_executor import reviewed_pack
 from chaosgen.lab.approved_bridge import write
 
 
+def alert_owner(slot, worker, evidence):
+    message = (f'Gate C requires operator reconciliation: {slot} on {worker}.\n'
+               'Execution cleanup or global-lock release is unconfirmed. Use the logged-in worker console '
+               'and frozen stop/status commands. Do not clear the lock manually.\nEvidence: '+str(evidence))
+    print(json.dumps({'status': 'OPERATOR_ACTION_REQUIRED', 'slot': slot, 'worker': worker,
+                      'evidence': str(evidence)}), flush=True)
+    if sys.platform == 'win32':
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, message, 'Gate C: worker console required', 0x10 | 0x10000)
+
+
+def reconcile_alert(state, pack, directory):
+    if not state.get('reconciliation_required') or not any(r['status'] == 'UNKNOWN' for r in state.get('cells', [])):
+        return False
+    slot = state.get('active_slot', 'UNRESOLVED_SLOT')
+    cell = next((c for c in pack['cells'] if c['slot'] == slot), None)
+    worker = cell['worker'] if cell else 'both workers'
+    evidence = Path(pack['evidence_directory'])
+    try:
+        receipt = json.loads((evidence/slot/'control/receipt.json').read_bytes())
+    except (OSError, json.JSONDecodeError):
+        receipt = {}
+    if all(receipt.get(k) is True for k in ('cleanup_confirmed', 'global_lock_released')):
+        return False
+    write(directory/'operator-alert.json', {'slot': slot, 'worker': worker, 'reason': 'Unconfirmed cleanup or lock release'})
+    alert_owner(slot, worker, evidence)
+    return True
+
+
 def wait_anchor(anchor, until, cancel, *, clock=time):
     if type(anchor) not in (int, float) or not math.isfinite(anchor):
         raise ValueError('Finite frozen anchor required')
@@ -74,7 +103,7 @@ def main():
             record.update(status='OWNER_CONTROLLER_DISPATCHED', controller_pid=child.pid)
             write(directory/'dispatched.json', record); print(json.dumps(record), flush=True)
             state_path = Path(pack['evidence_directory'])/'session.json'
-            previous = None
+            previous = None; alerted = False
             while child.poll() is None:
                 if cancel.exists() and state_path.parent.exists() and not (state_path.parent/'cancel.json').exists():
                     write(state_path.parent/'cancel.json', {'session_id': pack['session_id'], 'owner': args.owner})
@@ -88,10 +117,17 @@ def main():
                     if current != previous:
                         print(json.dumps({'session_phase': current[0], 'active_slot': current[1]}), flush=True)
                         previous = current
+                    if not alerted:
+                        alerted = reconcile_alert(state, pack, directory)
                 time.sleep(.25)
             code = child.wait()
         state_path = Path(pack['evidence_directory'])/'session.json'
-        state = json.loads(state_path.read_bytes()) if state_path.exists() else {}
+        try:
+            state = json.loads(state_path.read_bytes()) if state_path.exists() else {}
+        except (OSError, json.JSONDecodeError):
+            state = {'phase': 'LOCAL_STATE_UNREADABLE'}
+            if not alerted: alert_owner('UNRESOLVED_SLOT', 'both workers', state_path.parent)
+        if not alerted: reconcile_alert(state, pack, directory)
         record.update(status='COMPLETE' if code == 0 and state.get('phase') == 'COMPLETE' else 'STOPPED_NO_RETRY',
                       exit_code=code, session_phase=state.get('phase'), cells=state.get('cells'))
         print(json.dumps(record), flush=True)

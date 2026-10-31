@@ -97,3 +97,48 @@ def test_launcher_failure_cancels_instead_of_orphaning_controller(tmp_path, monk
     with pytest.raises(RuntimeError): value.main()
     assert (tmp_path/'launch-cancel.json').exists()
     assert json.loads((tmp_path/'launcher/result.json').read_bytes())['status'] == 'STOPPED_NO_RETRY'
+
+
+def test_uncertain_cleanup_alert_identifies_matching_console_without_live_ui(tmp_path, monkeypatch):
+    import sys
+    value = module(); messages = []
+    fake = SimpleNamespace(windll=SimpleNamespace(user32=SimpleNamespace(
+        MessageBoxW=lambda handle, message, title, flags: messages.append((message, title)) or 1)))
+    monkeypatch.setitem(sys.modules, 'ctypes', fake)
+    monkeypatch.setattr(value, 'sys', SimpleNamespace(platform='win32'))
+    value.alert_owner('gate-c-attempt-03', 'k3s-worker1', tmp_path)
+    assert len(messages) == 1 and 'k3s-worker1' in messages[0][0]
+    assert 'Do not clear the lock' in messages[0][0]
+
+
+def test_known_cleanup_suppresses_urgent_alert_but_missing_proof_requires_console(tmp_path, monkeypatch):
+    value = module(); calls = []; directory = tmp_path/'launcher'; directory.mkdir()
+    state = {'reconciliation_required': True, 'active_slot': 'gate-c-attempt-03', 'cells': [{'status': 'UNKNOWN'}]}
+    pack = {'evidence_directory': str(tmp_path/'run'), 'cells': [{'slot': 'gate-c-attempt-03', 'worker': 'k3s-worker1'}]}
+    monkeypatch.setattr(value, 'alert_owner', lambda *args: calls.append(args))
+    assert value.reconcile_alert(state, pack, directory)
+    assert calls[0][1] == 'k3s-worker1'
+    receipt = tmp_path/'run/gate-c-attempt-03/control/receipt.json'; receipt.parent.mkdir(parents=True)
+    receipt.write_text(json.dumps({'cleanup_confirmed': True, 'global_lock_released': True}))
+    assert not value.reconcile_alert(state, pack, directory) and len(calls) == 1
+
+
+def test_quick_controller_exit_still_alerts_on_unconfirmed_cleanup(tmp_path, monkeypatch):
+    value = module(); output = tmp_path/'run'; calls = []
+    pack = {'mode': 'gate-c-amended7', 'not_before_unix': 100, 'evidence_directory': str(output),
+            'session_id': 'synthetic', 'freeze': {'anchor': '2026-10-31T11:30:00+07:00'},
+            'cells': [{'slot': 'gate-c-attempt-03', 'worker': 'k3s-worker1'}]}
+    monkeypatch.setattr(value, 'reviewed_pack', lambda *a: pack)
+    monkeypatch.setattr(value, 'wait_anchor', lambda *a: None)
+    monkeypatch.setattr(value, 'alert_owner', lambda *a: calls.append(a))
+    class Child:
+        pid, returncode = 123, 2
+        def __init__(self, *a, **k):
+            output.mkdir(); (output/'session.json').write_text(json.dumps({'phase': 'STOPPED_NO_RESUME',
+                'reconciliation_required': True, 'active_slot': 'gate-c-attempt-03', 'cells': [{'status': 'UNKNOWN'}]}))
+        def poll(self): return 2
+        def wait(self): return 2
+    monkeypatch.setattr(value.subprocess, 'Popen', Child)
+    monkeypatch.setattr(value.sys, 'argv', ['launcher', '--pack', str(tmp_path/'pack.json'), '--sha256', '0'*64,
+        '--owner-approved', '--owner', 'synthetic', '--until', '2099-01-01T00:00:00+00:00'])
+    assert value.main() == 2 and len(calls) == 1 and calls[0][1] == 'k3s-worker1'
