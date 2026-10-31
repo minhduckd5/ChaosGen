@@ -25,6 +25,29 @@ def test_session_retains_timeout_operation_without_command_arguments(tmp_path):
     assert 'synthetic-private-argument' not in (runner.directory/'session.json').read_text()
 
 
+@pytest.mark.parametrize('message, expected', [
+    ('Frontend reset or scrape gap', 'Frontend reset or scrape gap'),
+    ('synthetic-private-payload', 'UNCLASSIFIED'),
+])
+def test_session_records_safe_reason_and_source_without_exception_payload(tmp_path, message, expected):
+    path = Path(__file__).resolve().parents[1]/'chaosgen/lab/error_safety.py'
+    namespace = {}
+    exec(compile('def check(message):\n    raise ValueError(message)\n', str(path), 'exec'), namespace)
+    class Executor(FakeExecutor):
+        def observe(self, selected):
+            namespace['check'](message)
+    clock = Clock(); runner = CountedSession('gate-c', cells(), tmp_path/'run', clock=clock)
+    with pytest.raises(ValueError): runner.run(Executor(clock), owner_approved=True)
+    text = (runner.directory/'session.json').read_text()
+    state = json.loads(text)
+    assert state['diagnostic']['reason'] == expected
+    assert state['diagnostic']['source_frames'][-1] == {
+        'source': 'chaosgen/lab/error_safety.py', 'function': 'check', 'line': 2}
+    assert 'synthetic-private-payload' not in text
+    assert state['phase'] == 'STOPPED_NO_RESUME'
+    assert all(cell['status'] == 'NOT_RUN' for cell in state['cells'])
+
+
 def test_final_export_error_cannot_mask_primary_session_failure(tmp_path, monkeypatch):
     path = Path(__file__).resolve().parents[1]/'scripts/lab_session_owner.py'
     spec = importlib.util.spec_from_file_location('owner_failure_test', path)
@@ -41,7 +64,9 @@ def test_final_export_error_cannot_mask_primary_session_failure(tmp_path, monkey
     monkeypatch.setattr(owner.sys, 'argv', ['owner', '--pack', str(tmp_path/'pack.json'), '--sha256', '0'*64,
         '--owner-approved', '--owner', 'synthetic', '--until', '2099-01-01T00:00:00+00:00'])
     with pytest.raises(subprocess.TimeoutExpired): owner.main()
-    assert json.loads((output/'session-failure.json').read_bytes())['exception_type'] == 'TimeoutExpired'
+    failure = json.loads((output/'session-failure.json').read_bytes())
+    assert failure['exception_type'] == 'TimeoutExpired'
+    assert failure['diagnostic']['reason'] == 'UNCLASSIFIED'
     assert not (output/'owner-receipt.json').exists()
 
 

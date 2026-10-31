@@ -9,6 +9,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
 from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, MemoryQualificationSession, reviewed_pack
+from chaosgen.lab.counted_session import failure_diagnostic
 from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.telemetry_export import export_session
 
@@ -76,7 +77,8 @@ def main():
         primary_failure = exc
         if directory.exists():
             write(directory/'session-failure.json', {'exception_type': type(exc).__name__,
-                'timeout_seconds': getattr(exc, 'timeout', None), 'auto_resume': False})
+                'timeout_seconds': getattr(exc, 'timeout', None), 'auto_resume': False,
+                'diagnostic': failure_diagnostic(exc)})
         raise
     finally:
         if directory.exists():

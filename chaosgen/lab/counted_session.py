@@ -8,6 +8,49 @@ from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.counted_admission import identity_hash, validate_cells, validate_label
 
 
+_TRACE_FILES = {'counted_session.py', 'counted_executor.py', 'error_safety.py',
+                'lab_safety_control.py', 'run_lab_first_light.py', 'lab_resource_guard.py'}
+_SAFE_REASONS = {
+    'Raw frontend counters unavailable', 'Raw frontend series escaped pinned scope',
+    'Duplicate raw frontend series', 'Invalid raw frontend counter sample',
+    'Counter and source-clock support differ', 'Source clock stepped or escaped evaluation',
+    'Counter changed without a new source sample', 'Stale raw frontend counter',
+    'Incomplete raw frontend interval', 'Frontend reset or scrape gap',
+    'Frontend status series do not share sample endpoints', 'Counter safety policy differs',
+    'Counter safety support invalid', 'Fewer than 500 completed requests; safety UNKNOWN',
+    'Prospective frontend error safety threshold failed', 'Incomplete numeric safety response',
+    'Ambiguous or mismatched safety response', 'Error observation/source evaluation differs',
+    'Target metadata scope differs', 'Target metadata unavailable under the one-second API request deadline',
+    'Exactly one target metadata row required', 'Target metadata node/runtime differs',
+    'Missing/nonfinite health support', 'Health snapshot expired', 'Insufficient per-series rate support',
+    'Stale source clock', 'Frontend/traffic/readiness safety threshold failed',
+    'Target shape mismatch', 'Target identity/restart/OOM/readiness changed',
+    'Unexpected active worker during session observations',
+    'Session observation requires a currently idle global lock',
+    'Target OOM/page-size changed during follow-up', 'Session cancelled; no further start',
+    'Health observation failed; cancel remaining faults', 'Session source drift',
+    'Session review changed', 'Frozen artifact changed or absent',
+}
+
+
+def failure_diagnostic(exc):
+    """Record bounded static source locations and preapproved reason strings only."""
+    frames = []
+    tb = exc.__traceback__
+    root = Path(__file__).resolve().parents[2]
+    while tb is not None:
+        source = Path(tb.tb_frame.f_code.co_filename).resolve()
+        if source.is_relative_to(root) and source.name in _TRACE_FILES:
+            function = tb.tb_frame.f_code.co_name
+            if function.isidentifier() and len(function) <= 80:
+                frames.append({'source': source.relative_to(root).as_posix(),
+                               'function': function, 'line': tb.tb_lineno})
+        tb = tb.tb_next
+    reason = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else None
+    return {'reason': reason if reason in _SAFE_REASONS else 'UNCLASSIFIED',
+            'source_frames': frames[-12:]}
+
+
 class CountedSession:
     """Executor supplies admit/observe/labels plus unchanged control.execute signature."""
     validate_input = staticmethod(validate_cells)
@@ -104,6 +147,7 @@ class CountedSession:
             executable = Path(operation[0]).name if isinstance(operation, (list, tuple)) and operation else None
             self.state.update(failed_phase=self.state['phase'], timeout_seconds=getattr(exc, 'timeout', None),
                               command_executable=executable,
+                              diagnostic=failure_diagnostic(exc),
                               phase='STOPPED_NO_RESUME', exception_type=type(exc).__name__,
                               reconciliation_required=True)
             self.save()
