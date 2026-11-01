@@ -12,6 +12,7 @@ from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, Rehea
 from chaosgen.lab.counted_session import failure_diagnostic
 from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.telemetry_export import export_session
+from chaosgen.lab.stop_alert import notify_stop
 
 
 def main():
@@ -79,6 +80,10 @@ def main():
             write(directory/'session-failure.json', {'exception_type': type(exc).__name__,
                 'timeout_seconds': getattr(exc, 'timeout', None), 'auto_resume': False,
                 'diagnostic': failure_diagnostic(exc)})
+            try:
+                notify_stop(directory)
+            except OSError:
+                print(json.dumps({'status': 'STOP_ALERT_FAILED'}), flush=True)
         raise
     finally:
         if directory.exists():
@@ -86,13 +91,17 @@ def main():
                 export_session(executor.control, directory/'telemetry', began-420, time.time()-60)
             except Exception as exc:
                 if primary_failure is None:
+                    try:
+                        notify_stop(directory)
+                    except OSError:
+                        print(json.dumps({'status': 'STOP_ALERT_FAILED'}), flush=True)
                     raise
                 print(json.dumps({'export_exception_type': type(exc).__name__,
                                   'preserved_primary_exception_type': type(primary_failure).__name__}), flush=True)
     write(directory/'owner-receipt.json', {'owner': args.owner, 'session_id': pack['session_id'],
                                          'phase': result['phase'], 'pack_sha256': args.sha256})
     print(json.dumps({'status': result['phase'], 'cells': result['cells']}), flush=True)
-    return 0 if result['phase'] == 'COMPLETE' else 2
+    return 0 if result['phase'] in {'COMPLETE', 'COMPLETE_WITH_GAP'} else 2
 
 
 if __name__ == '__main__':

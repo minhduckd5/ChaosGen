@@ -16,7 +16,8 @@ from chaosgen.lab import error_safety
 
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
     'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py',
-    'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py', 'scripts/launch_frozen_lab_session.py')
+    'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py', 'scripts/launch_frozen_lab_session.py',
+    'chaosgen/lab/recovery_observer.py', 'chaosgen/lab/stop_alert.py')
 
 
 def rehearsal_cells(session, cells):
@@ -107,6 +108,10 @@ def reviewed_pack(path, digest):
         if (policy['version'] != error_safety.VERSION or policy['status'] != 'ACCEPTED_PROSPECTIVE'
                 or policy['implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/error_safety.py')):
             raise ValueError('Prospective safety implementation/policy differs')
+        if policy.get('post_removal_policy') != {'attempts': 3, 'api_timeout_seconds': 5,
+                'outer_timeout_seconds': 8, 'max_gap_episodes': 2,
+                'max_gap_seconds': 30, 'max_total_gap_seconds': 60}:
+            raise ValueError('Explicit post-removal observation policy required')
     if pack['mode'] == 'gate-c-amended7':
         ref = pack['amendment']; path = (cpu.ROOT/ref['path']).resolve()
         if not path.is_relative_to(cpu.ROOT) or cpu.pin(path) != ref['sha256']:
@@ -164,6 +169,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         self.observed_caps = set()
         self.guard = load_rehearsed('lab_resource_guard')
         self.owner_approval = None
+        self.post_removal_policy = bool(self.review.get('error_policy'))
         if 'error_policy' in self.review:
             error_safety.install(self.control, self.first)
 

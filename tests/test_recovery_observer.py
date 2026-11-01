@@ -1,0 +1,170 @@
+"""Post-removal gaps and transient reads remain bounded and fail closed."""
+import json
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from chaosgen.lab import error_safety
+from chaosgen.lab.recovery_observer import GapBudgetExceeded, RecoveryPhase, TransientReadError, instrumented_reads
+
+
+class Clock:
+    def __init__(self): self.value = 0.0
+    def monotonic(self): return self.value
+    def sleep(self, seconds): self.value += seconds
+
+
+class Executor:
+    def __init__(self, clock, outcomes):
+        self.clock, self.outcomes, self.calls = clock, list(outcomes), 0
+        self.control = SimpleNamespace(get_json=lambda *a: None, command=lambda *a, **k: {},
+            workers_clear=lambda: True, kubectl=lambda *a: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
+            LOCK='synthetic')
+    def observe(self, cells):
+        self.calls += 1
+        value, duration = self.outcomes.pop(0); self.clock.sleep(duration)
+        if isinstance(value, Exception): raise value
+        return {'passed': value}
+
+
+def test_transient_retry_records_real_gap_and_restores_original_reads(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0), (TransientReadError('metadata_process_timeout'), 4), (True, 2)])
+    original = ex.control.get_json; phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock)
+    assert phase.poll(ex, [], lambda: None)['passed']; clock.sleep(12)
+    assert phase.poll(ex, [], lambda: None)['passed']
+    assert phase.gaps == [{'start_monotonic': 0.0, 'end_monotonic': 18.0, 'seconds': 18.0}]
+    events = [json.loads(x) for x in phase.path.read_text().splitlines()]
+    assert [e['category'] for e in events if e['event'] == 'attempt'] == ['ok', 'TransientReadError', 'ok']
+    assert ex.control.get_json is original and not hasattr(ex.control, '_post_removal_observation')
+
+
+def test_gap_limit_counts_from_last_verified_not_only_retry_duration(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0), (TransientReadError('x'), 8)]*3)
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
+    clock.sleep(23)
+    with pytest.raises(GapBudgetExceeded): phase.poll(ex, [], lambda: None)
+    assert ex.calls == 2
+
+
+def test_third_gap_stops_and_two_gaps_are_recorded(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0), *[(TransientReadError('x'), 1), (True, 1)]*3])
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
+    for _ in range(2):
+        clock.sleep(12); assert phase.poll(ex, [], lambda: None)['passed']
+    clock.sleep(12)
+    with pytest.raises(GapBudgetExceeded): phase.poll(ex, [], lambda: None)
+    assert len(phase.gaps) == 2
+
+
+@pytest.mark.parametrize('exc', [ValueError('measured unhealthy'), ValueError('identity changed'), RuntimeError('unexpected')])
+def test_measured_unhealthy_and_unknown_never_retry(tmp_path, exc):
+    clock = Clock(); ex = Executor(clock, [(exc, 1), (True, 1)]); phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock)
+    with pytest.raises(type(exc)): phase.poll(ex, [], lambda: None)
+    assert ex.calls == 1 and not phase.gaps
+
+
+def test_uncertain_workers_or_lock_stop_before_health_poll(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0)]); ex.control.workers_clear = lambda: False
+    with pytest.raises(ValueError, match='active worker'): RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock).poll(ex, [], lambda: None)
+    assert ex.calls == 0
+
+
+def test_three_failed_reads_open_gap_without_fabricating_success(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('x'), 1)]*3)
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None); clock.sleep(12)
+    assert phase.poll(ex, [], lambda: None) is None
+    assert phase.gap_start == 0 and not phase.gaps and ex.calls == 4
+
+
+def test_exhausted_attempts_can_recover_within_one_measured_gap(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('x'), 1)]*3+[(True, 2)])
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
+    clock.sleep(12); assert phase.poll(ex, [], lambda: None) is None
+    clock.sleep(12); assert phase.poll(ex, [], lambda: None)['passed']
+    assert len(phase.gaps) == 1 and phase.gaps[0]['seconds'] == 29
+
+
+def test_recovery_metadata_deadline_does_not_change_default(monkeypatch):
+    calls = []
+    def run(args, **kwargs):
+        calls.append((args, kwargs)); return SimpleNamespace(returncode=0, stdout=b'uid|k3s-worker1|containerd://abc|true|0|\n', stderr=b'')
+    monkeypatch.setattr(error_safety.subprocess, 'run', run)
+    identity = {'service': 'recommendationservice', 'namespace': 'default'}
+    error_safety.target_metadata(identity, 'k3s-worker1')
+    error_safety.target_metadata(identity, 'k3s-worker1', api_timeout=5, process_timeout=8, classify_transient=True)
+    assert '--request-timeout=1s' in calls[0][0] and calls[0][1]['timeout'] == 5
+    assert '--request-timeout=5s' in calls[1][0] and calls[1][1]['timeout'] == 8
+
+
+def test_metadata_timeout_is_classified_only_when_enabled(monkeypatch):
+    def run(*args, **kwargs): raise subprocess.TimeoutExpired(['kubectl'], 8)
+    monkeypatch.setattr(error_safety.subprocess, 'run', run)
+    identity = {'service': 'recommendationservice', 'namespace': 'default'}
+    with pytest.raises(subprocess.TimeoutExpired): error_safety.target_metadata(identity, 'k3s-worker1')
+    with pytest.raises(TransientReadError): error_safety.target_metadata(identity, 'k3s-worker1', classify_transient=True)
+
+
+def test_metadata_oversize_and_auth_errors_are_never_transient(monkeypatch):
+    identity = {'service': 'recommendationservice', 'namespace': 'default'}
+    for response in [SimpleNamespace(returncode=1, stdout=b'x'*4097, stderr=b'i/o timeout'),
+                     SimpleNamespace(returncode=1, stdout=b'', stderr=b'forbidden: i/o timeout')]:
+        monkeypatch.setattr(error_safety.subprocess, 'run', lambda *a, **k: response)
+        with pytest.raises(ValueError):
+            error_safety.target_metadata(identity, 'k3s-worker1', classify_transient=True)
+
+
+def test_worker_read_timeout_is_bounded_and_does_not_expose_payload(monkeypatch, tmp_path):
+    from chaosgen.lab import recovery_observer
+    clock = Clock(); ex = Executor(clock, [])
+    def run(*args, **kwargs):
+        assert kwargs['timeout'] == 8
+        raise subprocess.TimeoutExpired(['ssh', 'private-argument'], 8)
+    monkeypatch.setattr(recovery_observer.subprocess, 'run', run)
+    events = []
+    with instrumented_reads(ex.control, events.append):
+        with pytest.raises(TransientReadError):
+            ex.control.command(['ssh', '-o', 'ConnectTimeout=2'], payload={'private': 'not-for-logs'})
+    assert events[-1]['category'] == 'transient_timeout'
+    assert 'private' not in json.dumps(events)
+
+
+def test_slow_success_alone_cannot_hide_overlong_unobserved_interval(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(True, 0), (True, 19)])
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
+    clock.sleep(12)
+    with pytest.raises(GapBudgetExceeded, match='interval exceeded'): phase.poll(ex, [], lambda: None)
+
+
+def test_unhealthy_signal_is_checked_before_missing_counter_can_be_a_gap(monkeypatch):
+    def get_json(path, params):
+        tick = params['time']; signals = {'p95': 2, 'errors': 0, 'traffic': 1, 'ready': 1,
+            'ready_count': 12, 'count_support': 2, 'bucket_support': 2,
+            'count_clock': tick, 'bucket_clock': tick, 'kube_clock': tick}
+        return {'status': 'success', 'data': {'resultType': 'vector', 'result': [
+            {'metric': {'signal': name}, 'value': [tick, str(value)]} for name, value in signals.items()]}}
+    def original_healthy(value, now, identity, baseline):
+        if value['signals']['p95'] >= 1: raise ValueError('Frontend/traffic/readiness safety threshold failed')
+    control = SimpleNamespace(get_json=get_json, health_query=lambda _: 'synthetic', healthy=original_healthy,
+        _post_removal_observation=True, _recovery_baselines={}, _recovery_event=lambda *a: None)
+    monkeypatch.setattr(error_safety, 'target_metadata', lambda *a, **k: ({'ready': True}, 0.1))
+    calls = []
+    monkeypatch.setattr(error_safety, 'fetch', lambda *a: calls.append(a))
+    error_safety.install(control, SimpleNamespace())
+    with pytest.raises(ValueError, match='safety threshold'):
+        control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {'otel-collector': 30, 'kube-state-metrics': 30})
+    assert not calls
+
+
+def test_soak_command_guard_allows_only_named_read_operations():
+    import shlex
+    from scripts.soak_recovery_observer import allowed_command, SESSION_MEMORY_READ
+    hosts = {'k3s-worker1': '10.50.1.211', 'k3s-worker2': '10.50.1.212'}
+    ssh = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5', 'vagrant@10.50.1.211']
+    assert allowed_command(ssh+['sudo -n python3 -I -S -B /opt/chaosgen-lab/lab_resource_guard.py inventory'], hosts)
+    assert allowed_command(ssh+['sudo -n python3 -I -S -B -c '+shlex.quote(SESSION_MEMORY_READ)], hosts)
+    assert not allowed_command(ssh+['sudo -n python3 -I -S -B /opt/chaosgen-lab/lab_resource_guard.py run'], hosts)
+    assert allowed_command(['kubectl', '--request-timeout=5s', '--context', 'default', '--namespace',
+                            'chaosgen-lab-rehearsal', 'get', 'configmap', 'lab-resource-global', '-o', 'json'], hosts)
+    assert not allowed_command(['kubectl', '--request-timeout=5s', '--context', 'default', '--namespace',
+                                'chaosgen-lab-rehearsal', 'delete', 'configmap', 'lab-resource-global', '-o', 'json'], hosts)

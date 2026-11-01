@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from chaosgen.lab.counted_admission import (
     SERVICES, counted_label, identity_hash, load_rehearsed, staging_design, validate_cells, validate_label,
 )
 from chaosgen.lab.counted_session import CountedSession
+from chaosgen.lab.recovery_observer import TransientReadError
 
 
 def cells(session='gate-c'):
@@ -84,6 +86,42 @@ def test_serial_eight_faults_spacing_followup_and_final_recovery(tmp_path):
             assert progress['elapsed_seconds'] >= duration
         assert json.loads((directory/'actual-label.json').read_text())['counted'] is True
     assert json.loads((runner.directory/'FINAL_RECOVERY-progress.json').read_text())['elapsed_seconds'] >= 420
+
+
+def test_post_removal_transient_produces_gap_label_then_next_cell(tmp_path):
+    clock = Clock(); executor = FakeExecutor(clock); runner = CountedSession('gate-c', cells(), tmp_path/'session', clock=clock)
+    executor.post_removal_policy = True
+    executor.control = SimpleNamespace(get_json=lambda *a: None, command=lambda *a, **k: {},
+        workers_clear=lambda: True, kubectl=lambda *a: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}}, LOCK='synthetic')
+    observe = executor.observe; first = [True]
+    def transient_once(all_cells):
+        if runner.state['phase'] == 'FOLLOWUP' and first[0]:
+            first[0] = False; clock.sleep(1); raise TransientReadError('synthetic_timeout')
+        return observe(all_cells)
+    executor.observe = transient_once
+    state = runner.run(executor, owner_approved=True)
+    assert state['phase'] == 'COMPLETE_WITH_GAP' and len(executor.starts) == 8
+    assert state['cells'][0]['status'] == 'COMPLETE_WITH_GAP'
+    assert len(state['cells'][0]['followup_gaps']['gaps']) == 1
+    assert all(row['status'] == 'COMPLETE' for row in state['cells'][1:])
+
+
+def test_post_removal_overlong_gap_stops_before_next_cell(tmp_path):
+    clock = Clock(); executor = FakeExecutor(clock); runner = CountedSession('gate-c', cells(), tmp_path/'session', clock=clock)
+    executor.post_removal_policy = True
+    executor.control = SimpleNamespace(get_json=lambda *a: None, command=lambda *a, **k: {},
+        workers_clear=lambda: True, kubectl=lambda *a: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}}, LOCK='synthetic')
+    observe = executor.observe
+    def overlong(all_cells):
+        if runner.state['phase'] == 'FOLLOWUP':
+            clock.sleep(31); raise TransientReadError('synthetic_timeout')
+        return observe(all_cells)
+    executor.observe = overlong
+    with pytest.raises(ValueError, match='gap budget exceeded'): runner.run(executor, owner_approved=True)
+    state = json.loads((runner.directory/'session.json').read_bytes())
+    assert state['phase'] == 'STOPPED_NO_RESUME' and len(executor.starts) == 1
+    assert state['cells'][0]['status'] == 'EXECUTED'
+    assert all(row['status'] == 'NOT_RUN' for row in state['cells'][1:])
 
 
 @pytest.mark.parametrize('failure,started,status', [

@@ -5,7 +5,7 @@ import math
 import subprocess
 import time
 
-VERSION = 'lab-counter-error-safety/3'
+VERSION = 'lab-counter-error-safety/4'
 MAX_WINDOW_JITTER_SECONDS = 1.0
 SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespace="default",service_name="frontend"'
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
@@ -21,16 +21,30 @@ class CounterIntervalError(ValueError):
         self.support = support
 
 
-def target_metadata(identity, node):
+def target_metadata(identity, node, *, api_timeout=1, process_timeout=5, classify_transient=False):
     if (identity['service'] not in {'recommendationservice', 'paymentservice', 'productcatalogservice', 'shippingservice'}
             or identity.get('namespace', 'default') != 'default' or node not in {'k3s-worker1', 'k3s-worker2'}):
         raise ValueError('Target metadata scope differs')
     projection = '{range .items[*]}{.metadata.uid}{"|"}{.spec.nodeName}{"|"}{.status.containerStatuses[0].containerID}{"|"}{.status.containerStatuses[0].ready}{"|"}{.status.containerStatuses[0].restartCount}{"|"}{.status.containerStatuses[0].state.terminated.reason}{"\\n"}{end}'
     began = time.monotonic()
-    result = subprocess.run(['kubectl', '--context', 'default', '--namespace', 'default', '--request-timeout=1s',
-        'get', 'pods', '-l', 'app='+identity['service'], '-o', 'jsonpath='+projection], capture_output=True, timeout=5)
+    try:
+        result = subprocess.run(['kubectl', '--context', 'default', '--namespace', 'default', f'--request-timeout={api_timeout}s',
+            'get', 'pods', '-l', 'app='+identity['service'], '-o', 'jsonpath='+projection], capture_output=True, timeout=process_timeout)
+    except subprocess.TimeoutExpired as exc:
+        if classify_transient:
+            from chaosgen.lab.recovery_observer import TransientReadError
+            raise TransientReadError('metadata_process_timeout') from exc
+        raise
     elapsed = time.monotonic()-began
-    if result.returncode or len(result.stdout) > 4096:
+    if len(result.stdout) > 4096:
+        raise ValueError('Target metadata output exceeds budget' if classify_transient else
+                         'Target metadata unavailable under the one-second API request deadline')
+    stderr = result.stderr.lower() if classify_transient and result.returncode else b''
+    if (stderr and not any(x in stderr for x in (b'forbidden', b'unauthorized', b'permission denied'))
+            and any(x in stderr for x in (b'context deadline exceeded', b'i/o timeout'))):
+        from chaosgen.lab.recovery_observer import TransientReadError
+        raise TransientReadError('metadata_request_timeout')
+    if result.returncode:
         raise ValueError('Target metadata unavailable under the one-second API request deadline')
     rows = result.stdout.decode().strip().splitlines()
     if len(rows) != 1: raise ValueError('Exactly one target metadata row required')
@@ -147,6 +161,23 @@ def fetch(control, start, end):
     return decode(body), body
 
 
+def check_recovery_signals(signals, tick, intervals, now):
+    """Fail on measured unsafe signals before another read can fail transiently."""
+    required = {'p95', 'errors', 'traffic', 'count_clock', 'bucket_clock', 'kube_clock',
+                'ready', 'ready_count', 'count_support', 'bucket_support'}
+    if set(signals) != required or any(not math.isfinite(v) for v in signals.values()):
+        raise ValueError('Missing/nonfinite health support')
+    if not 0 <= now-tick <= 10: raise ValueError('Health snapshot expired')
+    if not 0 <= signals['errors'] <= 1: raise ValueError('Error observation/source evaluation differs')
+    if signals['count_support'] < 2 or signals['bucket_support'] < 2:
+        raise ValueError('Insufficient per-series rate support')
+    for signal, job in [('count_clock', 'otel-collector'), ('bucket_clock', 'otel-collector'),
+                        ('kube_clock', 'kube-state-metrics')]:
+        if not 0 <= now-signals[signal] <= 2*intervals[job]: raise ValueError('Stale source clock')
+    if not (0 <= signals['p95'] < 1 and signals['traffic'] > 0 and signals['ready'] == 1 and signals['ready_count'] == 12):
+        raise ValueError('Frontend/traffic/readiness safety threshold failed')
+
+
 def install(control, first):
     """Bind explicitly to one fresh executor; imports and installation do not connect."""
     original_healthy = control.healthy
@@ -163,10 +194,26 @@ def install(control, first):
             if set(row['metric']) != {'signal'} or name in signals or abs(float(row['value'][0])-tick) > 1:
                 raise ValueError('Ambiguous or mismatched safety response')
             signals[name] = float(row['value'][1])
-        target, elapsed = target_metadata(identity, node)
+        if getattr(control, '_post_removal_observation', False):
+            check_recovery_signals(signals, tick, intervals, time.time())
+        if getattr(control, '_post_removal_observation', False):
+            began = time.monotonic()
+            try:
+                target, elapsed = target_metadata(identity, node, api_timeout=5, process_timeout=8, classify_transient=True)
+            except Exception as exc:
+                control._recovery_event('metadata', 'transient' if type(exc).__name__ == 'TransientReadError' else 'failed', time.monotonic()-began)
+                raise
+            control._recovery_event('metadata', 'ok', elapsed)
+        else:
+            target, elapsed = target_metadata(identity, node)
         value = {'signals': signals, 'target': target, 'collected_at': tick, 'scrape_intervals': intervals,
-                 'metadata_transport': {'process_budget_seconds': 5, 'api_request_timeout_seconds': 1,
+                 'metadata_transport': {'process_budget_seconds': 8 if getattr(control, '_post_removal_observation', False) else 5, 'api_request_timeout_seconds': 5 if getattr(control, '_post_removal_observation', False) else 1,
                                         'elapsed_seconds': elapsed}}
+        if getattr(control, '_post_removal_observation', False):
+            # Never hide a measured readiness, identity, restart or latency breach behind a missing counter.
+            baseline = control._recovery_baselines.get(identity['service'], target)
+            projected = {**value, 'signals': {**signals, 'errors': 0.0}}
+            original_healthy(projected, time.time(), identity, baseline)
         series, _ = fetch(control, tick-390, tick)
         value['error_counts'] = counts(series, tick)
         return value

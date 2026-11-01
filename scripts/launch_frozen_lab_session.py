@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
 from chaosgen.lab.counted_executor import reviewed_pack
 from chaosgen.lab.approved_bridge import write
+from chaosgen.lab.stop_alert import notify_stop
 
 
 def alert_owner(slot, worker, evidence):
@@ -23,6 +24,15 @@ def alert_owner(slot, worker, evidence):
     if sys.platform == 'win32':
         import ctypes
         ctypes.windll.user32.MessageBoxW(0, message, 'Gate C: worker console required', 0x10 | 0x10000)
+
+
+def alert_stopped(evidence):
+    """A separate process shows the dialog without blocking cleanup or export."""
+    evidence = Path(evidence)
+    try:
+        notify_stop(evidence if evidence.is_dir() else evidence.parent/'launcher')
+    except OSError:
+        print(json.dumps({'status': 'STOP_ALERT_FAILED'}), flush=True)
 
 
 def reconcile_alert(state, pack, directory):
@@ -107,7 +117,7 @@ def main():
             record.update(status='OWNER_CONTROLLER_DISPATCHED', controller_pid=child.pid)
             write(directory/'dispatched.json', record); print(json.dumps(record), flush=True)
             state_path = Path(pack['evidence_directory'])/'session.json'
-            previous = None; alerted = False
+            previous = None; alerted = False; stop_alerted = False
             while child.poll() is None:
                 if cancel.exists() and state_path.parent.exists() and not (state_path.parent/'cancel.json').exists():
                     write(state_path.parent/'cancel.json', {'session_id': pack['session_id'], 'owner': args.owner})
@@ -121,6 +131,8 @@ def main():
                     if current != previous:
                         print(json.dumps({'session_phase': current[0], 'active_slot': current[1]}), flush=True)
                         previous = current
+                    if state.get('phase') == 'STOPPED_NO_RESUME' and not stop_alerted:
+                        alert_stopped(state_path.parent); stop_alerted = True
                     if not alerted:
                         alerted = reconcile_alert(state, pack, directory)
                 time.sleep(.25)
@@ -132,10 +144,12 @@ def main():
             state = {'phase': 'LOCAL_STATE_UNREADABLE'}
             if not alerted: alert_owner('UNRESOLVED_SLOT', 'both workers', state_path.parent)
         if not alerted: reconcile_alert(state, pack, directory)
-        record.update(status='COMPLETE' if code == 0 and state.get('phase') == 'COMPLETE' else 'STOPPED_NO_RETRY',
+        if (code != 0 or state.get('phase') not in {'COMPLETE', 'COMPLETE_WITH_GAP'}) and not stop_alerted:
+            alert_stopped(state_path.parent); stop_alerted = True
+        record.update(status=state['phase'] if code == 0 and state.get('phase') in {'COMPLETE', 'COMPLETE_WITH_GAP'} else 'STOPPED_NO_RETRY',
                       exit_code=code, session_phase=state.get('phase'), cells=state.get('cells'))
         print(json.dumps(record), flush=True)
-        return 0 if record['status'] == 'COMPLETE' else 2
+        return 0 if record['status'] in {'COMPLETE', 'COMPLETE_WITH_GAP'} else 2
     except BaseException as exc:
         if child is not None and getattr(child, 'returncode', None) is None:
             cancel = args.pack.resolve().parent/'launch-cancel.json'
@@ -143,6 +157,7 @@ def main():
                 write(cancel, {'session_id': pack['session_id'], 'owner': args.owner,
                                'reason': 'Launcher stopped; controller must cancel rather than orphan the session'})
         record.update(status='STOPPED_NO_RETRY', exception_type=type(exc).__name__)
+        alert_stopped(Path(pack['evidence_directory']))
         raise
     finally:
         write(directory/'result.json', record)

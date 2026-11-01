@@ -13,6 +13,21 @@ def module():
     value = importlib.util.module_from_spec(spec); spec.loader.exec_module(value); return value
 
 
+def test_any_stop_alert_runs_on_separate_thread_with_fake_windows_ui(monkeypatch, tmp_path):
+    import ctypes
+    from chaosgen.lab import stop_alert
+    value = module(); calls = []; spawned = []
+    monkeypatch.setattr(stop_alert.sys, 'platform', 'win32')
+    monkeypatch.setattr(ctypes, 'windll', SimpleNamespace(user32=SimpleNamespace(
+        MessageBoxW=lambda *args: calls.append(args))), raising=False)
+    monkeypatch.setattr(stop_alert.subprocess, 'Popen', lambda args, **kw: spawned.append((args, kw)) or SimpleNamespace(pid=123))
+    value.alert_stopped(tmp_path)
+    value.alert_stopped(tmp_path)
+    stop_alert.show_dialog(tmp_path)
+    assert len(spawned) == 1 and spawned[0][1]['stdin'] == stop_alert.subprocess.DEVNULL
+    assert len(calls) == 1 and 'stopped' in calls[0][2]
+
+
 def test_wait_until_exact_frozen_anchor_without_network(tmp_path):
     value = module(); now = [100]
     clock = SimpleNamespace(time=lambda: now[0], monotonic=lambda: now[0],
