@@ -147,3 +147,7 @@ scratch/gate-c-20261102T0800/** -text whitespace=cr-at-eol
 docs/gate-c-20261101T1530/** -text whitespace=cr-at-eol
 models/lab-pod-resource-gate-c-20261101T1530/** -text whitespace=cr-at-eol
 scratch/gate-c-20261101T1530/** -text whitespace=cr-at-eol
+scripts/score_frozen_gate_c.py text eol=lf
+tests/test_frozen_gate_c_scoring.py text eol=lf
+docs/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
+scratch/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
