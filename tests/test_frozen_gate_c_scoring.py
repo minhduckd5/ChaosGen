@@ -88,3 +88,22 @@ def test_verification_refuses_changed_input(tmp_path,monkeypatch):
     m = module(); monkeypatch.setattr(m,'ROOT',tmp_path)
     p=tmp_path/'input.json';p.write_text('{}')
     with pytest.raises(ValueError):m.verify({'path':'input.json','sha256':'0'*64})
+
+
+def test_driver_projects_predictors_and_excludes_quality_masks(tmp_path,monkeypatch):
+    import pandas as pd
+    from chaosgen.ml import lab_local_bundle as lab
+    m=module();index=pd.date_range('2026-01-01',periods=3,freq='min',tz='UTC')
+    features=pd.DataFrame(0.,index=index,columns=[*lab.COLUMNS,'quality__missing'])
+    monkeypatch.setattr(m,'matrices',lambda *a:{})
+    monkeypatch.setattr(m,'physical',lambda *a:None)
+    monkeypatch.setattr(lab,'features',lambda *a:features)
+    def score(bundle,frame,**kwargs):
+        assert tuple(frame.columns)==lab.COLUMNS
+        result=pd.DataFrame({'status':['SCOREABLE']*3},index=index)
+        for detector in m.DETECTORS:
+            result[detector]=0.;result[detector+'__alarm']=False
+        return result
+    monkeypatch.setattr(lab,'score',score)
+    result=m.score_dataset({'bindings':{s:{} for s in lab.SERVICES}},tmp_path,0,180,tmp_path,[])
+    assert all(len(rows)==12 for rows in result.values())

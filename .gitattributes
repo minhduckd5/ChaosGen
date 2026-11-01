@@ -151,3 +151,4 @@ scripts/score_frozen_gate_c.py text eol=lf
 tests/test_frozen_gate_c_scoring.py text eol=lf
 docs/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
 scratch/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
+scratch/gate-c-scoring-20261101-v2/** -text whitespace=cr-at-eol

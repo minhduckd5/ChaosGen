@@ -119,7 +119,7 @@ def score_dataset(bundle, export, start, end, output, pins):
     for service in lab.SERVICES:
         binding = bundle['bindings'][service]
         raw = physical(data, binding, start, end)
-        frame = lab.score(bundle, lab.features(raw), service=service, binding=binding)
+        frame = lab.score(bundle, lab.features(raw).loc[:, list(lab.COLUMNS)], service=service, binding=binding)
         frame.to_csv(output/(service+'.csv'), index_label='bin_start_utc')
         for name in DETECTORS:
             result[name].extend({'entity': service, 'bin_start': t.timestamp(),
