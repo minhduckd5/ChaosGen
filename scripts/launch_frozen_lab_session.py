@@ -83,8 +83,8 @@ def main():
     parser.add_argument('--owner-approved', action='store_true')
     args = parser.parse_args()
     pack = reviewed_pack(args.pack, args.sha256)
-    if pack['mode'] != 'gate-c-amended7':
-        raise ValueError('Only the explicitly amended seven-cell Gate C is scheduled here')
+    if pack['mode'] not in {'gate-c-amended7', 'gate-d'}:
+        raise ValueError('Only the reviewed seven-cell Gate C or eight-cell Gate D can be scheduled here')
     until = datetime.fromisoformat(args.until)
     if until.tzinfo is None or not args.owner.strip():
         raise ValueError('Named reachable owner and timezone-aware window required')

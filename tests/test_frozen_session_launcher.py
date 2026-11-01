@@ -13,6 +13,18 @@ def module():
     value = importlib.util.module_from_spec(spec); spec.loader.exec_module(value); return value
 
 
+@pytest.mark.parametrize('mode,count',[('gate-c-amended7',7),('gate-d',8)])
+def test_review_only_supports_separately_frozen_c_and_d_without_dispatch(tmp_path,monkeypatch,mode,count):
+    value=module();calls=[]
+    pack={'mode':mode,'not_before_unix':100,'evidence_directory':str(tmp_path/'run'),
+          'freeze':{'anchor':'2026-11-02T15:30:00+07:00'},'cells':[{}]*count}
+    monkeypatch.setattr(value,'reviewed_pack',lambda *args:pack)
+    monkeypatch.setattr(value.subprocess,'Popen',lambda *args,**kwargs:calls.append(args))
+    monkeypatch.setattr(value.sys,'argv',['launcher','--pack',str(tmp_path/'pack.json'),'--sha256','0'*64,
+        '--owner','synthetic','--until','2026-11-02T21:00:00+07:00'])
+    assert value.main()==0 and calls==[] and not (tmp_path/'run').exists()
+
+
 def test_any_stop_alert_runs_on_separate_thread_with_fake_windows_ui(monkeypatch, tmp_path):
     import ctypes
     from chaosgen.lab import stop_alert
