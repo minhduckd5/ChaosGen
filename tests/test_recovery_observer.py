@@ -219,6 +219,20 @@ def test_empty_counter_matrix_is_transient_only_after_removal():
         error_safety.fetch(control, 0, 100)
 
 
+def test_armed_snapshot_does_not_update_or_enforce_inventory(monkeypatch):
+    def get_json(path, params):
+        return {'status': 'success', 'data': {'resultType': 'vector', 'result': [
+            {'metric': {'signal': 'p95'}, 'value': [params['time'], '.02']}]}}
+    control = SimpleNamespace(get_json=get_json, health_query=lambda _: 'synthetic', healthy=lambda *a: True)
+    error_safety.install(control, SimpleNamespace())
+    control._frontend_series_inventory = {'prior': '500'}
+    monkeypatch.setattr(error_safety, 'target_metadata', lambda *a: ({'ready': True}, 0.1))
+    monkeypatch.setattr(error_safety, 'fetch', lambda *a: ([{'series_sha256': 'new', 'status': '200'}], {}))
+    monkeypatch.setattr(error_safety, 'counts', lambda *a: {'policy': error_safety.VERSION})
+    assert control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {})['target']['ready']
+    assert control._frontend_series_inventory == {'prior': '500'}
+
+
 def test_soak_command_guard_allows_only_named_read_operations():
     import shlex
     from scripts.soak_recovery_observer import allowed_command, SESSION_MEMORY_READ

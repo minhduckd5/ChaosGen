@@ -328,6 +328,10 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                 cpu.write(Path(self.review['evidence_directory'])/'failed-health.json',
                           {'service': identity['service'], 'observation': observation, 'exception_type': type(exc).__name__})
                 raise
+            if hasattr(self.control, '_frontend_series_inventory') and not getattr(self.control, '_post_removal_observation', False):
+                # Capture expected series only during non-fault scheduler observations.
+                self.control._frontend_series_inventory.update({s['series_sha256']: s['status']
+                    for s in observation['error_counts']['slow']['sources']})
             observations.append({'service': identity['service'], **observation})
         if not self.control.workers_clear():
             raise ValueError('Unexpected active worker during session observations')

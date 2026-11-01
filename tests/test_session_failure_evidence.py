@@ -85,3 +85,19 @@ def test_counted_observation_reads_each_service_once(monkeypatch):
     result = executor.observe(cells())
     assert len(calls) == len(set(calls)) == 4 and len(result['observations']) == 4
     assert result['passed'] is True
+
+
+def test_scheduler_observation_records_inventory_outside_fault(monkeypatch):
+    executor = c.CountedExecutor.__new__(c.CountedExecutor)
+    executor.path, executor.digest = None, None
+    executor.require_approval = lambda: None
+    executor.baselines, executor.bindings = {}, {}
+    executor.control = SimpleNamespace(scrape_intervals=lambda: {},
+        snapshot=lambda identity, worker, intervals: {'target': {'service': identity['service']},
+            'error_counts': {'slow': {'sources': [{'series_sha256': 'fixed', 'status': '500'}]}}},
+        healthy=lambda *a: True, workers_clear=lambda: True,
+        kubectl=lambda *a: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}},
+        LOCK='synthetic', _frontend_series_inventory={})
+    monkeypatch.setattr(c, 'reviewed_pack', lambda *a: {})
+    assert executor.observe(cells())['passed'] is True
+    assert executor.control._frontend_series_inventory == {'fixed': '500'}

@@ -5,7 +5,7 @@ import math
 import subprocess
 import time
 
-VERSION = 'lab-counter-error-safety/5'
+VERSION = 'lab-counter-error-safety/6'
 MAX_WINDOW_JITTER_SECONDS = 1.0
 SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespace="default",service_name="frontend"'
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
@@ -233,8 +233,8 @@ def install(control, first):
             original_healthy(projected, time.time(), identity, baseline)
         series, _ = fetch(control, tick-390, tick)
         value['error_counts'] = counts(series, tick)
-        current = {row['series_sha256']: row['status'] for row in series}
         if getattr(control, '_post_removal_observation', False):
+            current = {row['series_sha256']: row['status'] for row in series}
             # A partial inventory is never projected to zero failures.
             require_safe(value['error_counts'])
             missing = sorted(set(control._frontend_series_inventory)-set(current))
@@ -243,7 +243,7 @@ def install(control, first):
                 raise TransientReadError('counter_series_missing', {'missing_series_sha256': missing[:16],
                     'missing_series_count': len(missing),
                     'five_xx_series_observed': any(status.startswith('5') for status in current.values())})
-        control._frontend_series_inventory.update(current)
+            control._frontend_series_inventory.update(current)
         return value
 
     def healthy(value, now, identity, baseline):
