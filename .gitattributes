@@ -144,3 +144,6 @@ tests/test_recovery_observer.py text eol=lf
 docs/gate-c-20261102T0800/** -text whitespace=cr-at-eol
 models/lab-pod-resource-gate-c-20261102T0800/** -text whitespace=cr-at-eol
 scratch/gate-c-20261102T0800/** -text whitespace=cr-at-eol
+docs/gate-c-20261101T1530/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261101T1530/** -text whitespace=cr-at-eol
+scratch/gate-c-20261101T1530/** -text whitespace=cr-at-eol

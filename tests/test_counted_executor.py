@@ -164,6 +164,7 @@ def test_controller_keeps_execution_ownership_and_monitor_stops_exact_episode(tm
     executor.clock = lambda directory: c.cpu.write(directory/'clock-result.json', {'phase':'PRE_ARM'})
     monkeypatch.setattr(c, 'reviewed_pack', lambda *args: executor.review)
     calls = []
+    executor.check_frontend_counters = lambda directory, phase: calls.append(phase)
     def execute(*args):
         calls.append('execute')
         threading.Event().wait(.1)
@@ -189,6 +190,7 @@ def test_controller_keeps_execution_ownership_and_monitor_stops_exact_episode(tm
         assert executor.execute(identity, cell['worker'], output)['completed'] is True
         assert 'stop' not in calls
     assert calls.count('execute') == 1
+    assert calls.index('pre_arm') < calls.index('execute')
     before=directory/cell['slot']/'before-arm'
     assert json.loads((before/'clock-result.json').read_bytes())['phase']=='PRE_STAGE'
     assert json.loads((before/'prearm-clock/clock-result.json').read_bytes())['phase']=='PRE_ARM'
@@ -240,3 +242,75 @@ def test_real_observer_records_idle_lock_and_refuses_foreign_holder(tmp_path,mon
     executor.control.healthy=unhealthy
     with pytest.raises(ValueError):executor.observe(two_cells())
     assert json.loads((tmp_path/'failed-health.json').read_bytes())['observation']['target']['uid']=='SYNTHETIC_UID'
+
+
+@pytest.mark.parametrize('case', ['healthy_zero', 'missing_expected', 'missing_5xx', 'empty',
+    'empty_5xx_samples', 'reset', 'stale', 'timeout', 'unclassified'])
+def test_wrapper_counter_admission_is_one_read_and_never_infers_missing_zero(tmp_path, monkeypatch, case):
+    from tests.test_counter_error_safety import raw_body
+    e = c.error_safety
+    body = raw_body()
+    for row in copy.deepcopy(body['data']['result']):
+        row['metric']['http_response_status_code'] = '500'
+        if row['metric']['sample_kind'] == 'count':
+            row['values'] = [[tick, '0'] for tick, _ in row['values']]
+        body['data']['result'].append(row)
+    expected = {r['series_sha256']: r['status'] for r in e.decode(body)}
+    if case == 'missing_expected': expected['a'*64] = '200'
+    if case == 'missing_5xx': body['data']['result'] = body['data']['result'][:2]
+    if case == 'empty': body['data']['result'] = []
+    if case == 'empty_5xx_samples': body['data']['result'][-2]['values'] = []
+    if case == 'reset': body['data']['result'][0]['values'][-1][1] = '0'
+    if case == 'stale':
+        for row in body['data']['result']:
+            row['values'] = row['values'][:30]
+    calls = []
+    def query(*args):
+        calls.append(args)
+        if case == 'timeout': raise TimeoutError('SYNTHETIC timeout')
+        if case == 'unclassified': raise ValueError('SYNTHETIC auth failure')
+        return body
+    executor = object.__new__(c.CountedExecutor)
+    executor.review = {'error_policy': {}}
+    executor.control = SimpleNamespace(_frontend_series_inventory=expected, get_json=query)
+    monkeypatch.setattr(c.time, 'time', lambda: 630)
+    if case == 'healthy_zero':
+        executor.check_frontend_counters(tmp_path, 'admission')
+    else:
+        with pytest.raises((ValueError, TimeoutError)):
+            executor.check_frontend_counters(tmp_path, 'admission')
+    assert len(calls) == 1
+    record = json.loads((tmp_path/'admission-frontend-counters.json').read_bytes())
+    assert record['passed'] is (case == 'healthy_zero') and record['attempts'] == 1
+
+
+def test_admission_counter_refusal_prevents_binding_acceptance(tmp_path, monkeypatch):
+    executor = object.__new__(c.CountedExecutor)
+    executor.review = {}; executor.path = tmp_path/'pack.json'; executor.digest = 'SYNTHETIC'
+    executor.bindings = {}; executor.baselines = {}
+    executor.require_approval = lambda: None
+    monkeypatch.setattr(c, 'reviewed_pack', lambda *args: {})
+    executor.qualify_cell = lambda *args: {'baseline_target': {}}
+    def refuse(*args): raise ValueError('SYNTHETIC missing counter')
+    executor.check_frontend_counters = refuse
+    with pytest.raises(ValueError): executor.admit(two_cells()[0], tmp_path)
+    assert executor.bindings == {} and not (tmp_path/'binding.json').exists()
+
+
+def test_prearm_counter_refusal_never_dispatches_controller(tmp_path, monkeypatch):
+    executor = object.__new__(c.CountedExecutor)
+    cell = two_cells()[0]; identity = cell['identity']; directory = tmp_path/'cell'; directory.mkdir()
+    binding = {'request': {}, 'limits': {}}
+    executor.review = {'cells': [cell]}; executor.path = tmp_path/'pack.json'; executor.digest = 'SYNTHETIC'
+    executor.owner_approval = {'until': '2099-01-01T00:00:00+00:00'}
+    executor.require_approval = lambda: None; executor.cancelled = lambda: False
+    executor.qualify_cell = lambda *args: binding; executor.bindings = {identity['episode']: binding}
+    executor.clock = lambda *args: None; calls = []
+    executor.control = SimpleNamespace(HOSTS={cell['worker']: 'SYNTHETIC'},
+        command=lambda *args, **kwargs: calls.append('stage') or binding,
+        execute=lambda *args: calls.append('DISPATCHED'))
+    monkeypatch.setattr(c, 'reviewed_pack', lambda *args: executor.review)
+    def refuse(*args): raise ValueError('SYNTHETIC missing 5xx support')
+    executor.check_frontend_counters = refuse
+    with pytest.raises(ValueError): executor.execute(identity, cell['worker'], directory/'control')
+    assert calls == ['stage']

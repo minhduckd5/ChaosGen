@@ -14,6 +14,10 @@ from chaosgen.lab.counted_admission import identity_hash, load_rehearsed, stagin
 from chaosgen.lab.counted_session import CountedSession
 from chaosgen.lab import error_safety
 
+ERROR_POLICY_VERSION = 'lab-counter-error-safety/7'
+WRAPPER_COUNTER_CHECKS = {'phases': ['admission', 'pre_arm'], 'attempts': 1,
+    'require_expected_series': True, 'require_observed_5xx_series': True}
+
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
     'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py',
     'chaosgen/lab/error_safety.py', 'scripts/lab_session_owner.py', 'scripts/launch_frozen_lab_session.py',
@@ -105,8 +109,11 @@ def reviewed_pack(path, digest):
         if not source.is_relative_to(cpu.ROOT) or cpu.pin(source) != ref['sha256']:
             raise ValueError('Explicit prospective error-policy pin required')
         policy = json.loads(source.read_bytes())
-        if (policy['version'] != error_safety.VERSION or policy['status'] != 'ACCEPTED_PROSPECTIVE'
-                or policy['implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/error_safety.py')):
+        if (policy['version'] != ERROR_POLICY_VERSION or policy['counter_calculation_version'] != error_safety.VERSION
+                or policy['status'] != 'ACCEPTED_PROSPECTIVE'
+                or policy['implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/error_safety.py')
+                or policy['wrapper_implementation_sha256'] != cpu.pin(cpu.ROOT/'chaosgen/lab/counted_executor.py')
+                or policy.get('wrapper_counter_checks') != WRAPPER_COUNTER_CHECKS):
             raise ValueError('Prospective safety implementation/policy differs')
         if policy.get('post_removal_policy') != {'attempts': 3, 'api_timeout_seconds': 5,
                 'outer_timeout_seconds': 8, 'max_gap_episodes': 2,
@@ -230,10 +237,41 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         self.require_approval()
         reviewed_pack(self.path, self.digest)
         binding = self.qualify_cell(cell, directory)
+        self.check_frontend_counters(directory, 'admission')
         self.bindings[cell['identity']['episode']] = binding
         self.baselines[cell['identity']['service']] = binding['baseline_target']
         cpu.write(directory/'binding.json', binding)
         return {'passed': True, 'identity_sha256': identity_hash(cell['identity']), 'binding_sha256': cpu.pin(directory/'binding.json')}
+
+    def check_frontend_counters(self, directory, phase):
+        """One read before dispatch; never changes the armed observation path."""
+        if 'error_policy' not in self.review:
+            return
+        if phase not in WRAPPER_COUNTER_CHECKS['phases']:
+            raise ValueError('Unsupported frontend admission phase')
+        began = time.monotonic()
+        evidence = {'phase': phase, 'attempts': 1, 'passed': False}
+        try:
+            expected = self.control._frontend_series_inventory
+            if not expected or not any(status.startswith('5') for status in expected.values()):
+                raise ValueError('Expected frontend counter inventory unavailable')
+            tick = time.time()
+            series, _ = error_safety.fetch(self.control, tick-390, tick)
+            current = {s['series_sha256']: s['status'] for s in series}
+            evidence.update(missing_series_sha256=sorted(set(expected)-set(current)),
+                observed_series=len(current), five_xx_series_observed=any(s.startswith('5') for s in current.values()))
+            if evidence['missing_series_sha256'] or not evidence['five_xx_series_observed']:
+                raise ValueError('Required frontend counter series missing')
+            counters = error_safety.counts(series, tick)
+            error_safety.require_safe(counters)
+            evidence.update(passed=True, error_counts=counters)
+            self.control._frontend_series_inventory.update(current)
+        except Exception as exc:
+            evidence['exception_type'] = type(exc).__name__
+            raise
+        finally:
+            evidence['elapsed_seconds'] = time.monotonic()-began
+            cpu.write(Path(directory)/(phase+'-frontend-counters.json'), evidence)
 
     def execute(self, identity, worker, output):
         self.require_approval()
@@ -258,6 +296,7 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         prearm_clock = before/'prearm-clock'
         prearm_clock.mkdir()
         self.clock(prearm_clock)
+        self.check_frontend_counters(before, 'pre_arm')
         if self.cancelled():
             raise ValueError('Session cancelled before arm; staged identity retained, no reuse')
         # The controller retains lock/heartbeat/cleanup ownership; the observer only reads or stops its exact episode.
