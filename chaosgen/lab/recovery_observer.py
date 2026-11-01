@@ -10,9 +10,18 @@ import urllib.request
 
 from chaosgen.lab.error_safety import CounterIntervalError
 
+TRANSIENT_REASONS = frozenset({'metadata_process_timeout', 'metadata_request_timeout',
+    'prometheus_transient_http', 'prometheus_transport', 'worker_read_timeout',
+    'health_sample_missing', 'counter_series_missing'})
+TRANSIENT_VALUE_REASONS = frozenset({'Health snapshot expired', 'Stale raw frontend counter',
+    'Stale source clock', 'Insufficient per-series rate support'})
+
 
 class TransientReadError(RuntimeError):
     """A classified read-only transport failure; not a health verdict."""
+    def __init__(self, reason, support=None):
+        super().__init__(reason)
+        self.support = support
 
 
 class GapBudgetExceeded(ValueError):
@@ -130,8 +139,11 @@ class RecoveryPhase:
                 try:
                     value = executor.observe(cells)
                 except Exception as exc:
-                    if not isinstance(exc, (TransientReadError, CounterIntervalError)) and not (
-                            type(exc) is ValueError and exc.args == ('Health snapshot expired',)):
+                    classified = (isinstance(exc, TransientReadError) and len(exc.args) == 1
+                                  and type(exc.args[0]) is str and exc.args[0] in TRANSIENT_REASONS)
+                    stale = (type(exc) is ValueError and len(exc.args) == 1 and type(exc.args[0]) is str
+                             and exc.args[0] in TRANSIENT_VALUE_REASONS)
+                    if not classified and not isinstance(exc, CounterIntervalError) and not stale:
                         self.record({'event': 'attempt', 'attempt': number, 'category': 'fatal',
                                      'exception_type': type(exc).__name__,
                                      'elapsed_seconds': self.clock.monotonic()-started})
@@ -139,6 +151,10 @@ class RecoveryPhase:
                     detail = {'event': 'attempt', 'attempt': number, 'category': type(exc).__name__,
                               'elapsed_seconds': self.clock.monotonic()-started}
                     if isinstance(exc, CounterIntervalError): detail['counter_support'] = exc.support
+                    if stale: detail['reason'] = exc.args[0]
+                    if isinstance(exc, TransientReadError):
+                        detail['reason'] = exc.args[0]
+                        if exc.support is not None: detail['counter_support'] = exc.support
                     self.record(detail)
                     if self.gap_start is None:
                         if len(self.gaps) >= 2: raise GapBudgetExceeded('Post-removal gap count exceeded') from exc

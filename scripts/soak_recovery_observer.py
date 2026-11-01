@@ -73,6 +73,11 @@ def main():
     executor.baselines = {o['service']: o['target'] for o in first_snapshot['observations']}
     if set(executor.baselines) != {c['identity']['service'] for c in pack['cells']}:
         raise ValueError('Exact four-service baseline required')
+    for observation in first_snapshot['observations']:
+        for source in observation['error_counts']['slow']['sources']:
+            executor.control._frontend_series_inventory[source['series_sha256']] = source['status']
+    if not any(status.startswith('5') for status in executor.control._frontend_series_inventory.values()):
+        raise ValueError('Prior observed 5xx counter inventory required for soak')
     original_popen = subprocess.Popen
     def guarded_popen(args, *positional, **keywords):
         if not allowed_command(args, executor.control.HOSTS):

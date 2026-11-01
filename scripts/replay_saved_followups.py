@@ -49,6 +49,8 @@ def main():
         if not initial: raise ValueError('Expected saved baseline missing')
         first = json.loads(initial[0].read_text(encoding='utf-8').splitlines()[0])
         baselines = {o['service']: o['target'] for o in first['observations']}
+        inventory = {source['series_sha256']: source['status'] for o in first['observations']
+                     for source in o['error_counts']['slow']['sources']}
         identities = {c['identity']['service']: c['identity'] for c in pack['cells']}
         windows = sorted(run.glob('*/FOLLOWUP-observations.jsonl'))
         if not windows: raise ValueError('Expected saved follow-up missing')
@@ -59,12 +61,18 @@ def main():
                 for observation in sample['observations']:
                     service = observation['service']
                     replay_snapshot(observation, identities[service], baselines[service], control.healthy)
+                    current = {source['series_sha256']: source['status']
+                               for source in observation['error_counts']['slow']['sources']}
+                    if set(inventory)-set(current) or not any(status.startswith('5') for status in current.values()):
+                        raise ValueError('Retained follow-up counter inventory is incomplete')
+                    inventory.update(current)
                     count += 1
             rows.append({'path': file.relative_to(ROOT).as_posix(),
                          'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'service_snapshots': count})
     output = {'status': 'PASS_RETAINED_SUCCESSFUL_SNAPSHOTS_ONLY', 'windows': rows,
               'window_count': len(rows), 'service_snapshot_count': sum(r['service_snapshots'] for r in rows),
               'historical_records_changed': False, 'detector_scoring': False, 'network_access': False,
+              'counter_inventory_checked_against_retained_precall_baseline': True,
               'limitations': ['Original failed responses were not retained and cannot be replayed.',
                               'Recorded observations are successful snapshots only; no failure-rate estimate.',
                               'Collection-time timestamp is used, so real end-to-end latency is not replayed.',

@@ -5,7 +5,7 @@ import math
 import subprocess
 import time
 
-VERSION = 'lab-counter-error-safety/4'
+VERSION = 'lab-counter-error-safety/5'
 MAX_WINDOW_JITTER_SECONDS = 1.0
 SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespace="default",service_name="frontend"'
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
@@ -45,7 +45,8 @@ def target_metadata(identity, node, *, api_timeout=1, process_timeout=5, classif
         from chaosgen.lab.recovery_observer import TransientReadError
         raise TransientReadError('metadata_request_timeout')
     if result.returncode:
-        raise ValueError('Target metadata unavailable under the one-second API request deadline')
+        raise ValueError('Target metadata nonzero exit (unclassified)' if classify_transient else
+                         'Target metadata unavailable under the one-second API request deadline')
     rows = result.stdout.decode().strip().splitlines()
     if len(rows) != 1: raise ValueError('Exactly one target metadata row required')
     uid, actual_node, cid, ready, restarts, reason = rows[0].split('|')
@@ -158,6 +159,13 @@ def require_safe(value):
 def fetch(control, start, end):
     body = control.get_json('/api/v1/query_range', {'query': QUERY,
         'start': int(start//15)*15, 'end': int(end//15)*15, 'step': 15, 'timeout': '1s'})
+    if (getattr(control, '_post_removal_observation', False) and body.get('status') == 'success'
+            and not body.get('warnings') and not body.get('infos')
+            and body.get('data', {}).get('resultType') == 'matrix'
+            and body['data'].get('result') == []):
+        from chaosgen.lab.recovery_observer import TransientReadError
+        raise TransientReadError('counter_series_missing', {'missing_series_count': len(control._frontend_series_inventory),
+            'missing_series_sha256': sorted(control._frontend_series_inventory)[:16], 'five_xx_series_observed': False})
     return decode(body), body
 
 
@@ -165,8 +173,16 @@ def check_recovery_signals(signals, tick, intervals, now):
     """Fail on measured unsafe signals before another read can fail transiently."""
     required = {'p95', 'errors', 'traffic', 'count_clock', 'bucket_clock', 'kube_clock',
                 'ready', 'ready_count', 'count_support', 'bucket_support'}
-    if set(signals) != required or any(not math.isfinite(v) for v in signals.values()):
+    if set(signals)-required or any(not math.isfinite(v) for v in signals.values()):
         raise ValueError('Missing/nonfinite health support')
+    if (('p95' in signals and not 0 <= signals['p95'] < 1) or
+            ('traffic' in signals and signals['traffic'] <= 0) or
+            ('ready' in signals and signals['ready'] != 1) or
+            ('ready_count' in signals and signals['ready_count'] != 12)):
+        raise ValueError('Frontend/traffic/readiness safety threshold failed')
+    if set(signals) != required:
+        from chaosgen.lab.recovery_observer import TransientReadError
+        raise TransientReadError('health_sample_missing')
     if not 0 <= now-tick <= 10: raise ValueError('Health snapshot expired')
     if not 0 <= signals['errors'] <= 1: raise ValueError('Error observation/source evaluation differs')
     if signals['count_support'] < 2 or signals['bucket_support'] < 2:
@@ -181,6 +197,7 @@ def check_recovery_signals(signals, tick, intervals, now):
 def install(control, first):
     """Bind explicitly to one fresh executor; imports and installation do not connect."""
     original_healthy = control.healthy
+    control._frontend_series_inventory = {}
 
     def snapshot(identity, node, intervals):
         tick = time.time()
@@ -216,6 +233,17 @@ def install(control, first):
             original_healthy(projected, time.time(), identity, baseline)
         series, _ = fetch(control, tick-390, tick)
         value['error_counts'] = counts(series, tick)
+        current = {row['series_sha256']: row['status'] for row in series}
+        if getattr(control, '_post_removal_observation', False):
+            # A partial inventory is never projected to zero failures.
+            require_safe(value['error_counts'])
+            missing = sorted(set(control._frontend_series_inventory)-set(current))
+            if missing or not any(status.startswith('5') for status in current.values()):
+                from chaosgen.lab.recovery_observer import TransientReadError
+                raise TransientReadError('counter_series_missing', {'missing_series_sha256': missing[:16],
+                    'missing_series_count': len(missing),
+                    'five_xx_series_observed': any(status.startswith('5') for status in current.values())})
+        control._frontend_series_inventory.update(current)
         return value
 
     def healthy(value, now, identity, baseline):

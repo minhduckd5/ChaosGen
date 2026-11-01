@@ -39,8 +39,16 @@ def test_transient_retry_records_real_gap_and_restores_original_reads(tmp_path):
     assert ex.control.get_json is original and not hasattr(ex.control, '_post_removal_observation')
 
 
+@pytest.mark.parametrize('reason', ['Stale raw frontend counter', 'Stale source clock', 'Insufficient per-series rate support'])
+def test_known_missing_or_stale_support_is_bounded_gap(tmp_path, reason):
+    clock = Clock(); ex = Executor(clock, [(True, 0), (ValueError(reason), 1), (True, 1)])
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None); clock.sleep(12)
+    assert phase.poll(ex, [], lambda: None)['passed'] and len(phase.gaps) == 1
+    assert reason in phase.path.read_text()
+
+
 def test_gap_limit_counts_from_last_verified_not_only_retry_duration(tmp_path):
-    clock = Clock(); ex = Executor(clock, [(True, 0), (TransientReadError('x'), 8)]*3)
+    clock = Clock(); ex = Executor(clock, [(True, 0), (TransientReadError('metadata_process_timeout'), 8)]*3)
     phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
     clock.sleep(23)
     with pytest.raises(GapBudgetExceeded): phase.poll(ex, [], lambda: None)
@@ -48,7 +56,7 @@ def test_gap_limit_counts_from_last_verified_not_only_retry_duration(tmp_path):
 
 
 def test_third_gap_stops_and_two_gaps_are_recorded(tmp_path):
-    clock = Clock(); ex = Executor(clock, [(True, 0), *[(TransientReadError('x'), 1), (True, 1)]*3])
+    clock = Clock(); ex = Executor(clock, [(True, 0), *[(TransientReadError('metadata_process_timeout'), 1), (True, 1)]*3])
     phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
     for _ in range(2):
         clock.sleep(12); assert phase.poll(ex, [], lambda: None)['passed']
@@ -71,14 +79,14 @@ def test_uncertain_workers_or_lock_stop_before_health_poll(tmp_path):
 
 
 def test_three_failed_reads_open_gap_without_fabricating_success(tmp_path):
-    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('x'), 1)]*3)
+    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('metadata_process_timeout'), 1)]*3)
     phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None); clock.sleep(12)
     assert phase.poll(ex, [], lambda: None) is None
     assert phase.gap_start == 0 and not phase.gaps and ex.calls == 4
 
 
 def test_exhausted_attempts_can_recover_within_one_measured_gap(tmp_path):
-    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('x'), 1)]*3+[(True, 2)])
+    clock = Clock(); ex = Executor(clock, [(True, 0)]+[(TransientReadError('metadata_process_timeout'), 1)]*3+[(True, 2)])
     phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
     clock.sleep(12); assert phase.poll(ex, [], lambda: None) is None
     clock.sleep(12); assert phase.poll(ex, [], lambda: None)['passed']
@@ -154,6 +162,61 @@ def test_unhealthy_signal_is_checked_before_missing_counter_can_be_a_gap(monkeyp
     with pytest.raises(ValueError, match='safety threshold'):
         control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {'otel-collector': 30, 'kube-state-metrics': 30})
     assert not calls
+
+
+def test_missing_signal_never_hides_measured_unhealthy_state():
+    from chaosgen.lab.error_safety import check_recovery_signals
+    intervals = {'otel-collector': 30, 'kube-state-metrics': 30}
+    with pytest.raises(ValueError, match='safety threshold'):
+        check_recovery_signals({'ready': 0}, 100, intervals, 100)
+    with pytest.raises(TransientReadError, match='health_sample_missing'):
+        check_recovery_signals({'ready': 1}, 100, intervals, 100)
+
+
+def test_disappearing_error_series_is_unknown_not_zero(monkeypatch):
+    def get_json(path, params):
+        tick = params['time']; signals = {'p95': .02, 'errors': 0, 'traffic': 1, 'ready': 1,
+            'ready_count': 12, 'count_support': 2, 'bucket_support': 2,
+            'count_clock': tick, 'bucket_clock': tick, 'kube_clock': tick}
+        return {'status': 'success', 'data': {'resultType': 'vector', 'result': [
+            {'metric': {'signal': name}, 'value': [tick, str(value)]} for name, value in signals.items()]}}
+    control = SimpleNamespace(get_json=get_json, health_query=lambda _: 'synthetic', healthy=lambda *a: None,
+        _post_removal_observation=True, _recovery_baselines={}, _recovery_event=lambda *a: None)
+    error_safety.install(control, SimpleNamespace())
+    control._frontend_series_inventory = {'ok': '200', 'error': '500'}
+    monkeypatch.setattr(error_safety, 'target_metadata', lambda *a, **k: ({'ready': True}, 0.1))
+    monkeypatch.setattr(error_safety, 'fetch', lambda *a: ([{'series_sha256': 'ok', 'status': '200'}], {}))
+    def counts(series, tick):
+        return {'policy': error_safety.VERSION, 'slow': {'total': 900, 'failed': 0, 'span_seconds': 300},
+                'fast': {'total': 400, 'failed': 0, 'span_seconds': 120}}
+    monkeypatch.setattr(error_safety, 'counts', counts)
+    with pytest.raises(TransientReadError, match='counter_series_missing') as caught:
+        control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {'otel-collector': 30, 'kube-state-metrics': 30})
+    assert caught.value.support['missing_series_count'] == 1
+    assert caught.value.support['five_xx_series_observed'] is False
+    assert control._frontend_series_inventory == {'ok': '200', 'error': '500'}
+    def unhealthy_counts(series, tick):
+        value = counts(series, tick); value['slow']['failed'] = 10; return value
+    monkeypatch.setattr(error_safety, 'counts', unhealthy_counts)
+    with pytest.raises(ValueError, match='error safety threshold'):
+        control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {'otel-collector': 30, 'kube-state-metrics': 30})
+
+
+def test_unclassified_transient_exception_is_fatal_and_not_logged_verbatim(tmp_path):
+    clock = Clock(); ex = Executor(clock, [(TransientReadError('synthetic-private'), 0), (True, 0)])
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock)
+    with pytest.raises(TransientReadError): phase.poll(ex, [], lambda: None)
+    assert ex.calls == 1 and 'synthetic-private' not in phase.path.read_text()
+
+
+def test_empty_counter_matrix_is_transient_only_after_removal():
+    body = {'status': 'success', 'data': {'resultType': 'matrix', 'result': []}}
+    control = SimpleNamespace(get_json=lambda *a: body, _frontend_series_inventory={'expected': '500'})
+    with pytest.raises(ValueError, match='counters unavailable'):
+        error_safety.fetch(control, 0, 100)
+    control._post_removal_observation = True
+    with pytest.raises(TransientReadError, match='counter_series_missing'):
+        error_safety.fetch(control, 0, 100)
 
 
 def test_soak_command_guard_allows_only_named_read_operations():

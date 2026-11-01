@@ -96,7 +96,7 @@ def test_post_removal_transient_produces_gap_label_then_next_cell(tmp_path):
     observe = executor.observe; first = [True]
     def transient_once(all_cells):
         if runner.state['phase'] == 'FOLLOWUP' and first[0]:
-            first[0] = False; clock.sleep(1); raise TransientReadError('synthetic_timeout')
+            first[0] = False; clock.sleep(1); raise TransientReadError('metadata_process_timeout')
         return observe(all_cells)
     executor.observe = transient_once
     state = runner.run(executor, owner_approved=True)
@@ -114,7 +114,7 @@ def test_post_removal_overlong_gap_stops_before_next_cell(tmp_path):
     observe = executor.observe
     def overlong(all_cells):
         if runner.state['phase'] == 'FOLLOWUP':
-            clock.sleep(31); raise TransientReadError('synthetic_timeout')
+            clock.sleep(31); raise TransientReadError('metadata_process_timeout')
         return observe(all_cells)
     executor.observe = overlong
     with pytest.raises(ValueError, match='gap budget exceeded'): runner.run(executor, owner_approved=True)
