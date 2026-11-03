@@ -67,6 +67,13 @@ export type CompileResultRow = {
 };
 
 export type AnalyzeReview = {
+  model_decision?: {
+    bundle_id: string;
+    reason: string;
+    profile: string;
+    coverage_ratio: number | null;
+    unknown_entities: string[];
+  };
   summary: {
     source_label: string;
     lookback_hours: number;
