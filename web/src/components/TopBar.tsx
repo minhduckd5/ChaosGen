@@ -57,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     setEditingOperator(false);
   };
 
-  const state: FsmState = status?.state || 'idle';
+  const state: FsmState = status?.state || 'unknown';
   const lastRun = history?.runs?.[0];
   const lastOutcome = lastRun?.outcome;
 

@@ -194,7 +194,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     vi.mocked(api.getHistory).mockResolvedValue({ runs: [], count: 0 });
     renderDash();
     const spark = await screen.findByTestId('ops-sparkline');
-    expect(spark).toHaveTextContent(/honest empty/i);
+    await waitFor(() => expect(spark).toHaveTextContent(/honest empty/i));
     // Negative: must not render a faux bar series when history is empty in scope
     expect(spark.querySelectorAll('[title]').length).toBe(0);
     expect(spark.querySelector('.flex.h-8')).toBeNull();
@@ -214,5 +214,18 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(text).not.toMatch(/since last run/);
     expect(text).not.toMatch(/idle-duration|idle_duration|idle duration/);
     expect(kpis.querySelector('[data-testid="kpi-idle"]')).toBeNull();
+  });
+
+  it('shows failed reads as unknown and unavailable, never idle or zero', async () => {
+    vi.mocked(api.getStatus).mockRejectedValue(new Error('Synthetic status unavailable'));
+    vi.mocked(api.getHistory).mockRejectedValue(new Error('Synthetic history unavailable'));
+    vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
+    renderDash();
+    expect(await screen.findByText('Synthetic status unavailable')).toBeInTheDocument();
+    expect(screen.getByText('unknown', { exact: true })).toBeInTheDocument();
+    expect(screen.getByTestId('kpi-pass')).toHaveTextContent('—');
+    expect(screen.getByTestId('kpi-pending')).toHaveTextContent('—');
+    expect(screen.queryByText('Queue empty in this scope')).not.toBeInTheDocument();
+    expect(screen.queryByText('No runs recorded in this scope yet.')).not.toBeInTheDocument();
   });
 });
