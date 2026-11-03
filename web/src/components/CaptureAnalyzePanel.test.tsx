@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { CaptureAnalyzePanel } from './CaptureAnalyzePanel';
+import { api } from '../lib/api';
+
+vi.mock('../lib/api', () => ({ api: { analyzeCapture: vi.fn() } }));
+
+function setup() {
+  return render(<QueryClientProvider client={new QueryClient()}><CaptureAnalyzePanel /></QueryClientProvider>);
+}
+
+async function chooseCapture() {
+  const user = userEvent.setup();
+  const file = new File(['{"schema":"lab-candidate-numeric-capture/1"}'], 'synthetic.json', { type: 'application/json' });
+  await user.upload(screen.getByLabelText(/Capture file/), file);
+  await user.click(screen.getByRole('checkbox'));
+  return { user, file };
+}
+
+describe('Capture Analyze flow', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('requires a capture and explicit synthetic-data confirmation', async () => {
+    setup();
+    expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+    const user = userEvent.setup();
+    await user.upload(screen.getByLabelText(/Capture file/), new File(['{}'], 'synthetic.json', { type: 'application/json' }));
+    expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeEnabled();
+  });
+
+  it('shows the real empty-registry refusal without presenting a winner', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES'));
+    setup();
+    const { user, file } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    expect(await screen.findByText('Automatic selection refused')).toBeInTheDocument();
+    expect(screen.getByText(/Current model settings remain unchanged/)).toBeInTheDocument();
+    expect(screen.getByText(/Selection reason: UNSUPPORTED_PROFILE/)).toBeInTheDocument();
+    expect(api.analyzeCapture).toHaveBeenCalledOnce();
+    expect(api.analyzeCapture).toHaveBeenCalledWith(file);
+    expect(screen.queryByText('Capture analyzed')).not.toBeInTheDocument();
+  });
+
+  it.each(['KEEP_CURRENT', 'VALIDATION_ONLY_DOMINANCE_RULE'])('shows a synthetic successful result and %s', async (reason) => {
+    vi.mocked(api.analyzeCapture).mockResolvedValue({ analyzed: true, metric_series: 4, log_streams: 0,
+      anomalies_found: 2, generated_experiments_count: 0, replaced_unapproved_count: 0,
+      candidate_details: { selection: { bundle_id: 'synthetic-reference', profile: 'synthetic-profile', reason } } });
+    setup();
+    const { user } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    expect(await screen.findByText('Capture analyzed')).toBeInTheDocument();
+    expect(screen.getByText(/2 anomaly indications/)).toBeInTheDocument();
+    expect(screen.getByText('Model: synthetic-reference')).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Selection reason: ${reason}`))).toBeInTheDocument();
+  });
+
+  it('clears the previous result and confirmation when the file changes', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES'));
+    setup();
+    const { user } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    await screen.findByText('Automatic selection refused');
+    await user.upload(screen.getByLabelText(/Capture file/), new File(['{}'], 'replacement.json', { type: 'application/json' }));
+    await waitFor(() => expect(screen.queryByText('Automatic selection refused')).not.toBeInTheDocument());
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+  });
+});

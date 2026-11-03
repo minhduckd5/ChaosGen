@@ -25,6 +25,7 @@ import type { DiscoveredSignal, GuidedCatalogResponse } from '../lib/guidedSigna
 import { GuidedSignalsPanel } from '../components/GuidedSignalsPanel';
 import { LabMeshPanel } from '../components/LabMeshPanel';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
+import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
 import {
   TelemetryAnalysisOptions,
   type AnalysisOptionsState,
@@ -528,6 +529,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
         </div>
       </div>
 
+      <CaptureAnalyzePanel />
       {/* --- START MODIFICATION --- */}
       {/* Legacy GUI Guided Discovery / golden signals on Telemetry tab */}
       <GuidedSignalsPanel

@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import logging
 import inspect
+import asyncio
+import json
+import tempfile
+import threading
+from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.api.telemetry_progress import clear_progress, get_progress, set_progress
@@ -35,6 +41,9 @@ from chaosgen.telemetry.guided_discovery import GuidedCatalog, resolve_scope_nam
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
+
+MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
+_CAPTURE_UPLOAD_LOCK = threading.Lock()
 
 
 class TelemetryCheckRequest(BaseModel):
@@ -68,6 +77,48 @@ class GuidedDiscoverRequest(BaseModel):
     prom_url: Optional[str] = None
     loki_url: Optional[str] = None
     namespace: Optional[str] = None
+
+
+@router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
+async def analyze_capture_upload(
+    request: Request,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    if request.headers.get("x-capture-provenance") != "synthetic-lab-aggregates":
+        raise HTTPException(422, "Confirm synthetic lab aggregate provenance before uploading")
+    if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":
+        raise HTTPException(415, "A JSON numeric capture is required")
+    if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
+        raise HTTPException(429, "Another capture is being analyzed; try again after it finishes")
+    try:
+        with tempfile.TemporaryDirectory(prefix="chaosgen-capture-") as directory:
+            path = Path(directory) / "capture.json"
+            size = 0
+            try:
+                async with asyncio.timeout(30):
+                    with path.open("xb") as stream:
+                        async for chunk in request.stream():
+                            size += len(chunk)
+                            if size > MAX_CAPTURE_UPLOAD_BYTES:
+                                raise HTTPException(413, "Capture exceeds the 16 MiB upload limit")
+                            await run_in_threadpool(stream.write, chunk)
+            except TimeoutError as exc:
+                raise HTTPException(408, "Capture upload timed out") from exc
+            try:
+                capture = await run_in_threadpool(lambda: json.loads(path.read_bytes()))
+            except (ValueError, UnicodeError) as exc:
+                raise HTTPException(422, "Capture must contain valid JSON") from exc
+            if not isinstance(capture, dict) or capture.get("schema") != "lab-candidate-numeric-capture/1":
+                raise HTTPException(422, "A source-elapsed numeric capture is required")
+            payload = TelemetryAnalyzeRequest(source="export", export_path=str(path),
+                                              generate_scenarios=False, analysis_mode="adaptive")
+            return await run_in_threadpool(telemetry_analyze, payload, force=False, orch=orch,
+                                          lock=lock, operator=operator, _=_)
+    finally:
+        _CAPTURE_UPLOAD_LOCK.release()
 
 
 @router.get(

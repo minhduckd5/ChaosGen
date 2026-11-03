@@ -22,6 +22,10 @@ export type AnalyzeTelemetryResult = {
   generated_experiments_count: number;
   replaced_unapproved_count: number;
   review?: import('./analyzeReview').AnalyzeReview;
+  candidate_details?: {
+    selection?: { bundle_id: string; reason: string; profile: string };
+    unknown_entities?: string[];
+  };
 };
 
 export function formatAnalyzeOutcome(
