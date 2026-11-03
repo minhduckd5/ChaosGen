@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "deliver",
+  "type": "architecture",
+  "input": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\01-routes.json",
+  "output": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\01-routes.html",
+  "specification": {
+    "sha256": "b23336bb26eece03585cd72d4ce7385783ba8fb692e70e295d5e2a5cb7abf7b2",
+    "bytes": 4336
+  },
+  "artifact": {
+    "sha256": "c25ae0a544ce3285ad3564335a9b1c6a82e5ff86d2caebbef248cfeef184bb25",
+    "bytes": 725364
+  },
+  "validation": {
+    "checksPassed": 9,
+    "checkCount": 9,
+    "compositionProfile": "showcase",
+    "compositionStatus": "pass",
+    "errors": 0,
+    "warnings": 0
+  },
+  "evidence": {
+    "verified": true,
+    "repository": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+    "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4",
+    "references": 9
+  }
+}

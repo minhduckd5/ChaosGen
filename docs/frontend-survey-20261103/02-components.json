@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ChaosGen component tree",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1230,
+      560
+    ],
+    "repository": {
+      "url": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+      "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4"
+    }
+  },
+  "components": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "App",
+      "sublabel": "QueryClientProvider + InfraProvider",
+      "pos": [
+        35,
+        230
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/main.tsx",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "id": "shell",
+      "type": "frontend",
+      "label": "AppShell",
+      "sublabel": "Shared shell",
+      "pos": [
+        460,
+        230
+      ],
+      "size": [
+        250,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/AppShell.tsx",
+          "line": 10
+        }
+      ]
+    },
+    {
+      "id": "nav",
+      "type": "frontend",
+      "label": "Navigation",
+      "sublabel": "TopBar + Sidebar",
+      "pos": [
+        830,
+        35
+      ],
+      "size": [
+        320,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/AppShell.tsx",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "id": "drawers",
+      "type": "frontend",
+      "label": "Drawers",
+      "sublabel": "AIChatDrawer + EventDrawer",
+      "pos": [
+        830,
+        230
+      ],
+      "size": [
+        320,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/AppShell.tsx",
+          "line": 37
+        }
+      ]
+    },
+    {
+      "id": "outlet",
+      "type": "frontend",
+      "label": "Route outlet",
+      "sublabel": "QueryErrorBoundary + page",
+      "pos": [
+        830,
+        425
+      ],
+      "size": [
+        320,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/AppShell.tsx",
+          "line": 31
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "app",
+      "to": "shell"
+    },
+    {
+      "from": "shell",
+      "to": "nav"
+    },
+    {
+      "from": "shell",
+      "to": "drawers"
+    },
+    {
+      "from": "shell",
+      "to": "outlet"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Grouped subtrees",
+      "items": [
+        "Telemetry: capture, signals, options, review, mesh, approvals, output.",
+        "Audit: PeekPanel + NarrativeVsFactsDiff. Settings: ThemePicker + ConfirmDialog.",
+        "AIChatDrawer: ActionCard > ConfirmDialog. Full page inventory is in the report."
+      ]
+    }
+  ]
+}

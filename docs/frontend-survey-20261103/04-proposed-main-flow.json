@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Proposed single main flow",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1350,
+      650
+    ],
+    "repository": {
+      "url": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+      "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4"
+    }
+  },
+  "components": [
+    {
+      "id": "upload",
+      "type": "frontend",
+      "label": "Upload capture",
+      "sublabel": "Synthetic numeric JSON - 16 MiB",
+      "pos": [
+        30,
+        120
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/CaptureAnalyzePanel.tsx",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "id": "analyze",
+      "type": "frontend",
+      "label": "Analyze",
+      "sublabel": "One shared job + explicit mode",
+      "pos": [
+        470,
+        120
+      ],
+      "size": [
+        300,
+        85
+      ]
+    },
+    {
+      "id": "result",
+      "type": "frontend",
+      "label": "Result + model decision",
+      "sublabel": "Bundle, reason, coverage, UNKNOWN",
+      "pos": [
+        910,
+        120
+      ],
+      "size": [
+        350,
+        85
+      ]
+    },
+    {
+      "id": "refuse",
+      "type": "backend",
+      "label": "Explain refusal",
+      "sublabel": "No registered / compatible bundle",
+      "pos": [
+        470,
+        420
+      ],
+      "size": [
+        340,
+        85
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "upload",
+      "to": "analyze",
+      "label": "submit"
+    },
+    {
+      "from": "analyze",
+      "to": "result",
+      "label": "success"
+    },
+    {
+      "from": "analyze",
+      "to": "refuse",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "refused"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Proposal, not current behavior",
+      "items": [
+        "Reuse capture upload and review components; consolidate job/result state.",
+        "Keep model decision beside the result and in its export; do not change runtime defaults.",
+        "Keep live collection and execution tools as separate explicit tasks."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,312 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Page to API to backend",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1310,
+      840
+    ],
+    "repository": {
+      "url": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+      "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4"
+    }
+  },
+  "components": [
+    {
+      "id": "capture",
+      "type": "frontend",
+      "label": "Capture panel",
+      "sublabel": "Page / component",
+      "pos": [
+        30,
+        40
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/components/CaptureAnalyzePanel.tsx",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "id": "captureapi",
+      "type": "frontend",
+      "label": "api.ts",
+      "sublabel": "POST analyze-capture",
+      "pos": [
+        460,
+        40
+      ],
+      "size": [
+        310,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/lib/api.ts",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "id": "captureback",
+      "type": "backend",
+      "label": "Upload route + pipeline",
+      "sublabel": "Registry > frozen scorer",
+      "pos": [
+        900,
+        40
+      ],
+      "size": [
+        330,
+        85
+      ],
+      "sources": [
+        {
+          "path": "chaosgen/api/routes/telemetry.py",
+          "line": 82
+        }
+      ]
+    },
+    {
+      "id": "live",
+      "type": "frontend",
+      "label": "Telemetry / Advisor",
+      "sublabel": "Page / component",
+      "pos": [
+        30,
+        220
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/pages/TelemetryAdvisorPage.tsx",
+          "line": 326
+        }
+      ]
+    },
+    {
+      "id": "liveapi",
+      "type": "frontend",
+      "label": "api.ts",
+      "sublabel": "POST analyze + check",
+      "pos": [
+        460,
+        220
+      ],
+      "size": [
+        310,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/lib/api.ts",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "id": "liveback",
+      "type": "backend",
+      "label": "Analysis pipeline",
+      "sublabel": "Live telemetry + optional advisor",
+      "pos": [
+        900,
+        220
+      ],
+      "size": [
+        330,
+        85
+      ],
+      "sources": [
+        {
+          "path": "chaosgen/gui/analysis_pipeline.py",
+          "line": 150
+        }
+      ]
+    },
+    {
+      "id": "ops",
+      "type": "frontend",
+      "label": "Dashboard / Experiments",
+      "sublabel": "Page / component",
+      "pos": [
+        30,
+        400
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/pages/ExperimentsPage.tsx",
+          "line": 94
+        }
+      ]
+    },
+    {
+      "id": "opsapi",
+      "type": "frontend",
+      "label": "api.ts",
+      "sublabel": "status, history, halt, run",
+      "pos": [
+        460,
+        400
+      ],
+      "size": [
+        310,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/lib/api.ts",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "id": "opsback",
+      "type": "backend",
+      "label": "Orchestrator",
+      "sublabel": "Serial run / pending state",
+      "pos": [
+        900,
+        400
+      ],
+      "size": [
+        330,
+        85
+      ],
+      "sources": [
+        {
+          "path": "chaosgen/api/routes/experiments.py",
+          "line": 44
+        }
+      ]
+    },
+    {
+      "id": "support",
+      "type": "frontend",
+      "label": "Other pages / drawers",
+      "sublabel": "Page / component",
+      "pos": [
+        30,
+        580
+      ],
+      "size": [
+        300,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/lib/api.ts",
+          "line": 125
+        }
+      ]
+    },
+    {
+      "id": "supportapi",
+      "type": "frontend",
+      "label": "api.ts",
+      "sublabel": "Catalog, audit, settings, chat",
+      "pos": [
+        460,
+        580
+      ],
+      "size": [
+        310,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/lib/api.ts",
+          "line": 84
+        }
+      ]
+    },
+    {
+      "id": "supportback",
+      "type": "backend",
+      "label": "Route handlers",
+      "sublabel": "Files / modules / providers",
+      "pos": [
+        900,
+        580
+      ],
+      "size": [
+        330,
+        85
+      ],
+      "sources": [
+        {
+          "path": "chaosgen/api/app.py",
+          "line": 99
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "capture",
+      "to": "captureapi",
+      "label": "request"
+    },
+    {
+      "from": "captureapi",
+      "to": "captureback",
+      "label": "HTTP"
+    },
+    {
+      "from": "live",
+      "to": "liveapi",
+      "label": "request"
+    },
+    {
+      "from": "liveapi",
+      "to": "liveback",
+      "label": "HTTP"
+    },
+    {
+      "from": "ops",
+      "to": "opsapi",
+      "label": "request"
+    },
+    {
+      "from": "opsapi",
+      "to": "opsback",
+      "label": "HTTP"
+    },
+    {
+      "from": "support",
+      "to": "supportapi",
+      "label": "request"
+    },
+    {
+      "from": "supportapi",
+      "to": "supportback",
+      "label": "HTTP"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Reading this map",
+      "items": [
+        "Primary rail: capture upload; lower rails summarize the other page APIs.",
+        "Responses return to the requesting page; polling and SSE refresh shared queries.",
+        "Exact verbs, paths and handler evidence are in the report."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "deliver",
+  "type": "architecture",
+  "input": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\02-components.json",
+  "output": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\02-components.html",
+  "specification": {
+    "sha256": "f834af31acc098449ee2acdc5dd24161b836b5ad43287ef812c7fd5a8a5c8ab8",
+    "bytes": 2892
+  },
+  "artifact": {
+    "sha256": "6804c3db4973c383d461cb5459aa3642a8acb5bd8fdb505571f1be2536cc6b67",
+    "bytes": 717581
+  },
+  "validation": {
+    "checksPassed": 9,
+    "checkCount": 9,
+    "compositionProfile": "showcase",
+    "compositionStatus": "pass",
+    "errors": 0,
+    "warnings": 0
+  },
+  "evidence": {
+    "verified": true,
+    "repository": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+    "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4",
+    "references": 5
+  }
+}

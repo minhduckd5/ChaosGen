@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ChaosGen pages and routes",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1030,
+      1090
+    ],
+    "repository": {
+      "url": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+      "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4"
+    }
+  },
+  "components": [
+    {
+      "id": "shell",
+      "type": "frontend",
+      "label": "AppShell",
+      "sublabel": "BrowserRouter + InfraProvider",
+      "pos": [
+        40,
+        445
+      ],
+      "size": [
+        310,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Dashboard",
+      "sublabel": "/ and /dashboard",
+      "pos": [
+        580,
+        30
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "id": "telemetry",
+      "type": "frontend",
+      "label": "Telemetry & Advisor",
+      "sublabel": "/telemetry",
+      "pos": [
+        580,
+        155
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 22
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "type": "frontend",
+      "label": "Scenario Catalog",
+      "sublabel": "/catalog",
+      "pos": [
+        580,
+        280
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "id": "experiments",
+      "type": "frontend",
+      "label": "Experiments Console",
+      "sublabel": "/experiments",
+      "pos": [
+        580,
+        405
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 24
+        }
+      ]
+    },
+    {
+      "id": "modules",
+      "type": "frontend",
+      "label": "Modules",
+      "sublabel": "/modules",
+      "pos": [
+        580,
+        530
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "frontend",
+      "label": "Audit Trail",
+      "sublabel": "/audit",
+      "pos": [
+        580,
+        655
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "id": "evaluation",
+      "type": "frontend",
+      "label": "Evaluation",
+      "sublabel": "/evaluation",
+      "pos": [
+        580,
+        780
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 27
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "type": "frontend",
+      "label": "Settings",
+      "sublabel": "/settings",
+      "pos": [
+        580,
+        905
+      ],
+      "size": [
+        360,
+        85
+      ],
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 28
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "shell",
+      "to": "dashboard"
+    },
+    {
+      "from": "shell",
+      "to": "telemetry"
+    },
+    {
+      "from": "shell",
+      "to": "catalog"
+    },
+    {
+      "from": "shell",
+      "to": "experiments"
+    },
+    {
+      "from": "shell",
+      "to": "modules"
+    },
+    {
+      "from": "shell",
+      "to": "audit"
+    },
+    {
+      "from": "shell",
+      "to": "evaluation"
+    },
+    {
+      "from": "shell",
+      "to": "settings"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Route rules",
+      "items": [
+        "Arrows mean route containment, not page-to-page navigation.",
+        "Unknown paths redirect to / (App.tsx:29)."
+      ]
+    }
+  ]
+}

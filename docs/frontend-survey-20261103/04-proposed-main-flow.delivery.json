@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "deliver",
+  "type": "architecture",
+  "input": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\04-proposed-main-flow.json",
+  "output": "H:\\Project\\AIO-Chaos-Tool-frontend-survey\\docs\\frontend-survey-20261103\\04-proposed-main-flow.html",
+  "specification": {
+    "sha256": "0707e5d0df7b412ad4e6a07fab5bf264c10fc303491f744545052d5da9c222e9",
+    "bytes": 2332
+  },
+  "artifact": {
+    "sha256": "3e5078522ca0ca210a2697ff2c472e4f24793b3fccd1cbb319a26f572da35be3",
+    "bytes": 717345
+  },
+  "validation": {
+    "checksPassed": 9,
+    "checkCount": 9,
+    "compositionProfile": "showcase",
+    "compositionStatus": "pass",
+    "errors": 0,
+    "warnings": 0
+  },
+  "evidence": {
+    "verified": true,
+    "repository": "https://github.com/minhduckd5/AIO-Chaos-Tool",
+    "revision": "bf4a2f506c824f43cc595ee43427c15b4ca050a4",
+    "references": 1
+  }
+}
