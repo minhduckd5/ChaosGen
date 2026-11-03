@@ -468,17 +468,18 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <CaptureAnalyzePanel />
       {/* Top Banner: Telemetry & AI Advisor */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-cyan-400" />
             <h1 className="text-lg font-bold text-zinc-100 tracking-tight font-mono">
-              TELEMETRY ANOMALY ADVISOR & HITL GATE
+              LIVE TELEMETRY & SCENARIO TOOLS
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl font-mono">
-            Way 1: live Prometheus/Loki · Way 2: offline export · optional scenario generation.
+            Analyze live Prometheus/Loki with the selected model or dynamic fit; optionally generate scenarios.
             No inject without HITL approval.
           </p>
         </div>
@@ -506,6 +507,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </span>
           </div>
 
+          <span className="text-zinc-400">Selected model / dynamic fit</span>
           <button
             onClick={() => analyzeMutation.mutate(false)}
             disabled={analyzePending || !primaryInfraId || customAnalyzeBlocked}
@@ -529,7 +531,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
         </div>
       </div>
 
-      <CaptureAnalyzePanel />
       {/* --- START MODIFICATION --- */}
       {/* Legacy GUI Guided Discovery / golden signals on Telemetry tab */}
       <GuidedSignalsPanel
