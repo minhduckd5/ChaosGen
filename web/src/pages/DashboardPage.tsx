@@ -228,9 +228,9 @@ export const DashboardPage: React.FC = () => {
           Connected environments
         </div>
         <p className="text-[11px] text-zinc-500">
-          Selection scopes Dashboard ops KPIs / recent / pending (infra_id filter, including
+          View filter scopes Dashboard ops KPIs / recent / pending (infra_id filter, including
           pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
-          inject unless that profile is also set active in Settings → Connect. Selection does
+          inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
           not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
         </p>
         {aliasedBareCount > 0 && activeTarget.bareInfraId ? (
@@ -240,7 +240,7 @@ export const DashboardPage: React.FC = () => {
           </p>
         ) : null}
         <label className="block text-zinc-400">
-          Active selection
+          View filter
           <select
             data-testid="connected-env-select"
             value={activeTarget.id}
@@ -384,7 +384,7 @@ export const DashboardPage: React.FC = () => {
           )}
           {showActive && !activeMatches && (
             <div className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 p-2 text-[11px] text-amber-200/90">
-              Active run tagged {active?.infra_id || 'untagged'} — outside current selection.
+              Active run tagged {active?.infra_id || 'untagged'} — outside the current view filter.
               HALT still aborts the single FSM run (G2=A).
             </div>
           )}
@@ -427,7 +427,7 @@ export const DashboardPage: React.FC = () => {
             </span>
           </div>
           <div className="text-[10px] text-zinc-600">
-            Context for Copilot/HALT labels: {activeTarget.label}
+            View filter context for Copilot/HALT labels: {activeTarget.label}
           </div>
           {/* --- START MODIFICATION --- MS-D2 outbound links (Option C; no embed) */}
           <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1" data-testid="outbound-obs-links">
@@ -566,7 +566,7 @@ export const DashboardPage: React.FC = () => {
           (showActive && active?.target
             ? `Abort the single active run against ${active.target} (${(active.fault_types || []).join(', ') || 'fault'}). `
             : 'Abort the single active injection and trigger rollback. ') +
-          'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of selection. path_used=api_halt.'
+          'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of view filter. path_used=api_halt.'
         }
         confirmLabel="EXECUTE HALT"
         requireArm
@@ -578,7 +578,7 @@ export const DashboardPage: React.FC = () => {
           },
           {
             value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Selected env label: ${activeTarget.label} (audit intent)`,
+            label: `View filter label: ${activeTarget.label} (audit intent)`,
           },
         ]}
         defaultScope="global"

@@ -203,6 +203,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
 
   it('ops KPI panel has no idle-duration field (negative lock)', async () => {
     renderDash();
+    expect(screen.getByLabelText('View filter')).toBeInTheDocument();
     const kpis = await screen.findByTestId('ops-kpis');
     const text = (kpis.textContent || '').toLowerCase();
     expect(kpis.querySelector('[data-testid="kpi-pass"]')).toBeTruthy();

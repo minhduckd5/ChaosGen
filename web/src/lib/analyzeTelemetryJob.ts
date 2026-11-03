@@ -62,6 +62,6 @@ export function formatAnalyzeOutcome(
   }
   return (
     `Queued ${queued} experiment(s) from ${anomalies} anomal(ies). ` +
-    `Pins use Active Connect (${pinLabel}).`
+    `Pins use execution profile (${pinLabel}).`
   );
 }

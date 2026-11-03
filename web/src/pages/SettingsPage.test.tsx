@@ -158,7 +158,7 @@ describe('SettingsPage MS-G4 serverless honesty', () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'profile' }));
-    expect(await screen.findByLabelText(/Primary Connect/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/Execution profile/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Environment$/i)).toBeNull();
   });
 
@@ -369,7 +369,7 @@ describe('SettingsPage MS-Lab-Profile active Connect', () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const primary = (await screen.findByLabelText(/Primary Connect/i)) as HTMLSelectElement;
+    const primary = (await screen.findByLabelText(/Execution profile/i)) as HTMLSelectElement;
     expect(primary.value).toBe('connect-kubernetes:boutique');
     await user.selectOptions(primary, 'connect-kubernetes:hotel');
     await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));

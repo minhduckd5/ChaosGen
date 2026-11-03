@@ -93,6 +93,11 @@ try {
   await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
   await page.getByText(/Approval queue is empty/).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(output, 'queue-empty.png'), animations: 'disabled' });
+  if (Number(process.env.SCREENSHOT_STEP || 3) >= 5) {
+    await expect(page.getByRole('combobox', { name: 'Execution profile', exact: true })).toBeVisible();
+    await page.getByTestId('advisor-target-banner').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(output, 'execution-profile.png'), animations: 'disabled' });
+  }
   if (Number(process.env.SCREENSHOT_STEP || 3) >= 3) {
     for (scenario of ['queue-error', 'queue-loading']) {
       await page.goto(`${origin}/telemetry`);
@@ -106,6 +111,7 @@ try {
   for (scenario of ['empty', 'dashboard-error']) {
     await page.goto(origin);
     await expect(page.getByRole('heading', { name: 'OPERATIONS DASHBOARD' })).toBeVisible();
+    if (Number(process.env.SCREENSHOT_STEP || 3) >= 5) await expect(page.getByRole('combobox', { name: 'View filter', exact: true })).toBeVisible();
     if (scenario === 'dashboard-error') await expect(page.getByText(/Synthetic status unavailable/)).toBeVisible({ timeout: 15000 });
     await page.screenshot({ path: path.join(output, `dashboard-${scenario}.png`), animations: 'disabled' });
     // Dashboard error state is introduced in step 3.
