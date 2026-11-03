@@ -21,6 +21,7 @@ def list_ml_models() -> dict[str, Any]:
     # startup cwd cannot silently hide the registry.
     default_path = load_settings().anomaly.default_model_path
     return {
+        "analysis_modes": ["selected", "adaptive"],
         "models": discover_ml_models(
             extra_paths=[default_path] if default_path else []
         )

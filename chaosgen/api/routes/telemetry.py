@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import logging
 import inspect
+import asyncio
+import json
+import tempfile
+import threading
+from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.api.telemetry_progress import clear_progress, get_progress, set_progress
@@ -36,6 +42,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["telemetry"])
 
+MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
+_CAPTURE_UPLOAD_LOCK = threading.Lock()
+
 
 class TelemetryCheckRequest(BaseModel):
     prom_url: Optional[str] = None
@@ -56,6 +65,7 @@ class TelemetryAnalyzeRequest(BaseModel):
     generate_scenarios: bool = True
     model_path: Optional[str] = None
     candidate_manifest_sha256: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
+    analysis_mode: Literal["selected", "adaptive"] = "selected"
     # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
     ingest_mode: Literal["default", "custom"] = "default"
     custom_queries: Optional[list[dict[str, Any]]] = None
@@ -67,6 +77,48 @@ class GuidedDiscoverRequest(BaseModel):
     prom_url: Optional[str] = None
     loki_url: Optional[str] = None
     namespace: Optional[str] = None
+
+
+@router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
+async def analyze_capture_upload(
+    request: Request,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    if request.headers.get("x-capture-provenance") != "synthetic-lab-aggregates":
+        raise HTTPException(422, "Confirm synthetic lab aggregate provenance before uploading")
+    if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":
+        raise HTTPException(415, "A JSON numeric capture is required")
+    if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
+        raise HTTPException(429, "Another capture is being analyzed; try again after it finishes")
+    try:
+        with tempfile.TemporaryDirectory(prefix="chaosgen-capture-") as directory:
+            path = Path(directory) / "capture.json"
+            size = 0
+            try:
+                async with asyncio.timeout(30):
+                    with path.open("xb") as stream:
+                        async for chunk in request.stream():
+                            size += len(chunk)
+                            if size > MAX_CAPTURE_UPLOAD_BYTES:
+                                raise HTTPException(413, "Capture exceeds the 16 MiB upload limit")
+                            await run_in_threadpool(stream.write, chunk)
+            except TimeoutError as exc:
+                raise HTTPException(408, "Capture upload timed out") from exc
+            try:
+                capture = await run_in_threadpool(lambda: json.loads(path.read_bytes()))
+            except (ValueError, UnicodeError) as exc:
+                raise HTTPException(422, "Capture must contain valid JSON") from exc
+            if not isinstance(capture, dict) or capture.get("schema") != "lab-candidate-numeric-capture/1":
+                raise HTTPException(422, "A source-elapsed numeric capture is required")
+            payload = TelemetryAnalyzeRequest(source="export", export_path=str(path),
+                                              generate_scenarios=False, analysis_mode="adaptive")
+            return await run_in_threadpool(telemetry_analyze, payload, force=False, orch=orch,
+                                          lock=lock, operator=operator, _=_)
+    finally:
+        _CAPTURE_UPLOAD_LOCK.release()
 
 
 @router.get(
@@ -227,13 +279,16 @@ def telemetry_analyze(
         settings = load_settings()
         # --- START MODIFICATION ---
         # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
-        try:
-            llm_provider, llm_provider_source = resolve_llm_provider(
-                payload.llm_provider, settings=settings
-            )
-        except LLMProviderUnresolved as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        llm_model = resolve_llm_model(payload.llm_model, settings=settings)
+        if payload.analysis_mode == "adaptive":
+            llm_provider, llm_provider_source, llm_model = "", "not_used", None
+        else:
+            try:
+                llm_provider, llm_provider_source = resolve_llm_provider(
+                    payload.llm_provider, settings=settings
+                )
+            except LLMProviderUnresolved as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            llm_model = resolve_llm_model(payload.llm_model, settings=settings)
         # --- END MODIFICATION ---
 
         prom_url = resolve_prometheus_url() or ""
@@ -253,6 +308,7 @@ def telemetry_analyze(
             generate_scenarios=payload.generate_scenarios,
             model_path=(payload.model_path or "").strip() or None,
             candidate_manifest_sha256=payload.candidate_manifest_sha256,
+            analysis_mode=payload.analysis_mode,
             # MODIFIED: Guided Custom parity with legacy AdvisorView
             ingest_mode=payload.ingest_mode,
             custom_queries=payload.custom_queries,
@@ -296,14 +352,23 @@ def telemetry_analyze(
             ) from exc
 
         # Honesty: audit executed provider only after successful pipeline build.
-        orch._audit_emit(
-            "llm_resolve",
-            notes=(
-                f"llm_provider={llm_provider};"
-                f"llm_provider_source={llm_provider_source}"
-            ),
-            outcome="success",
-        )
+        if payload.analysis_mode != "adaptive":
+            orch._audit_emit(
+                "llm_resolve",
+                notes=(
+                    f"llm_provider={llm_provider};"
+                    f"llm_provider_source={llm_provider_source}"
+                ),
+                outcome="success",
+            )
+        else:
+            selection = result.candidate_details["selection"]
+            orch._audit_emit(
+                "model_selection",
+                notes=(f"bundle={selection['bundle_id']};reason={selection['reason']};"
+                       f"registry_sha256={selection['registry_sha256']}"),
+                outcome="success",
+            )
 
         if result.report and result.report.generated_experiments:
             set_progress("Staging experiments into HITL queue…", phase="queue")
@@ -325,6 +390,7 @@ def telemetry_analyze(
 
         return {
             "analyzed": True,
+            "analysis_mode": payload.analysis_mode,
             "candidate_details": getattr(result, "candidate_details", {}),
             "metric_series": result.metric_series,
             "log_streams": result.log_streams,

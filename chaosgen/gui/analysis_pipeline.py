@@ -8,7 +8,7 @@ from __future__ import annotations
 # P7: honor absolute windows via collect_range; pass AnomalySettings into detector
 # --- END MODIFICATION ---
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from chaosgen.advisor.context_builder import ContextBuilder
@@ -55,6 +55,7 @@ class AnalysisRequest:
     skip_gatekeeper: bool = False
     model_path: str | None = None
     candidate_manifest_sha256: str | None = None
+    analysis_mode: Literal["selected", "adaptive"] = "selected"
     # --- START MODIFICATION ---
     # P0: Telemetry tab session override (not written to disk)
     telemetry_profile: str | None = None
@@ -151,6 +152,24 @@ def run_gui_analysis_pipeline(
     progress_cb=None,
 ) -> AnalysisResult:
     """Synchronous pipeline logic called by worker thread."""
+    if request.analysis_mode not in {"selected", "adaptive"}:
+        raise ValueError("Unsupported analysis mode")
+    if request.analysis_mode == "adaptive":
+        from chaosgen.ml.adaptive_selection import select_adaptive_bundle
+        from chaosgen.ml.lab_candidate_analysis import analyze_capture
+
+        if request.model_path or request.candidate_manifest_sha256:
+            raise ValueError("Adaptive mode cannot override an explicitly selected model")
+        if request.source != "export" or not request.export_path or request.generate_scenarios:
+            raise ValueError("Adaptive mode requires a numeric capture export and generate_scenarios=false")
+        selection = select_adaptive_bundle()
+        result = analyze_capture(replace(request, model_path=selection["model_path"],
+                                         candidate_manifest_sha256=selection["manifest_sha256"]),
+                                 progress_cb=progress_cb)
+        if result.report and result.report.generated_experiments:
+            raise ValueError("Adaptive capture analysis cannot produce executable scenarios")
+        result.candidate_details["selection"] = selection
+        return result
     settings = load_settings(request.config_path)
     model_requested = request.model_path or settings.anomaly.default_model_path
     if model_requested and not os.path.isfile(model_requested):

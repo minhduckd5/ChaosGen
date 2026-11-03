@@ -82,6 +82,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  analyzeCapture: (file: File) =>
+    request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-capture', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Capture-Provenance': 'synthetic-lab-aggregates' },
+      body: file,
+    }),
   // Status & Health
   getStatus: () => request<StatusResponse>('/v1/status'),
   getHealth: () => request<{ status: string }>('/health'),
