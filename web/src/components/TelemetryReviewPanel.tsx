@@ -108,6 +108,14 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             {s.model_requested ? ` · requested ${s.model_requested}` : ''}
             {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
           </p>
+          {review.model_decision && (
+            <div className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="review-model-decision">
+              <p>Model: {review.model_decision.bundle_id}</p>
+              <p>Selection reason: {review.model_decision.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : review.model_decision.reason}</p>
+              <p>Coverage: {review.model_decision.coverage_ratio === null ? 'Not reported' : `${(review.model_decision.coverage_ratio * 100).toFixed(1)}%`}</p>
+              <p>UNKNOWN entities: {review.model_decision.unknown_entities.join(', ') || 'None reported'}</p>
+            </div>
+          )}
           {s.model_fallback_reason ? (
             <p className="text-[11px] text-amber-300 mt-1" data-testid="review-model-fallback">
               Model fallback: {s.model_fallback_reason}

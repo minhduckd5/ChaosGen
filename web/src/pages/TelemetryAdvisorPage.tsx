@@ -18,6 +18,8 @@ import {
   ANALYZE_UI_IDLE,
   ANALYZE_UI_KEY,
   formatAnalyzeOutcome,
+  useAnalysisState,
+  reviewWithModelDecision,
   type AnalyzeUiState,
 } from '../lib/analyzeTelemetryJob';
 import { ANALYZE_REVIEW_KEY, type AnalyzeReview } from '../lib/analyzeReview';
@@ -106,24 +108,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // --- END MODIFICATION ---
 
   // MODIFIED: Analyze UI lives on QueryClient so route remount keeps pending/result
-  const { data: analyzeUi = ANALYZE_UI_IDLE } = useQuery({
-    queryKey: ANALYZE_UI_KEY,
-    queryFn: async (): Promise<AnalyzeUiState> =>
-      queryClient.getQueryData<AnalyzeUiState>(ANALYZE_UI_KEY) ?? ANALYZE_UI_IDLE,
-    staleTime: Infinity,
-    gcTime: 30 * 60_000,
-    initialData: () =>
-      queryClient.getQueryData<AnalyzeUiState>(ANALYZE_UI_KEY) ?? ANALYZE_UI_IDLE,
-  });
-  const { data: analyzeReview = null } = useQuery({
-    queryKey: ANALYZE_REVIEW_KEY,
-    queryFn: async (): Promise<AnalyzeReview | null> =>
-      queryClient.getQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY) ?? null,
-    staleTime: Infinity,
-    gcTime: 30 * 60_000,
-    initialData: () => queryClient.getQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY) ?? null,
-  });
-  const analyzeMutating = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
+  const analyzeUi = useAnalysisState<AnalyzeUiState>(ANALYZE_UI_KEY, ANALYZE_UI_IDLE);
+  const analyzeReview = useAnalysisState<AnalyzeReview | null>(ANALYZE_REVIEW_KEY, null);
+  const analyzeMutating = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0;
+  const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const analyzePending = analyzeMutating || analyzeUi.phase === 'running';
   const analysisError = analyzeUi.phase === 'error' ? analyzeUi.error || null : null;
   const analysisOutcome = analyzeUi.phase === 'success' ? analyzeUi.outcome || null : null;
@@ -337,7 +325,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           n_clusters: analysisOpts.nClusters,
         });
         if (res.review) {
-          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, res.review);
+          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res));
         }
         const outcome = formatAnalyzeOutcome(res, pinLabel);
         pushLog(outcome, res.generated_experiments_count ? 'ok' : 'warn');
@@ -510,7 +498,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           <span className="text-zinc-400">Selected model / dynamic fit</span>
           <button
             onClick={() => analyzeMutation.mutate(false)}
-            disabled={analyzePending || !primaryInfraId || customAnalyzeBlocked}
+            disabled={analyzePending || anyAnalysisBusy || !primaryInfraId || customAnalyzeBlocked}
             data-testid="analyze-telemetry-btn"
             title={analyzePending && analyzeProgressLabel ? analyzeProgressLabel : undefined}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-medium rounded transition max-w-xs"

@@ -7,8 +7,8 @@ import { api } from '../lib/api';
 
 vi.mock('../lib/api', () => ({ api: { analyzeCapture: vi.fn() } }));
 
-function setup() {
-  return render(<QueryClientProvider client={new QueryClient()}><CaptureAnalyzePanel /></QueryClientProvider>);
+function setup(client = new QueryClient()) {
+  return render(<QueryClientProvider client={client}><CaptureAnalyzePanel /></QueryClientProvider>);
 }
 
 async function chooseCapture() {
@@ -68,5 +68,24 @@ describe('Capture Analyze flow', () => {
     await waitFor(() => expect(screen.queryByText('Automatic selection refused')).not.toBeInTheDocument());
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+  });
+
+  it('keeps the pending job and result across route remount', async () => {
+    let finish!: (value: Awaited<ReturnType<typeof api.analyzeCapture>>) => void;
+    vi.mocked(api.analyzeCapture).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const client = new QueryClient();
+    const first = setup(client);
+    const { user } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    expect(await screen.findByRole('button', { name: 'Analyzing capture…' })).toBeDisabled();
+    first.unmount();
+    setup(client);
+    expect(screen.getByRole('button', { name: 'Analyzing capture…' })).toBeDisabled();
+    finish({ analyzed: true, metric_series: 4, log_streams: 0, anomalies_found: 0,
+      generated_experiments_count: 0, replaced_unapproved_count: 0,
+      candidate_details: { selection: { bundle_id: 'synthetic-reference', reason: 'KEEP_CURRENT', profile: 'synthetic' } } });
+    expect(await screen.findByText('Capture analyzed')).toBeInTheDocument();
+    expect(screen.getByText('Model: synthetic-reference')).toBeInTheDocument();
+    expect(api.analyzeCapture).toHaveBeenCalledOnce();
   });
 });

@@ -1,7 +1,19 @@
 /** QueryClient-backed Analyze job — survives Telemetry route unmount. */
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AnalyzeReview } from './analyzeReview';
 
 export const ANALYZE_MUTATION_KEY = ['analyze-telemetry'] as const;
 export const ANALYZE_UI_KEY = ['analyze-telemetry-ui'] as const;
+export const CAPTURE_UI_KEY = ['analyze-capture-ui'] as const;
+export const CAPTURE_RESULT_KEY = ['analyze-capture-result'] as const;
+export const CAPTURE_MUTATION_KEY = [...ANALYZE_MUTATION_KEY, 'capture'] as const;
+
+export function useAnalysisState<T>(key: readonly string[], initial: T): T {
+  const client = useQueryClient();
+  return useQuery({ queryKey: key, queryFn: async () => client.getQueryData<T>(key) ?? initial,
+    staleTime: Infinity, gcTime: 30 * 60_000,
+    initialData: () => client.getQueryData<T>(key) ?? initial }).data ?? initial;
+}
 
 export type AnalyzeUiState = {
   phase: 'idle' | 'running' | 'success' | 'error' | 'conflict';
@@ -27,6 +39,14 @@ export type AnalyzeTelemetryResult = {
     unknown_entities?: string[];
   };
 };
+
+export function reviewWithModelDecision(result: AnalyzeTelemetryResult): AnalyzeReview | undefined {
+  if (!result.review || !result.candidate_details?.selection) return result.review;
+  const coverage = result.review.summary.telemetry_quality?.coverage_ratio;
+  return { ...result.review, model_decision: { ...result.candidate_details.selection,
+    coverage_ratio: typeof coverage === 'number' && Number.isFinite(coverage) && coverage >= 0 && coverage <= 1 ? coverage : null,
+    unknown_entities: result.candidate_details.unknown_entities ?? [] } };
+}
 
 export function formatAnalyzeOutcome(
   res: AnalyzeTelemetryResult,

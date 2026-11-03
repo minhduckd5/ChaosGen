@@ -66,6 +66,19 @@ try {
     await capture.getByRole('checkbox').check();
     await capture.getByRole('button', { name: 'Analyze capture', exact: true }).click();
     await expect(capture.getByText(scenario === 'success' ? 'Capture analyzed' : scenario === 'refusal' ? 'Automatic selection refused' : 'Capture analysis failed', { exact: true })).toBeVisible();
+    if (scenario === 'success' && Number(process.env.SCREENSHOT_STEP || 3) >= 2) {
+      await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+      await page.getByRole('link', { name: 'Telemetry & Advisor', exact: true }).click();
+      await expect(capture.getByText('Capture analyzed', { exact: true })).toBeVisible();
+      await expect(capture.getByText('Coverage: 98.0%', { exact: true })).toBeVisible();
+      const download = page.waitForEvent('download');
+      await capture.getByTestId('review-export-btn').click();
+      const stream = await (await download).createReadStream();
+      let body = '';
+      for await (const chunk of stream) body += chunk.toString();
+      expect(JSON.parse(body).model_decision).toEqual({ bundle_id: 'synthetic-reference',
+        reason: 'KEEP_CURRENT', profile: 'synthetic', coverage_ratio: 0.98, unknown_entities: [] });
+    }
     await page.screenshot({ path: path.join(output, `capture-${scenario}.png`), animations: 'disabled' });
   }
   scenario = 'empty';
