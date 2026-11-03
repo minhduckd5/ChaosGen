@@ -72,7 +72,7 @@ export const ExperimentsPage: React.FC = () => {
     if (formFault === 'resource_exhaustion') fault.cpu_percent = 50;
     return {
       name: formName.trim() || 'manual-probe',
-      description: `Authored on Experiments against ${selectedProfile || 'active profile'}`,
+      description: `Authored on Experiments against ${selectedProfile || 'execution profile'}`,
       target: {
         type: 'service',
         name: formTarget.trim() || 'frontend',
@@ -251,11 +251,11 @@ export const ExperimentsPage: React.FC = () => {
           Create experiment
         </div>
         <p className="text-[11px] text-zinc-500">
-          Profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
+          Execution profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
         </p>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
           <label className="block text-zinc-500">
-            Connect profile
+            Execution profile
             <select
               data-testid="experiment-profile-select"
               value={selectedProfile}
@@ -359,7 +359,7 @@ export const ExperimentsPage: React.FC = () => {
           },
           {
             value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Selected env label: ${activeTarget.label} (audit intent)`,
+            label: `View filter label: ${activeTarget.label} (audit intent)`,
           },
         ]}
         defaultScope="global"

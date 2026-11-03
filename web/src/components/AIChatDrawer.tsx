@@ -73,7 +73,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
               AI Chaos Copilot
             </div>
             <div className="text-[10px] text-zinc-500">
-              Agent · chat then hatch script after confirm · target={activeTarget.label}
+              View filter context: {activeTarget.label}. Execution uses the saved execution profile.
             </div>
           </div>
         </div>

@@ -688,13 +688,13 @@ export const SettingsPage: React.FC = () => {
                     Lab profile
                   </h2>
                   {/* --- START MODIFICATION --- */}
-                  {/* Lab Honesty S1: Primary Connect = env SOT; arch from profile (S2) */}
+                  {/* Lab Honesty S1: Execution profile = env SOT; arch from profile (S2) */}
                   {/* --- END MODIFICATION --- */}
                   <div className="space-y-3" data-testid="lab-primary-connect">
                     <label className="block text-zinc-400">
-                      Primary Connect
+                      Execution profile
                       <select
-                        aria-label="Primary Connect"
+                        aria-label="Execution profile"
                         value={primaryInfraId || ''}
                         onChange={(e) => {
                           const next = applyPrimaryConnect(formSettings, e.target.value);
@@ -734,13 +734,13 @@ export const SettingsPage: React.FC = () => {
                   <div className="space-y-3 border-t border-industrial-800 pt-4" data-testid="lab-active-connect">
                     <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
                       <Waypoints className="h-4 w-4" />
-                      Active Connect (pin)
+                      Execution profile used for staging
                     </h3>
                     <p className="text-[11px] text-zinc-500">
-                      Primary Connect selects Active for inject/probe (MS-Q0). Dashboard filter is session-only.
+                      Save selects the execution profile. The Dashboard view filter is session-only and does not change it.
                     </p>
                     <p className="text-[11px] text-zinc-400" data-testid="lab-primary-summary">
-                      Active:{' '}
+                      Execution profile:{' '}
                       <span className="text-zinc-200">
                         {primaryOptions.find((o) => o.id === primaryInfraId)?.label || primaryInfraId || 'none'}
                       </span>
@@ -1175,9 +1175,9 @@ export const SettingsPage: React.FC = () => {
                   </h2>
                   <p className="text-[11px] text-zinc-500">
                     MS-D3a: save multiple named profiles of the same driver (e.g. kube boutique +
-                    kube hotel). Active profile mirrors inject/probes. Dashboard lists each profile
-                    for display filter only — G2=A serial FSM unchanged. Test uses last saved
-                    active profile.
+                    kube hotel). The saved execution profile controls injection. Dashboard lists each profile
+                    for the view filter only — G2=A serial FSM unchanged. Test uses last saved
+                    selected driver profile.
                   </p>
                   {connectProbe && <p className="text-zinc-300" data-testid="connect-probe-result">{connectProbe}</p>}
                   <p className="text-[11px] text-zinc-500">
@@ -1264,7 +1264,7 @@ export const SettingsPage: React.FC = () => {
                               checked={formSettings.connect?.active_kubernetes_profile_id === p.profile_id}
                               onChange={() => setFormSettings(setActiveDriverProfile(formSettings, 'kubernetes', p.profile_id))}
                             />
-                            Active (inject/probe)
+                            Driver profile for execution/probes
                           </label>
                           {p.is_legacy_singleton ? (
                             <span className="text-[10px] text-amber-300/90">legacy singleton (bare-id alias)</span>
@@ -1370,7 +1370,7 @@ export const SettingsPage: React.FC = () => {
                               checked={formSettings.connect?.active_docker_profile_id === p.profile_id}
                               onChange={() => setFormSettings(setActiveDriverProfile(formSettings, 'docker', p.profile_id))}
                             />
-                            Active
+                            Driver profile for execution/probes
                           </label>
                           <button
                             type="button"
@@ -1473,7 +1473,7 @@ export const SettingsPage: React.FC = () => {
                                   setFormSettings(setActiveDriverProfile(formSettings, 'broker', p.profile_id))
                                 }
                               />
-                              Active
+                              Driver profile for execution/probes
                             </label>
                             <button
                               type="button"
@@ -1600,7 +1600,7 @@ export const SettingsPage: React.FC = () => {
                                   setFormSettings(setActiveDriverProfile(formSettings, 'toxiproxy', p.profile_id))
                                 }
                               />
-                              Active
+                              Driver profile for execution/probes
                             </label>
                             <button
                               type="button"
@@ -1715,7 +1715,7 @@ export const SettingsPage: React.FC = () => {
                                     setFormSettings(setActiveDriverProfile(formSettings, 'host', p.profile_id))
                                   }
                                 />
-                                Active
+                                Driver profile for execution/probes
                               </label>
                               <button
                                 type="button"

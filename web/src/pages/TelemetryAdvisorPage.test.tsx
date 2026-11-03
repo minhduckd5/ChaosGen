@@ -224,10 +224,11 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(opts).toHaveTextContent(/openai/);
   });
 
-  it('shows Active Primary target banner and select', async () => {
+  it('labels the saved selection as Execution profile', async () => {
     renderPage();
     expect(await screen.findByTestId('advisor-target-banner')).toBeInTheDocument();
     const sel = await screen.findByTestId('advisor-target-select');
+    expect(screen.getByLabelText('Execution profile')).toBe(sel);
     expect(sel).toHaveValue('connect-kubernetes:hotelbbbbbbbb');
     expect(screen.getByTestId('advisor-target-active-label')).toHaveTextContent(/hotel/i);
   });

@@ -453,7 +453,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
     } catch (err: any) {
       queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, {
         phase: 'error',
-        error: err.message || 'Failed to update Active Connect target',
+        error: err.message || 'Failed to update execution profile',
       });
     } finally {
       setTargetSaving(false);
@@ -585,14 +585,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
         data-testid="advisor-target-banner"
       >
         <div className="font-semibold uppercase tracking-wider text-cyan-300">
-          Analyze / pin against Active Primary
+          Execution profile
         </div>
         <p className="text-zinc-500 text-[11px]">
-          Experiments staged by Analyze inherit this Connect profile pin. Approve requires Settings Active to match
-          (MS-Q0/Q1). Changing Target writes Active Connect — no parallel pin.
+          Live analysis stages experiments against this saved execution profile. Changing this selection saves it
+          for execution. It does not change the Dashboard view filter.
         </p>
         <label className="block text-zinc-400 max-w-xl">
-          Target Connect profile
+          Execution profile
           <select
             data-testid="advisor-target-select"
             value={primaryInfraId || ''}
@@ -612,7 +612,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           </select>
         </label>
         <div className="text-zinc-400" data-testid="advisor-target-active-label">
-          Active:{' '}
+          Saved execution profile:{' '}
           <span className="text-zinc-200">
             {labelForInfraId(connectedTargets.length ? connectedTargets : primaryOptions, primaryInfraId)}
           </span>
@@ -724,11 +724,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
             data-testid="queue-pin-mismatch-banner"
           >
             <span className="font-semibold text-amber-300">{mismatched.length}</span> queued
-            item(s) pinned to a different Connect profile than Settings Active (
+            item(s) pinned to a different execution profile than the saved selection (
             <span className="text-zinc-200">
               {labelForInfraId(connectedTargets, activeInfraId)}
             </span>
-            ). Approve will return 409 until you switch Active back in Settings — no silent
+            ). Approve will return 409 until you restore the matching execution profile in Settings — no silent
             retarget (MS-Q0/Q1).
           </div>
         )}
@@ -968,8 +968,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 activeInfraId &&
                 selectedExperiment.exp.infra_id !== activeInfraId && (
                   <div className="text-amber-300 text-[11px]">
-                    Settings Active is {labelForInfraId(connectedTargets, activeInfraId)} —
-                    approve will be blocked (409) until Active matches pin.
+                    Saved execution profile is {labelForInfraId(connectedTargets, activeInfraId)} —
+                    approve will be blocked (409) until the execution profile matches the pin.
                   </div>
                 )}
               {selectedExperiment.exp.hypothesis && (
