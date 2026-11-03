@@ -101,7 +101,7 @@ export const Sidebar: React.FC = () => {
             <NavLink to="/evaluation" className={linkClass}>
               <div className="flex items-center gap-2.5">
                 <Scale className="w-4 h-4 text-blue-400" />
-                <span>Evaluation & Alignment</span>
+                <span>Evaluation</span>
               </div>
             </NavLink>
           </nav>

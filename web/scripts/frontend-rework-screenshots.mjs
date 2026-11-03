@@ -54,6 +54,8 @@ try {
       return json({ state: 'idle', count: 0, pending: [] });
     }
     if (url.pathname === '/v1/experiments/history') return json({ count: 0, runs: [] });
+    if (url.pathname === '/v1/audit/recent') return json({ count: 0, events: [] });
+    if (url.pathname === '/v1/audit/summary') return json({ all: 0, total: 0, pass: 0, fail: 0, partial: 0, no_target: 0, inconclusive: 0 });
     if (url.pathname === '/v1/telemetry/ready') return json({ ready: false, prometheus_configured: false, loki_configured: false });
     if (url.pathname === '/v1/telemetry/check') return json({ prometheus: { connected: false, message: 'Synthetic disconnected' }, loki: { connected: false } });
     if (url.pathname === '/v1/ml-models') return json({ models: [{ label: 'None (Dynamic Fit)', path: '' }] });
@@ -115,6 +117,14 @@ try {
     }
   }
   expect(unexpected).toEqual([]);
+  if (Number(process.env.SCREENSHOT_STEP || 3) >= 4) {
+    scenario = 'empty';
+    await page.goto(`${origin}/audit`);
+    await expect(page.getByRole('link', { name: 'Evaluation', exact: true })).toBeVisible();
+    await expect(page.getByText(/No audit records matching current filters/)).toBeVisible();
+    await page.screenshot({ path: path.join(output, 'audit-empty.png'), animations: 'disabled' });
+    expect(unexpected).toEqual([]);
+  }
   console.log(`Synthetic screenshots saved to ${output}; no backend calls allowed.`);
 } finally {
   await browser?.close();

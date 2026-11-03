@@ -81,13 +81,13 @@ export const AuditPage: React.FC = () => {
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
 
   const { data: summaryData } = useQuery({
-    queryKey: ['audit-summary'],
+    queryKey: ['audit', 'summary'],
     queryFn: api.getAuditSummary,
     refetchInterval: 5000,
   });
 
   const { data: auditData, isLoading } = useQuery({
-    queryKey: ['audit-recent'],
+    queryKey: ['audit', 'recent'],
     queryFn: () => api.getAuditRecent(200),
     refetchInterval: 5000,
   });
