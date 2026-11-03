@@ -56,6 +56,7 @@ class TelemetryAnalyzeRequest(BaseModel):
     generate_scenarios: bool = True
     model_path: Optional[str] = None
     candidate_manifest_sha256: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
+    analysis_mode: Literal["selected", "adaptive"] = "selected"
     # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
     ingest_mode: Literal["default", "custom"] = "default"
     custom_queries: Optional[list[dict[str, Any]]] = None
@@ -227,13 +228,16 @@ def telemetry_analyze(
         settings = load_settings()
         # --- START MODIFICATION ---
         # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
-        try:
-            llm_provider, llm_provider_source = resolve_llm_provider(
-                payload.llm_provider, settings=settings
-            )
-        except LLMProviderUnresolved as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        llm_model = resolve_llm_model(payload.llm_model, settings=settings)
+        if payload.analysis_mode == "adaptive":
+            llm_provider, llm_provider_source, llm_model = "", "not_used", None
+        else:
+            try:
+                llm_provider, llm_provider_source = resolve_llm_provider(
+                    payload.llm_provider, settings=settings
+                )
+            except LLMProviderUnresolved as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            llm_model = resolve_llm_model(payload.llm_model, settings=settings)
         # --- END MODIFICATION ---
 
         prom_url = resolve_prometheus_url() or ""
@@ -253,6 +257,7 @@ def telemetry_analyze(
             generate_scenarios=payload.generate_scenarios,
             model_path=(payload.model_path or "").strip() or None,
             candidate_manifest_sha256=payload.candidate_manifest_sha256,
+            analysis_mode=payload.analysis_mode,
             # MODIFIED: Guided Custom parity with legacy AdvisorView
             ingest_mode=payload.ingest_mode,
             custom_queries=payload.custom_queries,
@@ -296,14 +301,23 @@ def telemetry_analyze(
             ) from exc
 
         # Honesty: audit executed provider only after successful pipeline build.
-        orch._audit_emit(
-            "llm_resolve",
-            notes=(
-                f"llm_provider={llm_provider};"
-                f"llm_provider_source={llm_provider_source}"
-            ),
-            outcome="success",
-        )
+        if payload.analysis_mode != "adaptive":
+            orch._audit_emit(
+                "llm_resolve",
+                notes=(
+                    f"llm_provider={llm_provider};"
+                    f"llm_provider_source={llm_provider_source}"
+                ),
+                outcome="success",
+            )
+        else:
+            selection = result.candidate_details["selection"]
+            orch._audit_emit(
+                "model_selection",
+                notes=(f"bundle={selection['bundle_id']};reason={selection['reason']};"
+                       f"registry_sha256={selection['registry_sha256']}"),
+                outcome="success",
+            )
 
         if result.report and result.report.generated_experiments:
             set_progress("Staging experiments into HITL queue…", phase="queue")
@@ -325,6 +339,7 @@ def telemetry_analyze(
 
         return {
             "analyzed": True,
+            "analysis_mode": payload.analysis_mode,
             "candidate_details": getattr(result, "candidate_details", {}),
             "metric_series": result.metric_series,
             "log_streams": result.log_streams,
