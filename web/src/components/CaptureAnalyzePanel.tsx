@@ -33,6 +33,7 @@ export function CaptureAnalyzePanel() {
               setFile(next && next.size <= MAX_BYTES ? next : null);
             }} />
         </label>
+        <span className="text-sm text-cyan-300">Adaptive capture</span>
         <button type="button" disabled={!file || !confirmed || analysis.isPending}
           onClick={() => file && analysis.mutate(file)}
           className="rounded bg-cyan-500 px-4 py-2 text-sm font-semibold text-industrial-950 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400">
