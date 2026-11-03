@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { VerdictReport, verdictDisplay, verdictRunId } from '../lib/verdict';
+import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { matchesInfraFilter } from '../lib/connectedEnvironments';
@@ -60,50 +61,57 @@ export const DashboardPage: React.FC = () => {
   const { activeTarget, setActiveTarget, connectedTargets, settingsLoading } = useInfraContext();
   const [haltOpen, setHaltOpen] = useState(false);
 
-  const { data: status } = useQuery({
+  const statusQuery = useQuery({
     queryKey: ['status'],
     queryFn: api.getStatus,
     refetchInterval: 2000,
   });
+  const { data: status } = statusQuery;
 
-  const { data: health } = useQuery({
+  const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: api.getHealth,
     refetchInterval: 10000,
   });
+  const { data: health } = healthQuery;
 
-  const { data: telemetryReady } = useQuery({
+  const telemetryReadyQuery = useQuery({
     queryKey: ['telemetry-ready'],
     queryFn: api.getTelemetryReady,
     refetchInterval: 15000,
   });
+  const { data: telemetryReady } = telemetryReadyQuery;
 
-  const { data: pendingData } = useQuery({
+  const pendingQuery = useQuery({
     queryKey: ['pending'],
     queryFn: api.getPending,
     refetchInterval: 3000,
   });
+  const { data: pendingData } = pendingQuery;
 
-  const { data: historyData } = useQuery({
+  const historyQuery = useQuery({
     queryKey: ['history'],
     queryFn: api.getHistory,
     refetchInterval: 5000,
   });
+  const { data: historyData } = historyQuery;
 
   // --- START MODIFICATION ---
   // MS-D2: Evaluation one-liner + outbound Prom/Loki URLs from settings
-  const { data: verdictData } = useQuery({
+  const verdictQuery = useQuery({
     queryKey: ['last-verdict'],
     queryFn: api.getLastVerdict,
     retry: false,
     refetchInterval: 15000,
   });
+  const { data: verdictData } = verdictQuery;
 
-  const { data: settingsWrap } = useQuery({
+  const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
     refetchInterval: 30000,
   });
+  const { data: settingsWrap } = settingsQuery;
   // --- END MODIFICATION ---
 
   const haltMutation = useMutation({
@@ -120,7 +128,7 @@ export const DashboardPage: React.FC = () => {
     onError: (err: Error) => alert(`HALT failed: ${err.message}`),
   });
 
-  const state: FsmState = status?.state || 'idle';
+  const state: FsmState = status?.state || 'unknown';
   const showActive = ACTIVE_DETAIL_STATES.includes(state);
   const active = status?.active_run;
   const filterId = activeTarget.id;
@@ -163,7 +171,7 @@ export const DashboardPage: React.FC = () => {
   const verdictRunIdValue = verdict ? verdictRunId(verdict) : null;
   // --- END MODIFICATION ---
 
-  const isActiveNonIdle = state !== 'idle' && state !== 'pending_approval';
+  const isActiveNonIdle = state !== 'unknown' && state !== 'idle' && state !== 'pending_approval';
   const configuredOnly = connectedTargets.filter((t) => t.id !== 'all');
   const scopeLabel = filterId === 'all' ? 'all connected' : activeTarget.label;
 
@@ -198,6 +206,16 @@ export const DashboardPage: React.FC = () => {
           <OctagonAlert className="h-4 w-4" />
           EMERGENCY HALT
         </button>
+      </div>
+
+      <div className="space-y-2" aria-label="Data availability">
+        <QueryFeedback label="FSM status" query={statusQuery} />
+        <QueryFeedback label="API health" query={healthQuery} />
+        <QueryFeedback label="Telemetry configuration" query={telemetryReadyQuery} />
+        <QueryFeedback label="Approval queue" query={pendingQuery} />
+        <QueryFeedback label="Run history" query={historyQuery} />
+        <QueryFeedback label="Connection profiles" query={settingsQuery} />
+        {(verdictQuery.error as Error & { status?: number } | null)?.status !== 404 && <QueryFeedback label="Operational verdict" query={verdictQuery} />}
       </div>
 
       {/* MS-D1: Connected environments on Dashboard (honesty) */}
@@ -241,7 +259,7 @@ export const DashboardPage: React.FC = () => {
             ))}
           </select>
         </label>
-        {configuredOnly.length === 0 ? (
+        {!settingsWrap ? <p className="text-zinc-500">Connection profiles unavailable.</p> : configuredOnly.length === 0 ? (
           <div className="text-[11px] text-amber-300/90">
             No Connect drivers have saved fields yet.{' '}
             <Link to="/settings" className="text-cyan-400 hover:text-cyan-300">
@@ -278,30 +296,30 @@ export const DashboardPage: React.FC = () => {
           <div>
             <div className="text-[10px] text-zinc-500">PASS</div>
             <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
-              {passCount}
+              {historyData ? passCount : '—'}
             </div>
           </div>
           <div>
             <div className="text-[10px] text-zinc-500">FAIL</div>
             <div className="text-xl font-bold text-rose-400" data-testid="kpi-fail">
-              {failCount}
+              {historyData ? failCount : '—'}
             </div>
           </div>
           <div>
             <div className="text-[10px] text-zinc-500">HALT / rollback</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-halt">
-              {haltCount}
+              {historyData ? haltCount : '—'}
             </div>
           </div>
           <div>
             <div className="text-[10px] text-zinc-500">Pending HITL</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-pending">
-              {pendingCount}
+              {pendingData ? pendingCount : '—'}
             </div>
           </div>
         </div>
         <div data-testid="ops-sparkline">
-          {sparkSource.length === 0 ? (
+          {!historyData ? <p className="text-zinc-500">Run history unavailable.</p> : sparkSource.length === 0 ? (
             <div className="text-[11px] italic text-zinc-600">
               No run history in this scope — sparkline omitted (honest empty).
             </div>
@@ -329,7 +347,7 @@ export const DashboardPage: React.FC = () => {
             FSM state
           </div>
           <div className="text-base font-bold uppercase text-zinc-100">
-            {state.replace(/_/g, ' ')}
+            {statusQuery.isPending ? 'Loading…' : state.replace(/_/g, ' ')}
           </div>
           {showActiveDetail && (
             <div className="mt-2 space-y-1 rounded border border-rose-900/60 bg-rose-950/40 p-2.5 text-[11px] text-rose-100">
@@ -396,7 +414,7 @@ export const DashboardPage: React.FC = () => {
                   telemetryReady?.prometheus_configured ? 'text-emerald-400' : 'text-zinc-500'
                 }
               >
-                {telemetryReady?.prometheus_configured ? 'cfg' : 'off'}
+                {!telemetryReady ? 'unknown' : telemetryReady.prometheus_configured ? 'cfg' : 'off'}
               </span>
             </span>
             <span>
@@ -404,7 +422,7 @@ export const DashboardPage: React.FC = () => {
               <span
                 className={telemetryReady?.loki_configured ? 'text-emerald-400' : 'text-zinc-500'}
               >
-                {telemetryReady?.loki_configured ? 'cfg' : 'off'}
+                {!telemetryReady ? 'unknown' : telemetryReady.loki_configured ? 'cfg' : 'off'}
               </span>
             </span>
           </div>
@@ -449,14 +467,14 @@ export const DashboardPage: React.FC = () => {
             <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
             Pending HITL
           </div>
-          <div className="text-2xl font-bold text-amber-300">{pendingCount}</div>
+          <div className="text-2xl font-bold text-amber-300">{pendingData ? pendingCount : '—'}</div>
           <ul className="space-y-1 text-[11px] text-zinc-400">
             {pending.slice(0, 3).map((p, i) => (
               <li key={`${p.name}-${i}`} className="truncate">
                 {p.name}
               </li>
             ))}
-            {pendingCount === 0 && (
+            {pendingData && pendingCount === 0 && (
               <li className="italic text-zinc-600">Queue empty in this scope</li>
             )}
           </ul>
@@ -484,7 +502,7 @@ export const DashboardPage: React.FC = () => {
               ) : null}
             </span>
           ) : (
-            <span className="text-zinc-500">No expectation verdict recorded yet.</span>
+            <span className="text-zinc-500">{(verdictQuery.error as Error & { status?: number } | null)?.status === 404 ? 'No expectation verdict recorded yet.' : 'Operational verdict unavailable.'}</span>
           )}
         </div>
         <Link to="/evaluation" className="text-[11px] text-cyan-400 hover:text-cyan-300">
@@ -507,7 +525,7 @@ export const DashboardPage: React.FC = () => {
             Experiments console →
           </Link>
         </div>
-        {recent.length === 0 ? (
+        {!historyData ? <p className="p-4 text-zinc-500">Run history unavailable.</p> : recent.length === 0 ? (
           <div className="p-8 text-center text-zinc-600">
             No runs recorded in this scope yet.
           </div>

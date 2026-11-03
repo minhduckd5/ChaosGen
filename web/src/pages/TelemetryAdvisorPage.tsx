@@ -27,6 +27,7 @@ import type { DiscoveredSignal, GuidedCatalogResponse } from '../lib/guidedSigna
 import { GuidedSignalsPanel } from '../components/GuidedSignalsPanel';
 import { LabMeshPanel } from '../components/LabMeshPanel';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
+import { QueryFeedback } from '../components/QueryFeedback';
 import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
 import {
   TelemetryAnalysisOptions,
@@ -184,11 +185,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const primaryInfraId = resolvePrimaryInfraId(settingsDoc);
 
   // Pending queue query
-  const { data: pendingData, isLoading: pendingLoading } = useQuery({
+  const pendingQuery = useQuery({
     queryKey: ['pending'],
     queryFn: api.getPending,
     refetchInterval: 3000,
   });
+  const { data: pendingData } = pendingQuery;
 
   const experiments = pendingData?.pending || [];
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
@@ -226,7 +228,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Reject single mutation
   const rejectMutation = useMutation({
     mutationFn: (index: number) => api.rejectPending(index),
+    onError: (error: Error) => setArmError(error.message || 'Reject failed'),
     onSuccess: () => {
+      setArmError(null);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
     },
@@ -235,7 +239,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Reject all mutation
   const rejectAllMutation = useMutation({
     mutationFn: () => api.rejectAllPending(),
+    onError: (error: Error) => setArmError(error.message || 'Reject all failed'),
     onSuccess: () => {
+      setArmError(null);
       setRejectAllOpen(false);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
@@ -695,7 +701,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
               Pending Human-In-The-Loop Approvals
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800">
-              {experiments.length}
+              {pendingData ? experiments.length : '—'}
             </span>
           </div>
 
@@ -740,15 +746,13 @@ export const TelemetryAdvisorPage: React.FC = () => {
           onConfirm={() => rejectAllMutation.mutate()}
         />
 
+        <QueryFeedback label="Approval queue" query={pendingQuery} />
+        {armError && !selectedExperiment && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
         {/* Table Content */}
-        {pendingLoading ? (
-          <div className="p-12 text-center font-mono text-xs text-zinc-500">
-            Loading approval queue...
-          </div>
-        ) : experiments.length === 0 ? (
+        {!pendingData ? null : experiments.length === 0 ? (
           <div className="p-12 text-center font-mono space-y-2">
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
-            <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator is IDLE.</div>
+            <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
               Trigger anomaly analysis above or stage scenarios from the Scenario Catalog.
             </div>

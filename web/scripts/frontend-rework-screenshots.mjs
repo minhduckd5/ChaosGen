@@ -21,6 +21,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, serviceWorkers: 'block' });
   let scenario = 'success';
+  let releaseQueue;
   const unexpected = [];
   const review = { summary: { source_label: 'Synthetic capture', lookback_hours: 1,
     metric_series: 4, total_samples: 240, feature_rows: 60, log_streams: 0,
@@ -47,7 +48,11 @@ try {
     if (url.pathname === '/health') return json({ status: 'ok' });
     if (url.pathname === '/v1/settings') return json({ settings });
     if (url.pathname === '/v1/status') return scenario === 'dashboard-error' ? fail('Synthetic status unavailable') : json({ state: 'idle', pending_count: 0 });
-    if (url.pathname === '/v1/pending') return scenario === 'queue-error' ? fail('Synthetic queue unavailable') : json({ state: 'idle', count: 0, pending: [] });
+    if (url.pathname === '/v1/pending') {
+      if (scenario === 'queue-error') return fail('Synthetic queue unavailable');
+      if (scenario === 'queue-loading') await new Promise(resolve => { releaseQueue = resolve; });
+      return json({ state: 'idle', count: 0, pending: [] });
+    }
     if (url.pathname === '/v1/experiments/history') return json({ count: 0, runs: [] });
     if (url.pathname === '/v1/telemetry/ready') return json({ ready: false, prometheus_configured: false, loki_configured: false });
     if (url.pathname === '/v1/telemetry/check') return json({ prometheus: { connected: false, message: 'Synthetic disconnected' }, loki: { connected: false } });
@@ -86,13 +91,28 @@ try {
   await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
   await page.getByText(/Approval queue is empty/).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(output, 'queue-empty.png'), animations: 'disabled' });
+  if (Number(process.env.SCREENSHOT_STEP || 3) >= 3) {
+    for (scenario of ['queue-error', 'queue-loading']) {
+      await page.goto(`${origin}/telemetry`);
+      const feedback = page.getByText(scenario === 'queue-error' ? /Approval queue: Failed to load/ : /Approval queue: Loading/);
+      await expect(feedback).toBeVisible({ timeout: 15000 });
+      await feedback.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(output, `${scenario}.png`), animations: 'disabled' });
+      if (scenario === 'queue-loading') releaseQueue();
+    }
+  }
   for (scenario of ['empty', 'dashboard-error']) {
     await page.goto(origin);
     await expect(page.getByRole('heading', { name: 'OPERATIONS DASHBOARD' })).toBeVisible();
-    if (scenario === 'dashboard-error') await expect(page.getByText(/Synthetic status unavailable/)).toBeVisible();
+    if (scenario === 'dashboard-error') await expect(page.getByText(/Synthetic status unavailable/)).toBeVisible({ timeout: 15000 });
     await page.screenshot({ path: path.join(output, `dashboard-${scenario}.png`), animations: 'disabled' });
     // Dashboard error state is introduced in step 3.
     if (scenario === 'empty' && Number(process.env.SCREENSHOT_STEP || 3) < 3) break;
+    if (scenario === 'empty') {
+      scenario = 'dashboard-error';
+      await expect(page.getByText(/FSM status: Showing stale data/)).toBeVisible({ timeout: 15000 });
+      await page.screenshot({ path: path.join(output, 'dashboard-stale.png'), animations: 'disabled' });
+    }
   }
   expect(unexpected).toEqual([]);
   console.log(`Synthetic screenshots saved to ${output}; no backend calls allowed.`);

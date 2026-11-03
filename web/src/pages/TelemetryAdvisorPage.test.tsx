@@ -185,6 +185,28 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(screen.getByText(/Pinned profile/i)).toBeInTheDocument();
   });
 
+  it('does not call a failed queue empty or idle', async () => {
+    vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
+    renderPage();
+    expect(await screen.findByText('Synthetic queue unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pending Human-In-The-Loop Approvals' }).parentElement).toHaveTextContent('—');
+    expect(screen.queryByText(/Approval queue is empty/)).not.toBeInTheDocument();
+  });
+
+  it('uses backend state when an empty queue belongs to an active run', async () => {
+    vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'injecting' });
+    renderPage();
+    expect(await screen.findByText(/Approval queue is empty. Orchestrator status: injecting/)).toBeInTheDocument();
+    expect(screen.queryByText(/Orchestrator is IDLE/)).not.toBeInTheDocument();
+  });
+
+  it('shows a failed individual rejection', async () => {
+    vi.mocked(api.rejectPending).mockRejectedValue(new Error('Synthetic rejection failed'));
+    renderPage();
+    await userEvent.click((await screen.findAllByTitle('Remove single scenario from queue'))[0]);
+    expect(await screen.findByText('Synthetic rejection failed')).toBeInTheDocument();
+  });
+
   it('shows read-only active LLM from settings with no dropdown or DeepSeek', async () => {
     const { waitFor } = await import('@testing-library/react');
     renderPage();
