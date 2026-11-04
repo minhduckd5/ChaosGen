@@ -61,7 +61,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
       <div>
         <div className="font-semibold uppercase tracking-wider text-zinc-200">Analysis options</div>
         <p className="text-[11px] text-zinc-500 mt-0.5">
-          Legacy GUI parity — scenario generation, gatekeeper, ML fit, and advanced detector knobs.
+          Choose scenario generation, noise filtering, and anomaly model settings.
         </p>
       </div>
 

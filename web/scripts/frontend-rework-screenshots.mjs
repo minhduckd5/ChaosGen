@@ -72,6 +72,7 @@ try {
   for (scenario of process.env.CAPTURE_SCREENSHOT_ONLY?.split(',') || ['success', 'refusal', 'error']) {
     await page.goto(`${origin}/telemetry`);
     await expect(page.getByRole('heading', { name: 'Analyze a lab capture' })).toBeVisible();
+    if (process.env.CHECK_PLAIN_WORDING === '1') await expect(page.getByText(/Legacy GUI parity|legacy detail pane|\(legacy GUI\)/)).toHaveCount(0);
     await page.getByLabel('Capture file (JSON, up to 16 MiB)').setInputFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from('{"schema":"synthetic-ui-only"}') });
     await capture.getByRole('checkbox').check();
     await capture.getByRole('button', { name: 'Analyze capture', exact: true }).click();
