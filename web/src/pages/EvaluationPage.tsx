@@ -1,7 +1,9 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, RefreshCw, Scale } from 'lucide-react';
+import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
+import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
+import { QueryFeedback } from '../components/QueryFeedback';
 import { VerdictReport, VerdictTone, verdictDisplay, verdictRunId } from '../lib/verdict';
 
 const toneClasses: Record<VerdictTone, string> = {
@@ -18,13 +20,14 @@ function detail(value: unknown): string {
 // --- START MODIFICATION ---
 // Present the persisted operational verdict using the legacy GUI's stakeholder fields.
 export const EvaluationPage: React.FC = () => {
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
+  const query = useQuery({
     queryKey: ['last-verdict'],
     queryFn: api.getLastVerdict,
     retry: false,
     refetchInterval: 10000,
   });
 
+  const { data, error, refetch, isFetching } = query;
   const report = data as VerdictReport | undefined;
   const display = report ? verdictDisplay(report) : null;
   const runId = report ? verdictRunId(report) : null;
@@ -33,38 +36,29 @@ export const EvaluationPage: React.FC = () => {
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6 font-mono">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
+    <div id="operational-verdict" className="space-y-4">
+      <Panel className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
-            <Scale className="h-5 w-5 text-blue-400" /> Evaluation
-          </h1>
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
+            <Scale className="h-5 w-5 text-blue-400" /> Operational verdict
+          </h2>
           <p className="mt-1 text-xs text-zinc-400">
             After a chaos test: did the system meet its resilience claim, and where should it improve?
           </p>
         </div>
-        <button
+        <Button
           type="button"
           onClick={() => void refetch()}
           disabled={isFetching}
           className="flex items-center gap-2 rounded border border-industrial-700 px-3 py-2 text-xs text-zinc-200 hover:bg-industrial-800 disabled:opacity-50"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh outcome
-        </button>
-      </header>
+        </Button>
+      </Panel>
 
-      {isLoading ? (
-        <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-8 text-xs text-zinc-400">
-          Loading the latest operational verdict…
-        </div>
-      ) : error ? (
-        <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-8 text-xs text-zinc-400" role="status">
-          <AlertTriangle className="mb-3 h-5 w-5 text-amber-400" />
-          {missingReport
-            ? 'No chaos outcome yet. Run an experiment with expectations, then refresh this page.'
-            : `Could not load the operational outcome: ${error.message}`}
-        </div>
-      ) : report && display ? (
+      {!(missingReport && !report) && <QueryFeedback label="Operational verdict" query={query} />}
+      {missingReport && !report && <StateBlock title="No chaos outcome yet.">Run an experiment with expectations, then refresh this page.</StateBlock>}
+      {report && display ? (
         <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>

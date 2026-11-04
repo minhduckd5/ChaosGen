@@ -6,8 +6,7 @@ import { EvaluationPage } from './EvaluationPage';
 vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn() } }));
 import { api } from '../lib/api';
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(<QueryClientProvider client={client}><EvaluationPage /></QueryClientProvider>);
 }
 
@@ -77,4 +76,14 @@ describe('EvaluationPage operational verdict', () => {
     fireEvent.click(screen.getByRole('button', { name: /Refresh outcome/i }));
     await waitFor(() => expect(screen.getByTestId('verdict-status')).toHaveTextContent('FAILED — IMPROVE'));
   });
+});
+
+it('retains the last verdict under an explicit stale banner after refresh failure', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['last-verdict'], failure, { updatedAt: Date.now() - 60000 });
+  vi.mocked(api.getLastVerdict).mockRejectedValue(new Error('Synthetic verdict unavailable'));
+  renderPage(client);
+  expect(await screen.findByText(/Operational verdict: Showing stale data/)).toBeInTheDocument();
+  expect(screen.getByText('Checkout recovers after latency')).toBeInTheDocument();
+  expect(document.querySelector('time[datetime]')).toBeTruthy();
 });
