@@ -17,6 +17,7 @@ import { CatalogPage } from './CatalogPage';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import {
@@ -179,25 +180,8 @@ export const ExperimentsPage: React.FC = () => {
 
   const isActive = status?.state && status.state !== 'idle' && status.state !== 'pending_approval';
 
-  // Counted filter tabs calculation
-  const counts = {
-    all: runs.length,
-    pass: runs.filter((r) => (r.outcome || '').toUpperCase() === 'PASS').length,
-    fail: runs.filter((r) => (r.outcome || '').toUpperCase() === 'FAIL').length,
-    partial: runs.filter((r) => (r.outcome || '').toUpperCase() === 'PARTIAL').length,
-    halted: runs.filter((r) => r.status === 'HALTED' || (r.outcome || '').toUpperCase() === 'ABORTED').length,
-    running: runs.filter((r) => r.status === 'RUNNING').length,
-  };
-
-  const filteredRuns = runs.filter((r) => {
-    if (filterOutcome === 'all') return true;
-    if (filterOutcome === 'pass') return (r.outcome || '').toUpperCase() === 'PASS';
-    if (filterOutcome === 'fail') return (r.outcome || '').toUpperCase() === 'FAIL';
-    if (filterOutcome === 'partial') return (r.outcome || '').toUpperCase() === 'PARTIAL';
-    if (filterOutcome === 'halted') return r.status === 'HALTED' || (r.outcome || '').toUpperCase() === 'ABORTED';
-    if (filterOutcome === 'running') return r.status === 'RUNNING';
-    return true;
-  });
+  const counts = countRunOutcomes(runs);
+  const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
 
   return (
     <div className="experiments-workspace analyze-workspace">
@@ -510,6 +494,7 @@ export const ExperimentsPage: React.FC = () => {
             { id: 'partial', label: 'PARTIAL', count: counts.partial },
             { id: 'halted', label: 'HALTED', count: counts.halted },
             { id: 'running', label: 'RUNNING', count: counts.running },
+            { id: 'unknown', label: 'UNKNOWN', count: counts.unknown },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -555,7 +540,7 @@ export const ExperimentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-industrial-800">
                 {filteredRuns.map((run) => {
-                  const outcome = (run.outcome || '').toUpperCase();
+                  const outcome = runOutcome(run).toUpperCase();
                   return (
                     <tr key={run.run_id} className="hover:bg-industrial-850/50 transition-colors">
                       {/* Run ID & Name */}
@@ -600,7 +585,7 @@ export const ExperimentsPage: React.FC = () => {
 
                       {/* Outcome Badge */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        {run.status === 'RUNNING' ? (
+                        {outcome === 'RUNNING' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] animate-pulse">
                             <RotateCcw className="w-3 h-3 animate-spin" />
                             RUNNING
@@ -620,7 +605,7 @@ export const ExperimentsPage: React.FC = () => {
                             <AlertTriangle className="w-3 h-3" />
                             PARTIAL
                           </span>
-                        ) : run.status === 'HALTED' ? (
+                        ) : outcome === 'HALTED' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-950 text-orange-400 border border-orange-800 text-[10px] font-bold">
                             <OctagonAlert className="w-3 h-3" />
                             HALTED

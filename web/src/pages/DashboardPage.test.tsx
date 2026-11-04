@@ -20,8 +20,7 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderDash() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderDash(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
@@ -135,7 +134,9 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   });
 
   it('HALT dialog states serial FSM audit intent', async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ state: 'injecting', pending_count: 0 });
     renderDash();
+    await waitFor(() => expect(screen.getByRole('button', { name: /EMERGENCY HALT/i })).toBeEnabled());
     fireEvent.click(await screen.findByRole('button', { name: /EMERGENCY HALT/i }));
     expect(await screen.findByText(/audit intent labels only/i)).toBeInTheDocument();
     expect(screen.getByText(/FSM is serial/i)).toBeInTheDocument();
@@ -152,7 +153,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('kpi-pass').textContent).toBe('1');
-      expect(screen.getByTestId('kpi-fail').textContent).toBe('1');
+      expect(screen.getByTestId('kpi-fail').textContent).toBe('0');
       expect(screen.getByTestId('kpi-halt').textContent).toBe('1');
       expect(screen.getByTestId('kpi-pending').textContent).toBe('1');
     });
@@ -162,10 +163,10 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(screen.getAllByText(/G2=A serial FSM unchanged/i).length).toBeGreaterThan(0);
   });
 
-  it('shows Evaluation one-liner and outbound Prom/Loki as <a href> only (no iframe/embed)', async () => {
+  it('merges the operational verdict and retains outbound-only observability links', async () => {
     renderDash();
     await waitFor(() => {
-      expect(screen.getByTestId('evaluation-oneliner')).toHaveTextContent(/Last verdict:\s*PASSED/i);
+      expect(screen.getByTestId('verdict-status')).toHaveTextContent(/PASSED/i);
     });
     const links = await screen.findByTestId('outbound-obs-links');
     const prom = links.querySelector('a[href="http://prom.example:9090"]');
@@ -185,9 +186,9 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   it('does not color a failed verdict as success', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
     renderDash();
-    const line = await screen.findByTestId('evaluation-oneliner');
+    const line = await screen.findByTestId('verdict-status');
     await waitFor(() => expect(line).toHaveTextContent('FAILED — IMPROVE'));
-    expect(line.querySelector('.text-rose-400')).toBeTruthy();
+    expect(line.className).toContain('text-rose-300');
   });
 
   it('omits sparkline with honest empty when no runs in scope (no flat-zero series)', async () => {
@@ -229,4 +230,22 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(screen.queryByText('Queue empty in this scope')).not.toBeInTheDocument();
     expect(screen.queryByText('No runs recorded in this scope yet.')).not.toBeInTheDocument();
   });
+});
+
+it('shows loading separately from empty history', async () => {
+  vi.mocked(api.getHistory).mockReturnValue(new Promise(() => {}));
+  renderDash();
+  expect(await screen.findByText('Run history: Loading…')).toBeInTheDocument();
+  expect(screen.queryByText('No runs recorded in this scope yet.')).not.toBeInTheDocument();
+});
+
+it('retains cached history with a timestamp when refresh fails', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['history'], { count: 1, runs: [{ run_id: 'synthetic-stale', infra_id: 'connect-kubernetes', name: 'Cached synthetic run',
+    actor: 'synthetic', path_used: 'operator_direct', started_at: '2026-11-03T00:00:00Z', status: 'COMPLETED', outcome: 'SUCCESS' }] }, { updatedAt: Date.now() - 60000 });
+  vi.mocked(api.getHistory).mockRejectedValue(new Error('Synthetic refresh failed'));
+  renderDash(client);
+  expect(await screen.findByText(/Run history: Showing stale data/)).toBeInTheDocument();
+  expect(screen.getByText('Cached synthetic run')).toBeInTheDocument();
+  expect(document.querySelector('time[datetime]')).toBeTruthy();
 });

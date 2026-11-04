@@ -9,11 +9,11 @@ import {
   FlaskConical,
   Radio,
   Waypoints,
-  Scale,
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { VerdictReport, verdictDisplay, verdictRunId } from '../lib/verdict';
+import { EvaluationPage } from './EvaluationPage';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -98,13 +98,6 @@ export const DashboardPage: React.FC = () => {
 
   // --- START MODIFICATION ---
   // MS-D2: Evaluation one-liner + outbound Prom/Loki URLs from settings
-  const verdictQuery = useQuery({
-    queryKey: ['last-verdict'],
-    queryFn: api.getLastVerdict,
-    retry: false,
-    refetchInterval: 15000,
-  });
-  const { data: verdictData } = verdictQuery;
 
   const settingsQuery = useQuery({
     queryKey: ['settings'],
@@ -146,15 +139,7 @@ export const DashboardPage: React.FC = () => {
   const pending = allPending.filter((p) => matchesInfraFilter(p.infra_id, activeTarget));
   const pendingCount = pending.length;
 
-  const passCount = filteredRuns.filter((r) => {
-    const o = String(r.outcome || r.status || '').toUpperCase();
-    return o === 'PASS' || o === 'PASSED' || o === 'SUCCESS';
-  }).length;
-  const failCount = filteredRuns.filter((r) => {
-    const o = String(r.outcome || r.status || '').toUpperCase();
-    return o === 'FAIL' || o === 'FAILED' || o === 'FAILURE' || o === 'ROLLBACK';
-  }).length;
-  const haltCount = filteredRuns.filter((r) => r.halted || String(r.status).toUpperCase() === 'ROLLBACK').length;
+  const { pass: passCount, fail: failCount, halted: haltCount } = countRunOutcomes(filteredRuns);
   const sparkSource = filteredRuns.slice(0, 12).reverse();
   const aliasedBareCount =
     activeTarget.isLegacySingleton && activeTarget.bareInfraId
@@ -165,18 +150,12 @@ export const DashboardPage: React.FC = () => {
     !active || filterId === 'all' || matchesInfraFilter(active.infra_id, activeTarget);
   const showActiveDetail = showActive && activeMatches;
 
-  // MODIFIED: use the Evaluation verdict semantics for the Dashboard summary.
-  const verdict = verdictData as VerdictReport | undefined;
-  const verdictSummary = verdict ? verdictDisplay(verdict) : null;
-  const verdictRunIdValue = verdict ? verdictRunId(verdict) : null;
-  // --- END MODIFICATION ---
-
   const isActiveNonIdle = state !== 'unknown' && state !== 'idle' && state !== 'pending_approval';
   const configuredOnly = connectedTargets.filter((t) => t.id !== 'all');
   const scopeLabel = filterId === 'all' ? 'all connected' : activeTarget.label;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 font-mono text-xs">
+    <div className="overview-workspace analyze-workspace">
       <div
         className={`flex flex-col gap-4 rounded-lg border p-5 md:flex-row md:items-center md:justify-between ${
           isActiveNonIdle
@@ -188,20 +167,18 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <LayoutDashboard className="h-5 w-5 text-cyan-400" />
             <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-              OPERATIONS DASHBOARD
+              Overview
             </h1>
           </div>
           <p className="mt-1 max-w-2xl text-zinc-400">
-            Overview of FSM health, HITL backlog, recent outcomes, and emergency abort.
-            Connected environments come from Settings → Connect (not TopBar). Filter is
-            display-only — G2=A serial FSM unchanged.
+            Review operational health, recent outcomes and the latest verdict. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setHaltOpen(true)}
-          disabled={haltMutation.isPending}
-          className="flex items-center gap-2 rounded bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-900/40 transition hover:bg-rose-500 active:scale-95"
+          disabled={haltMutation.isPending || !isActiveNonIdle}
+          className="flex items-center gap-2 rounded bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-900/40 transition hover:bg-rose-500 active:scale-95 disabled:opacity-40"
         >
           <OctagonAlert className="h-4 w-4" />
           EMERGENCY HALT
@@ -215,7 +192,6 @@ export const DashboardPage: React.FC = () => {
         <QueryFeedback label="Approval queue" query={pendingQuery} />
         <QueryFeedback label="Run history" query={historyQuery} />
         <QueryFeedback label="Connection profiles" query={settingsQuery} />
-        {(verdictQuery.error as Error & { status?: number } | null)?.status !== 404 && <QueryFeedback label="Operational verdict" query={verdictQuery} />}
       </div>
 
       {/* MS-D1: Connected environments on Dashboard (honesty) */}
@@ -228,7 +204,7 @@ export const DashboardPage: React.FC = () => {
           Connected environments
         </div>
         <p className="text-[11px] text-zinc-500">
-          View filter scopes Dashboard ops KPIs / recent / pending (infra_id filter, including
+          View filter scopes Overview counts, recent runs and pending approvals (infra_id filter, including
           pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
           inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
           not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
@@ -290,7 +266,7 @@ export const DashboardPage: React.FC = () => {
         className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
       >
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-          Ops KPIs · scope: {scopeLabel}
+          Run outcomes · scope: {scopeLabel}
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div>
@@ -306,7 +282,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-zinc-500">HALT / rollback</div>
+            <div className="text-[10px] text-zinc-500">Halted</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-halt">
               {historyData ? haltCount : '—'}
             </div>
@@ -328,8 +304,8 @@ export const DashboardPage: React.FC = () => {
               {sparkSource.map((r) => (
                 <div
                   key={r.run_id}
-                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(String(r.outcome || r.status))}`}
-                  style={{ height: `${28 + ((r.run_id.length * 7) % 20)}%` }}
+                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(runOutcome(r))}`}
+                  style={{ height: '100%' }}
                   title={`${r.name}: ${r.outcome || r.status}`}
                 />
               ))}
@@ -432,7 +408,7 @@ export const DashboardPage: React.FC = () => {
           {/* --- START MODIFICATION --- MS-D2 outbound links (Option C; no embed) */}
           <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1" data-testid="outbound-obs-links">
             <Link to="/telemetry" className="text-[11px] text-cyan-400 hover:text-cyan-300">
-              Telemetry & Advisor →
+              Analyze →
             </Link>
             {promExternal ? (
               <a
@@ -479,37 +455,15 @@ export const DashboardPage: React.FC = () => {
             )}
           </ul>
           <Link
-            to="/telemetry"
+            to="/experiments?tab=approvals"
             className="inline-block text-[11px] text-cyan-400 hover:text-cyan-300"
           >
-            Open HITL gate →
+            Open approvals →
           </Link>
         </div>
       </section>
 
-      {/* --- START MODIFICATION --- MS-D2 Evaluation one-liner */}
-      <section
-        data-testid="evaluation-oneliner"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-industrial-800 bg-industrial-900 px-4 py-3"
-      >
-        <div className="flex items-center gap-2 text-[11px] text-zinc-300">
-          <Scale className="h-3.5 w-3.5 text-blue-400" />
-          {verdictSummary ? (
-            <span>
-              Last verdict: <span className={`font-semibold ${verdictSummary.tone === 'success' ? 'text-emerald-400' : verdictSummary.tone === 'warning' ? 'text-amber-400' : verdictSummary.tone === 'danger' ? 'text-rose-400' : 'text-zinc-400'}`}>{verdictSummary.label}</span>
-              {verdictRunIdValue ? (
-                <span className="text-zinc-500"> · run_id {verdictRunIdValue}</span>
-              ) : null}
-            </span>
-          ) : (
-            <span className="text-zinc-500">{(verdictQuery.error as Error & { status?: number } | null)?.status === 404 ? 'No expectation verdict recorded yet.' : 'Operational verdict unavailable.'}</span>
-          )}
-        </div>
-        <Link to="/evaluation" className="text-[11px] text-cyan-400 hover:text-cyan-300">
-          Evaluation →
-        </Link>
-      </section>
-      {/* --- END MODIFICATION --- */}
+      <EvaluationPage />
 
       {/* Recent runs */}
       <section className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">
@@ -530,7 +484,7 @@ export const DashboardPage: React.FC = () => {
             No runs recorded in this scope yet.
           </div>
         ) : (
-          <table className="w-full text-left text-[11px]">
+          <div className="overflow-x-auto"><table className="w-full text-left text-[11px]">
             <thead className="border-b border-industrial-800 text-zinc-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
@@ -543,7 +497,7 @@ export const DashboardPage: React.FC = () => {
               {recent.map((r) => (
                 <tr key={r.run_id} className="hover:bg-industrial-850/40">
                   <td className="px-4 py-2 text-zinc-200">{r.name}</td>
-                  <td className="px-4 py-2 text-zinc-300">{r.outcome || r.status}</td>
+                  <td className="px-4 py-2 text-zinc-300">{runOutcome(r).toUpperCase()}</td>
                   <td className="px-4 py-2 text-zinc-400">
                     {r.actor}{' '}
                     <span className="text-cyan-500">{r.path_used}</span>
@@ -554,7 +508,7 @@ export const DashboardPage: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
