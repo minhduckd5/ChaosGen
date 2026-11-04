@@ -1,40 +1,42 @@
 # Frontend plan for review
 
-Production-style capstone prototype, not production-ready. Proposal only; redesign waits for approval.
+Production-style capstone prototype, not production-ready. Approved with changes; this checkpoint is trace + plan only. [Current workflow and demo blockers](frontend-loop-trace-20261104.md).
 
 **Main flow**
-1. Upload a declared synthetic lab capture and confirm its provenance.
-2. Use Adaptive capture; after refusal, explicitly Run with current model on the same file. No silent fitting, substitution or promotion; incompatible models refuse.
-3. Review the result, mode, model, reason and coverage; export that evidence with filename and time. Keep the adaptive refusal visible after fallback.
+1. Analyze a declared synthetic capture (Adaptive, then explicit current-model fallback after refusal), or choose Live analysis to generate scenarios. Never silently fit, substitute or promote.
+2. Review/export evidence, mode, model, reason, coverage, filename and time. Capture creates no scenarios: offer a manual Library link; live-generated scenarios enter Approvals when available.
+3. Follow the pending count to Approvals; review target/readiness, explicitly Approve & run, then monitor Run/HALT and read History/verdict in Overview. Approval currently starts execution.
 
 **Demo navigation and page decisions**
 
 | Purpose | Destination and treatment | Why |
 |---|---|---|
-| Analyze | Telemetry becomes Analyze: rebuild its layout, reuse tested jobs/results. | One capture task must lead instead of eight equally weighted panels. |
-| Review | Dashboard becomes Overview: patch with shared blocks and one outcome-count rule. | Keep useful status/history; reconcile counts with Experiments. |
-| Review | Audit: patch filters, table and query states. | Existing review/export wiring is useful. |
-| Run | Experiments: patch authoring, approvals, active run and history. | Preserve execution safeguards and make the next action clear. |
-| Run | Catalog becomes a Scenario library tab inside Experiments. | Browse and stage beside the approval workflow; remove its separate nav link. |
-| Settings | Settings: patch forms and rails; move Modules inventory here under Connections. | Inventory supports connection setup; Modules needs no standalone page. |
-| Review | Merge Evaluation's operational verdict into Overview; hide its separate nav. | It describes chaos outcomes, not anomaly-model alignment. |
+| Analyze | Telemetry becomes Analyze: rebuild layout, reuse jobs/results. | Prioritize the analysis task. |
+| Review | Dashboard becomes Overview: full treatment. | Reconcile outcomes with Experiments. |
+| Review | Audit: shared components only. | Keep its existing workflow. |
+| Run | Experiments: full treatment; Library, Approvals, Run, History tabs. | Separate safety review from authoring. |
+| Run | Merge Catalog into Library. | Stage beside approvals. |
+| Settings | Shared components only; Modules gets a secondary link. | Defer inventory merge; no Modules main nav. |
+| Review | Merge Evaluation into Overview. | Operational verdict, not model alignment. |
 
-Five destinations: Analyze, Overview, Audit, Experiments, Settings. Hide Notifications/Serverless stub rails. Redirect useful old URLs.
+Five destinations: Analyze, Overview, Audit, Experiments, Settings. Pending badge/links on Analyze and in nav lead to Experiments > Approvals; failed reads never mean zero. Hide Notifications/Serverless stubs; redirect old URLs.
 
 **Names**
-- View filter scopes what is displayed; Execution profile is the persisted execution selection. Never call either simply “active”.
-- Adaptive capture selects an approved registered bundle. Selected model / dynamic fit names advanced live analysis; capture fallback says Selected model and uses a compatible configured saved model without fitting.
-- LLM provider generates advice; anomaly model detects anomalies. Operational verdict describes experiment outcomes, separately from model selection.
+- View filter scopes display; Execution profile persists execution selection. Never simply “active”.
+- Adaptive capture selects approved bundles. Selected model / dynamic fit names live analysis; capture fallback uses a compatible configured saved model without fitting.
+- LLM provider advises; anomaly model detects. Operational verdict describes experiment outcomes.
 
 **Design basics**
 One token palette: warm canvas #FAF9F5, white panels, ink #141413, rust #9A4632, semantic success/warning/error colours. Neutral navigation, quiet borders, no ornamental KPI tiles; preserve theme contrast. Existing sans-serif stack: body 16px, sentence-case labels/helpers 14px, titles 24/20px; monospace for IDs/code only. Spacing 4/8/12/16/24/32px. One primary button style; never communicate through colour alone. Motion only for feedback, respecting reduced motion.
 
-Share layout, panel/card, primary/secondary/danger buttons, table, badge, field, confirm dialog, loading/failed/empty/stale block, and result + model-decision view. Keep React, Tailwind and helpers. Taste/Hallmark app-screen guidance informs hierarchy and honest data; capture evidence leads, without a decorative hero.
+Share layout, panel/card, button variants, table, badge, field, confirm dialog, state block, result + model-decision view. Keep React/Tailwind/helpers. Taste/Hallmark app guidance informs hierarchy and honest evidence.
 
 **Analyze layout**
-Capture first, then result, decision and export. Group live tools, ingest, options, Execution profile and lab mesh under **Live tools (advanced)**. Approvals belong in Run, linked from staged scenarios. Output collapses beside its job; progress/errors stay visible.
+Capture/result/decision/export first, with a visible Live analysis entry for the scenario workflow. Group ingest/options/Execution profile/lab mesh under **Live tools (advanced)**. Keep pending approvals visible and linked. Output collapses beside its job; progress/errors stay visible. Merge refusal boxes, show Model/Mode once, add Retry for failed capture requests. Every scenario approval must open the armed confirmation against the current queue, never execute directly from a cached review row.
 
 **Order and acceptance**
-Order: shared pieces, Telemetry, Dashboard, then Experiments/library, Audit, Settings/inventory and verdict integration. Every data region distinguishes loading/failed/empty/stale from success; failed refresh retains labelled last-good data. Check 390/768/1440px layouts, keyboard/focus, 44px targets, WCAG AA contrast and action feedback. Confirm Run/HALT; preserve readiness and HITL gates. No stub navigation or invented metrics. Label synthetic captures/bundles/screenshots. Verify real demo SSE separately; mocked screenshots cannot prove connectivity.
+Order: shared pieces -> Analyze -> Experiments -> Overview -> rest. **Stop after Analyze:** show all states at 390/768/1440px for review. Audit/Settings later get component swaps only. No extra polish.
 
-Preserve API helpers/contracts, backend semantics, HITL, HALT, confirmations and readiness. Update tests, never delete them; use isolated synthetic fixtures, never old mutating E2E setup against real targets. Defer dialog consolidation/shared operator state. Leave lab files and 5 Nov healthy-window scoring untouched. Merge once after the approved redesign, resolving snapshot/history integration then; no merge or cherry-pick now.
+Distinguish loading/failed/empty/stale from success; label last-good data. Check keyboard/focus, 44px targets, WCAG AA contrast and action feedback. Confirm Run/HALT; preserve readiness/HITL. No invented metrics; label synthetic data. Decide the demo before rebuilding: missing registry/default model means both capture paths refuse locally. Choose an isolated synthetic registry or compatible real model separately. Verify real demo SSE.
+
+Preserve API contracts/helpers and safety gates. Update tests, never delete them; isolated synthetic fixtures only, no old mutating E2E setup against real targets. Defer dialog consolidation/operator state. Leave lab files/5 Nov healthy-window scoring untouched. Merge once after redesign; resolve snapshot/history then. No merge/cherry-pick now.
