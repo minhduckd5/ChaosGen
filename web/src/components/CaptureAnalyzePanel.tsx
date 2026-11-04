@@ -42,8 +42,8 @@ export function CaptureAnalyzePanel() {
   return (
     <section aria-labelledby="capture-heading" className="rounded-lg border border-industrial-700 bg-industrial-900 p-5 space-y-4">
       <div>
-        <p className="text-xs font-mono uppercase tracking-wider text-cyan-400">Saved capture · adaptive selection</p>
-        <h2 id="capture-heading" className="mt-1 text-lg font-semibold text-zinc-100">Analyze a lab capture</h2>
+        <p className="text-sm text-cyan-400">Synthetic lab capture · adaptive selection</p>
+        <h2 id="capture-heading" className="mt-1 text-lg font-semibold text-zinc-100">Analyze a synthetic lab capture</h2>
         <p className="mt-1 text-sm text-zinc-400">Choose a numeric JSON capture, then review the result and model decision. No experiments are generated.</p>
       </div>
       <div className="flex flex-wrap items-end gap-4">
@@ -95,6 +95,7 @@ export function CaptureAnalyzePanel() {
       {result && (
         <div role="status" className="rounded border border-industrial-700 p-4 text-sm text-zinc-200">
           <h3 className="font-semibold">Last result</h3>
+          <p className="mt-1 text-cyan-300">Synthetic capture result</p>
           <p className="mt-1">From {result.capture?.filename || 'a previously analyzed capture'}
             {result.capture && <> · <time dateTime={result.capture.analyzed_at}>{new Date(result.capture.analyzed_at).toLocaleString()}</time></>}
           </p>
