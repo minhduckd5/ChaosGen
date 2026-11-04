@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { PendingApprovals } from '../components/PendingApprovals';
 import { TelemetryAdvisorPage } from './TelemetryAdvisorPage';
 import { InfraProvider } from '../context/InfraContext';
 
@@ -28,12 +29,12 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), queue = false) {
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
-        <MemoryRouter>
-          <TelemetryAdvisorPage />
+        <MemoryRouter initialEntries={[queue ? '/experiments?tab=approvals' : '/telemetry']}>
+          <Routes><Route path="/telemetry" element={<TelemetryAdvisorPage />} /><Route path="/experiments" element={<PendingApprovals />} /></Routes>
         </MemoryRouter>
       </InfraProvider>
     </QueryClientProvider>
@@ -177,7 +178,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   });
 
   it('shows pinned profile column and mismatch banner', async () => {
-    renderPage();
+    renderPage(undefined, true);
     expect(await screen.findByTestId('queue-pin-mismatch-banner')).toBeInTheDocument();
     expect(await screen.findByTestId('queue-pin-0')).toHaveTextContent(/boutique/i);
     expect(await screen.findByTestId('queue-pin-1')).toHaveTextContent(/hotel/i);
@@ -212,22 +213,22 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
 
   it('does not call a failed queue empty or idle', async () => {
     vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
-    renderPage();
+    renderPage(undefined, true);
     expect(await screen.findByText('Synthetic queue unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Pending approvals/ })).toHaveTextContent('—');
+    expect(screen.getByRole('heading', { name: 'Pending approvals' })).toBeInTheDocument();
     expect(screen.queryByText(/Approval queue is empty/)).not.toBeInTheDocument();
   });
 
   it('uses backend state when an empty queue belongs to an active run', async () => {
     vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'injecting' });
-    renderPage();
+    renderPage(undefined, true);
     expect(await screen.findByText(/Approval queue is empty. Orchestrator status: injecting/)).toBeInTheDocument();
     expect(screen.queryByText(/Orchestrator is IDLE/)).not.toBeInTheDocument();
   });
 
   it('shows a failed individual rejection', async () => {
     vi.mocked(api.rejectPending).mockRejectedValue(new Error('Synthetic rejection failed'));
-    renderPage();
+    renderPage(undefined, true);
     await userEvent.click((await screen.findAllByTitle('Remove single scenario from queue'))[0]);
     expect(await screen.findByText('Synthetic rejection failed')).toBeInTheDocument();
   });
@@ -543,7 +544,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         },
       ],
     });
-    renderPage();
+    renderPage(undefined, true);
     const readyBtn = await screen.findByTestId('arm-approve-0');
     const blockedBtn = await screen.findByTestId('arm-approve-1');
     expect(readyBtn).not.toBeDisabled();
@@ -612,7 +613,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
       outcome: 'BLOCKED',
     });
 
-    renderPage();
+    renderPage(undefined, true);
     const armBtn = await screen.findByTestId('arm-approve-0');
     expect(armBtn).not.toBeDisabled();
     await user.click(armBtn);

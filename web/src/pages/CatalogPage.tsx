@@ -10,8 +10,9 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { QueryFeedback } from '../components/QueryFeedback';
 
-export const CatalogPage: React.FC = () => {
+export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) => {
   const queryClient = useQueryClient();
   const [selectedArch, setSelectedArch] = useState<string>('all');
   const [selectedFault, setSelectedFault] = useState<string>('all');
@@ -32,11 +33,12 @@ export const CatalogPage: React.FC = () => {
 
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const { data: catalogData, isLoading } = useQuery({
+  const catalogQuery = useQuery({
     queryKey: ['catalog'],
     queryFn: api.getCatalog,
   });
 
+  const { data: catalogData, isLoading } = catalogQuery;
   const scenarios = catalogData?.scenarios || [];
 
   const queueMutation = useMutation({
@@ -55,6 +57,7 @@ export const CatalogPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       setTimeout(() => setFeedback(null), 4000);
+      onQueued?.();
     },
     onError: (err: any, variables) => {
       if (err.status === 409) {
@@ -112,12 +115,12 @@ export const CatalogPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-purple-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
-              SCENARIO CATALOG
-            </h1>
+            <h2 className="text-lg font-bold text-zinc-100 tracking-tight">
+              Scenario library
+            </h2>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Pre-defined, verified chaos scenarios mapped to standard enterprise architectures.
+            Scenario templates for manual review. A template is not proof of readiness or resilience.
             Customise target selectors and stage directly into the approval queue.
           </p>
         </div>
@@ -132,7 +135,7 @@ export const CatalogPage: React.FC = () => {
             className="bg-industrial-950 border border-industrial-700 text-xs text-zinc-200 px-3 py-1.5 rounded focus:outline-none focus:border-purple-500 w-52"
           />
 
-          <div className="flex items-center gap-1.5 text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
             <select
               aria-label="Filter architecture"
@@ -180,11 +183,12 @@ export const CatalogPage: React.FC = () => {
       )}
 
       {/* Scenario Grid */}
+      <QueryFeedback label="Scenario library" query={catalogQuery} />
       {isLoading ? (
         <div className="p-12 text-center text-xs text-zinc-500">
           Loading scenario catalog...
         </div>
-      ) : filteredScenarios.length === 0 ? (
+      ) : !catalogData ? null : filteredScenarios.length === 0 ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
           No scenarios matching current filters.
         </div>

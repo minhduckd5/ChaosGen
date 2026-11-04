@@ -51,6 +51,7 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
   else if (route === '/health') value = { status: 'synthetic UI only' };
   else if (route === '/v1/settings' && method === 'GET') value = { settings: { llm_provider: 'synthetic (not connected)', connect: {} } };
   else if (route === '/v1/experiments/history') value = { runs: [], count: 0 };
+  else if (route === '/v1/runs/active/log') value = { state: 'idle', active: false, sources: [], lines: [] };
   else if (route === '/v1/telemetry/ready') value = { ready: false, prometheus_configured: false, loki_configured: false };
   else if (route === '/v1/telemetry/check') value = { prometheus: { connected: false, message: 'Synthetic demo: no backend' }, loki: { connected: false, message: 'Synthetic demo: no backend' } };
   else if (route === '/v1/ml-models') value = { models: [] };

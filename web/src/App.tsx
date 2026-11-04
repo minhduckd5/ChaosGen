@@ -4,7 +4,6 @@ import { InfraProvider } from './context/InfraContext';
 import { AppShell } from './components/AppShell';
 import { DashboardPage } from './pages/DashboardPage';
 import { TelemetryAdvisorPage } from './pages/TelemetryAdvisorPage';
-import { CatalogPage } from './pages/CatalogPage';
 import { ExperimentsPage } from './pages/ExperimentsPage';
 import { AuditPage } from './pages/AuditPage';
 import { EvaluationPage } from './pages/EvaluationPage';
@@ -20,7 +19,7 @@ export const App: React.FC = () => {
             <Route index element={<DashboardPage />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="telemetry" element={<TelemetryAdvisorPage />} />
-            <Route path="catalog" element={<CatalogPage />} />
+            <Route path="catalog" element={<Navigate to="/experiments?tab=library" replace />} />
             <Route path="experiments" element={<ExperimentsPage />} />
             <Route path="modules" element={<ModulesPage />} />
             <Route path="audit" element={<AuditPage />} />

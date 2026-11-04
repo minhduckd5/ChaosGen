@@ -96,10 +96,12 @@ export const api = {
 
   // Pending HITL Gate
   getPending: () => request<PendingResponse>('/v1/pending'),
-  approvePending: (index: number, scenarioId: string) =>
-    request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
+  approvePending: (index: number, scenarioId: string) => {
+    if (!/^[a-f0-9]{64}$/.test(scenarioId || '')) return Promise.reject(new Error('Approval requires the current scenario fingerprint. Refresh the approval queue.'));
+    return request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
       method: 'POST',
-    }),
+    });
+  },
   // --- START MODIFICATION ---
   // MS-Q2: active-run verbose (journal / CTK / audit)
   getActiveRunLog: () =>

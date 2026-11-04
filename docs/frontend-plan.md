@@ -1,6 +1,6 @@
 # Frontend plan for review
 
-Production-style capstone prototype, not production-ready. Analyze checkpoint implemented; stop for review before Experiments/Overview. [Workflow trace](frontend-loop-trace-20261104.md), [checkpoint evidence](frontend-analyze-checkpoint-20261104.md).
+Production-style capstone prototype, not production-ready. Analyze accepted; polish and Experiments implemented. Stop for review before Overview. [Workflow trace](frontend-loop-trace-20261104.md), [Analyze evidence](frontend-analyze-checkpoint-20261104.md), [Experiments evidence](frontend-experiments-checkpoint-20261104.md). This round is frontend only; scoring and lab work remain excluded.
 
 **Main flow**
 1. Analyze a declared synthetic capture (Adaptive, then explicit current-model fallback after refusal), or choose Live analysis to generate scenarios. Never silently fit, substitute or promote.
