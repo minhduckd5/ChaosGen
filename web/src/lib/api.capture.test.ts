@@ -18,3 +18,12 @@ it('uploads the file bytes with existing operator/gateway headers and declared p
   expect(options.headers.get('X-Capture-Provenance')).toBe('synthetic-lab-aggregates');
   expect(options.headers.get('Content-Type')).toBe('application/json');
 });
+
+it('explicitly requests selected mode without changing the capture bytes', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ analyzed: true }) });
+  vi.stubGlobal('fetch', fetchMock);
+  const file = new File(['{}'], 'synthetic.json', { type: 'application/json' });
+  await api.analyzeCapture(file, 'selected');
+  expect(fetchMock.mock.calls[0][0]).toBe('/v1/telemetry/analyze-capture?analysis_mode=selected');
+  expect(fetchMock.mock.calls[0][1].body).toBe(file);
+});

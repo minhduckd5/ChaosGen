@@ -82,8 +82,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  analyzeCapture: (file: File) =>
-    request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-capture', {
+  analyzeCapture: (file: File, mode: 'adaptive' | 'selected' = 'adaptive') =>
+    request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode === 'selected' ? '?analysis_mode=selected' : ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Capture-Provenance': 'synthetic-lab-aggregates' },
       body: file,

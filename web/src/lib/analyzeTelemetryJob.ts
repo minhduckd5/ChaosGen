@@ -6,6 +6,7 @@ export const ANALYZE_MUTATION_KEY = ['analyze-telemetry'] as const;
 export const ANALYZE_UI_KEY = ['analyze-telemetry-ui'] as const;
 export const CAPTURE_UI_KEY = ['analyze-capture-ui'] as const;
 export const CAPTURE_RESULT_KEY = ['analyze-capture-result'] as const;
+export const CAPTURE_REFUSAL_KEY = ['analyze-capture-refusal'] as const;
 export const CAPTURE_MUTATION_KEY = [...ANALYZE_MUTATION_KEY, 'capture'] as const;
 
 export function useAnalysisState<T>(key: readonly string[], initial: T): T {
@@ -27,6 +28,7 @@ export type AnalyzeUiState = {
 export const ANALYZE_UI_IDLE: AnalyzeUiState = { phase: 'idle' };
 
 export type AnalyzeTelemetryResult = {
+  analysis_mode?: 'adaptive' | 'selected';
   analyzed: boolean;
   metric_series: number;
   log_streams: number;
@@ -41,9 +43,11 @@ export type AnalyzeTelemetryResult = {
 };
 
 export function reviewWithModelDecision(result: AnalyzeTelemetryResult): AnalyzeReview | undefined {
-  if (!result.review || !result.candidate_details?.selection) return result.review;
+  if (!result.review) return undefined;
+  const review = { ...result.review, analysis_mode: result.analysis_mode };
+  if (!result.candidate_details?.selection) return review;
   const coverage = result.review.summary.telemetry_quality?.coverage_ratio;
-  return { ...result.review, model_decision: { ...result.candidate_details.selection,
+  return { ...review, model_decision: { ...result.candidate_details.selection,
     coverage_ratio: typeof coverage === 'number' && Number.isFinite(coverage) && coverage >= 0 && coverage <= 1 ? coverage : null,
     unknown_entities: result.candidate_details.unknown_entities ?? [] } };
 }
