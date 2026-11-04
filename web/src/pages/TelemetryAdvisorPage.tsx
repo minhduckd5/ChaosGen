@@ -87,6 +87,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   } | null>(null);
   const [armConfirmed, setArmConfirmed] = useState(false);
   const [armError, setArmError] = useState<string | null>(null);
+  const [armChecking, setArmChecking] = useState(false);
   const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
   // Analysis Configuration
@@ -199,8 +200,34 @@ export const TelemetryAdvisorPage: React.FC = () => {
   );
 
   // Approve mutation
+  async function openApproval(scenario: { scenario_id?: string }) {
+    setArmConfirmed(false);
+    setArmError(null);
+    setArmChecking(true);
+    try {
+      const fresh = await api.getPending();
+      queryClient.setQueryData(['pending'], fresh);
+      const matches = fresh.pending.filter(exp => scenario.scenario_id && exp.scenario_id === scenario.scenario_id);
+      if (matches.length !== 1) throw new Error('The approval queue changed. Review the current scenario before confirming.');
+      const exp = matches[0];
+      if (exp.consumed || exp.arm_allowed === false || (exp.readiness_state && exp.readiness_state !== 'ready'))
+        throw new Error('This scenario is not ready to run. Review its readiness in the approval queue.');
+      setSelectedExperiment({ index: exp.index ?? fresh.pending.indexOf(exp), exp });
+    } catch (err) { setArmError((err as Error).message); }
+    finally { setArmChecking(false); }
+  }
   const approveMutation = useMutation({
-    mutationFn: (index: number) => api.approvePending(index),
+    mutationFn: async (selected: { index: number; exp: PendingExperiment }) => {
+      const fresh = await api.getPending();
+      queryClient.setQueryData(['pending'], fresh);
+      const matches = fresh.pending.filter(exp => selected.exp.scenario_id && exp.scenario_id === selected.exp.scenario_id);
+      if (matches.length !== 1 || matches[0].infra_id !== selected.exp.infra_id)
+        throw new Error('The approval queue changed. Cancel and review the current scenario before confirming.');
+      const exp = matches[0];
+      if (exp.consumed || exp.arm_allowed === false || (exp.readiness_state && exp.readiness_state !== 'ready'))
+        throw new Error('This scenario is no longer ready. Cancel and review its readiness.');
+      return api.approvePending(exp.index ?? fresh.pending.indexOf(exp), exp.scenario_id!);
+    },
     onSuccess: (res) => {
       // Always refresh readiness from backend after approve attempt.
       queryClient.invalidateQueries({ queryKey: ['pending'] });
@@ -682,10 +709,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
       {/* --- START MODIFICATION --- */}
       {/* Legacy Step 3: Evidence (incl. timeline graph) / Triage / Scenarios */}
+      {armChecking && <p role="status">Checking the current approval queue…</p>}
       {analyzeReview ? (
         <TelemetryReviewPanel
           review={analyzeReview}
-          onApproveScenario={(index) => approveMutation.mutate(index)}
+          onApproveScenario={openApproval}
           onRejectAll={() => setRejectAllOpen(true)}
         />
       ) : null}
@@ -879,12 +907,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
                       <button
                         data-testid={`arm-approve-${idx}`}
                         onClick={() => {
-                          setSelectedExperiment({ index: idx, exp });
-                          setArmConfirmed(false);
-                          setArmError(null);
+                          void openApproval(exp);
                         }}
                         disabled={
-                          approveMutation.isPending ||
+                          armChecking || approveMutation.isPending ||
                           exp.arm_allowed === false ||
                           (exp.readiness_state != null && exp.readiness_state !== 'ready')
                         }
@@ -1017,7 +1043,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <button
                 type="button"
                 disabled={!armConfirmed || approveMutation.isPending}
-                onClick={() => approveMutation.mutate(selectedExperiment.index)}
+                onClick={() => approveMutation.mutate(selectedExperiment)}
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
               >
                 {approveMutation.isPending ? (

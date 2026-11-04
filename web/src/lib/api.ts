@@ -94,8 +94,8 @@ export const api = {
 
   // Pending HITL Gate
   getPending: () => request<PendingResponse>('/v1/pending'),
-  approvePending: (index: number) =>
-    request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve`, {
+  approvePending: (index: number, scenarioId: string) =>
+    request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
       method: 'POST',
     }),
   // --- START MODIFICATION ---

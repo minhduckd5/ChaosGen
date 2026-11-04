@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import type { AnalyzeReview } from '../lib/analyzeReview';
+import type { AnalyzeReview, ScenarioReviewRow } from '../lib/analyzeReview';
 import { AnomalyTimelineGraph } from './AnomalyTimelineGraph';
 
 type TabId = 'evidence' | 'triage' | 'scenarios';
 
 type Props = {
   review: AnalyzeReview;
-  onApproveScenario?: (index: number) => void;
+  onApproveScenario?: (scenario: ScenarioReviewRow) => void;
   onRejectAll?: () => void;
 };
 
@@ -456,7 +456,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                           className="rounded border border-emerald-800 px-2 py-0.5 text-emerald-300"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onApproveScenario(sc.index);
+                            onApproveScenario(sc);
                           }}
                         >
                           Approve

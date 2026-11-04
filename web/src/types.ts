@@ -10,6 +10,8 @@ export type FsmState =
 export type Outcome = 'PASS' | 'FAIL' | 'PARTIAL' | 'NO_TARGET' | 'INCONCLUSIVE';
 
 export interface PendingExperiment {
+  scenario_id?: string;
+  index?: number;
   name: string;
   target: string;
   namespace?: string;
