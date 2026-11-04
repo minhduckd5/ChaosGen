@@ -477,7 +477,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
         className="min-h-[6rem] whitespace-pre-wrap rounded border border-industrial-800 bg-industrial-950 p-3 text-[11px] text-zinc-300"
         data-testid="review-detail"
       >
-        {detail || 'Select a row to inspect details (legacy detail pane).'}
+        {detail || 'Select a row to inspect its details.'}
       </pre>
     </div>
   );
