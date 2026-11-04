@@ -61,6 +61,17 @@
   .demo-examples { @apply bg-industrial-950 border border-industrial-700; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: 6px; font-size: 14px; }
   .demo-examples button { @apply border border-industrial-600; padding: 8px 12px; border-radius: 4px; }
   .synthetic-notice { @apply bg-amber-950 text-amber-200 border-b border-amber-600; padding: 12px 24px; font-size: 14px; }
+  .app-topbar { @apply border-b border-industrial-700 bg-industrial-900; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 12px 24px; flex-shrink: 0; font-size: 14px; }
+  .topbar-identity, .topbar-actions, .topbar-actions form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
+  .topbar-brand { font-size: 18px; font-weight: 650; }
+  .topbar-state { @apply bg-industrial-800; padding: 4px 8px; border-radius: 4px; }
+  .topbar-telemetry, .topbar-history { @apply text-zinc-400; }
+  .topbar-actions .ui-button { display: inline-flex; align-items: center; gap: 8px; }
+  .topbar-actions input { @apply bg-industrial-950 border border-industrial-600; border-radius: 4px; padding: 8px; min-height: 44px; min-width: 0; }
+  .analysis-mode-label { @apply border border-industrial-700 bg-industrial-950 text-zinc-400; padding: 8px 12px; border-radius: 4px; font-size: 14px; }
+  .review-metadata { @apply text-zinc-400; display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 8px 0; font-size: 14px; }
+  .metadata-source { flex-basis: 100%; }
+  .app-topbar :is(button, input):focus-visible { outline: 2px solid rgb(var(--c-cyan-600)); outline-offset: 3px; }
   .analyze-workspace :is(button, a, input, select, summary):focus-visible, .app-nav a:focus-visible { outline: 2px solid rgb(var(--c-cyan-600)); outline-offset: 3px; }
   @media (max-width: 900px) {
     .shell-body { flex-direction: column; }
@@ -71,8 +82,8 @@
     .nav-approvals { border: 0; padding: 12px; }
     .analyze-workspace { padding: 24px; }
     .application-shell .app-topbar { flex-wrap: wrap; height: auto; min-height: 56px; gap: 8px; padding: 12px 16px; flex-shrink: 0; }
-    .app-topbar > div:first-child > div:nth-child(2) { display: none; }
-    .app-topbar > div:last-child { flex-wrap: wrap; gap: 8px; }
+    .topbar-telemetry { display: none; }
+    .topbar-actions { gap: 8px; }
   }
   @media (max-width: 540px) {
     .analyze-workspace { padding: 16px; gap: 16px; }
@@ -84,7 +95,7 @@
     .capture-panel > label { align-items: flex-start; }
     .capture-panel [data-testid=telemetry-review-panel] { padding: 12px; }
     .analyze-header h1 { font-size: 24px; }
-    .app-topbar > div:last-child > :first-child { display: none; }
+    .topbar-history { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { .analyze-workspace * { animation: none !important; transition: none !important; } }
 }

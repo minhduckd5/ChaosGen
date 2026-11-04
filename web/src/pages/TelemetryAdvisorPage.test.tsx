@@ -214,7 +214,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
     renderPage();
     expect(await screen.findByText('Synthetic queue unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pending Human-In-The-Loop Approvals' }).parentElement).toHaveTextContent('—');
+    expect(screen.getByRole('link', { name: /Pending approvals/ })).toHaveTextContent('—');
     expect(screen.queryByText(/Approval queue is empty/)).not.toBeInTheDocument();
   });
 

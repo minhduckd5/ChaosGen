@@ -637,7 +637,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
         </div>
         <p className="text-zinc-500 text-[11px]">
           Live analysis stages experiments against this saved execution profile. Changing this selection saves it
-          for execution. It does not change the Dashboard view filter.
+          for execution. It does not change the Overview view filter.
         </p>
         <label className="block text-zinc-400 max-w-xl">
           Execution profile
@@ -748,7 +748,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-semibold font-mono text-zinc-200 uppercase tracking-wider">
-              Pending Human-In-The-Loop Approvals
+              Pending approvals
             </h2>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800">
               {pendingData ? experiments.length : '—'}
@@ -804,7 +804,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              Trigger anomaly analysis above or stage scenarios from the Scenario Catalog.
+              Trigger anomaly analysis above or stage scenarios from the Scenario library.
             </div>
           </div>
         ) : (
@@ -1004,12 +1004,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 </span>
               </div>
               <div>
-                <span className="text-zinc-400">Pinned Connect:</span>{' '}
+                <span className="text-zinc-400">Execution profile:</span>{' '}
                 <span className="text-cyan-300">
                   {labelForInfraId(connectedTargets, selectedExperiment.exp.infra_id)}
                 </span>
                 <div className="text-[10px] text-zinc-500 mt-0.5">
-                  {selectedExperiment.exp.infra_id || 'unpinned'}
+                  {selectedExperiment.exp.infra_id}
                 </div>
               </div>
               {selectedExperiment.exp.infra_id &&
