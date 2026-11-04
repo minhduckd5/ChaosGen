@@ -100,8 +100,11 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               ? `Window: ${s.window_start} → ${s.window_end} (${s.lookback_hours.toFixed(1)}h)  |  `
               : ''}
             Source: {s.source_label}  |  Series: {s.metric_series}  |  Samples: {s.total_samples}  |  Feature
-            windows: {s.feature_rows}  |  Clusters: {s.anomalies_found}
-            {s.clustering_label ? ` (${s.clustering_label})` : ''}  |  {s.gatekeeper_line}
+            windows: {s.feature_rows}  |  Anomaly groups: {s.anomalies_found}
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            {s.clustering_label ? `Analysis method: ${s.clustering_label}. ` : ''}
+            Gatekeeper: {s.gatekeeper_line || 'Not reported'}
           </p>
           <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
             Model: {s.model_effective || 'unknown'}

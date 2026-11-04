@@ -78,6 +78,8 @@ try {
       await page.getByRole('link', { name: 'Telemetry & Advisor', exact: true }).click();
       await expect(capture.getByText('Capture analyzed', { exact: true })).toBeVisible();
       await expect(capture.getByText('Coverage: 98.0%', { exact: true })).toBeVisible();
+      await expect(capture.getByTestId('review-summary-line')).toContainText('windows: 60');
+      await expect(capture.getByTestId('anomaly-timeline-empty')).toHaveText('No timeline data was returned for this analysis.');
       const download = page.waitForEvent('download');
       await capture.getByTestId('review-export-btn').click();
       const stream = await (await download).createReadStream();
