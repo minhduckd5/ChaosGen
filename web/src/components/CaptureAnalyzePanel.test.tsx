@@ -41,7 +41,7 @@ describe('Capture Analyze flow', () => {
     expect(screen.getByText('No analysis was run. No approved anomaly model is registered.')).toBeInTheDocument();
     expect(screen.getByText('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES')).not.toBeVisible();
     expect(api.analyzeCapture).toHaveBeenCalledOnce();
-    expect(api.analyzeCapture).toHaveBeenCalledWith(file);
+    expect(api.analyzeCapture).toHaveBeenCalledWith(file, 'adaptive');
     expect(screen.queryByText('Capture analyzed')).not.toBeInTheDocument();
   });
 
@@ -87,5 +87,20 @@ describe('Capture Analyze flow', () => {
     expect(await screen.findByText('Capture analyzed')).toBeInTheDocument();
     expect(screen.getByText('Model: synthetic-reference')).toBeInTheDocument();
     expect(api.analyzeCapture).toHaveBeenCalledOnce();
+  });
+
+  it('runs the same file in selected mode only after an explicit fallback click and keeps the refusal note', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValueOnce(new Error('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES'))
+      .mockResolvedValueOnce({ analyzed: true, metric_series: 4, log_streams: 0, anomalies_found: 0,
+        generated_experiments_count: 0, replaced_unapproved_count: 0 });
+    setup();
+    const { user, file } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    const fallback = await screen.findByRole('button', { name: 'Run with current model' });
+    expect(api.analyzeCapture).toHaveBeenCalledTimes(1);
+    await user.click(fallback);
+    expect(await screen.findByText('Mode used: Selected model')).toBeInTheDocument();
+    expect(screen.getByText('Adaptive selection was refused; no adaptive analysis was run.')).toBeInTheDocument();
+    expect(api.analyzeCapture).toHaveBeenNthCalledWith(2, file, 'selected');
   });
 });

@@ -39,6 +39,9 @@ try {
     const json = body => route.fulfill({ json: body });
     const fail = detail => route.fulfill({ status: 503, json: { detail } });
     if (url.pathname === '/v1/telemetry/analyze-capture') {
+      if (url.searchParams.get('analysis_mode') === 'selected') return json({ analyzed: true,
+        analysis_mode: 'selected', metric_series: 4, log_streams: 0, anomalies_found: 0,
+        generated_experiments_count: 0, replaced_unapproved_count: 0, review });
       if (scenario === 'refusal') return route.fulfill({ status: 422, json: { detail: 'UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES' } });
       if (scenario === 'error') return fail('Synthetic analysis service unavailable');
       return json({ analyzed: true, metric_series: 4, log_streams: 0, anomalies_found: 0,
@@ -89,6 +92,20 @@ try {
         reason: 'KEEP_CURRENT', profile: 'synthetic', coverage_ratio: 0.98, unknown_entities: [] });
     }
     await page.screenshot({ path: path.join(output, `capture-${scenario}.png`), animations: 'disabled' });
+    if (scenario === 'refusal' && process.env.CHECK_CURRENT_MODEL === '1') {
+      const selectedRequest = page.waitForRequest(request => request.url().endsWith('?analysis_mode=selected'));
+      await capture.getByRole('button', { name: 'Run with current model' }).click();
+      expect((await selectedRequest).postData()).toBe('{"schema":"synthetic-ui-only"}');
+      await expect(capture.getByText('Mode used: Selected model').first()).toBeVisible();
+      await expect(capture.getByText('Adaptive selection was refused; no adaptive analysis was run.')).toBeVisible();
+      await page.screenshot({ path: path.join(output, 'capture-current-model.png'), animations: 'disabled' });
+      const download = page.waitForEvent('download');
+      await capture.getByTestId('review-export-btn').click();
+      const stream = await (await download).createReadStream();
+      let body = '';
+      for await (const chunk of stream) body += chunk.toString();
+      expect(JSON.parse(body).analysis_mode).toBe('selected');
+    }
   }
   if (!process.env.CAPTURE_SCREENSHOT_ONLY) {
   scenario = 'empty';

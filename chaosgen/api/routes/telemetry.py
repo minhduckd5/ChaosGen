@@ -8,6 +8,7 @@ import asyncio
 import json
 import tempfile
 import threading
+import hashlib
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -79,9 +80,30 @@ class GuidedDiscoverRequest(BaseModel):
     namespace: Optional[str] = None
 
 
+def _current_capture_model() -> tuple[str, str]:
+    selected_model = load_settings().anomaly.default_model_path
+    if not selected_model:
+        raise HTTPException(422, "No current anomaly model is configured. No analysis was run.")
+    try:
+        model = Path(selected_model)
+        if model.suffix.lower() != ".json":
+            raise ValueError("A saved capture model manifest is required")
+        with model.open("rb") as stream:
+            manifest_bytes = stream.read(2**20 + 1)
+        if len(manifest_bytes) > 2**20:
+            raise ValueError("Model manifest exceeds its byte limit")
+        manifest = json.loads(manifest_bytes)
+        if not isinstance(manifest, dict) or manifest.get("schema") != "lab-domain-fitted-validation-artifact/1":
+            raise ValueError("Incompatible model manifest")
+        return selected_model, hashlib.sha256(manifest_bytes).hexdigest()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, "The current model is not a compatible saved capture model. No analysis was run.") from exc
+
+
 @router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
 async def analyze_capture_upload(
     request: Request,
+    analysis_mode: Literal["adaptive", "selected"] = Query("adaptive"),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -113,8 +135,13 @@ async def analyze_capture_upload(
                 raise HTTPException(422, "Capture must contain valid JSON") from exc
             if not isinstance(capture, dict) or capture.get("schema") != "lab-candidate-numeric-capture/1":
                 raise HTTPException(422, "A source-elapsed numeric capture is required")
+            selected_model = None
+            selected_hash = None
+            if analysis_mode == "selected":
+                selected_model, selected_hash = await run_in_threadpool(_current_capture_model)
             payload = TelemetryAnalyzeRequest(source="export", export_path=str(path),
-                                              generate_scenarios=False, analysis_mode="adaptive")
+                                              generate_scenarios=False, analysis_mode=analysis_mode,
+                                              model_path=selected_model, candidate_manifest_sha256=selected_hash)
             return await run_in_threadpool(telemetry_analyze, payload, force=False, orch=orch,
                                           lock=lock, operator=operator, _=_)
     finally:
@@ -279,7 +306,7 @@ def telemetry_analyze(
         settings = load_settings()
         # --- START MODIFICATION ---
         # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
-        if payload.analysis_mode == "adaptive":
+        if payload.analysis_mode == "adaptive" or payload.candidate_manifest_sha256:
             llm_provider, llm_provider_source, llm_model = "", "not_used", None
         else:
             try:
@@ -352,7 +379,7 @@ def telemetry_analyze(
             ) from exc
 
         # Honesty: audit executed provider only after successful pipeline build.
-        if payload.analysis_mode != "adaptive":
+        if llm_provider_source != "not_used":
             orch._audit_emit(
                 "llm_resolve",
                 notes=(
@@ -361,7 +388,7 @@ def telemetry_analyze(
                 ),
                 outcome="success",
             )
-        else:
+        elif payload.analysis_mode == "adaptive":
             selection = result.candidate_details["selection"]
             orch._audit_emit(
                 "model_selection",
@@ -369,6 +396,8 @@ def telemetry_analyze(
                        f"registry_sha256={selection['registry_sha256']}"),
                 outcome="success",
             )
+        else:
+            orch._audit_emit("model_selection", notes=f"mode=selected;manifest_sha256={payload.candidate_manifest_sha256}", outcome="success")
 
         if result.report and result.report.generated_experiments:
             set_progress("Staging experiments into HITL queue…", phase="queue")

@@ -111,6 +111,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             {s.model_requested ? ` · requested ${s.model_requested}` : ''}
             {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
           </p>
+          {review.analysis_mode && <p>Mode used: {review.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
           {review.model_decision && (
             <div className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="review-model-decision">
               <p>Model: {review.model_decision.bundle_id}</p>

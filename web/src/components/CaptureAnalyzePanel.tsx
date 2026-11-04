@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { TelemetryReviewPanel } from './TelemetryReviewPanel';
-import { ANALYZE_MUTATION_KEY, CAPTURE_MUTATION_KEY, ANALYZE_UI_IDLE, CAPTURE_UI_KEY, CAPTURE_RESULT_KEY,
+import { ANALYZE_MUTATION_KEY, CAPTURE_MUTATION_KEY, ANALYZE_UI_IDLE, CAPTURE_UI_KEY, CAPTURE_RESULT_KEY, CAPTURE_REFUSAL_KEY,
   useAnalysisState, reviewWithModelDecision, type AnalyzeUiState, type AnalyzeTelemetryResult } from '../lib/analyzeTelemetryJob';
 
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -14,19 +14,25 @@ export function CaptureAnalyzePanel() {
   const client = useQueryClient();
   const ui = useAnalysisState<AnalyzeUiState>(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
   const result = useAnalysisState<AnalyzeTelemetryResult | null>(CAPTURE_RESULT_KEY, null);
+  const adaptiveRefusal = useAnalysisState<string | null>(CAPTURE_REFUSAL_KEY, null);
   const analysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const pending = ui.phase === 'running';
   const analysis = useMutation({ mutationKey: CAPTURE_MUTATION_KEY, scope: { id: 'analyze-telemetry' },
-    mutationFn: (capture: File) => api.analyzeCapture(capture), retry: false,
-    onMutate: () => {
+    mutationFn: ({ capture, mode }: { capture: File; mode: 'adaptive' | 'selected' }) => api.analyzeCapture(capture, mode), retry: false,
+    onMutate: ({ mode }) => {
+      if (mode === 'adaptive') client.setQueryData(CAPTURE_REFUSAL_KEY, null);
       client.setQueryData(CAPTURE_RESULT_KEY, null);
       client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'running' });
     },
-    onSuccess: (data) => {
-      client.setQueryData(CAPTURE_RESULT_KEY, { ...data, review: reviewWithModelDecision(data) });
+    onSuccess: (data, { mode }) => {
+      const completed = { ...data, analysis_mode: mode };
+      client.setQueryData(CAPTURE_RESULT_KEY, { ...completed, review: reviewWithModelDecision(completed) });
       client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'success' });
     },
-    onError: (error: Error) => client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'error', error: error.message }),
+    onError: (error: Error, { mode }) => {
+      if (mode === 'adaptive' && error.message.includes('UNSUPPORTED_PROFILE')) client.setQueryData(CAPTURE_REFUSAL_KEY, error.message);
+      client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'error', error: error.message });
+    },
   });
   const decision = result?.candidate_details?.selection;
   const error = ui.phase === 'error' ? ui.error || 'Capture analysis failed' : '';
@@ -48,6 +54,7 @@ export function CaptureAnalyzePanel() {
               const next = event.target.files?.[0] ?? null;
               client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
               client.setQueryData(CAPTURE_RESULT_KEY, null);
+              client.setQueryData(CAPTURE_REFUSAL_KEY, null);
               setConfirmed(false);
               setFileError(next && next.size > MAX_BYTES ? 'Capture exceeds the 16 MiB limit.' : '');
               setFile(next && next.size <= MAX_BYTES ? next : null);
@@ -55,7 +62,7 @@ export function CaptureAnalyzePanel() {
         </label>
         <span className="text-sm text-cyan-300">Adaptive capture</span>
         <button type="button" disabled={!file || !confirmed || pending || analysisBusy}
-          onClick={() => file && analysis.mutate(file)}
+          onClick={() => file && analysis.mutate({ capture: file, mode: 'adaptive' })}
           className="rounded bg-cyan-500 px-4 py-2 text-sm font-semibold text-industrial-950 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400">
           {pending ? 'Analyzing capture…' : 'Analyze capture'}
         </button>
@@ -76,9 +83,18 @@ export function CaptureAnalyzePanel() {
           {refused && <details className="mt-2 text-xs"><summary>Technical details</summary><code>{error}</code></details>}
         </div>
       )}
+      {adaptiveRefusal && <aside className="rounded border border-amber-700 p-3 text-sm text-amber-200">
+        <p>Adaptive selection was refused; no adaptive analysis was run.</p>
+        {!refused && <details className="mt-1 text-xs"><summary>Adaptive refusal details</summary><code>{adaptiveRefusal}</code></details>}
+        <button type="button" disabled={!file || !confirmed || pending || analysisBusy}
+          onClick={() => file && analysis.mutate({ capture: file, mode: 'selected' })}
+          className="mt-2 rounded border border-industrial-600 px-3 py-2 disabled:opacity-40">Run with current model</button>
+        <p className="mt-1 text-xs">Selected model mode uses the currently configured saved model on the same capture. Incompatible models are refused.</p>
+      </aside>}
       {result && (
         <div role="status" className="rounded border border-industrial-700 p-4 text-sm text-zinc-200">
           <h3 className="font-semibold">Capture analyzed</h3>
+          <p>Mode used: {result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>
           <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>
           {!result.review && <><p className="mt-1">Model: {decision?.bundle_id ?? 'Not reported'}</p>
             <p>Selection reason: {decision?.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : decision?.reason ?? 'Not reported'}</p></>}
