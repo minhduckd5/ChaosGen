@@ -38,8 +38,8 @@ describe('Capture Analyze flow', () => {
     const { user, file } = await chooseCapture();
     await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
     expect(await screen.findByText('Automatic selection refused')).toBeInTheDocument();
-    expect(screen.getByText(/Current model settings remain unchanged/)).toBeInTheDocument();
-    expect(screen.getByText(/Selection reason: UNSUPPORTED_PROFILE/)).toBeInTheDocument();
+    expect(screen.getByText('No analysis was run. No approved anomaly model is registered.')).toBeInTheDocument();
+    expect(screen.getByText('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES')).not.toBeVisible();
     expect(api.analyzeCapture).toHaveBeenCalledOnce();
     expect(api.analyzeCapture).toHaveBeenCalledWith(file);
     expect(screen.queryByText('Capture analyzed')).not.toBeInTheDocument();

@@ -66,7 +66,7 @@ try {
   });
   const page = await context.newPage();
   const capture = page.locator('section[aria-labelledby="capture-heading"]');
-  for (scenario of ['success', 'refusal', 'error']) {
+  for (scenario of process.env.CAPTURE_SCREENSHOT_ONLY?.split(',') || ['success', 'refusal', 'error']) {
     await page.goto(`${origin}/telemetry`);
     await expect(page.getByRole('heading', { name: 'Analyze a lab capture' })).toBeVisible();
     await page.getByLabel('Capture file (JSON, up to 16 MiB)').setInputFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from('{"schema":"synthetic-ui-only"}') });
@@ -90,6 +90,7 @@ try {
     }
     await page.screenshot({ path: path.join(output, `capture-${scenario}.png`), animations: 'disabled' });
   }
+  if (!process.env.CAPTURE_SCREENSHOT_ONLY) {
   scenario = 'empty';
   await page.goto(`${origin}/telemetry`);
   await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
@@ -133,6 +134,8 @@ try {
     await page.screenshot({ path: path.join(output, 'audit-empty.png'), animations: 'disabled' });
     expect(unexpected).toEqual([]);
   }
+  }
+  expect(unexpected).toEqual([]);
   console.log(`Synthetic screenshots saved to ${output}; no backend calls allowed.`);
 } finally {
   await browser?.close();
