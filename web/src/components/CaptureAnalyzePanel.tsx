@@ -70,9 +70,10 @@ export function CaptureAnalyzePanel() {
       {error && (
         <div role="alert" className="rounded border border-amber-700 bg-industrial-950 p-4 text-sm text-amber-200">
           <h3 className="font-semibold">{refused ? 'Automatic selection refused' : 'Capture analysis failed'}</h3>
-          <p className="mt-1">{error.includes('NO_REGISTERED_BUNDLES')
-            ? 'No approved models are registered. Current model settings remain unchanged.' : error}</p>
-          {refused && <p className="mt-2 font-mono text-xs">Selection reason: {error}</p>}
+          <p className="mt-1">{refused
+            ? `No analysis was run. ${error.includes('NO_REGISTERED_BUNDLES') ? 'No approved anomaly model is registered.' : 'No approved model could be selected for this capture.'}`
+            : error}</p>
+          {refused && <details className="mt-2 text-xs"><summary>Technical details</summary><code>{error}</code></details>}
         </div>
       )}
       {result && (
