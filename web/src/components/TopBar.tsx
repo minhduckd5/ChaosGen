@@ -81,7 +81,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-14 border-b border-industrial-800 bg-industrial-900/90 backdrop-blur px-4 flex items-center justify-between sticky top-0 z-30">
+    <header className="app-topbar h-14 border-b border-industrial-800 bg-industrial-900/90 backdrop-blur px-4 flex items-center justify-between sticky top-0 z-30">
       {/* Brand & Honesty Pill */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">

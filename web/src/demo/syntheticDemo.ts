@@ -2,7 +2,7 @@
 export const SYNTHETIC_DEMO = import.meta.env.VITE_CHAOSGEN_SYNTHETIC_DEMO === '1';
 
 export const syntheticRegistry = Object.freeze({ schema: 'chaosgen-synthetic-ui-registry/1',
-  synthetic: true, bundles: [{ id: 'synthetic-demo-reference', profile: 'synthetic-ui', coverage: 0.98 }] });
+  synthetic: true, bundles: Object.freeze([Object.freeze({ id: 'synthetic-demo-reference', profile: 'synthetic-ui', coverage: 0.98 })]) });
 
 let pending: Array<Record<string, unknown>> = [];
 
@@ -34,7 +34,7 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
         source_label: 'Synthetic UI demonstration: no real model was run', lookback_hours: 1,
         metric_series: 4, total_samples: 240, feature_rows: 60, log_streams: 0, anomalies_found: 0,
         window_start: null, window_end: null, clustering_label: 'Synthetic example', gatekeeper_line: 'Not used',
-        model_effective: bundle.id, telemetry_quality: { policy_id: 'synthetic-ui', coverage_ratio: bundle.coverage } },
+        model_effective: bundle.id, telemetry_quality: { policy_id: 'unassessed', coverage_ratio: bundle.coverage } },
         anomalies: [], clusters: [], timeline: [], gatekeeper: [], descriptions: [], compile_results: [], scenarios: [] } };
   } else if (route === '/v1/pending' && method === 'GET') {
     value = { state: pending.length ? 'pending_approval' : 'idle', count: pending.length, pending };

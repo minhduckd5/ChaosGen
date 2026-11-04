@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import {
@@ -88,6 +88,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const [armConfirmed, setArmConfirmed] = useState(false);
   const [armError, setArmError] = useState<string | null>(null);
   const [armChecking, setArmChecking] = useState(false);
+  const armDialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selectedExperiment || !armDialog.current) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = armDialog.current;
+    dialog.querySelector<HTMLButtonElement>('button')?.focus();
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const elements = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]')];
+      const first = elements[0], last = elements[elements.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    dialog.addEventListener('keydown', trap);
+    return () => { dialog.removeEventListener('keydown', trap); if (previous?.isConnected) previous.focus(); };
+  }, [selectedExperiment]);
   const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
   // Analysis Configuration
@@ -488,16 +504,21 @@ export const TelemetryAdvisorPage: React.FC = () => {
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="analyze-workspace">
+      <header className="analyze-header"><div><h1>Analyze</h1><p>Understand a capture. Decide what to do next.</p></div>
+        <a className="approval-shortcut" href="#approvals">Pending approvals <strong>{pendingData ? experiments.length : '—'}</strong></a>
+      </header>
       <CaptureAnalyzePanel />
+      <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
+      <div className="advanced-body">
       {/* Top Banner: Telemetry & AI Advisor */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-cyan-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight font-mono">
-              LIVE TELEMETRY & SCENARIO TOOLS
-            </h1>
+            <h2 className="text-lg font-bold text-zinc-100 tracking-tight font-mono">
+              Live analysis and scenario generation
+            </h2>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl font-mono">
             Analyze live Prometheus/Loki with the selected model or dynamic fit; optionally generate scenarios.
@@ -719,8 +740,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
       ) : null}
       {/* --- END MODIFICATION --- */}
 
+      </div></details>
       {/* HITL Table Section */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
+      <div id="approvals" className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
         {/* Table Header Controls */}
         <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
           <div className="flex items-center gap-2">
@@ -939,7 +961,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
       {/* --- START MODIFICATION --- */}
       {/* Legacy OUTPUT dock — session stream under Telemetry workspace */}
-      <div className="sticky bottom-0 z-10 pt-2 -mx-1 px-1 bg-gradient-to-t from-industrial-950 via-industrial-950/95 to-transparent">
+      <div className="analysis-output">
         <TelemetryOutputLog
           collapsed={outputCollapsed}
           onToggle={() => setOutputCollapsed((v) => !v)}
@@ -950,11 +972,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
       {/* Arm Injection Confirmation Modal */}
       {selectedExperiment && (
         <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
+          <div ref={armDialog} role="dialog" aria-modal="true" aria-labelledby="arm-dialog-heading" className="arm-dialog bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
             <div className="flex items-center gap-3 text-amber-400">
               <ShieldAlert className="w-8 h-8 shrink-0" />
               <div>
-                <h3 className="text-base font-bold uppercase tracking-wider text-zinc-100">
+                <h3 id="arm-dialog-heading" className="text-base font-bold uppercase tracking-wider text-zinc-100">
                   ARM INJECTION — THIS IS NOT A DRILL
                 </h3>
                 <p className="text-xs text-amber-300">

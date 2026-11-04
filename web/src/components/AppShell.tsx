@@ -15,7 +15,7 @@ export const AppShell: React.FC = () => {
   const { connected, sseStatus, events, clearEvents } = useEventStream();
 
   return (
-    <div className="flex flex-col h-screen bg-industrial-950 text-zinc-100 font-sans overflow-hidden">
+    <div className="application-shell flex flex-col h-screen bg-industrial-950 text-zinc-100 font-sans overflow-hidden">
       <TopBar
         onToggleDrawer={() => setDrawerOpen(!drawerOpen)}
         onToggleChat={() => setChatOpen(!chatOpen)}
@@ -25,7 +25,7 @@ export const AppShell: React.FC = () => {
         chatOpen={chatOpen}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="shell-body flex flex-1 overflow-hidden">
         <Sidebar />
 
         <main className="flex-1 overflow-y-auto bg-industrial-950">
