@@ -15,6 +15,6 @@ export function Sidebar() {
       {group.links.map(link => <NavLink key={link.to} to={link.to} end={link.to === '/'}
         className={({ isActive }) => isActive ? 'nav-link nav-current' : 'nav-link'}>{link.label}</NavLink>)}
     </div>)}
-    <NavLink to="/telemetry#approvals" className="nav-approvals">Pending approvals <strong>{pending.data?.count ?? '—'}</strong></NavLink>
+    <NavLink to="/experiments?tab=approvals" className="nav-approvals">Pending approvals <strong>{pending.data?.count ?? '—'}</strong></NavLink>
   </nav><p className="nav-footnote">Capstone prototype<br />Review before execution.</p></aside>;
 }

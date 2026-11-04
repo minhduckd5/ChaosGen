@@ -30,7 +30,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
       <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
         Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
       </span>
-      <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(history.runs[0].outcome) : 'No runs'}</span>
+      <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(history.runs[0].outcome) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
     </div>
     <div className="topbar-actions">
       {editingOperator ? <form onSubmit={event => { event.preventDefault(); setStoredOperator(tempOperator); setOperator(getStoredOperator()); setEditingOperator(false); }}>

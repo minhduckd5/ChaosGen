@@ -71,6 +71,17 @@
   .analysis-mode-label { @apply border border-industrial-700 bg-industrial-950 text-zinc-400; padding: 8px 12px; border-radius: 4px; font-size: 14px; }
   .review-metadata { @apply text-zinc-400; display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 8px 0; font-size: 14px; }
   .metadata-source { flex-basis: 100%; }
+  .experiment-tabs { @apply border-b border-industrial-700; display: flex; gap: 8px; flex-wrap: wrap; }
+  .experiment-tabs button { @apply text-zinc-400; padding: 12px 16px; min-height: 44px; border-bottom: 3px solid transparent; }
+  .experiment-tabs button[aria-selected=true] { @apply border-cyan-600 text-zinc-100; font-weight: 600; }
+  .experiment-run, .approval-workspace { display: grid; gap: 24px; }
+  .experiments-workspace > section { min-width: 0; }
+  .experiments-workspace button { min-height: 44px; }
+  .experiments-workspace form input, .experiments-workspace form select { min-height: 44px; }
+  .experiments-workspace .arm-dialog { font-family: inherit; }
+  .experiments-workspace pre, .experiments-workspace textarea { font-family: ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .experiments-workspace > section > div.p-6 { padding: 0; }
+  .experiments-workspace #approvals > div:first-child { flex-wrap: wrap; gap: 12px; }
   .app-topbar :is(button, input):focus-visible { outline: 2px solid rgb(var(--c-cyan-600)); outline-offset: 3px; }
   .analyze-workspace :is(button, a, input, select, summary):focus-visible, .app-nav a:focus-visible { outline: 2px solid rgb(var(--c-cyan-600)); outline-offset: 3px; }
   @media (max-width: 900px) {
@@ -121,3 +132,5 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgb(var(--c-scroll-thumb-hover));
 }
+
+.experiments-workspace [role="alertdialog"] { max-height: calc(100dvh - 32px); overflow-y: auto; }

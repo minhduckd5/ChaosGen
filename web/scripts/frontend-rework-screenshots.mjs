@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const output = process.argv[2];
+const output = process.argv[2] && path.resolve(process.argv[2]);
+process.chdir(root); // Tailwind resolves config and content relative to web/.
 if (!output) throw new Error('Pass a screenshot output directory');
 await mkdir(output, { recursive: true });
 const envDir = await mkdtemp(path.join(tmpdir(), 'chaosgen-synthetic-ui-'));
@@ -23,6 +24,9 @@ try {
   const context = await browser.newContext({ viewport: { width: Number(process.env.UI_WIDTH || 1440), height: Number(process.env.UI_WIDTH || 1440) < 540 ? 844 : 1100 }, serviceWorkers: 'block' });
   let scenario = 'success';
   let releaseQueue;
+  let releaseCatalog;
+  let releaseHistory;
+  let releaseStatus;
   let releaseCapture;
   const unexpected = [];
   const review = { summary: { source_label: 'Synthetic UI example — no real model was run', lookback_hours: 1,
@@ -54,15 +58,32 @@ try {
         candidate_details: { selection: { bundle_id: 'synthetic-reference', reason: 'KEEP_CURRENT', profile: 'synthetic' } } });
     }
     if (url.pathname === '/health') return json({ status: 'ok' });
+    if (url.pathname === '/v1/telemetry/check') return json({ prometheus: { connected: false }, loki: { connected: false } });
+    if (request.method() !== 'GET') { unexpected.push(`${request.method()} ${url.pathname}`); return route.abort(); }
+    if (url.pathname === '/v1/catalog') {
+      if (scenario === 'library-error') return fail('Synthetic library unavailable');
+      if (scenario === 'library-loading') await new Promise(resolve => { releaseCatalog = resolve; });
+      if (scenario === 'library-empty') return json({ count: 0, scenarios: [] });
+      return json({ count: 1, scenarios: [{ name: 'Synthetic network delay', description: 'Synthetic UI fixture, not a qualified lab scenario.', architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic' }] });
+    }
+    if (url.pathname === '/v1/runs/active/log') return json({ state: scenario === 'run-active' ? 'injecting' : 'idle', active: scenario === 'run-active', sources: ['synthetic'], lines: scenario === 'run-active' ? ['Synthetic UI output only. No fault was injected.'] : [] });
     if (url.pathname === '/v1/settings') return json({ settings });
-    if (url.pathname === '/v1/status') return scenario === 'dashboard-error' ? fail('Synthetic status unavailable') : json({ state: 'idle', pending_count: 0 });
+    if (url.pathname === '/v1/status') {
+      if (scenario === 'run-loading') await new Promise(resolve => { releaseStatus = resolve; });
+      return ['dashboard-error', 'run-error'].includes(scenario) ? fail('Synthetic status unavailable') : json({ state: scenario === 'run-active' ? 'injecting' : 'idle', pending_count: 0 });
+    }
     if (url.pathname === '/v1/pending') {
       if (scenario === 'arm-confirmation') return json({ state: 'pending_approval', count: 1, pending: [{ index: 0, scenario_id: 'a'.repeat(64), name: 'Synthetic confirmation only', target: 'synthetic-service', namespace: 'synthetic', fault_types: ['network_latency'], consumed: false, origin: 'catalog', readiness_state: 'ready', arm_allowed: true }] });
       if (scenario === 'queue-error') return fail('Synthetic queue unavailable');
       if (scenario === 'queue-loading') await new Promise(resolve => { releaseQueue = resolve; });
       return json({ state: 'idle', count: 0, pending: [] });
     }
-    if (url.pathname === '/v1/experiments/history') return json({ count: 0, runs: [] });
+    if (url.pathname === '/v1/experiments/history') {
+      if (scenario === 'history-error') return fail('Synthetic history unavailable');
+      if (scenario === 'history-loading') await new Promise(resolve => { releaseHistory = resolve; });
+      if (scenario === 'history-row') return json({ count: 1, runs: [{ run_id: 'synthetic-run', name: 'Synthetic result example', actor: 'synthetic operator', started_at: '2026-11-03T10:00:00Z', duration_seconds: 30, path_used: 'operator_direct', status: 'COMPLETED', outcome: 'PASS', notes: 'Synthetic illustration only. No resilience evidence.' }] });
+      return json({ count: 0, runs: [] });
+    }
     if (url.pathname === '/v1/audit/recent') return json({ count: 0, events: [] });
     if (url.pathname === '/v1/audit/summary') return json({ all: 0, total: 0, pass: 0, fail: 0, partial: 0, no_target: 0, inconclusive: 0 });
     if (url.pathname === '/v1/telemetry/ready') return json({ ready: false, prometheus_configured: false, loki_configured: false });
@@ -99,12 +120,73 @@ try {
     expect(JSON.parse(body).synthetic_demo).toBe(true);
     await page.getByRole('link', { name: 'Choose from the Scenario library' }).click();
     await page.getByRole('button', { name: 'Stage for HITL Approval' }).click();
-    await expect(page.getByText(/Successfully staged/)).toBeVisible();
-    await page.getByRole('link', { name: 'Analyze', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Approvals' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('requires_setup')).toBeVisible();
     await expect(page.getByTestId('arm-approve-0')).toBeDisabled();
     await page.getByTestId('arm-approve-0').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, 'synthetic-demo-blocked.png'), animations: 'disabled' });
+    expect(unexpected).toEqual([]);
+  } else if (process.env.EXPERIMENT_SCREENSHOTS) {
+    async function shot(name) {
+      await assertLayout();
+      await page.screenshot({ fullPage: true, path: path.join(output, `${name}.png`), animations: 'disabled' });
+      if (!name.includes('confirmation') && name !== 'approvals-arm') await page.getByRole('tabpanel').screenshot({ path: path.join(output, `${name}-content.png`), animations: 'disabled' });
+    }
+    for (const [tab, state, text] of [
+      ['library', 'library', 'Synthetic network delay'],
+      ['library', 'library-empty', 'No scenarios'],
+      ['library', 'library-loading', 'Scenario library: Loading'],
+      ['library', 'library-error', 'Scenario library: Failed to load'],
+      ['approvals', 'empty', 'Approval queue is empty'],
+      ['approvals', 'queue-loading', 'Approval queue: Loading'],
+      ['approvals', 'queue-error', 'Approval queue: Failed to load'],
+      ['run', 'empty', 'No active run.'],
+      ['run', 'run-loading', 'Run status: Loading'],
+      ['run', 'run-error', 'Run status: Failed to load'],
+      ['run', 'run-active', 'Synthetic UI output only.'],
+      ['history', 'empty', 'No experiment runs found'],
+      ['history', 'history-row', 'Synthetic result example'],
+      ['history', 'history-loading', 'Run history: Loading'],
+      ['history', 'history-error', 'Run history: Failed to load'],
+    ]) {
+      scenario = state;
+      await page.goto(`${origin}/experiments?tab=${tab}`);
+      await expect(page.getByRole('tab', { name: tab[0].toUpperCase() + tab.slice(1) })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByText(text, { exact: false }).first()).toBeVisible({ timeout: 15000 });
+      await shot(`${tab}-${state}`);
+      if (state === 'queue-loading') { releaseQueue(); await expect(page.getByText(/Approval queue is empty/)).toBeVisible(); }
+      if (state === 'library-loading') { releaseCatalog(); await expect(page.getByText('Synthetic network delay', { exact: true })).toBeVisible(); }
+      if (state === 'history-loading') { releaseHistory(); await expect(page.getByText(/No experiment runs found/)).toBeVisible(); }
+      if (state === 'run-loading') { releaseStatus(); await expect(page.getByText('No active run.')).toBeVisible(); }
+    }
+    scenario = 'empty';
+    await page.goto(`${origin}/experiments?tab=approvals`);
+    await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
+    scenario = 'queue-error';
+    await expect(page.getByText(/Approval queue: Showing stale data/)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('time')).toBeVisible();
+    await shot('approvals-stale');
+    scenario = 'arm-confirmation';
+    await page.goto(`${origin}/experiments?tab=approvals`);
+    await page.getByTestId('arm-approve-0').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'CONFIRM & INJECT' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Abort / Cancel' })).toBeFocused();
+    await shot('approvals-arm');
+    await page.getByRole('button', { name: 'Abort / Cancel' }).click();
+    scenario = 'run-active';
+    await page.goto(`${origin}/experiments?tab=run`);
+    await page.getByRole('button', { name: 'EMERGENCY HALT' }).click();
+    await expect(page.getByRole('button', { name: 'EXECUTE HALT' })).toBeDisabled();
+    await shot('run-halt-confirmation');
+    await page.getByRole('button', { name: 'Abort / Cancel' }).click();
+    scenario = 'empty';
+    await page.goto(`${origin}/experiments?tab=run`);
+    await page.getByTestId('experiment-create-form').getByRole('button', { name: 'Review direct run' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('Confirm direct execution');
+    await expect(page.getByRole('button', { name: 'Confirm & run' })).toBeDisabled();
+    await shot('run-direct-confirmation');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(unexpected).toEqual([]);
   } else {
   for (scenario of process.env.CAPTURE_SCREENSHOT_ONLY?.split(',') || ['success', 'refusal', 'error']) {
@@ -184,11 +266,12 @@ try {
   }
   if (!process.env.CAPTURE_SCREENSHOT_ONLY || process.env.ANALYZE_ONLY) {
   scenario = 'empty';
-  await page.goto(`${origin}/telemetry`);
+  await page.goto(`${origin}/experiments?tab=approvals`);
   await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
   await page.getByText(/Approval queue is empty/).scrollIntoViewIfNeeded();
   await page.screenshot({ fullPage: true, path: path.join(output, 'queue-empty.png'), animations: 'disabled' });
   if (Number(process.env.SCREENSHOT_STEP || 3) >= 5) {
+    await page.goto(`${origin}/telemetry`);
     await page.getByText('Live tools (advanced)', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Execution profile', exact: true })).toBeVisible();
     await page.getByTestId('advisor-target-banner').scrollIntoViewIfNeeded();
@@ -196,7 +279,7 @@ try {
   }
   if (Number(process.env.SCREENSHOT_STEP || 3) >= 3) {
     for (scenario of ['queue-error', 'queue-loading']) {
-      await page.goto(`${origin}/telemetry`);
+      await page.goto(`${origin}/experiments?tab=approvals`);
       const feedback = page.getByText(scenario === 'queue-error' ? /Approval queue: Failed to load/ : /Approval queue: Loading/);
       await expect(feedback).toBeVisible({ timeout: 15000 });
       await feedback.scrollIntoViewIfNeeded();
@@ -205,13 +288,13 @@ try {
     }
   }
   scenario = 'empty';
-  await page.goto(`${origin}/telemetry`);
+  await page.goto(`${origin}/experiments?tab=approvals`);
   await expect(page.getByText(/Approval queue is empty/)).toBeVisible();
   scenario = 'queue-error';
   await expect(page.getByText(/Approval queue: Showing stale data/)).toBeVisible({ timeout: 15000 });
   await page.screenshot({ fullPage: true, path: path.join(output, 'queue-stale.png'), animations: 'disabled' });
   scenario = 'arm-confirmation';
-  await page.goto(`${origin}/telemetry`);
+  await page.goto(`${origin}/experiments?tab=approvals`);
   await page.getByTestId('arm-approve-0').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Abort / Cancel' })).toBeFocused();

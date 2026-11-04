@@ -122,7 +122,7 @@ export function CaptureAnalyzePanel() {
       {result?.review && <TelemetryReviewPanel review={result.review} />}
       <div className="analysis-next-step"><h3>Continue to a scenario</h3>
         <p>Capture does not create scenarios. Choose a Library scenario manually, then review its readiness and approval. A pending queue blocks further capture analysis.</p>
-        <Link to="/catalog">Choose from the Scenario library</Link>
+        <Link to="/experiments?tab=library">Choose from the Scenario library</Link>
         <p>Web approval and HALT are not qualified for the real lab yet. Use the command-line workflow.</p>
       </div>
     </Panel>
