@@ -24,8 +24,9 @@ export function CaptureAnalyzePanel() {
       client.setQueryData(CAPTURE_RESULT_KEY, null);
       client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'running' });
     },
-    onSuccess: (data, { mode }) => {
-      const completed = { ...data, analysis_mode: mode };
+    onSuccess: (data, { mode, capture }) => {
+      const completed = { ...data, analysis_mode: mode,
+        capture: { filename: capture.name, analyzed_at: new Date().toISOString() } };
       client.setQueryData(CAPTURE_RESULT_KEY, { ...completed, review: reviewWithModelDecision(completed) });
       client.setQueryData<AnalyzeUiState>(CAPTURE_UI_KEY, { phase: 'success' });
     },
@@ -93,7 +94,10 @@ export function CaptureAnalyzePanel() {
       </aside>}
       {result && (
         <div role="status" className="rounded border border-industrial-700 p-4 text-sm text-zinc-200">
-          <h3 className="font-semibold">Capture analyzed</h3>
+          <h3 className="font-semibold">Last result</h3>
+          <p className="mt-1">From {result.capture?.filename || 'a previously analyzed capture'}
+            {result.capture && <> · <time dateTime={result.capture.analyzed_at}>{new Date(result.capture.analyzed_at).toLocaleString()}</time></>}
+          </p>
           <p>Mode used: {result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>
           <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>
           {!result.review && <><p className="mt-1">Model: {decision?.bundle_id ?? 'Not reported'}</p>

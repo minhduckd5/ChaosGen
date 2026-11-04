@@ -76,11 +76,12 @@ try {
     await page.getByLabel('Capture file (JSON, up to 16 MiB)').setInputFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from('{"schema":"synthetic-ui-only"}') });
     await capture.getByRole('checkbox').check();
     await capture.getByRole('button', { name: 'Analyze capture', exact: true }).click();
-    await expect(capture.getByText(scenario === 'success' ? 'Capture analyzed' : scenario === 'refusal' ? 'Automatic selection refused' : 'Capture analysis failed', { exact: true })).toBeVisible();
+    await expect(capture.getByText(scenario === 'success' ? 'Last result' : scenario === 'refusal' ? 'Automatic selection refused' : 'Capture analysis failed', { exact: true })).toBeVisible();
     if (scenario === 'success' && Number(process.env.SCREENSHOT_STEP || 3) >= 2) {
       await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
       await page.getByRole('link', { name: 'Telemetry & Advisor', exact: true }).click();
-      await expect(capture.getByText('Capture analyzed', { exact: true })).toBeVisible();
+      await expect(capture.getByText('Last result', { exact: true })).toBeVisible();
+      await expect(capture.getByText(/From synthetic.json/)).toBeVisible();
       await expect(capture.getByText('Coverage: 98.0%', { exact: true })).toBeVisible();
       await expect(capture.getByTestId('review-summary-line')).toContainText('windows: 60');
       await expect(capture.getByTestId('anomaly-timeline-empty')).toHaveText('No timeline data was returned for this analysis.');
@@ -89,6 +90,7 @@ try {
       const stream = await (await download).createReadStream();
       let body = '';
       for await (const chunk of stream) body += chunk.toString();
+      expect(JSON.parse(body).source_capture.filename).toBe('synthetic.json');
       expect(JSON.parse(body).model_decision).toEqual({ bundle_id: 'synthetic-reference',
         reason: 'KEEP_CURRENT', profile: 'synthetic', coverage_ratio: 0.98, unknown_entities: [] });
     }

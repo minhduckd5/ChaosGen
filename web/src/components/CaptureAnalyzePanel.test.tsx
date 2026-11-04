@@ -42,7 +42,7 @@ describe('Capture Analyze flow', () => {
     expect(screen.getByText('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES')).not.toBeVisible();
     expect(api.analyzeCapture).toHaveBeenCalledOnce();
     expect(api.analyzeCapture).toHaveBeenCalledWith(file, 'adaptive');
-    expect(screen.queryByText('Capture analyzed')).not.toBeInTheDocument();
+    expect(screen.queryByText('Last result')).not.toBeInTheDocument();
   });
 
   it.each(['KEEP_CURRENT', 'VALIDATION_ONLY_DOMINANCE_RULE'])('shows a synthetic successful result and %s', async (reason) => {
@@ -52,7 +52,7 @@ describe('Capture Analyze flow', () => {
     setup();
     const { user } = await chooseCapture();
     await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
-    expect(await screen.findByText('Capture analyzed')).toBeInTheDocument();
+    expect(await screen.findByText('Last result')).toBeInTheDocument();
     expect(screen.getByText(/2 anomaly indications/)).toBeInTheDocument();
     expect(screen.getByText('Model: synthetic-reference')).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`Selection reason: ${reason}`))).toBeInTheDocument();
@@ -84,7 +84,9 @@ describe('Capture Analyze flow', () => {
     finish({ analyzed: true, metric_series: 4, log_streams: 0, anomalies_found: 0,
       generated_experiments_count: 0, replaced_unapproved_count: 0,
       candidate_details: { selection: { bundle_id: 'synthetic-reference', reason: 'KEEP_CURRENT', profile: 'synthetic' } } });
-    expect(await screen.findByText('Capture analyzed')).toBeInTheDocument();
+    expect(await screen.findByText('Last result')).toBeInTheDocument();
+    expect(screen.getByText(/From synthetic.json/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Capture file/)).not.toHaveValue();
     expect(screen.getByText('Model: synthetic-reference')).toBeInTheDocument();
     expect(api.analyzeCapture).toHaveBeenCalledOnce();
   });
