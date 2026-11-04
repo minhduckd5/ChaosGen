@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path, Query
+from chaosgen.schemas.faults import scenario_content_id
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 
@@ -48,6 +49,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         rows.append(
             {
                 "index": index,
+                "scenario_id": scenario_content_id(exp),
                 "name": name,
                 "target": getattr(target, "name", None) if target else None,
                 "namespace": getattr(target, "namespace", None) if target else None,
@@ -108,6 +110,7 @@ def approve_pending(
     operator: OperatorDep,
     _: GatewaySecretDep,
     index: int = Path(..., ge=0),
+    expected_scenario_id: str | None = Query(None, min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
 ) -> dict[str, Any]:
     # --- START MODIFICATION ---
     # G2: claim under lock, run outside so HALT can accept cancel concurrently.
@@ -119,7 +122,8 @@ def approve_pending(
                 detail="Cannot approve: another execution is already in progress",
             )
     try:
-        result = orch.approve_and_run(index)
+        result = (orch.approve_and_run(index, expected_scenario_id=expected_scenario_id)
+                  if isinstance(expected_scenario_id, str) else orch.approve_and_run(index))
         reason = (result.get("reason") or "") if isinstance(result, dict) else ""
         if (
             isinstance(result, dict)

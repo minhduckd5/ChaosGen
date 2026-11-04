@@ -48,6 +48,16 @@ class ProcessFaultSpec(FaultSpec):
     signal: str = Field("SIGKILL", description="Signal to send to the process")
     grace_period: int = Field(0, description="Grace period before force kill")
 
+def scenario_content_id(experiment) -> str:
+    """Bind approval to fault parameters and target, independent of readiness probes."""
+    import hashlib
+    import json
+    content = experiment.model_dump(mode="json", exclude={"readiness_state", "readiness_reasons", "pinned_infra_id"})
+    # Preserve subtype parameters that Pydantic's base FaultSpec serialization omits.
+    content["faults"] = [fault.model_dump(mode="json") for fault in experiment.faults]
+    return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 class ChaosExperiment(BaseModel):
     """Complete definition of a chaos experiment."""
     name: str

@@ -28,8 +28,7 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
@@ -183,6 +182,32 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(await screen.findByTestId('queue-pin-0')).toHaveTextContent(/boutique/i);
     expect(await screen.findByTestId('queue-pin-1')).toHaveTextContent(/hotel/i);
     expect(screen.getByText(/Pinned profile/i)).toBeInTheDocument();
+  });
+
+  it.each([false, true])('review approval opens ARM without executing; changed queue=%s', async (changed) => {
+    const id = 'a'.repeat(64);
+    const exp = { scenario_id: id, name: 'synthetic-review', target: 'synthetic', namespace: 'synthetic',
+      fault_types: ['network_latency'], origin: 'ai_advisor' as const, consumed: false,
+      readiness_state: 'ready', arm_allowed: true };
+    vi.mocked(api.getPending).mockResolvedValue({ state: 'pending_approval', count: 1, pending: [exp] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['analyze-telemetry-review'], { summary: { source_label: 'Synthetic', lookback_hours: 1,
+      metric_series: 1, total_samples: 1, log_streams: 0, feature_rows: 1, clustering_label: 'Synthetic',
+      anomalies_found: 1, gatekeeper_line: 'Not used' }, anomalies: [], clusters: [], timeline: [], gatekeeper: [],
+      descriptions: [], scenarios: [{ ...exp, index: 0, sci: null, confidence: null }] });
+    renderPage(client);
+    await userEvent.click(await screen.findByRole('button', { name: 'Scenarios' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/ARM INJECTION/)).toBeInTheDocument();
+    expect(api.approvePending).not.toHaveBeenCalled();
+    if (changed) {
+      vi.mocked(api.getPending).mockResolvedValue({ state: 'pending_approval', count: 1,
+        pending: [{ ...exp, scenario_id: 'b'.repeat(64) }] });
+      await userEvent.click(screen.getByLabelText(/I verify the blast radius/));
+      await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+      expect(await screen.findByText(/Cancel and review the current scenario/)).toBeInTheDocument();
+      expect(api.approvePending).not.toHaveBeenCalled();
+    }
   });
 
   it('does not call a failed queue empty or idle', async () => {
@@ -533,7 +558,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
     let pendingCalls = 0;
     vi.mocked(api.getPending).mockImplementation(async () => {
       pendingCalls += 1;
-      if (pendingCalls === 1) {
+      if (pendingCalls <= 3) {
         return {
           state: 'pending_approval',
           count: 1,
@@ -541,6 +566,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           pending: [
             {
               name: 'ai-ready-cart',
+              scenario_id: 'a'.repeat(64),
               target: 'cartservice',
               namespace: 'default',
               fault_types: ['network_latency'],
@@ -563,6 +589,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         pending: [
           {
             name: 'ai-ready-cart',
+            scenario_id: 'a'.repeat(64),
             target: 'cartservice',
             namespace: 'default',
             fault_types: ['network_latency'],

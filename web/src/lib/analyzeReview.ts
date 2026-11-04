@@ -43,6 +43,7 @@ export type DescriptionRow = {
 };
 
 export type ScenarioReviewRow = {
+  scenario_id?: string;
   index: number;
   name: string;
   target?: string | null;
