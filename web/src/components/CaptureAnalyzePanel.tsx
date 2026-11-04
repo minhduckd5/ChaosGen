@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { TelemetryReviewPanel } from './TelemetryReviewPanel';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { ANALYZE_MUTATION_KEY, CAPTURE_MUTATION_KEY, ANALYZE_UI_IDLE, CAPTURE_UI_KEY, CAPTURE_RESULT_KEY, CAPTURE_REFUSAL_KEY,
   useAnalysisState, reviewWithModelDecision, type AnalyzeUiState, type AnalyzeTelemetryResult } from '../lib/analyzeTelemetryJob';
 
@@ -47,6 +48,15 @@ export function CaptureAnalyzePanel() {
         <p className="mt-1 text-sm text-zinc-400">Choose a numeric JSON capture, then review the result and model decision. No experiments are generated.</p>
       </div>
       <div className="flex flex-wrap items-end gap-4">
+        {SYNTHETIC_DEMO && <div className="demo-examples">
+          <span>Synthetic UI examples</span>
+          {(['success', 'refusal', 'error'] as const).map(outcome => <button key={outcome} type="button" disabled={pending || analysisBusy}
+            onClick={() => { setFile(new File([JSON.stringify({ schema: 'chaosgen-synthetic-ui-capture/1', outcome })], `synthetic-${outcome}.json`, { type: 'application/json' }));
+              setConfirmed(false); setFileError(''); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
+              client.setQueryData(CAPTURE_RESULT_KEY, null); client.setQueryData(CAPTURE_REFUSAL_KEY, null); }}>
+            Load {outcome} example</button>)}
+          {file && <span>Selected example: {file.name}</span>}
+        </div>}
         <label className="flex-1 min-w-48 text-sm text-zinc-300">
           Capture file (JSON, up to 16 MiB)
           <input type="file" accept=".json,application/json" disabled={pending || analysisBusy}

@@ -9,6 +9,7 @@ import {
 } from '../types';
 import type { GuidedCatalogResponse } from './guidedSignals';
 import type { VerdictReport } from './verdict';
+import { SYNTHETIC_DEMO, syntheticDemoRequest } from '../demo/syntheticDemo';
 
 const OPERATOR_STORAGE_KEY = 'chaosgen_operator_name';
 const GATEWAY_SECRET_STORAGE_KEY = 'chaosgen_gateway_secret';
@@ -37,6 +38,7 @@ export function setStoredGatewaySecret(secret: string): void {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (SYNTHETIC_DEMO) return syntheticDemoRequest<T>(path, options);
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();
 
