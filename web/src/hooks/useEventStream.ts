@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FsmState } from '../types';
 import { BoundedSSEClient } from '../lib/sseClient';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 
 export interface StreamItem {
   id: string;
@@ -26,6 +27,7 @@ export function useEventStream() {
   const clientRef = useRef<BoundedSSEClient | null>(null);
 
   useEffect(() => {
+    if (SYNTHETIC_DEMO) { setSseStatus('DISCONNECTED'); return; }
     const client = new BoundedSSEClient({
       url: '/v1/events/stream',
       maxBufferLines: MAX_BUFFER_LINES,
