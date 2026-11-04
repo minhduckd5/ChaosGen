@@ -36,6 +36,8 @@ def resolve_run_history(
     ordered_ids: List[str] = []
 
     for ev in events:
+        if ev.event_type == "approval_identity_unchecked":
+            continue
         # Ignore standalone queue proposals, maintenance sweeps, or unstarted rejections
         if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected"):
             continue

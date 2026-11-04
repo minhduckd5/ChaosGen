@@ -2113,6 +2113,14 @@ class ChaosOrchestrator:
 
         Returns a small outcome dict for GUI toast honesty (ran/outcome/reason).
         """
+        if expected_scenario_id is None:
+            self._audit_emit(
+                "approval_identity_unchecked",
+                path_used=self._audit_path_override or "ai_hitl",
+                run_id=None,
+                experiment_name=None,
+                notes=f"Legacy index-only approval requested; index={experiment_index}; fingerprint absent. Identity is not authorization.",
+            )
         if not self.pending_experiments:
             self.logger.warning("No pending experiments to approve.")
             return {"ran": False, "outcome": None, "reason": "no pending experiments"}
