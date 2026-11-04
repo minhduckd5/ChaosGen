@@ -23,7 +23,7 @@ try {
   let scenario = 'success';
   let releaseQueue;
   const unexpected = [];
-  const review = { summary: { source_label: 'Synthetic capture', lookback_hours: 1,
+  const review = { summary: { source_label: 'Synthetic UI example — no real model was run', lookback_hours: 1,
     metric_series: 4, total_samples: 240, feature_rows: 60, log_streams: 0,
     clustering_label: 'Frozen candidate', anomalies_found: 0, gatekeeper_line: 'Not used',
     model_effective: 'synthetic-reference', telemetry_quality: { policy_id: 'unassessed', coverage_ratio: 0.98 } },
@@ -71,16 +71,18 @@ try {
   const capture = page.locator('section[aria-labelledby="capture-heading"]');
   for (scenario of process.env.CAPTURE_SCREENSHOT_ONLY?.split(',') || ['success', 'refusal', 'error']) {
     await page.goto(`${origin}/telemetry`);
-    await expect(page.getByRole('heading', { name: 'Analyze a lab capture' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Analyze a synthetic lab capture' })).toBeVisible();
     if (process.env.CHECK_PLAIN_WORDING === '1') await expect(page.getByText(/Legacy GUI parity|legacy detail pane|\(legacy GUI\)/)).toHaveCount(0);
     await page.getByLabel('Capture file (JSON, up to 16 MiB)').setInputFiles({ name: 'synthetic.json', mimeType: 'application/json', buffer: Buffer.from('{"schema":"synthetic-ui-only"}') });
     await capture.getByRole('checkbox').check();
     await capture.getByRole('button', { name: 'Analyze capture', exact: true }).click();
     await expect(capture.getByText(scenario === 'success' ? 'Last result' : scenario === 'refusal' ? 'Automatic selection refused' : 'Capture analysis failed', { exact: true })).toBeVisible();
+    await expect(capture.getByText('Synthetic lab capture · adaptive selection', { exact: true })).toBeVisible();
     if (scenario === 'success' && Number(process.env.SCREENSHOT_STEP || 3) >= 2) {
       await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
       await page.getByRole('link', { name: 'Telemetry & Advisor', exact: true }).click();
       await expect(capture.getByText('Last result', { exact: true })).toBeVisible();
+      await expect(capture.getByText('Synthetic capture result', { exact: true })).toBeVisible();
       await expect(capture.getByText(/From synthetic.json/)).toBeVisible();
       await expect(capture.getByText('Coverage: 98.0%', { exact: true })).toBeVisible();
       await expect(capture.getByTestId('review-summary-line')).toContainText('windows: 60');
