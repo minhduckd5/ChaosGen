@@ -14,3 +14,5 @@ The immutable fixture registry is `src/demo/syntheticDemo.ts`, schema `chaosgen-
 Demo order: **capture first**, then manually stage the synthetic Catalog scenario, then review pending approval/readiness. Pending entries block capture with HTTP 409, matching the real endpoint. Capture does not generate the library scenario. Reload clears the in-memory queue. Never use web Approve & run against a real target; use only the separately qualified command-line workflow under its own authorization.
 
 Disable with `Remove-Item Env:VITE_CHAOSGEN_SYNTHETIC_DEMO` and restart Vite (or rebuild). The flag is build-time: a demo build remains a demo until rebuilt without it. Do not publish a demo build as the live application. Thesis/advisor claims remain refusal behavior and tested selection logic; these UI fixtures are not evidence of a real model choice or an end-to-end fault run.
+
+The adapter's fixture choice is not additional validation of the backend selection algorithm. Keep any selection-logic claim tied to its separate backend tests.

@@ -1,6 +1,6 @@
 # Frontend plan for review
 
-Production-style capstone prototype, not production-ready. Approved with changes; this checkpoint is trace + plan only. [Current workflow and demo blockers](frontend-loop-trace-20261104.md).
+Production-style capstone prototype, not production-ready. Analyze checkpoint implemented; stop for review before Experiments/Overview. [Workflow trace](frontend-loop-trace-20261104.md), [checkpoint evidence](frontend-analyze-checkpoint-20261104.md).
 
 **Main flow**
 1. Analyze a declared synthetic capture (Adaptive, then explicit current-model fallback after refusal), or choose Live analysis to generate scenarios. Never silently fit, substitute or promote.
@@ -37,6 +37,6 @@ Capture/result/decision/export first, with a visible Live analysis entry for the
 **Order and acceptance**
 Order: shared pieces -> Analyze -> Experiments -> Overview -> rest. **Stop after Analyze:** show all states at 390/768/1440px for review. Audit/Settings later get component swaps only. No extra polish.
 
-Distinguish loading/failed/empty/stale from success; label last-good data. Check keyboard/focus, 44px targets, WCAG AA contrast and action feedback. Confirm Run/HALT; preserve readiness/HITL. No invented metrics; label synthetic data. Decide the demo before rebuilding: missing registry/default model means both capture paths refuse locally. Choose an isolated synthetic registry or compatible real model separately. Verify real demo SSE.
+Distinguish loading/failed/empty/stale from success; label last-good data. Check keyboard/focus, 44px targets, WCAG AA contrast and action feedback. Confirm Run/HALT; preserve readiness/HITL. Demo uses an explicit flag and isolated UI-only synthetic registry; real registry/config remain unchanged. No real model choice or web execution qualification is claimed. Verify real demo SSE separately.
 
 Preserve API contracts/helpers and safety gates. Update tests, never delete them; isolated synthetic fixtures only, no old mutating E2E setup against real targets. Defer dialog consolidation/operator state. Leave lab files/5 Nov healthy-window scoring untouched. Merge once after redesign; resolve snapshot/history then. No merge/cherry-pick now.

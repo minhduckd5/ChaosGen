@@ -28,6 +28,7 @@ export type AnalyzeUiState = {
 export const ANALYZE_UI_IDLE: AnalyzeUiState = { phase: 'idle' };
 
 export type AnalyzeTelemetryResult = {
+  synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected';
   capture?: { filename: string; analyzed_at: string };
   analyzed: boolean;
@@ -45,7 +46,7 @@ export type AnalyzeTelemetryResult = {
 
 export function reviewWithModelDecision(result: AnalyzeTelemetryResult): AnalyzeReview | undefined {
   if (!result.review) return undefined;
-  const review = { ...result.review, analysis_mode: result.analysis_mode, source_capture: result.capture };
+  const review = { ...result.review, analysis_mode: result.analysis_mode, source_capture: result.capture, synthetic_demo: result.synthetic_demo };
   if (!result.candidate_details?.selection) return review;
   const coverage = result.review.summary.telemetry_quality?.coverage_ratio;
   return { ...review, model_decision: { ...result.candidate_details.selection,

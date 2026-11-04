@@ -68,6 +68,7 @@ export type CompileResultRow = {
 };
 
 export type AnalyzeReview = {
+  synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected';
   source_capture?: { filename: string; analyzed_at: string };
   model_decision?: {

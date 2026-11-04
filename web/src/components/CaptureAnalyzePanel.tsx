@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Panel, Button, StateBlock } from './AnalyzePrimitives';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { TelemetryReviewPanel } from './TelemetryReviewPanel';
@@ -41,15 +43,15 @@ export function CaptureAnalyzePanel() {
   const refused = error.includes('UNSUPPORTED_PROFILE');
 
   return (
-    <section aria-labelledby="capture-heading" className="rounded-lg border border-industrial-700 bg-industrial-900 p-5 space-y-4">
+    <Panel aria-labelledby="capture-heading" className="capture-panel">
       <div>
-        <p className="text-sm text-cyan-400">Synthetic lab capture · adaptive selection</p>
+        <p className="capture-kind">Synthetic lab capture</p>
         <h2 id="capture-heading" className="mt-1 text-lg font-semibold text-zinc-100">Analyze a synthetic lab capture</h2>
-        <p className="mt-1 text-sm text-zinc-400">Choose a numeric JSON capture, then review the result and model decision. No experiments are generated.</p>
+        <p className="mt-1 text-sm text-zinc-400">Choose a numeric JSON capture, then review the result and model decision. Capture analysis produces evidence, not executable scenarios.</p>
       </div>
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="capture-controls">
         {SYNTHETIC_DEMO && <div className="demo-examples">
-          <span>Synthetic UI examples</span>
+          <span>Synthetic UI examples. No real model is run.</span>
           {(['success', 'refusal', 'error'] as const).map(outcome => <button key={outcome} type="button" disabled={pending || analysisBusy}
             onClick={() => { setFile(new File([JSON.stringify({ schema: 'chaosgen-synthetic-ui-capture/1', outcome })], `synthetic-${outcome}.json`, { type: 'application/json' }));
               setConfirmed(false); setFileError(''); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
@@ -72,11 +74,11 @@ export function CaptureAnalyzePanel() {
             }} />
         </label>
         <span className="text-sm text-cyan-300">Adaptive capture</span>
-        <button type="button" disabled={!file || !confirmed || pending || analysisBusy}
+        <Button variant="primary" disabled={!file || !confirmed || pending || analysisBusy}
           onClick={() => file && analysis.mutate({ capture: file, mode: 'adaptive' })}
-          className="rounded bg-cyan-500 px-4 py-2 text-sm font-semibold text-industrial-950 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400">
+          className="capture-submit">
           {pending ? 'Analyzing capture…' : 'Analyze capture'}
-        </button>
+        </Button>
       </div>
       <label className="flex items-center gap-2 text-sm text-zinc-300">
         <input type="checkbox" checked={confirmed} disabled={pending || analysisBusy}
@@ -84,32 +86,33 @@ export function CaptureAnalyzePanel() {
         This capture contains synthetic lab aggregates only.
       </label>
       {fileError && <p role="alert" className="text-sm text-amber-300">{fileError}</p>}
-      {pending && <p role="status" className="text-sm text-cyan-300">Checking registered models and capture support…</p>}
-      {error && (
-        <div role="alert" className="rounded border border-amber-700 bg-industrial-950 p-4 text-sm text-amber-200">
-          <h3 className="font-semibold">{refused ? 'Automatic selection refused' : 'Capture analysis failed'}</h3>
-          <p className="mt-1">{refused
-            ? `No analysis was run. ${error.includes('NO_REGISTERED_BUNDLES') ? 'No approved anomaly model is registered.' : 'No approved model could be selected for this capture.'}`
-            : error}</p>
-          {refused && <details className="mt-2 text-xs"><summary>Technical details</summary><code>{error}</code></details>}
+      {pending && <StateBlock title="Analyzing capture…"><p>Please wait. You can leave this page; the job stays in this session.</p></StateBlock>}
+      {(error || adaptiveRefusal) && <StateBlock failed title={error ? (refused ? 'Automatic selection refused' : 'Capture analysis failed') : 'Adaptive selection refused'}>
+        {error && <p>{refused
+          ? `No analysis was run. ${error.includes('NO_REGISTERED_BUNDLES') ? 'No approved anomaly model is registered.' : 'No approved model could be selected for this capture.'}`
+          : error.includes('Queue contains') || error.includes('(409)')
+            ? 'The pending approval queue blocks capture analysis (409). Run capture first, then stage a Library scenario. Review the existing queue; capture cannot replace it.'
+            : error}</p>}
+        {adaptiveRefusal && !refused && <p>Adaptive selection was refused; no adaptive analysis was run.</p>}
+        <details><summary>Technical details</summary><code>{adaptiveRefusal || error}</code></details>
+        <div className="state-actions">
+          {adaptiveRefusal && <><Button disabled={!file || !confirmed || pending || analysisBusy}
+            onClick={() => file && analysis.mutate({ capture: file, mode: 'selected' })}>Run with current model</Button>
+            <span>{SYNTHETIC_DEMO ? 'Synthetic saved-model example only. No real configuration or model is read.' : 'Selected model uses a compatible configured saved model on the same capture.'}</span></>}
+          {error && !refused && <Button disabled={!file || !confirmed || pending || analysisBusy}
+            onClick={() => file && analysis.mutate({ capture: file, mode: analysis.variables?.mode ?? 'adaptive' })}>Retry</Button>}
         </div>
-      )}
-      {adaptiveRefusal && <aside className="rounded border border-amber-700 p-3 text-sm text-amber-200">
-        <p>Adaptive selection was refused; no adaptive analysis was run.</p>
-        {!refused && <details className="mt-1 text-xs"><summary>Adaptive refusal details</summary><code>{adaptiveRefusal}</code></details>}
-        <button type="button" disabled={!file || !confirmed || pending || analysisBusy}
-          onClick={() => file && analysis.mutate({ capture: file, mode: 'selected' })}
-          className="mt-2 rounded border border-industrial-600 px-3 py-2 disabled:opacity-40">Run with current model</button>
-        <p className="mt-1 text-xs">Selected model mode uses the currently configured saved model on the same capture. Incompatible models are refused.</p>
-      </aside>}
+      </StateBlock>}
+      {ui.phase === 'idle' && !result && <StateBlock title="Ready when you are"><p>Choose a capture and confirm its provenance to begin. No analysis has run.</p></StateBlock>}
       {result && (
         <div role="status" className="rounded border border-industrial-700 p-4 text-sm text-zinc-200">
           <h3 className="font-semibold">Last result</h3>
+          {!file && <p className="result-retained">Saved in this session. The file picker is empty; this is your previous result.</p>}
           <p className="mt-1 text-cyan-300">Synthetic capture result</p>
           <p className="mt-1">From {result.capture?.filename || 'a previously analyzed capture'}
             {result.capture && <> · <time dateTime={result.capture.analyzed_at}>{new Date(result.capture.analyzed_at).toLocaleString()}</time></>}
           </p>
-          <p>Mode used: {result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>
+          {!result.review && <p>Mode used: {result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
           <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>
           {!result.review && <><p className="mt-1">Model: {decision?.bundle_id ?? 'Not reported'}</p>
             <p>Selection reason: {decision?.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : decision?.reason ?? 'Not reported'}</p></>}
@@ -117,6 +120,11 @@ export function CaptureAnalyzePanel() {
         </div>
       )}
       {result?.review && <TelemetryReviewPanel review={result.review} />}
-    </section>
+      <div className="analysis-next-step"><h3>Continue to a scenario</h3>
+        <p>Capture does not create scenarios. Choose a Library scenario manually, then review its readiness and approval. A pending queue blocks further capture analysis.</p>
+        <Link to="/catalog">Choose from the Scenario library</Link>
+        <p>For this demo, stop at staging or blocked readiness. Web approval/HALT is not qualified for real-lab execution.</p>
+      </div>
+    </Panel>
   );
 }

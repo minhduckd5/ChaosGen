@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CaptureAnalyzePanel } from './CaptureAnalyzePanel';
 import { api } from '../lib/api';
+import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../lib/api', () => ({ api: { analyzeCapture: vi.fn() } }));
 
 function setup(client = new QueryClient()) {
-  return render(<QueryClientProvider client={client}><CaptureAnalyzePanel /></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter><CaptureAnalyzePanel /></MemoryRouter></QueryClientProvider>);
 }
 
 async function chooseCapture() {
@@ -68,6 +69,27 @@ describe('Capture Analyze flow', () => {
     await waitFor(() => expect(screen.queryByText('Automatic selection refused')).not.toBeInTheDocument());
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+  });
+
+  it('retries a failed capture with the same file and mode', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValueOnce(new Error('Synthetic service unavailable'))
+      .mockResolvedValueOnce({ analyzed: true, metric_series: 1, log_streams: 0, anomalies_found: 0,
+        generated_experiments_count: 0, replaced_unapproved_count: 0 });
+    setup();
+    const { user, file } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Last result')).toBeInTheDocument();
+    expect(api.analyzeCapture).toHaveBeenNthCalledWith(2, file, 'adaptive');
+  });
+
+  it('explains a pending queue conflict without offering force replacement', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('Queue contains 1 unapproved scenario(s)'));
+    setup();
+    const { user } = await chooseCapture();
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    expect(await screen.findByText(/pending approval queue blocks capture analysis \(409\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /force/i })).not.toBeInTheDocument();
   });
 
   it('keeps the pending job and result across route remount', async () => {
