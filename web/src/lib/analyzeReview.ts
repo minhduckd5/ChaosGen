@@ -68,6 +68,7 @@ export type CompileResultRow = {
 
 export type AnalyzeReview = {
   analysis_mode?: 'adaptive' | 'selected';
+  source_capture?: { filename: string; analyzed_at: string };
   model_decision?: {
     bundle_id: string;
     reason: string;
