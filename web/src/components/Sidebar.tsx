@@ -11,7 +11,7 @@ export function Sidebar() {
     { purpose: 'Settings', links: [{ to: '/settings', label: 'Settings' }] },
   ];
   return <aside className="app-nav" aria-label="Main navigation"><nav>
-    {groups.map(group => <div className="nav-group" key={group.purpose}><p>{group.purpose}</p>
+    {groups.map(group => <div className="nav-group" key={group.purpose}>{group.links.length > 1 && <p>{group.purpose}</p>}
       {group.links.map(link => <NavLink key={link.to} to={link.to} end={link.to === '/'}
         className={({ isActive }) => isActive ? 'nav-link nav-current' : 'nav-link'}>{link.label}</NavLink>)}
     </div>)}

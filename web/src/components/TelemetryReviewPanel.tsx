@@ -93,15 +93,16 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="font-semibold uppercase tracking-wider text-zinc-200">
-            Review results — Evidence / Triage / Scenarios
+            Analysis results
           </div>
-          <p className="text-[11px] text-zinc-400 mt-1" data-testid="review-summary-line">
+          <div className="review-metadata" data-testid="review-summary-line">
             {s.window_start && s.window_end
-              ? `Window: ${s.window_start} → ${s.window_end} (${s.lookback_hours.toFixed(1)}h)  |  `
+              ? <span>Window: {s.window_start} to {s.window_end} ({s.lookback_hours.toFixed(1)}h)</span>
               : ''}
-            Source: {s.source_label}  |  Series: {s.metric_series}  |  Samples: {s.total_samples}  |  Feature
-            windows: {s.feature_rows}  |  Anomaly groups: {s.anomalies_found}
-          </p>
+            <span className="metadata-source">Source: {s.source_label}</span>
+            <span>Series: {s.metric_series}</span><span>Samples: {s.total_samples}</span>
+            <span>Feature windows: {s.feature_rows}</span><span>Anomaly groups: {s.anomalies_found}</span>
+          </div>
           <p className="text-[11px] text-zinc-400">
             {s.clustering_label ? `Analysis method: ${s.clustering_label}. ` : ''}
             Gatekeeper: {s.gatekeeper_line || 'Not reported'}

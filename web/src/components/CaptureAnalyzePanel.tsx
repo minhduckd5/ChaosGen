@@ -73,7 +73,7 @@ export function CaptureAnalyzePanel() {
               setFile(next && next.size <= MAX_BYTES ? next : null);
             }} />
         </label>
-        <span className="text-sm text-cyan-300">Adaptive capture</span>
+        <span className="analysis-mode-label">Mode: Adaptive capture</span>
         <Button variant="primary" disabled={!file || !confirmed || pending || analysisBusy}
           onClick={() => file && analysis.mutate({ capture: file, mode: 'adaptive' })}
           className="capture-submit">
@@ -123,7 +123,7 @@ export function CaptureAnalyzePanel() {
       <div className="analysis-next-step"><h3>Continue to a scenario</h3>
         <p>Capture does not create scenarios. Choose a Library scenario manually, then review its readiness and approval. A pending queue blocks further capture analysis.</p>
         <Link to="/catalog">Choose from the Scenario library</Link>
-        <p>For this demo, stop at staging or blocked readiness. Web approval/HALT is not qualified for real-lab execution.</p>
+        <p>Web approval and HALT are not qualified for the real lab yet. Use the command-line workflow.</p>
       </div>
     </Panel>
   );
