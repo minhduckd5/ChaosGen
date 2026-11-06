@@ -180,7 +180,7 @@ def test_bad_target_metadata_never_becomes_healthy(monkeypatch, kind):
     if kind == 'duplicate': row += row
     if kind == 'wrong_node': row = row.replace('k3s-worker1', 'k3s-worker2')
     if kind == 'oversize': row = 'x'*4097
-    monkeypatch.setattr(e.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=int(kind == 'error'), stdout=row.encode()))
+    monkeypatch.setattr(e.subprocess, 'run', lambda *a, **k: SimpleNamespace(returncode=int(kind == 'error'), stdout=row.encode(), stderr=b''))
     with pytest.raises(ValueError): e.target_metadata({'service': 'recommendationservice'}, 'k3s-worker1')
 
 

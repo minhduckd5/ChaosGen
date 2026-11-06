@@ -37,16 +37,17 @@ def target_metadata(identity, node, *, api_timeout=1, process_timeout=5, classif
         raise
     elapsed = time.monotonic()-began
     if len(result.stdout) > 4096:
-        raise ValueError('Target metadata output exceeds budget' if classify_transient else
-                         'Target metadata unavailable under the one-second API request deadline')
-    stderr = result.stderr.lower() if classify_transient and result.returncode else b''
-    if (stderr and not any(x in stderr for x in (b'forbidden', b'unauthorized', b'permission denied'))
-            and any(x in stderr for x in (b'context deadline exceeded', b'i/o timeout'))):
-        from chaosgen.lab.recovery_observer import TransientReadError
-        raise TransientReadError('metadata_request_timeout')
+        raise ValueError('Target metadata output exceeds budget')
     if result.returncode:
-        raise ValueError('Target metadata nonzero exit (unclassified)' if classify_transient else
-                         'Target metadata unavailable under the one-second API request deadline')
+        stderr = result.stderr.lower()
+        if any(x in stderr for x in (b'forbidden', b'unauthorized', b'permission denied')):
+            raise ValueError('Target metadata access denied')
+        if any(x in stderr for x in (b'context deadline exceeded', b'i/o timeout')):
+            if classify_transient:
+                from chaosgen.lab.recovery_observer import TransientReadError
+                raise TransientReadError('metadata_request_timeout')
+            raise ValueError('Target metadata request timed out')
+        raise ValueError('Target metadata nonzero exit (unclassified)')
     rows = result.stdout.decode().strip().splitlines()
     if len(rows) != 1: raise ValueError('Exactly one target metadata row required')
     uid, actual_node, cid, ready, restarts, reason = rows[0].split('|')

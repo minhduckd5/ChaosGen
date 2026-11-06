@@ -24,6 +24,7 @@ _SAFE_REASONS = {
     'Ambiguous or mismatched safety response', 'Error observation/source evaluation differs',
     'Target metadata scope differs', 'Target metadata unavailable under the one-second API request deadline',
     'Target metadata nonzero exit (unclassified)', 'Target metadata output exceeds budget',
+    'Target metadata access denied', 'Target metadata request timed out',
     'Exactly one target metadata row required', 'Target metadata node/runtime differs',
     'Missing/nonfinite health support', 'Health snapshot expired', 'Insufficient per-series rate support',
     'Stale source clock', 'Frontend/traffic/readiness safety threshold failed',
