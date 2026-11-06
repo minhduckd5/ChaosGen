@@ -122,6 +122,27 @@ def test_metadata_oversize_and_auth_errors_are_never_transient(monkeypatch):
             error_safety.target_metadata(identity, 'k3s-worker1', classify_transient=True)
 
 
+@pytest.mark.parametrize(('stdout', 'stderr', 'reason'), [
+    (b'x'*4097, b'i/o timeout', 'Target metadata output exceeds budget'),
+    (b'', b'forbidden: i/o timeout', 'Target metadata access denied'),
+    (b'', b'context deadline exceeded', 'Target metadata request timed out'),
+    (b'', b'other failure with private details', 'Target metadata nonzero exit (unclassified)'),
+])
+def test_armed_metadata_failure_has_safe_specific_reason(monkeypatch, stdout, stderr, reason):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return SimpleNamespace(returncode=1, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(error_safety.subprocess, 'run', run)
+    with pytest.raises(ValueError) as exc:
+        error_safety.target_metadata({'service': 'recommendationservice'}, 'k3s-worker1')
+    assert str(exc.value) == reason
+    assert len(calls) == 1
+    assert '--request-timeout=1s' in calls[0][0] and calls[0][1]['timeout'] == 5
+
+
 def test_worker_read_timeout_is_bounded_and_does_not_expose_payload(monkeypatch, tmp_path):
     from chaosgen.lab import recovery_observer
     clock = Clock(); ex = Executor(clock, [])
