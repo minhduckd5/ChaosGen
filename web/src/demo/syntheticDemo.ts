@@ -2,7 +2,10 @@
 export const SYNTHETIC_DEMO = import.meta.env.VITE_CHAOSGEN_SYNTHETIC_DEMO === '1';
 
 export const syntheticRegistry = Object.freeze({ schema: 'chaosgen-synthetic-ui-registry/1',
-  synthetic: true, bundles: Object.freeze([Object.freeze({ id: 'synthetic-demo-reference', profile: 'synthetic-ui', coverage: 0.98 })]) });
+  synthetic: true, bundles: Object.freeze([
+    Object.freeze({ id: 'synthetic-demo-reference', profile: 'synthetic-ui', coverage: 0.98, recall: 0.75 }),
+    Object.freeze({ id: 'synthetic-demo-candidate', profile: 'synthetic-ui', coverage: 0.98, recall: 0.875 }),
+  ]) });
 
 let pending: Array<Record<string, unknown>> = [];
 
@@ -15,22 +18,32 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
   const route = url.pathname;
   const method = options.method || 'GET';
   let value: unknown;
-  if (route === '/v1/telemetry/analyze-capture' && method === 'POST') {
+  const live = route === '/v1/telemetry/analyze';
+  if ((live || route === '/v1/telemetry/analyze-capture') && method === 'POST') {
     if (pending.length) fail('The pending approval queue blocks capture analysis (409). Run capture first, then stage a Library scenario.', 409);
-    const body = options.body as File;
-    if (!body || body.size > 16 * 1024 * 1024) fail('Choose a synthetic JSON example under 16 MiB.', 422);
-    let capture;
-    try { capture = JSON.parse(await body.text()); } catch { fail('The synthetic example must contain valid JSON.', 422); }
-    if (capture.schema !== 'chaosgen-synthetic-ui-capture/1') fail('Synthetic demo accepts its labelled UI examples only. No real capture was analyzed.', 422);
-    await new Promise(resolve => setTimeout(resolve, 350));
-    if (capture.outcome === 'error') fail('Synthetic analysis service unavailable', 503);
+    if (!live) {
+      const body = options.body as File;
+      if (!body || body.size > 16 * 1024 * 1024) fail('Choose a synthetic JSON example under 16 MiB.', 422);
+      let capture;
+      try { capture = JSON.parse(await body.text()); } catch { fail('The synthetic example must contain valid JSON.', 422); }
+      if (capture.schema !== 'chaosgen-synthetic-ui-capture/1') fail('Synthetic demo accepts its labelled UI examples only. No real capture was analyzed.', 422);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (capture.outcome === 'error') fail('Synthetic analysis service unavailable', 503);
+      if (capture.outcome === 'refusal' && url.searchParams.get('analysis_mode') !== 'selected') {
+        fail('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES (synthetic demo refusal)', 422);
+      }
+    }
     const selected = url.searchParams.get('analysis_mode') === 'selected';
-    if (capture.outcome === 'refusal' && !selected) fail('UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES (synthetic demo refusal)', 422);
-    const bundle = syntheticRegistry.bundles[0];
+    const [reference, candidate] = syntheticRegistry.bundles;
+    const bundle = live && candidate.recall > reference.recall ? candidate : reference;
     const decision = { bundle_id: bundle.id, reason: 'KEEP_CURRENT', profile: bundle.profile };
-    value = { analyzed: true, analysis_mode: selected ? 'selected' : 'adaptive', synthetic_demo: true,
+    value = { analyzed: true, analysis_mode: live ? undefined : selected ? 'selected' : 'adaptive', synthetic_demo: true,
       metric_series: 4, log_streams: 0, anomalies_found: 0, generated_experiments_count: 0, replaced_unapproved_count: 0,
-      candidate_details: { selection: decision }, review: { summary: {
+      candidate_details: live ? undefined : { selection: decision },
+      live_model_decision: live ? { mode: 'Synthetic adaptive selection', model: bundle.id,
+        reason: `Selected because fixture recall was ${bundle.recall * 100}% versus ${reference.recall * 100}% at equal fixture false-alarm rates.`,
+        catalog: 'Two synthetic bundles. No real model, telemetry or validation evidence was used.' } : undefined,
+      review: { summary: {
         source_label: 'Synthetic UI demonstration: no real model was run', lookback_hours: 1,
         metric_series: 4, total_samples: 240, feature_rows: 60, log_streams: 0, anomalies_found: 0,
         window_start: null, window_end: null, clustering_label: 'Synthetic example', gatekeeper_line: 'Not used',

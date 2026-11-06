@@ -246,7 +246,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       '/settings'
     );
     const opts = await screen.findByTestId('telemetry-analysis-options');
-    expect(opts.querySelector('select[data-testid="opt-ml-model"]')).toBeTruthy();
+    expect(opts.querySelector('select[data-testid="opt-ml-model"]')).toBeNull();
     expect(opts).toHaveTextContent(/openai/);
   });
 
@@ -380,20 +380,27 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   it('shows analysis options (generate / skip GK / ML) and OUTPUT log dock', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const user = userEvent.setup();
+    vi.mocked(api.getMlModels).mockResolvedValueOnce({ default_model_configured: false, models: [
+      { path: 'legacy.joblib', label: 'Legacy', group: 'research', reason: 'Incompatible feature contract' },
+      { path: 'reviewed.joblib', label: 'Reviewed', group: 'candidate' },
+    ] });
     renderPage();
     expect(await screen.findByTestId('telemetry-analysis-options')).toBeInTheDocument();
     expect(screen.getByTestId('opt-generate-scenarios')).toBeChecked();
     expect(screen.getByTestId('opt-skip-gatekeeper')).not.toBeChecked();
-    expect(screen.getByTestId('opt-ml-model')).toBeInTheDocument();
+    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
     expect(screen.getByText(/No output yet/i)).toBeInTheDocument();
 
     await user.click(screen.getByTestId('opt-show-advanced'));
     expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('opt-ml-model')).toHaveTextContent('Use configured default (fits on this run if none)');
+    expect(await screen.findByRole('option', { name: /Legacy.*Incompatible feature contract/ })).toBeDisabled();
+    await user.selectOptions(screen.getByTestId('opt-ml-model'), 'reviewed.joblib');
     await user.click(screen.getByTestId('opt-skip-gatekeeper'));
     await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
     expect(api.analyzeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true })
+      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true, model_path: 'reviewed.joblib' })
     );
   });
 

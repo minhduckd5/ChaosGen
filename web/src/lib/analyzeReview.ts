@@ -71,6 +71,7 @@ export type AnalyzeReview = {
   synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected';
   source_capture?: { filename: string; analyzed_at: string };
+  live_model_decision?: { mode: string; model: string | null; reason: string; catalog: string };
   model_decision?: {
     bundle_id: string;
     reason: string;

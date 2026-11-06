@@ -35,3 +35,28 @@ def test_model_discovery_deduplicates_overlapping_roots(monkeypatch, tmp_path) -
     items = model_registry.discover_ml_models(extra_paths=[model])
 
     assert [item["path"] for item in items].count(str(model.resolve())) == 1
+
+
+def test_live_model_catalog_requires_reviewed_metadata_bound_to_artifact(tmp_path):
+    import hashlib
+    import json
+
+    from chaosgen.ml.feature_engineering import ENTITY_FEATURE_SEMANTICS_VERSION
+
+    artifact = tmp_path / "detector.joblib"
+    artifact.write_bytes(b"synthetic model bytes")
+    model = {"label": artifact.name, "path": str(artifact)}
+    sidecar = artifact.with_suffix(".manifest.json")
+    assert model_registry.describe_ml_model(model, "entity_keyed")["group"] == "research"
+    sidecar.write_text(json.dumps({
+        "schema": "chaosgen-live-model/1", "owner_reviewed": True,
+        "training_source": "synthetic fixture", "feature_layout": "entity_keyed",
+        "feature_semantics_version": ENTITY_FEATURE_SEMANTICS_VERSION,
+        "fit_start": "2026-01-01T00:00:00+00:00",
+        "fit_end": "2026-01-01T01:00:00+00:00",
+        "artifact_sha256": hashlib.sha256(b"synthetic model bytes").hexdigest(),
+    }), encoding="utf-8")
+    assert model_registry.describe_ml_model(model, "wide")["group"] == "research"
+    assert model_registry.describe_ml_model(model, "entity_keyed")["group"] == "candidate"
+    artifact.write_bytes(b"changed")
+    assert model_registry.describe_ml_model(model, "entity_keyed")["group"] == "research"

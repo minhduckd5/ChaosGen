@@ -8,11 +8,13 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import {
   ANALYZE_MUTATION_KEY,
   ANALYZE_UI_IDLE,
   ANALYZE_UI_KEY,
   formatAnalyzeOutcome,
+  liveCatalogSummary,
   useAnalysisState,
   reviewWithModelDecision,
   type AnalyzeUiState,
@@ -117,6 +119,15 @@ export const TelemetryAdvisorPage: React.FC = () => {
     queryKey: ['ml-models'],
     queryFn: api.getMlModels,
   });
+  const liveModelPath = mlModelsData?.models.find(model =>
+    model.path === analysisOpts.modelPath && model.group === 'candidate')?.path;
+  const liveOverrideUnavailable = Boolean(analysisOpts.modelPath && !liveModelPath);
+  const liveModelMode = SYNTHETIC_DEMO ? 'Synthetic model selection'
+    : liveOverrideUnavailable ? 'Model override unavailable. Choose another model.'
+    : liveModelPath ? 'Selected model'
+    : mlModelsData?.default_model_configured === false ? 'Fit on this run'
+    : mlModelsData?.default_model_configured ? 'Use configured default'
+    : 'Use configured default or fit on this run';
 
   useEffect(() => {
     if (!settingsData?.settings || analysisOptsSeeded) return;
@@ -187,8 +198,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
     scope: { id: 'analyze-telemetry' },
     mutationFn: async (force: boolean) => {
       const pinLabel = labelForInfraId(connectedTargets, activeInfraId);
-      if (ingestMode === 'custom' && selectedSignalIds.size === 0) {
-        const msg = 'Select at least one metric to proceed';
+      const unavailable = liveOverrideUnavailable ? 'Choose an available model override or use the configured default.'
+        : ingestMode === 'custom' && selectedSignalIds.size === 0 ? 'Select at least one metric to proceed' : null;
+      if (!SYNTHETIC_DEMO && unavailable) {
+        const msg = unavailable;
         pushLog(msg, 'error');
         queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, {
           phase: 'error',
@@ -241,9 +254,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
             .filter(Boolean),
         },
       };
-      pushLog('Persisting analysis options → settings…');
-      await api.updateSettings(nextSettings);
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      if (!SYNTHETIC_DEMO) {
+        pushLog('Persisting analysis options → settings…');
+        await api.updateSettings(nextSettings);
+        await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      }
 
       pushLog(
         `Running analysis (lookback=${lookbackHours}h, generate=${analysisOpts.generateScenarios}, skip_gk=${analysisOpts.skipGatekeeper})…`
@@ -258,13 +273,13 @@ export const TelemetryAdvisorPage: React.FC = () => {
           scope_namespace:
             String(settingsDoc.ingest?.scope_namespace || '').trim() || undefined,
           skip_gatekeeper: analysisOpts.skipGatekeeper,
-          generate_scenarios: analysisOpts.generateScenarios,
-          model_path: analysisOpts.modelPath || undefined,
+          generate_scenarios: !SYNTHETIC_DEMO && analysisOpts.generateScenarios,
+          model_path: liveModelPath,
           clustering_mode: analysisOpts.clusteringMode,
           n_clusters: analysisOpts.nClusters,
         });
         if (res.review) {
-          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res));
+          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res, liveCatalogSummary(mlModelsData)));
         }
         const outcome = formatAnalyzeOutcome(res, pinLabel);
         pushLog(outcome, res.generated_experiments_count ? 'ok' : 'warn');
@@ -439,10 +454,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </span>
           </div>
 
-          <span className="text-zinc-400">Selected model / dynamic fit</span>
+          <span className="text-zinc-400">{liveModelMode}</span>
           <button
             onClick={() => analyzeMutation.mutate(false)}
-            disabled={analyzePending || anyAnalysisBusy || !primaryInfraId || customAnalyzeBlocked}
+            disabled={analyzePending || anyAnalysisBusy || (!SYNTHETIC_DEMO && (!primaryInfraId || customAnalyzeBlocked || liveOverrideUnavailable))}
             data-testid="analyze-telemetry-btn"
             title={analyzePending && analyzeProgressLabel ? analyzeProgressLabel : undefined}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-medium rounded transition max-w-xs"
@@ -508,7 +523,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
       <TelemetryAnalysisOptions
         value={analysisOpts}
         onChange={setAnalysisOpts}
-        mlModels={mlModelsData?.models || [{ label: 'None (Dynamic Fit)', path: '' }]}
+        mlModels={mlModelsData?.models ?? []}
         llmProvider={activeProvider}
         llmModel={activeModel}
         onTestLlm={() => llmTestMutation.mutate()}
