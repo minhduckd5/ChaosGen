@@ -382,6 +382,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     const user = userEvent.setup();
     vi.mocked(api.getMlModels).mockResolvedValueOnce({ default_model_configured: false, models: [
       { path: 'legacy.joblib', label: 'Legacy', group: 'research', reason: 'Incompatible feature contract' },
+      { path: 'unreviewed.joblib', label: 'Unreviewed' },
       { path: 'reviewed.joblib', label: 'Reviewed', group: 'candidate' },
     ] });
     renderPage();
@@ -395,7 +396,9 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     await user.click(screen.getByTestId('opt-show-advanced'));
     expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
     expect(screen.getByTestId('opt-ml-model')).toHaveTextContent('Use configured default (fits on this run if none)');
-    expect(await screen.findByRole('option', { name: /Legacy.*Incompatible feature contract/ })).toBeDisabled();
+    expect(await screen.findByRole('option', { name: 'Reviewed' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Legacy/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Unreviewed' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByTestId('opt-ml-model'), 'reviewed.joblib');
     await user.click(screen.getByTestId('opt-skip-gatekeeper'));
     await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));

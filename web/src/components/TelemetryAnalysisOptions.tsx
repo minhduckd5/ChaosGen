@@ -45,6 +45,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
   llmTestMsg,
 }) => {
   const patch = (partial: Partial<AnalysisOptionsState>) => onChange({ ...value, ...partial });
+  const candidates = mlModels.filter(model => model.path && model.group === 'candidate');
 
   const rawSum =
     value.weightConfidence +
@@ -135,21 +136,11 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
               onChange={(e) => patch({ modelPath: e.target.value })}
               className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200">
               <option value="">Use configured default (fits on this run if none)</option>
-              {value.modelPath && !mlModels.some(model => model.path === value.modelPath) &&
+              {value.modelPath && !candidates.some(model => model.path === value.modelPath) &&
                 <option value={value.modelPath} disabled>Previous override unavailable</option>}
-              <optgroup label="Candidate">
-                {mlModels.some(model => model.group === 'candidate') ? mlModels.filter(model => model.group === 'candidate').map(model => (
-                  <option key={model.path} value={model.path}>{model.label}</option>
-                )) : <option disabled>No candidates available</option>}
-              </optgroup>
-              <optgroup label="Research only">
-                {mlModels.filter(model => model.path && model.group !== 'candidate').map(model => (
-                  <option key={model.path} value={model.path} disabled>
-                    {model.label} — {model.reason || 'Compatibility metadata unavailable'}
-                  </option>
-                ))}
-              </optgroup>
+              {candidates.map(model => <option key={model.path} value={model.path}>{model.label}</option>)}
             </select>
+            {!candidates.length && <span className="mt-1 block">No reviewed live model overrides available.</span>}
             <span className="mt-1 block">An override uses a saved model. With no default, the run fits an exploratory detector on its own telemetry.</span>
           </label>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
