@@ -107,7 +107,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             {s.clustering_label ? `Analysis method: ${s.clustering_label}. ` : ''}
             Gatekeeper: {s.gatekeeper_line || 'Not reported'}
           </p>
-          {!review.model_decision && <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
+          {!review.model_decision && !review.live_model_decision && <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
             Model: {s.model_effective || 'unknown'}
             {s.model_requested ? ` · requested ${s.model_requested}` : ''}
             {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
@@ -121,7 +121,16 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               <p>UNKNOWN entities: {review.model_decision.unknown_entities.join(', ') || 'None reported'}</p>
             </div>
           )}
-          {s.model_fallback_reason ? (
+          {review.live_model_decision && (
+            <section className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="live-model-decision">
+              <h3 className="font-semibold">Model decision</h3>
+              <p>Mode: {review.live_model_decision.mode}</p>
+              <p>Model: {review.live_model_decision.model || 'None reported'}</p>
+              <p>{review.live_model_decision.reason}</p>
+              <p>{review.live_model_decision.catalog}</p>
+            </section>
+          )}
+          {s.model_fallback_reason && !review.live_model_decision ? (
             <p className="text-[11px] text-amber-300 mt-1" data-testid="review-model-fallback">
               Model fallback: {s.model_fallback_reason}
             </p>

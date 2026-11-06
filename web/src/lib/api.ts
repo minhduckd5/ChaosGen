@@ -204,15 +204,7 @@ export const api = {
     n_clusters?: number;
   }) => {
     const { force = false, ...body } = payload;
-    return request<{
-      analyzed: boolean;
-      metric_series: number;
-      log_streams: number;
-      anomalies_found: number;
-      generated_experiments_count: number;
-      replaced_unapproved_count: number;
-      review?: import('./analyzeReview').AnalyzeReview;
-    }>(`/v1/telemetry/analyze?force=${force}`, {
+    return request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze?force=${force}`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -234,7 +226,7 @@ export const api = {
     }>('/v1/modules'),
 
   getMlModels: () =>
-    request<{ models: Array<{ label: string; path: string }> }>('/v1/ml-models'),
+    request<import('./analyzeTelemetryJob').LiveModelCatalog>('/v1/ml-models'),
 
   // Settings
   getSettings: () =>

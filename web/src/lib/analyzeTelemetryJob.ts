@@ -27,7 +27,11 @@ export type AnalyzeUiState = {
 
 export const ANALYZE_UI_IDLE: AnalyzeUiState = { phase: 'idle' };
 
+export type LiveModel = { label: string; path: string; group?: 'candidate' | 'research'; reason?: string };
+export type LiveModelCatalog = { models: LiveModel[]; default_model_configured?: boolean };
+
 export type AnalyzeTelemetryResult = {
+  live_model_decision?: AnalyzeReview['live_model_decision'];
   synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected';
   capture?: { filename: string; analyzed_at: string };
@@ -44,9 +48,32 @@ export type AnalyzeTelemetryResult = {
   };
 };
 
-export function reviewWithModelDecision(result: AnalyzeTelemetryResult): AnalyzeReview | undefined {
+export function liveCatalogSummary(catalog?: LiveModelCatalog): string {
+  if (!catalog) return 'Model catalog unavailable.';
+  const models = catalog.models.filter(model => model.path);
+  const candidates = models.filter(model => model.group === 'candidate').length;
+  const reasons = [...new Set(models.filter(model => model.group !== 'candidate')
+    .map(model => model.reason || 'Compatibility metadata unavailable'))];
+  return `${candidates} of ${models.length} models qualify for the live dropdown.${reasons.length ? ` ${reasons.join('. ')}.` : ''}`;
+}
+
+export function reviewWithModelDecision(result: AnalyzeTelemetryResult, liveCatalog?: string): AnalyzeReview | undefined {
   if (!result.review) return undefined;
   const review = { ...result.review, analysis_mode: result.analysis_mode, source_capture: result.capture, synthetic_demo: result.synthetic_demo };
+  if (result.live_model_decision) return { ...review, live_model_decision: result.live_model_decision };
+  if (liveCatalog !== undefined) {
+    const summary = review.summary;
+    const effective = summary.model_effective;
+    const fitted = effective === 'dynamic_fit';
+    const model = effective && effective !== 'not_run' && !fitted ? effective : null;
+    return { ...review, live_model_decision: {
+      mode: fitted ? 'Fit on this run' : model ? 'Selected model' : 'No model reported',
+      model,
+      reason: summary.model_fallback_reason || (fitted ? 'No saved model was used. Exploratory fit on this run’s telemetry.'
+        : model ? 'The backend scored with the requested or configured model.' : 'The backend reported no effective model.'),
+      catalog: liveCatalog,
+    } };
+  }
   if (!result.candidate_details?.selection) return review;
   const coverage = result.review.summary.telemetry_quality?.coverage_ratio;
   return { ...review, model_decision: { ...result.candidate_details.selection,
