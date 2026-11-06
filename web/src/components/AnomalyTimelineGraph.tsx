@@ -43,7 +43,7 @@ export const AnomalyTimelineGraph: React.FC<Props> = ({
         className="rounded border border-industrial-800 bg-industrial-950 px-3 py-8 text-center text-[11px] text-zinc-500 font-mono"
         data-testid="anomaly-timeline-empty"
       >
-        No timeline points — feature windows empty or detector skipped.
+        No timeline data was returned for this analysis.
       </div>
     );
   }

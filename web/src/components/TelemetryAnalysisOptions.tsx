@@ -20,12 +20,12 @@ export type AnalysisOptionsState = {
   blockedNamespaces: string;
 };
 
-type MlModel = { label: string; path: string };
+import type { LiveModel } from '../lib/analyzeTelemetryJob';
 
 type Props = {
   value: AnalysisOptionsState;
   onChange: (next: AnalysisOptionsState) => void;
-  mlModels: MlModel[];
+  mlModels: LiveModel[];
   llmProvider: string;
   llmModel: string;
   onTestLlm?: () => void;
@@ -61,7 +61,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
       <div>
         <div className="font-semibold uppercase tracking-wider text-zinc-200">Analysis options</div>
         <p className="text-[11px] text-zinc-500 mt-0.5">
-          Legacy GUI parity — scenario generation, gatekeeper, ML fit, and advanced detector knobs.
+          Choose scenario generation, noise filtering, and anomaly model settings.
         </p>
       </div>
 
@@ -99,21 +99,6 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
             Settings → AI
           </Link>
         </div>
-        <label className="block text-zinc-500">
-          ML Model (optional)
-          <select
-            data-testid="opt-ml-model"
-            value={value.modelPath}
-            onChange={(e) => patch({ modelPath: e.target.value })}
-            className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-          >
-            {(mlModels.length ? mlModels : [{ label: 'None (Dynamic Fit)', path: '' }]).map((m) => (
-              <option key={m.path || 'none'} value={m.path}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -144,6 +129,29 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
           className="rounded border border-industrial-800 bg-industrial-950/60 p-3 space-y-3"
           data-testid="opt-advanced-panel"
         >
+          <label className="block text-zinc-500">
+            ML Model override
+            <select data-testid="opt-ml-model" value={value.modelPath}
+              onChange={(e) => patch({ modelPath: e.target.value })}
+              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200">
+              <option value="">Use configured default (fits on this run if none)</option>
+              {value.modelPath && !mlModels.some(model => model.path === value.modelPath) &&
+                <option value={value.modelPath} disabled>Previous override unavailable</option>}
+              <optgroup label="Candidate">
+                {mlModels.some(model => model.group === 'candidate') ? mlModels.filter(model => model.group === 'candidate').map(model => (
+                  <option key={model.path} value={model.path}>{model.label}</option>
+                )) : <option disabled>No candidates available</option>}
+              </optgroup>
+              <optgroup label="Research only">
+                {mlModels.filter(model => model.path && model.group !== 'candidate').map(model => (
+                  <option key={model.path} value={model.path} disabled>
+                    {model.label} — {model.reason || 'Compatibility metadata unavailable'}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <span className="mt-1 block">An override uses a saved model. With no default, the run fits an exploratory detector on its own telemetry.</span>
+          </label>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <fieldset className="space-y-1">
               <legend className="text-zinc-500">Cluster Mode (K)</legend>

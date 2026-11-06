@@ -32,6 +32,7 @@ AUDIT_FILENAME = "audit_events.jsonl"
 AUDIT_PATH_ENV = "CHAOSGEN_AUDIT_LOG"
 
 EventType = Literal[
+    "approval_identity_unchecked",
     "queued",
     "approved",
     "rejected",

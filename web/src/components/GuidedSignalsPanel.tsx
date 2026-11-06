@@ -70,7 +70,7 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
             Ingest &amp; golden signals
           </div>
           <p className="text-[11px] text-zinc-500 mt-0.5">
-            Check connection first (legacy GUI). Then choose Default packs or Custom Guided Discovery.
+            Check connection first. Then choose Default packs or Custom Guided Discovery.
           </p>
         </div>
         <div className="flex items-center gap-2">

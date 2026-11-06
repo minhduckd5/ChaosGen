@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { PendingApprovals } from '../components/PendingApprovals';
 import { TelemetryAdvisorPage } from './TelemetryAdvisorPage';
 import { InfraProvider } from '../context/InfraContext';
 
@@ -28,13 +29,12 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), queue = false) {
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
-        <MemoryRouter>
-          <TelemetryAdvisorPage />
+        <MemoryRouter initialEntries={[queue ? '/experiments?tab=approvals' : '/telemetry']}>
+          <Routes><Route path="/telemetry" element={<TelemetryAdvisorPage />} /><Route path="/experiments" element={<PendingApprovals />} /></Routes>
         </MemoryRouter>
       </InfraProvider>
     </QueryClientProvider>
@@ -178,11 +178,59 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   });
 
   it('shows pinned profile column and mismatch banner', async () => {
-    renderPage();
+    renderPage(undefined, true);
     expect(await screen.findByTestId('queue-pin-mismatch-banner')).toBeInTheDocument();
     expect(await screen.findByTestId('queue-pin-0')).toHaveTextContent(/boutique/i);
     expect(await screen.findByTestId('queue-pin-1')).toHaveTextContent(/hotel/i);
     expect(screen.getByText(/Pinned profile/i)).toBeInTheDocument();
+  });
+
+  it.each([false, true])('review approval opens ARM without executing; changed queue=%s', async (changed) => {
+    const id = 'a'.repeat(64);
+    const exp = { scenario_id: id, name: 'synthetic-review', target: 'synthetic', namespace: 'synthetic',
+      fault_types: ['network_latency'], origin: 'ai_advisor' as const, consumed: false,
+      readiness_state: 'ready', arm_allowed: true };
+    vi.mocked(api.getPending).mockResolvedValue({ state: 'pending_approval', count: 1, pending: [exp] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['analyze-telemetry-review'], { summary: { source_label: 'Synthetic', lookback_hours: 1,
+      metric_series: 1, total_samples: 1, log_streams: 0, feature_rows: 1, clustering_label: 'Synthetic',
+      anomalies_found: 1, gatekeeper_line: 'Not used' }, anomalies: [], clusters: [], timeline: [], gatekeeper: [],
+      descriptions: [], scenarios: [{ ...exp, index: 0, sci: null, confidence: null }] });
+    renderPage(client);
+    await userEvent.click(await screen.findByRole('button', { name: 'Scenarios' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/ARM INJECTION/)).toBeInTheDocument();
+    expect(api.approvePending).not.toHaveBeenCalled();
+    if (changed) {
+      vi.mocked(api.getPending).mockResolvedValue({ state: 'pending_approval', count: 1,
+        pending: [{ ...exp, scenario_id: 'b'.repeat(64) }] });
+      await userEvent.click(screen.getByLabelText(/I verify the blast radius/));
+      await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+      expect(await screen.findByText(/Cancel and review the current scenario/)).toBeInTheDocument();
+      expect(api.approvePending).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not call a failed queue empty or idle', async () => {
+    vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
+    renderPage(undefined, true);
+    expect(await screen.findByText('Synthetic queue unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pending approvals' })).toBeInTheDocument();
+    expect(screen.queryByText(/Approval queue is empty/)).not.toBeInTheDocument();
+  });
+
+  it('uses backend state when an empty queue belongs to an active run', async () => {
+    vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'injecting' });
+    renderPage(undefined, true);
+    expect(await screen.findByText(/Approval queue is empty. Orchestrator status: injecting/)).toBeInTheDocument();
+    expect(screen.queryByText(/Orchestrator is IDLE/)).not.toBeInTheDocument();
+  });
+
+  it('shows a failed individual rejection', async () => {
+    vi.mocked(api.rejectPending).mockRejectedValue(new Error('Synthetic rejection failed'));
+    renderPage(undefined, true);
+    await userEvent.click((await screen.findAllByTitle('Remove single scenario from queue'))[0]);
+    expect(await screen.findByText('Synthetic rejection failed')).toBeInTheDocument();
   });
 
   it('shows read-only active LLM from settings with no dropdown or DeepSeek', async () => {
@@ -198,14 +246,15 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       '/settings'
     );
     const opts = await screen.findByTestId('telemetry-analysis-options');
-    expect(opts.querySelector('select[data-testid="opt-ml-model"]')).toBeTruthy();
+    expect(opts.querySelector('select[data-testid="opt-ml-model"]')).toBeNull();
     expect(opts).toHaveTextContent(/openai/);
   });
 
-  it('shows Active Primary target banner and select', async () => {
+  it('labels the saved selection as Execution profile', async () => {
     renderPage();
     expect(await screen.findByTestId('advisor-target-banner')).toBeInTheDocument();
     const sel = await screen.findByTestId('advisor-target-select');
+    expect(screen.getByLabelText('Execution profile')).toBe(sel);
     expect(sel).toHaveValue('connect-kubernetes:hotelbbbbbbbb');
     expect(screen.getByTestId('advisor-target-active-label')).toHaveTextContent(/hotel/i);
   });
@@ -331,20 +380,27 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   it('shows analysis options (generate / skip GK / ML) and OUTPUT log dock', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const user = userEvent.setup();
+    vi.mocked(api.getMlModels).mockResolvedValueOnce({ default_model_configured: false, models: [
+      { path: 'legacy.joblib', label: 'Legacy', group: 'research', reason: 'Incompatible feature contract' },
+      { path: 'reviewed.joblib', label: 'Reviewed', group: 'candidate' },
+    ] });
     renderPage();
     expect(await screen.findByTestId('telemetry-analysis-options')).toBeInTheDocument();
     expect(screen.getByTestId('opt-generate-scenarios')).toBeChecked();
     expect(screen.getByTestId('opt-skip-gatekeeper')).not.toBeChecked();
-    expect(screen.getByTestId('opt-ml-model')).toBeInTheDocument();
+    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
     expect(screen.getByText(/No output yet/i)).toBeInTheDocument();
 
     await user.click(screen.getByTestId('opt-show-advanced'));
     expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('opt-ml-model')).toHaveTextContent('Use configured default (fits on this run if none)');
+    expect(await screen.findByRole('option', { name: /Legacy.*Incompatible feature contract/ })).toBeDisabled();
+    await user.selectOptions(screen.getByTestId('opt-ml-model'), 'reviewed.joblib');
     await user.click(screen.getByTestId('opt-skip-gatekeeper'));
     await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
     expect(api.analyzeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true })
+      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true, model_path: 'reviewed.joblib' })
     );
   });
 
@@ -495,7 +551,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         },
       ],
     });
-    renderPage();
+    renderPage(undefined, true);
     const readyBtn = await screen.findByTestId('arm-approve-0');
     const blockedBtn = await screen.findByTestId('arm-approve-1');
     expect(readyBtn).not.toBeDisabled();
@@ -510,7 +566,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
     let pendingCalls = 0;
     vi.mocked(api.getPending).mockImplementation(async () => {
       pendingCalls += 1;
-      if (pendingCalls === 1) {
+      if (pendingCalls <= 3) {
         return {
           state: 'pending_approval',
           count: 1,
@@ -518,6 +574,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           pending: [
             {
               name: 'ai-ready-cart',
+              scenario_id: 'a'.repeat(64),
               target: 'cartservice',
               namespace: 'default',
               fault_types: ['network_latency'],
@@ -540,6 +597,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         pending: [
           {
             name: 'ai-ready-cart',
+            scenario_id: 'a'.repeat(64),
             target: 'cartservice',
             namespace: 'default',
             fault_types: ['network_latency'],
@@ -562,7 +620,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
       outcome: 'BLOCKED',
     });
 
-    renderPage();
+    renderPage(undefined, true);
     const armBtn = await screen.findByTestId('arm-approve-0');
     expect(armBtn).not.toBeDisabled();
     await user.click(armBtn);

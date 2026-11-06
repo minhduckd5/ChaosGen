@@ -12,7 +12,12 @@ import {
   Terminal,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useSearchParams } from 'react-router-dom';
+import { CatalogPage } from './CatalogPage';
+import { PendingApprovals } from '../components/PendingApprovals';
+import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import {
@@ -23,6 +28,11 @@ import {
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const tabs = ['library', 'approvals', 'run', 'history'] as const;
+  const tab = tabs.find(value => value === params.get('tab')) || 'library';
+  const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown>; pinProfile: boolean } | null>(null);
   const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
   const [showDirectHatch, setShowDirectHatch] = useState(false);
@@ -72,7 +82,7 @@ export const ExperimentsPage: React.FC = () => {
     if (formFault === 'resource_exhaustion') fault.cpu_percent = 50;
     return {
       name: formName.trim() || 'manual-probe',
-      description: `Authored on Experiments against ${selectedProfile || 'active profile'}`,
+      description: `Authored on Experiments against ${selectedProfile || 'execution profile'}`,
       target: {
         type: 'service',
         name: formTarget.trim() || 'frontend',
@@ -91,11 +101,13 @@ export const ExperimentsPage: React.FC = () => {
   }
 
   // Status query for active experiment
-  const { data: status } = useQuery({
+  const statusQuery = useQuery({
     queryKey: ['status'],
     queryFn: api.getStatus,
     refetchInterval: 2000,
   });
+
+  const { data: status } = statusQuery;
 
   // --- START MODIFICATION ---
   // MS-Q2: verbose log for the single active run
@@ -103,21 +115,23 @@ export const ExperimentsPage: React.FC = () => {
     !!status?.state &&
     status.state !== 'idle' &&
     status.state !== 'pending_approval';
-  const { data: activeLog } = useQuery({
+  const activeLogQuery = useQuery({
     queryKey: ['active-run-log', status?.active_run?.run_id, status?.state],
     queryFn: api.getActiveRunLog,
     refetchInterval: isActiveRun ? 2000 : false,
     enabled: true,
   });
+  const { data: activeLog } = activeLogQuery;
   // --- END MODIFICATION ---
 
   // History query
-  const { data: historyData, isLoading } = useQuery({
+  const historyQuery = useQuery({
     queryKey: ['history'],
     queryFn: api.getHistory,
     refetchInterval: 4000,
   });
 
+  const { data: historyData, isLoading } = historyQuery;
   const runs: ExperimentRun[] = historyData?.runs || [];
 
   // HALT mutation — Stage 2a: scoped + ConfirmDialog
@@ -142,6 +156,7 @@ export const ExperimentsPage: React.FC = () => {
     mutationFn: (experimentObj: unknown) => api.runDirect(experimentObj),
     onSuccess: () => {
       setHatchError(null);
+      setPendingDirect(null);
       setShowDirectHatch(false);
       queryClient.invalidateQueries({ queryKey: ['status'] });
       queryClient.invalidateQueries({ queryKey: ['history'] });
@@ -156,7 +171,8 @@ export const ExperimentsPage: React.FC = () => {
     e.preventDefault();
     try {
       const parsed = JSON.parse(directHatchJson);
-      directRunMutation.mutate(parsed);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Experiment JSON must be an object.');
+      setPendingDirect({ experiment: parsed, pinProfile: false });
     } catch (err: any) {
       setHatchError(`Invalid JSON format: ${err.message}`);
     }
@@ -164,28 +180,11 @@ export const ExperimentsPage: React.FC = () => {
 
   const isActive = status?.state && status.state !== 'idle' && status.state !== 'pending_approval';
 
-  // Counted filter tabs calculation
-  const counts = {
-    all: runs.length,
-    pass: runs.filter((r) => (r.outcome || '').toUpperCase() === 'PASS').length,
-    fail: runs.filter((r) => (r.outcome || '').toUpperCase() === 'FAIL').length,
-    partial: runs.filter((r) => (r.outcome || '').toUpperCase() === 'PARTIAL').length,
-    halted: runs.filter((r) => r.status === 'HALTED' || (r.outcome || '').toUpperCase() === 'ABORTED').length,
-    running: runs.filter((r) => r.status === 'RUNNING').length,
-  };
-
-  const filteredRuns = runs.filter((r) => {
-    if (filterOutcome === 'all') return true;
-    if (filterOutcome === 'pass') return (r.outcome || '').toUpperCase() === 'PASS';
-    if (filterOutcome === 'fail') return (r.outcome || '').toUpperCase() === 'FAIL';
-    if (filterOutcome === 'partial') return (r.outcome || '').toUpperCase() === 'PARTIAL';
-    if (filterOutcome === 'halted') return r.status === 'HALTED' || (r.outcome || '').toUpperCase() === 'ABORTED';
-    if (filterOutcome === 'running') return r.status === 'RUNNING';
-    return true;
-  });
+  const counts = countRunOutcomes(runs);
+  const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto font-mono">
+    <div className="experiments-workspace analyze-workspace">
       {/* Top Banner & Emergency HALT Button */}
       <div
         className={`border rounded-lg p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-colors ${
@@ -198,29 +197,29 @@ export const ExperimentsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-rose-400" />
             <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
-              EXPERIMENTS & ACTIVE EXECUTION CONSOLE
+              Experiments
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Monitor real-time experiment executions, terminal outcomes, and trigger instantaneous
-            zero-delay emergency aborts.
+            Choose a scenario, review its approval, monitor a run and inspect its outcome. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
           </p>
         </div>
 
+        <button className="approval-shortcut" onClick={() => setParams({ tab: 'approvals' })}>Pending approvals <strong>{pendingQuery.data?.count ?? '—'}</strong></button>
         {/* Emergency HALT & Operator Direct Hatch */}
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setShowDirectHatch(!showDirectHatch)}
+            onClick={() => { setParams({ tab: 'run' }); setShowDirectHatch(!showDirectHatch); }}
             className="flex items-center gap-1.5 px-3 py-2 bg-industrial-950 hover:bg-industrial-850 border border-industrial-700 text-zinc-300 text-xs rounded transition"
           >
             <Terminal className="w-4 h-4 text-cyan-400" />
-            <span>Operator Hatch</span>
+            <span>Advanced JSON</span>
           </button>
 
           <button
             onClick={() => setHaltDialogOpen(true)}
-            disabled={haltMutation.isPending}
-            className="flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded shadow-lg shadow-rose-900/40 transition active:scale-95"
+            disabled={haltMutation.isPending || !isActive}
+            className="flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded shadow-lg shadow-rose-900/40 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <OctagonAlert className="w-4 h-4" />
             <span>EMERGENCY HALT</span>
@@ -228,6 +227,24 @@ export const ExperimentsPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="experiment-tabs" role="tablist" aria-label="Experiment workflow">
+        {tabs.map(value => <button key={value} role="tab" id={`tab-${value}`} aria-controls={`panel-${value}`}
+          aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => setParams({ tab: value })}
+          onKeyDown={event => {
+            const index = tabs.indexOf(tab);
+            const next = event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length]
+              : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length]
+              : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : null;
+            if (next) { event.preventDefault(); setParams({ tab: next }); document.getElementById(`tab-${next}`)?.focus(); }
+          }}>
+          {value[0].toUpperCase() + value.slice(1)}</button>)}
+      </div>
+      {tab === 'library' && <section role="tabpanel" id="panel-library" aria-labelledby="tab-library">
+        <CatalogPage onQueued={() => setParams({ tab: 'approvals' })} />
+      </section>}
+      {tab === 'approvals' && <section role="tabpanel" id="panel-approvals" aria-labelledby="tab-approvals"><PendingApprovals /></section>}
+      {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
+      <QueryFeedback label="Run status" query={statusQuery} />
       {/* --- START MODIFICATION --- */}
       {/* Create experiment: pick an existing Connect profile; Direct Hatch stays below */}
       <form
@@ -237,11 +254,10 @@ export const ExperimentsPage: React.FC = () => {
           e.preventDefault();
           setHatchError(null);
           try {
-            await pinProfileIfNeeded();
             const body = buildFormExperiment();
             setDirectHatchJson(JSON.stringify(body, null, 2));
             setShowDirectHatch(true);
-            directRunMutation.mutate(body);
+            setPendingDirect({ experiment: body, pinProfile: true });
           } catch (err: any) {
             setHatchError(err.message || 'Create failed');
           }
@@ -251,11 +267,11 @@ export const ExperimentsPage: React.FC = () => {
           Create experiment
         </div>
         <p className="text-[11px] text-zinc-500">
-          Profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
+          Execution profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
         </p>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
           <label className="block text-zinc-500">
-            Connect profile
+            Execution profile
             <select
               data-testid="experiment-profile-select"
               value={selectedProfile}
@@ -337,36 +353,11 @@ export const ExperimentsPage: React.FC = () => {
             disabled={directRunMutation.isPending || !selectedProfile}
             className="px-3 py-1.5 rounded bg-rose-700 text-white disabled:opacity-40"
           >
-            Execute via Direct Hatch
+            Review direct run
           </button>
         </div>
       </form>
       {/* --- END MODIFICATION --- */}
-
-      <ConfirmDialog
-        open={haltDialogOpen}
-        mode="danger"
-        title="Emergency HALT"
-        description="Abort the single active injection and trigger rollback. Scope choices are audit intent labels only — FSM is serial (G2=A). path_used=api_halt."
-        confirmLabel="EXECUTE HALT"
-        cancelLabel="Abort / Cancel"
-        requireArm
-        armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
-        scopeOptions={[
-          {
-            value: 'global',
-            label: 'All connected (audit label — still one FSM halt)',
-          },
-          {
-            value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Selected env label: ${activeTarget.label} (audit intent)`,
-          },
-        ]}
-        defaultScope="global"
-        confirmDisabled={haltMutation.isPending}
-        onCancel={() => setHaltDialogOpen(false)}
-        onConfirm={(scope) => haltMutation.mutate(scope || 'global')}
-      />
 
       {/* MODIFIED: MS-Q2 — per-run detail (FSM + verbose); G2=A one run */}
       <div
@@ -420,10 +411,11 @@ export const ExperimentsPage: React.FC = () => {
           className="p-4 max-h-64 overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
           data-testid="active-run-log"
         >
-          {(activeLog?.lines || ['(no verbose lines yet)']).join('\n')}
+          {activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}
         </pre>
       </div>
 
+      <QueryFeedback label="Run output" query={activeLogQuery} />
       {/* Operator Direct Hatch Modal / Drawer */}
       {showDirectHatch && (
         <form
@@ -433,7 +425,7 @@ export const ExperimentsPage: React.FC = () => {
           <div className="flex justify-between items-center">
             <div className="text-xs font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-2">
               <Terminal className="w-4 h-4" />
-              <span>Operator Direct Hatch (Bypasses AI Advisor HITL Gate)</span>
+              <span>Advanced JSON (bypasses scenario approvals)</span>
             </div>
             <button
               type="button"
@@ -482,12 +474,15 @@ export const ExperimentsPage: React.FC = () => {
               ) : (
                 <Play className="w-3.5 h-3.5 fill-current" />
               )}
-              <span>Execute via Direct Hatch</span>
+              <span>Review direct run</span>
             </button>
           </div>
         </form>
       )}
 
+      </section>}
+      {tab === 'history' && <section role="tabpanel" id="panel-history" aria-labelledby="tab-history">
+      <QueryFeedback label="Run history" query={historyQuery} />
       {/* Filter Tabs & History Table */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
         {/* Counted Filter Tabs */}
@@ -499,6 +494,7 @@ export const ExperimentsPage: React.FC = () => {
             { id: 'partial', label: 'PARTIAL', count: counts.partial },
             { id: 'halted', label: 'HALTED', count: counts.halted },
             { id: 'running', label: 'RUNNING', count: counts.running },
+            { id: 'unknown', label: 'UNKNOWN', count: counts.unknown },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -515,7 +511,7 @@ export const ExperimentsPage: React.FC = () => {
                   filterOutcome === tab.id ? 'bg-industrial-950 text-cyan-400' : 'bg-industrial-900 text-zinc-600'
                 }`}
               >
-                {tab.count}
+                {historyData ? tab.count : '—'}
               </span>
             </button>
           ))}
@@ -526,7 +522,7 @@ export const ExperimentsPage: React.FC = () => {
           <div className="p-12 text-center text-xs text-zinc-500">
             Loading run history...
           </div>
-        ) : filteredRuns.length === 0 ? (
+        ) : !historyData ? null : filteredRuns.length === 0 ? (
           <div className="p-12 text-center text-xs text-zinc-500">
             No experiment runs found matching filter '{filterOutcome.toUpperCase()}'.
           </div>
@@ -544,7 +540,7 @@ export const ExperimentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-industrial-800">
                 {filteredRuns.map((run) => {
-                  const outcome = (run.outcome || '').toUpperCase();
+                  const outcome = runOutcome(run).toUpperCase();
                   return (
                     <tr key={run.run_id} className="hover:bg-industrial-850/50 transition-colors">
                       {/* Run ID & Name */}
@@ -589,7 +585,7 @@ export const ExperimentsPage: React.FC = () => {
 
                       {/* Outcome Badge */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        {run.status === 'RUNNING' ? (
+                        {outcome === 'RUNNING' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] animate-pulse">
                             <RotateCcw className="w-3 h-3 animate-spin" />
                             RUNNING
@@ -609,7 +605,7 @@ export const ExperimentsPage: React.FC = () => {
                             <AlertTriangle className="w-3 h-3" />
                             PARTIAL
                           </span>
-                        ) : run.status === 'HALTED' ? (
+                        ) : outcome === 'HALTED' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-950 text-orange-400 border border-orange-800 text-[10px] font-bold">
                             <OctagonAlert className="w-3 h-3" />
                             HALTED
@@ -633,6 +629,41 @@ export const ExperimentsPage: React.FC = () => {
           </div>
         )}
       </div>
+      </section>}
+      <ConfirmDialog
+        open={haltDialogOpen}
+        mode="danger"
+        title="Emergency HALT"
+        description="Abort the single active injection and trigger rollback. Scope choices are audit intent labels only — FSM is serial (G2=A). path_used=api_halt."
+        confirmLabel="EXECUTE HALT"
+        cancelLabel="Abort / Cancel"
+        requireArm
+        armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
+        scopeOptions={[
+          {
+            value: 'global',
+            label: 'All connected (audit label — still one FSM halt)',
+          },
+          {
+            value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
+            label: `View filter label: ${activeTarget.label} (audit intent)`,
+          },
+        ]}
+        defaultScope="global"
+        confirmDisabled={haltMutation.isPending}
+        onCancel={() => setHaltDialogOpen(false)}
+        onConfirm={(scope) => haltMutation.mutate(scope || 'global')}
+      />
+
+      <ConfirmDialog open={pendingDirect !== null} mode="danger" title="Confirm direct execution" confirmLabel="Confirm & run" requireArm
+        armLabel="I reviewed the execution profile, target, blast radius and rollback settings."
+        description={hatchError || 'Direct execution bypasses scenario approvals. Confirm only after checking this payload and the selected execution profile. Web execution is not qualified for the real lab.'}
+        confirmDisabled={directRunMutation.isPending} onCancel={() => setPendingDirect(null)}
+        onConfirm={async () => {
+          if (!pendingDirect) return;
+          try { if (pendingDirect.pinProfile) await pinProfileIfNeeded(); directRunMutation.mutate(pendingDirect.experiment); }
+          catch (error) { setHatchError((error as Error).message); }
+        }} />
     </div>
   );
 };

@@ -6,6 +6,7 @@ import { EventDrawer } from './EventDrawer';
 import { AIChatDrawer } from './AIChatDrawer';
 import { QueryErrorBoundary } from './QueryErrorBoundary';
 import { useEventStream } from '../hooks/useEventStream';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 
 export const AppShell: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -14,7 +15,7 @@ export const AppShell: React.FC = () => {
   const { connected, sseStatus, events, clearEvents } = useEventStream();
 
   return (
-    <div className="flex flex-col h-screen bg-industrial-950 text-zinc-100 font-sans overflow-hidden">
+    <div className="application-shell flex flex-col h-screen bg-industrial-950 text-zinc-100 font-sans overflow-hidden">
       <TopBar
         onToggleDrawer={() => setDrawerOpen(!drawerOpen)}
         onToggleChat={() => setChatOpen(!chatOpen)}
@@ -24,10 +25,11 @@ export const AppShell: React.FC = () => {
         chatOpen={chatOpen}
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="shell-body flex flex-1 overflow-hidden">
         <Sidebar />
 
         <main className="flex-1 overflow-y-auto bg-industrial-950">
+          {SYNTHETIC_DEMO && <p role="status" className="synthetic-notice">Synthetic UI demo. In-memory examples only; no backend, real model or fault execution.</p>}
           <QueryErrorBoundary resetKey={location.pathname}>
             <Outlet />
           </QueryErrorBoundary>

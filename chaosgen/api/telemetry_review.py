@@ -111,6 +111,7 @@ def _descriptions(report: AdvisorReport) -> list[dict[str, Any]]:
 
 
 def _scenarios(report: AdvisorReport) -> list[dict[str, Any]]:
+    from chaosgen.schemas.faults import scenario_content_id
     rows: list[dict[str, Any]] = []
     exps = report.generated_experiments or []
     for i, exp in enumerate(exps):
@@ -134,6 +135,7 @@ def _scenarios(report: AdvisorReport) -> list[dict[str, Any]]:
         rows.append(
             {
                 "index": i,
+                "scenario_id": scenario_content_id(exp),
                 "name": exp.name,
                 "target": target_name,
                 "namespace": namespace,

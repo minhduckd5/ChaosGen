@@ -9,11 +9,12 @@ import {
   FlaskConical,
   Radio,
   Waypoints,
-  Scale,
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { VerdictReport, verdictDisplay, verdictRunId } from '../lib/verdict';
+import { EvaluationPage } from './EvaluationPage';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
+import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { matchesInfraFilter } from '../lib/connectedEnvironments';
@@ -60,50 +61,50 @@ export const DashboardPage: React.FC = () => {
   const { activeTarget, setActiveTarget, connectedTargets, settingsLoading } = useInfraContext();
   const [haltOpen, setHaltOpen] = useState(false);
 
-  const { data: status } = useQuery({
+  const statusQuery = useQuery({
     queryKey: ['status'],
     queryFn: api.getStatus,
     refetchInterval: 2000,
   });
+  const { data: status } = statusQuery;
 
-  const { data: health } = useQuery({
+  const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: api.getHealth,
     refetchInterval: 10000,
   });
+  const { data: health } = healthQuery;
 
-  const { data: telemetryReady } = useQuery({
+  const telemetryReadyQuery = useQuery({
     queryKey: ['telemetry-ready'],
     queryFn: api.getTelemetryReady,
     refetchInterval: 15000,
   });
+  const { data: telemetryReady } = telemetryReadyQuery;
 
-  const { data: pendingData } = useQuery({
+  const pendingQuery = useQuery({
     queryKey: ['pending'],
     queryFn: api.getPending,
     refetchInterval: 3000,
   });
+  const { data: pendingData } = pendingQuery;
 
-  const { data: historyData } = useQuery({
+  const historyQuery = useQuery({
     queryKey: ['history'],
     queryFn: api.getHistory,
     refetchInterval: 5000,
   });
+  const { data: historyData } = historyQuery;
 
   // --- START MODIFICATION ---
   // MS-D2: Evaluation one-liner + outbound Prom/Loki URLs from settings
-  const { data: verdictData } = useQuery({
-    queryKey: ['last-verdict'],
-    queryFn: api.getLastVerdict,
-    retry: false,
-    refetchInterval: 15000,
-  });
 
-  const { data: settingsWrap } = useQuery({
+  const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
     refetchInterval: 30000,
   });
+  const { data: settingsWrap } = settingsQuery;
   // --- END MODIFICATION ---
 
   const haltMutation = useMutation({
@@ -120,7 +121,7 @@ export const DashboardPage: React.FC = () => {
     onError: (err: Error) => alert(`HALT failed: ${err.message}`),
   });
 
-  const state: FsmState = status?.state || 'idle';
+  const state: FsmState = status?.state || 'unknown';
   const showActive = ACTIVE_DETAIL_STATES.includes(state);
   const active = status?.active_run;
   const filterId = activeTarget.id;
@@ -138,15 +139,7 @@ export const DashboardPage: React.FC = () => {
   const pending = allPending.filter((p) => matchesInfraFilter(p.infra_id, activeTarget));
   const pendingCount = pending.length;
 
-  const passCount = filteredRuns.filter((r) => {
-    const o = String(r.outcome || r.status || '').toUpperCase();
-    return o === 'PASS' || o === 'PASSED' || o === 'SUCCESS';
-  }).length;
-  const failCount = filteredRuns.filter((r) => {
-    const o = String(r.outcome || r.status || '').toUpperCase();
-    return o === 'FAIL' || o === 'FAILED' || o === 'FAILURE' || o === 'ROLLBACK';
-  }).length;
-  const haltCount = filteredRuns.filter((r) => r.halted || String(r.status).toUpperCase() === 'ROLLBACK').length;
+  const { pass: passCount, fail: failCount, halted: haltCount } = countRunOutcomes(filteredRuns);
   const sparkSource = filteredRuns.slice(0, 12).reverse();
   const aliasedBareCount =
     activeTarget.isLegacySingleton && activeTarget.bareInfraId
@@ -157,18 +150,12 @@ export const DashboardPage: React.FC = () => {
     !active || filterId === 'all' || matchesInfraFilter(active.infra_id, activeTarget);
   const showActiveDetail = showActive && activeMatches;
 
-  // MODIFIED: use the Evaluation verdict semantics for the Dashboard summary.
-  const verdict = verdictData as VerdictReport | undefined;
-  const verdictSummary = verdict ? verdictDisplay(verdict) : null;
-  const verdictRunIdValue = verdict ? verdictRunId(verdict) : null;
-  // --- END MODIFICATION ---
-
-  const isActiveNonIdle = state !== 'idle' && state !== 'pending_approval';
+  const isActiveNonIdle = state !== 'unknown' && state !== 'idle' && state !== 'pending_approval';
   const configuredOnly = connectedTargets.filter((t) => t.id !== 'all');
   const scopeLabel = filterId === 'all' ? 'all connected' : activeTarget.label;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 font-mono text-xs">
+    <div className="overview-workspace analyze-workspace">
       <div
         className={`flex flex-col gap-4 rounded-lg border p-5 md:flex-row md:items-center md:justify-between ${
           isActiveNonIdle
@@ -180,24 +167,31 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <LayoutDashboard className="h-5 w-5 text-cyan-400" />
             <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-              OPERATIONS DASHBOARD
+              Overview
             </h1>
           </div>
           <p className="mt-1 max-w-2xl text-zinc-400">
-            Overview of FSM health, HITL backlog, recent outcomes, and emergency abort.
-            Connected environments come from Settings → Connect (not TopBar). Filter is
-            display-only — G2=A serial FSM unchanged.
+            Review operational health, recent outcomes and the latest verdict. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setHaltOpen(true)}
-          disabled={haltMutation.isPending}
-          className="flex items-center gap-2 rounded bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-900/40 transition hover:bg-rose-500 active:scale-95"
+          disabled={haltMutation.isPending || !isActiveNonIdle}
+          className="flex items-center gap-2 rounded bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-900/40 transition hover:bg-rose-500 active:scale-95 disabled:opacity-40"
         >
           <OctagonAlert className="h-4 w-4" />
           EMERGENCY HALT
         </button>
+      </div>
+
+      <div className="space-y-2" aria-label="Data availability">
+        <QueryFeedback label="FSM status" query={statusQuery} />
+        <QueryFeedback label="API health" query={healthQuery} />
+        <QueryFeedback label="Telemetry configuration" query={telemetryReadyQuery} />
+        <QueryFeedback label="Approval queue" query={pendingQuery} />
+        <QueryFeedback label="Run history" query={historyQuery} />
+        <QueryFeedback label="Connection profiles" query={settingsQuery} />
       </div>
 
       {/* MS-D1: Connected environments on Dashboard (honesty) */}
@@ -210,9 +204,9 @@ export const DashboardPage: React.FC = () => {
           Connected environments
         </div>
         <p className="text-[11px] text-zinc-500">
-          Selection scopes Dashboard ops KPIs / recent / pending (infra_id filter, including
+          View filter scopes Overview counts, recent runs and pending approvals (infra_id filter, including
           pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
-          inject unless that profile is also set active in Settings → Connect. Selection does
+          inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
           not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
         </p>
         {aliasedBareCount > 0 && activeTarget.bareInfraId ? (
@@ -222,7 +216,7 @@ export const DashboardPage: React.FC = () => {
           </p>
         ) : null}
         <label className="block text-zinc-400">
-          Active selection
+          View filter
           <select
             data-testid="connected-env-select"
             value={activeTarget.id}
@@ -241,7 +235,7 @@ export const DashboardPage: React.FC = () => {
             ))}
           </select>
         </label>
-        {configuredOnly.length === 0 ? (
+        {!settingsWrap ? <p className="text-zinc-500">Connection profiles unavailable.</p> : configuredOnly.length === 0 ? (
           <div className="text-[11px] text-amber-300/90">
             No Connect drivers have saved fields yet.{' '}
             <Link to="/settings" className="text-cyan-400 hover:text-cyan-300">
@@ -272,36 +266,36 @@ export const DashboardPage: React.FC = () => {
         className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
       >
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-          Ops KPIs · scope: {scopeLabel}
+          Run outcomes · scope: {scopeLabel}
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div>
             <div className="text-[10px] text-zinc-500">PASS</div>
             <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
-              {passCount}
+              {historyData ? passCount : '—'}
             </div>
           </div>
           <div>
             <div className="text-[10px] text-zinc-500">FAIL</div>
             <div className="text-xl font-bold text-rose-400" data-testid="kpi-fail">
-              {failCount}
+              {historyData ? failCount : '—'}
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-zinc-500">HALT / rollback</div>
+            <div className="text-[10px] text-zinc-500">Halted</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-halt">
-              {haltCount}
+              {historyData ? haltCount : '—'}
             </div>
           </div>
           <div>
             <div className="text-[10px] text-zinc-500">Pending HITL</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-pending">
-              {pendingCount}
+              {pendingData ? pendingCount : '—'}
             </div>
           </div>
         </div>
         <div data-testid="ops-sparkline">
-          {sparkSource.length === 0 ? (
+          {!historyData ? <p className="text-zinc-500">Run history unavailable.</p> : sparkSource.length === 0 ? (
             <div className="text-[11px] italic text-zinc-600">
               No run history in this scope — sparkline omitted (honest empty).
             </div>
@@ -310,8 +304,8 @@ export const DashboardPage: React.FC = () => {
               {sparkSource.map((r) => (
                 <div
                   key={r.run_id}
-                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(String(r.outcome || r.status))}`}
-                  style={{ height: `${28 + ((r.run_id.length * 7) % 20)}%` }}
+                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(runOutcome(r))}`}
+                  style={{ height: '100%' }}
                   title={`${r.name}: ${r.outcome || r.status}`}
                 />
               ))}
@@ -329,7 +323,7 @@ export const DashboardPage: React.FC = () => {
             FSM state
           </div>
           <div className="text-base font-bold uppercase text-zinc-100">
-            {state.replace(/_/g, ' ')}
+            {statusQuery.isPending ? 'Loading…' : state.replace(/_/g, ' ')}
           </div>
           {showActiveDetail && (
             <div className="mt-2 space-y-1 rounded border border-rose-900/60 bg-rose-950/40 p-2.5 text-[11px] text-rose-100">
@@ -366,7 +360,7 @@ export const DashboardPage: React.FC = () => {
           )}
           {showActive && !activeMatches && (
             <div className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 p-2 text-[11px] text-amber-200/90">
-              Active run tagged {active?.infra_id || 'untagged'} — outside current selection.
+              Active run tagged {active?.infra_id || 'untagged'} — outside the current view filter.
               HALT still aborts the single FSM run (G2=A).
             </div>
           )}
@@ -396,7 +390,7 @@ export const DashboardPage: React.FC = () => {
                   telemetryReady?.prometheus_configured ? 'text-emerald-400' : 'text-zinc-500'
                 }
               >
-                {telemetryReady?.prometheus_configured ? 'cfg' : 'off'}
+                {!telemetryReady ? 'unknown' : telemetryReady.prometheus_configured ? 'cfg' : 'off'}
               </span>
             </span>
             <span>
@@ -404,17 +398,17 @@ export const DashboardPage: React.FC = () => {
               <span
                 className={telemetryReady?.loki_configured ? 'text-emerald-400' : 'text-zinc-500'}
               >
-                {telemetryReady?.loki_configured ? 'cfg' : 'off'}
+                {!telemetryReady ? 'unknown' : telemetryReady.loki_configured ? 'cfg' : 'off'}
               </span>
             </span>
           </div>
           <div className="text-[10px] text-zinc-600">
-            Context for Copilot/HALT labels: {activeTarget.label}
+            View filter context for Copilot/HALT labels: {activeTarget.label}
           </div>
           {/* --- START MODIFICATION --- MS-D2 outbound links (Option C; no embed) */}
           <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1" data-testid="outbound-obs-links">
             <Link to="/telemetry" className="text-[11px] text-cyan-400 hover:text-cyan-300">
-              Telemetry & Advisor →
+              Analyze →
             </Link>
             {promExternal ? (
               <a
@@ -449,49 +443,27 @@ export const DashboardPage: React.FC = () => {
             <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
             Pending HITL
           </div>
-          <div className="text-2xl font-bold text-amber-300">{pendingCount}</div>
+          <div className="text-2xl font-bold text-amber-300">{pendingData ? pendingCount : '—'}</div>
           <ul className="space-y-1 text-[11px] text-zinc-400">
             {pending.slice(0, 3).map((p, i) => (
               <li key={`${p.name}-${i}`} className="truncate">
                 {p.name}
               </li>
             ))}
-            {pendingCount === 0 && (
+            {pendingData && pendingCount === 0 && (
               <li className="italic text-zinc-600">Queue empty in this scope</li>
             )}
           </ul>
           <Link
-            to="/telemetry"
+            to="/experiments?tab=approvals"
             className="inline-block text-[11px] text-cyan-400 hover:text-cyan-300"
           >
-            Open HITL gate →
+            Open approvals →
           </Link>
         </div>
       </section>
 
-      {/* --- START MODIFICATION --- MS-D2 Evaluation one-liner */}
-      <section
-        data-testid="evaluation-oneliner"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-industrial-800 bg-industrial-900 px-4 py-3"
-      >
-        <div className="flex items-center gap-2 text-[11px] text-zinc-300">
-          <Scale className="h-3.5 w-3.5 text-blue-400" />
-          {verdictSummary ? (
-            <span>
-              Last verdict: <span className={`font-semibold ${verdictSummary.tone === 'success' ? 'text-emerald-400' : verdictSummary.tone === 'warning' ? 'text-amber-400' : verdictSummary.tone === 'danger' ? 'text-rose-400' : 'text-zinc-400'}`}>{verdictSummary.label}</span>
-              {verdictRunIdValue ? (
-                <span className="text-zinc-500"> · run_id {verdictRunIdValue}</span>
-              ) : null}
-            </span>
-          ) : (
-            <span className="text-zinc-500">No expectation verdict recorded yet.</span>
-          )}
-        </div>
-        <Link to="/evaluation" className="text-[11px] text-cyan-400 hover:text-cyan-300">
-          Evaluation →
-        </Link>
-      </section>
-      {/* --- END MODIFICATION --- */}
+      <EvaluationPage />
 
       {/* Recent runs */}
       <section className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">
@@ -507,12 +479,12 @@ export const DashboardPage: React.FC = () => {
             Experiments console →
           </Link>
         </div>
-        {recent.length === 0 ? (
+        {!historyData ? <p className="p-4 text-zinc-500">Run history unavailable.</p> : recent.length === 0 ? (
           <div className="p-8 text-center text-zinc-600">
             No runs recorded in this scope yet.
           </div>
         ) : (
-          <table className="w-full text-left text-[11px]">
+          <div className="overflow-x-auto"><table className="w-full text-left text-[11px]">
             <thead className="border-b border-industrial-800 text-zinc-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
@@ -525,7 +497,7 @@ export const DashboardPage: React.FC = () => {
               {recent.map((r) => (
                 <tr key={r.run_id} className="hover:bg-industrial-850/40">
                   <td className="px-4 py-2 text-zinc-200">{r.name}</td>
-                  <td className="px-4 py-2 text-zinc-300">{r.outcome || r.status}</td>
+                  <td className="px-4 py-2 text-zinc-300">{runOutcome(r).toUpperCase()}</td>
                   <td className="px-4 py-2 text-zinc-400">
                     {r.actor}{' '}
                     <span className="text-cyan-500">{r.path_used}</span>
@@ -536,7 +508,7 @@ export const DashboardPage: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
@@ -548,7 +520,7 @@ export const DashboardPage: React.FC = () => {
           (showActive && active?.target
             ? `Abort the single active run against ${active.target} (${(active.fault_types || []).join(', ') || 'fault'}). `
             : 'Abort the single active injection and trigger rollback. ') +
-          'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of selection. path_used=api_halt.'
+          'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of view filter. path_used=api_halt.'
         }
         confirmLabel="EXECUTE HALT"
         requireArm
@@ -560,7 +532,7 @@ export const DashboardPage: React.FC = () => {
           },
           {
             value: activeTarget.id === 'all' ? 'global' : activeTarget.id,
-            label: `Selected env label: ${activeTarget.label} (audit intent)`,
+            label: `View filter label: ${activeTarget.label} (audit intent)`,
           },
         ]}
         defaultScope="global"

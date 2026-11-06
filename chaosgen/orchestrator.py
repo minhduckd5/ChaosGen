@@ -2108,11 +2108,19 @@ class ChaosOrchestrator:
         if self.state == "idle":
             self.submit_for_approval()
 
-    def approve_and_run(self, experiment_index: int = 0) -> Dict[str, Any]:
+    def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None) -> Dict[str, Any]:
         """Approve a specific pending experiment and execute it.
 
         Returns a small outcome dict for GUI toast honesty (ran/outcome/reason).
         """
+        if expected_scenario_id is None:
+            self._audit_emit(
+                "approval_identity_unchecked",
+                path_used=self._audit_path_override or "ai_hitl",
+                run_id=None,
+                experiment_name=None,
+                notes=f"Legacy index-only approval requested; index={experiment_index}; fingerprint absent. Identity is not authorization.",
+            )
         if not self.pending_experiments:
             self.logger.warning("No pending experiments to approve.")
             return {"ran": False, "outcome": None, "reason": "no pending experiments"}
@@ -2145,6 +2153,11 @@ class ChaosOrchestrator:
         # --- START MODIFICATION ---
         # MS-Q0: block if Active Connect infra_id ≠ pin stamped at stage.
         candidate = self.pending_experiments[experiment_index]
+        if expected_scenario_id is not None:
+            from chaosgen.schemas.faults import scenario_content_id
+            if scenario_content_id(candidate) != expected_scenario_id:
+                return {"ran": False, "outcome": None,
+                        "reason": "Scenario identity mismatch: the queue changed. Review the current scenario before confirming."}
         pinned = getattr(candidate, "pinned_infra_id", None)
         if pinned:
             try:
@@ -2219,7 +2232,7 @@ class ChaosOrchestrator:
         try:
             # Clear stale PASS from a previous run before this approve cycle.
             self.last_outcome = None
-            self.current_experiment = self.pending_experiments[experiment_index]
+            self.current_experiment = candidate
             self._current_experiment_db_id = self._experiment_db_ids.get(
                 self.current_experiment.name
             )

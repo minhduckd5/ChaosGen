@@ -9,6 +9,7 @@ import {
 } from '../types';
 import type { GuidedCatalogResponse } from './guidedSignals';
 import type { VerdictReport } from './verdict';
+import { SYNTHETIC_DEMO, syntheticDemoRequest } from '../demo/syntheticDemo';
 
 const OPERATOR_STORAGE_KEY = 'chaosgen_operator_name';
 const GATEWAY_SECRET_STORAGE_KEY = 'chaosgen_gateway_secret';
@@ -37,6 +38,7 @@ export function setStoredGatewaySecret(secret: string): void {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (SYNTHETIC_DEMO) return syntheticDemoRequest<T>(path, options);
   const headers = new Headers(options.headers || {});
   const method = (options.method || 'GET').toUpperCase();
 
@@ -82,8 +84,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  analyzeCapture: (file: File) =>
-    request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-capture', {
+  analyzeCapture: (file: File, mode: 'adaptive' | 'selected' = 'adaptive') =>
+    request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode === 'selected' ? '?analysis_mode=selected' : ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Capture-Provenance': 'synthetic-lab-aggregates' },
       body: file,
@@ -94,10 +96,12 @@ export const api = {
 
   // Pending HITL Gate
   getPending: () => request<PendingResponse>('/v1/pending'),
-  approvePending: (index: number) =>
-    request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve`, {
+  approvePending: (index: number, scenarioId: string) => {
+    if (!/^[a-f0-9]{64}$/.test(scenarioId || '')) return Promise.reject(new Error('Approval requires the current scenario fingerprint. Refresh the approval queue.'));
+    return request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
       method: 'POST',
-    }),
+    });
+  },
   // --- START MODIFICATION ---
   // MS-Q2: active-run verbose (journal / CTK / audit)
   getActiveRunLog: () =>
@@ -200,15 +204,7 @@ export const api = {
     n_clusters?: number;
   }) => {
     const { force = false, ...body } = payload;
-    return request<{
-      analyzed: boolean;
-      metric_series: number;
-      log_streams: number;
-      anomalies_found: number;
-      generated_experiments_count: number;
-      replaced_unapproved_count: number;
-      review?: import('./analyzeReview').AnalyzeReview;
-    }>(`/v1/telemetry/analyze?force=${force}`, {
+    return request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze?force=${force}`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -230,7 +226,7 @@ export const api = {
     }>('/v1/modules'),
 
   getMlModels: () =>
-    request<{ models: Array<{ label: string; path: string }> }>('/v1/ml-models'),
+    request<import('./analyzeTelemetryJob').LiveModelCatalog>('/v1/ml-models'),
 
   // Settings
   getSettings: () =>

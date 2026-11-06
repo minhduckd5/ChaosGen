@@ -1,23 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import {
   Sparkles,
-  ShieldAlert,
-  Trash2,
-  Play,
   RotateCcw,
   CheckCircle2,
   AlertTriangle,
-  Layers,
-  Cpu,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import {
   ANALYZE_MUTATION_KEY,
   ANALYZE_UI_IDLE,
   ANALYZE_UI_KEY,
   formatAnalyzeOutcome,
+  liveCatalogSummary,
+  useAnalysisState,
+  reviewWithModelDecision,
   type AnalyzeUiState,
 } from '../lib/analyzeTelemetryJob';
 import { ANALYZE_REVIEW_KEY, type AnalyzeReview } from '../lib/analyzeReview';
@@ -36,8 +35,6 @@ import {
   appendOutputLine,
   type OutputLogLine,
 } from '../lib/telemetryOutputLog';
-import { PendingExperiment } from '../types';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import {
@@ -75,16 +72,9 @@ function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptio
 
 export const TelemetryAdvisorPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
   const { connectedTargets } = useInfraContext();
-
-  // HITL Queue State
-  const [selectedExperiment, setSelectedExperiment] = useState<{
-    index: number;
-    exp: PendingExperiment;
-  } | null>(null);
-  const [armConfirmed, setArmConfirmed] = useState(false);
-  const [armError, setArmError] = useState<string | null>(null);
-  const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
   // Analysis Configuration
   const [lookbackHours, setLookbackHours] = useState(24);
@@ -106,24 +96,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // --- END MODIFICATION ---
 
   // MODIFIED: Analyze UI lives on QueryClient so route remount keeps pending/result
-  const { data: analyzeUi = ANALYZE_UI_IDLE } = useQuery({
-    queryKey: ANALYZE_UI_KEY,
-    queryFn: async (): Promise<AnalyzeUiState> =>
-      queryClient.getQueryData<AnalyzeUiState>(ANALYZE_UI_KEY) ?? ANALYZE_UI_IDLE,
-    staleTime: Infinity,
-    gcTime: 30 * 60_000,
-    initialData: () =>
-      queryClient.getQueryData<AnalyzeUiState>(ANALYZE_UI_KEY) ?? ANALYZE_UI_IDLE,
-  });
-  const { data: analyzeReview = null } = useQuery({
-    queryKey: ANALYZE_REVIEW_KEY,
-    queryFn: async (): Promise<AnalyzeReview | null> =>
-      queryClient.getQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY) ?? null,
-    staleTime: Infinity,
-    gcTime: 30 * 60_000,
-    initialData: () => queryClient.getQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY) ?? null,
-  });
-  const analyzeMutating = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
+  const analyzeUi = useAnalysisState<AnalyzeUiState>(ANALYZE_UI_KEY, ANALYZE_UI_IDLE);
+  const analyzeReview = useAnalysisState<AnalyzeReview | null>(ANALYZE_REVIEW_KEY, null);
+  const analyzeMutating = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0;
+  const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const analyzePending = analyzeMutating || analyzeUi.phase === 'running';
   const analysisError = analyzeUi.phase === 'error' ? analyzeUi.error || null : null;
   const analysisOutcome = analyzeUi.phase === 'success' ? analyzeUi.outcome || null : null;
@@ -143,6 +119,15 @@ export const TelemetryAdvisorPage: React.FC = () => {
     queryKey: ['ml-models'],
     queryFn: api.getMlModels,
   });
+  const liveModelPath = mlModelsData?.models.find(model =>
+    model.path === analysisOpts.modelPath && model.group === 'candidate')?.path;
+  const liveOverrideUnavailable = Boolean(analysisOpts.modelPath && !liveModelPath);
+  const liveModelMode = SYNTHETIC_DEMO ? 'Synthetic model selection'
+    : liveOverrideUnavailable ? 'Model override unavailable. Choose another model.'
+    : liveModelPath ? 'Selected model'
+    : mlModelsData?.default_model_configured === false ? 'Fit on this run'
+    : mlModelsData?.default_model_configured ? 'Use configured default'
+    : 'Use configured default or fit on this run';
 
   useEffect(() => {
     if (!settingsData?.settings || analysisOptsSeeded) return;
@@ -196,63 +181,16 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const primaryInfraId = resolvePrimaryInfraId(settingsDoc);
 
   // Pending queue query
-  const { data: pendingData, isLoading: pendingLoading } = useQuery({
+  const pendingQuery = useQuery({
     queryKey: ['pending'],
     queryFn: api.getPending,
     refetchInterval: 3000,
   });
+  const { data: pendingData } = pendingQuery;
 
   const experiments = pendingData?.pending || [];
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
-  const mismatched = experiments.filter(
-    (e) => e.infra_id && activeInfraId && e.infra_id !== activeInfraId
-  );
 
-  // Approve mutation
-  const approveMutation = useMutation({
-    mutationFn: (index: number) => api.approvePending(index),
-    onSuccess: (res) => {
-      // Always refresh readiness from backend after approve attempt.
-      queryClient.invalidateQueries({ queryKey: ['pending'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
-      queryClient.invalidateQueries({ queryKey: ['history'] });
-      queryClient.invalidateQueries({ queryKey: ['lab-mesh'] });
-      // --- START MODIFICATION ---
-      // Capability drift / Arm blocked: keep dialog, surface reason, never fake success.
-      if (!res.ran) {
-        setArmConfirmed(false);
-        setArmError(res.reason || 'Approve failed: could not execute');
-        return;
-      }
-      setSelectedExperiment(null);
-      setArmConfirmed(false);
-      setArmError(null);
-      // --- END MODIFICATION ---
-    },
-    onError: (err: any) => {
-      // MODIFIED: MS-Q1 — surface 409 pin mismatch in the arm dialog
-      setArmError(err.message || 'Approval failed');
-    },
-  });
-
-  // Reject single mutation
-  const rejectMutation = useMutation({
-    mutationFn: (index: number) => api.rejectPending(index),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pending'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
-    },
-  });
-
-  // Reject all mutation
-  const rejectAllMutation = useMutation({
-    mutationFn: () => api.rejectAllPending(),
-    onSuccess: () => {
-      setRejectAllOpen(false);
-      queryClient.invalidateQueries({ queryKey: ['pending'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
-    },
-  });
 
   // Analyze mutation — provider from Settings cascade; job survives route unmount
   const analyzeMutation = useMutation({
@@ -260,8 +198,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
     scope: { id: 'analyze-telemetry' },
     mutationFn: async (force: boolean) => {
       const pinLabel = labelForInfraId(connectedTargets, activeInfraId);
-      if (ingestMode === 'custom' && selectedSignalIds.size === 0) {
-        const msg = 'Select at least one metric to proceed';
+      const unavailable = liveOverrideUnavailable ? 'Choose an available model override or use the configured default.'
+        : ingestMode === 'custom' && selectedSignalIds.size === 0 ? 'Select at least one metric to proceed' : null;
+      if (!SYNTHETIC_DEMO && unavailable) {
+        const msg = unavailable;
         pushLog(msg, 'error');
         queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, {
           phase: 'error',
@@ -314,9 +254,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
             .filter(Boolean),
         },
       };
-      pushLog('Persisting analysis options → settings…');
-      await api.updateSettings(nextSettings);
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      if (!SYNTHETIC_DEMO) {
+        pushLog('Persisting analysis options → settings…');
+        await api.updateSettings(nextSettings);
+        await queryClient.invalidateQueries({ queryKey: ['settings'] });
+      }
 
       pushLog(
         `Running analysis (lookback=${lookbackHours}h, generate=${analysisOpts.generateScenarios}, skip_gk=${analysisOpts.skipGatekeeper})…`
@@ -331,13 +273,13 @@ export const TelemetryAdvisorPage: React.FC = () => {
           scope_namespace:
             String(settingsDoc.ingest?.scope_namespace || '').trim() || undefined,
           skip_gatekeeper: analysisOpts.skipGatekeeper,
-          generate_scenarios: analysisOpts.generateScenarios,
-          model_path: analysisOpts.modelPath || undefined,
+          generate_scenarios: !SYNTHETIC_DEMO && analysisOpts.generateScenarios,
+          model_path: liveModelPath,
           clustering_mode: analysisOpts.clusteringMode,
           n_clusters: analysisOpts.nClusters,
         });
         if (res.review) {
-          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, res.review);
+          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res, liveCatalogSummary(mlModelsData)));
         }
         const outcome = formatAnalyzeOutcome(res, pinLabel);
         pushLog(outcome, res.generated_experiments_count ? 'ok' : 'warn');
@@ -459,7 +401,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
     } catch (err: any) {
       queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, {
         phase: 'error',
-        error: err.message || 'Failed to update Active Connect target',
+        error: err.message || 'Failed to update execution profile',
       });
     } finally {
       setTargetSaving(false);
@@ -467,18 +409,24 @@ export const TelemetryAdvisorPage: React.FC = () => {
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="analyze-workspace">
+      <header className="analyze-header"><div><h1>Analyze</h1><p>Understand a capture. Decide what to do next.</p></div>
+        <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pendingData ? experiments.length : '—'}</strong></Link>
+      </header>
+      <CaptureAnalyzePanel />
+      <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
+      <div className="advanced-body">
       {/* Top Banner: Telemetry & AI Advisor */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-cyan-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight font-mono">
-              TELEMETRY ANOMALY ADVISOR & HITL GATE
-            </h1>
+            <h2 className="text-lg font-bold text-zinc-100 tracking-tight font-mono">
+              Live analysis and scenario generation
+            </h2>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl font-mono">
-            Way 1: live Prometheus/Loki · Way 2: offline export · optional scenario generation.
+            Analyze live Prometheus/Loki with the selected model or dynamic fit; optionally generate scenarios.
             No inject without HITL approval.
           </p>
         </div>
@@ -506,9 +454,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </span>
           </div>
 
+          <span className="text-zinc-400">{liveModelMode}</span>
           <button
             onClick={() => analyzeMutation.mutate(false)}
-            disabled={analyzePending || !primaryInfraId || customAnalyzeBlocked}
+            disabled={analyzePending || anyAnalysisBusy || (!SYNTHETIC_DEMO && (!primaryInfraId || customAnalyzeBlocked || liveOverrideUnavailable))}
             data-testid="analyze-telemetry-btn"
             title={analyzePending && analyzeProgressLabel ? analyzeProgressLabel : undefined}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-medium rounded transition max-w-xs"
@@ -575,7 +524,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
       <TelemetryAnalysisOptions
         value={analysisOpts}
         onChange={setAnalysisOpts}
-        mlModels={mlModelsData?.models || [{ label: 'None (Dynamic Fit)', path: '' }]}
+        mlModels={mlModelsData?.models ?? []}
         llmProvider={activeProvider}
         llmModel={activeModel}
         onTestLlm={() => llmTestMutation.mutate()}
@@ -590,14 +539,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
         data-testid="advisor-target-banner"
       >
         <div className="font-semibold uppercase tracking-wider text-cyan-300">
-          Analyze / pin against Active Primary
+          Execution profile
         </div>
         <p className="text-zinc-500 text-[11px]">
-          Experiments staged by Analyze inherit this Connect profile pin. Approve requires Settings Active to match
-          (MS-Q0/Q1). Changing Target writes Active Connect — no parallel pin.
+          Live analysis stages experiments against this saved execution profile. Changing this selection saves it
+          for execution. It does not change the Overview view filter.
         </p>
         <label className="block text-zinc-400 max-w-xl">
-          Target Connect profile
+          Execution profile
           <select
             data-testid="advisor-target-select"
             value={primaryInfraId || ''}
@@ -617,7 +566,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           </select>
         </label>
         <div className="text-zinc-400" data-testid="advisor-target-active-label">
-          Active:{' '}
+          Saved execution profile:{' '}
           <span className="text-zinc-200">
             {labelForInfraId(connectedTargets.length ? connectedTargets : primaryOptions, primaryInfraId)}
           </span>
@@ -687,240 +636,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
       {/* --- START MODIFICATION --- */}
       {/* Legacy Step 3: Evidence (incl. timeline graph) / Triage / Scenarios */}
+      {reviewApprovalError && <p role="alert">{reviewApprovalError}</p>}
       {analyzeReview ? (
         <TelemetryReviewPanel
           review={analyzeReview}
-          onApproveScenario={(index) => approveMutation.mutate(index)}
-          onRejectAll={() => setRejectAllOpen(true)}
+          onApproveScenario={scenario => {
+            if (!scenario.scenario_id) { setReviewApprovalError('This saved review has no scenario identity. Review the current queue in Experiments before approving.'); return; }
+            navigate(`/experiments?tab=approvals&scenario=${encodeURIComponent(scenario.scenario_id)}`);
+          }}
         />
       ) : null}
       {/* --- END MODIFICATION --- */}
 
-      {/* HITL Table Section */}
-      <div className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
-        {/* Table Header Controls */}
-        <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold font-mono text-zinc-200 uppercase tracking-wider">
-              Pending Human-In-The-Loop Approvals
-            </h2>
-            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800">
-              {experiments.length}
-            </span>
-          </div>
-
-          {experiments.length > 0 && (
-            <button
-              onClick={() => setRejectAllOpen(true)}
-              disabled={rejectAllMutation.isPending}
-              className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-rose-950 text-zinc-400 hover:text-rose-300 border border-industrial-700 hover:border-rose-800 rounded text-xs font-mono transition"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Reject All</span>
-            </button>
-          )}
-        </div>
-
-        {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
-        {mismatched.length > 0 && (
-          <div
-            className="px-4 py-3 bg-amber-950/50 border-b border-amber-800 text-xs font-mono text-amber-100"
-            data-testid="queue-pin-mismatch-banner"
-          >
-            <span className="font-semibold text-amber-300">{mismatched.length}</span> queued
-            item(s) pinned to a different Connect profile than Settings Active (
-            <span className="text-zinc-200">
-              {labelForInfraId(connectedTargets, activeInfraId)}
-            </span>
-            ). Approve will return 409 until you switch Active back in Settings — no silent
-            retarget (MS-Q0/Q1).
-          </div>
-        )}
-
-        <ConfirmDialog
-          open={rejectAllOpen}
-          mode="danger"
-          title="Reject All Pending"
-          description={`Clear ${experiments.length} unapproved scenario(s) from the HITL queue.`}
-          confirmLabel="REJECT ALL"
-          requireArm
-          armLabel="I confirm clearing the entire pending approval queue."
-          confirmDisabled={rejectAllMutation.isPending}
-          onCancel={() => setRejectAllOpen(false)}
-          onConfirm={() => rejectAllMutation.mutate()}
-        />
-
-        {/* Table Content */}
-        {pendingLoading ? (
-          <div className="p-12 text-center font-mono text-xs text-zinc-500">
-            Loading approval queue...
-          </div>
-        ) : experiments.length === 0 ? (
-          <div className="p-12 text-center font-mono space-y-2">
-            <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
-            <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator is IDLE.</div>
-            <div className="text-[11px] text-zinc-600">
-              Trigger anomaly analysis above or stage scenarios from the Scenario Catalog.
-            </div>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-industrial-800 bg-industrial-950/60 text-zinc-400 text-[11px] uppercase tracking-wider">
-                  <th className="py-3 px-4 font-medium">Scenario / Hypothesis</th>
-                  <th className="py-3 px-4 font-medium">Pinned profile</th>
-                  <th className="py-3 px-4 font-medium">Target</th>
-                  <th className="py-3 px-4 font-medium">Faults</th>
-                  <th className="py-3 px-4 font-medium">Origin & Confidence</th>
-                  <th className="py-3 px-4 font-medium text-right">Action Gate</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-industrial-800">
-                {experiments.map((exp, idx) => (
-                  <tr
-                    key={idx}
-                    className="hover:bg-industrial-850/50 transition-colors"
-                  >
-                    {/* Column 1: Name & Hypothesis */}
-                    <td className="py-3.5 px-4 align-top max-w-sm">
-                      <div className="font-semibold text-zinc-100 flex items-center gap-1.5">
-                        <span>{exp.name}</span>
-                        {exp.consumed && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
-                            consumed
-                          </span>
-                        )}
-                      </div>
-                      {exp.hypothesis && (
-                        <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">
-                          {exp.hypothesis}
-                        </div>
-                      )}
-                    </td>
-
-                    {/* MODIFIED: MS-Q1 — pinned infra_id / profile */}
-                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <div
-                        className={`text-[11px] ${
-                          exp.infra_id && activeInfraId && exp.infra_id !== activeInfraId
-                            ? 'text-amber-300'
-                            : 'text-cyan-300'
-                        }`}
-                        data-testid={`queue-pin-${idx}`}
-                      >
-                        {labelForInfraId(connectedTargets, exp.infra_id)}
-                      </div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">
-                        {exp.infra_id || '—'}
-                      </div>
-                    </td>
-
-                    {/* Column 2: Target & Namespace */}
-                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-industrial-950 border border-industrial-800 text-cyan-300">
-                        <Cpu className="w-3 h-3 text-cyan-400" />
-                        <span>{exp.target}</span>
-                      </div>
-                      {exp.namespace && (
-                        <div className="text-[10px] text-zinc-500 mt-0.5">
-                          ns: <span className="text-zinc-400">{exp.namespace}</span>
-                        </div>
-                      )}
-                    </td>
-
-                    {/* Column 3: Fault Types */}
-                    <td className="py-3.5 px-4 align-top">
-                      <div className="flex flex-wrap gap-1">
-                        {exp.fault_types.map((f, fIdx) => (
-                          <span
-                            key={fIdx}
-                            className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]"
-                          >
-                            {f}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-
-                    {/* Column 4: Origin & Confidence */}
-                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        {exp.origin === 'ai_advisor' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
-                            <Sparkles className="w-3 h-3" />
-                            AI Advisor
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
-                            <Layers className="w-3 h-3" />
-                            Catalog
-                          </span>
-                        )}
-
-                        {exp.confidence !== null && exp.confidence !== undefined && (
-                          <span className="text-[11px] font-semibold text-emerald-400">
-                            {Math.round(exp.confidence * 100)}%
-                          </span>
-                        )}
-                      </div>
-
-                      {exp.sci_score !== null && exp.sci_score !== undefined && (
-                        <div className="text-[10px] text-zinc-500 mt-1">
-                          SCI: <span className="text-zinc-300">{exp.sci_score.toFixed(2)}</span>
-                        </div>
-                      )}
-                    </td>
-
-                    {/* Column 5: Action Gate */}
-                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
-                      {exp.readiness_state && exp.readiness_state !== 'ready' ? (
-                        <div
-                          className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto"
-                          title={(exp.readiness_reasons || []).join('; ')}
-                        >
-                          {exp.readiness_state}
-                        </div>
-                      ) : null}
-                      <button
-                        data-testid={`arm-approve-${idx}`}
-                        onClick={() => {
-                          setSelectedExperiment({ index: idx, exp });
-                          setArmConfirmed(false);
-                          setArmError(null);
-                        }}
-                        disabled={
-                          approveMutation.isPending ||
-                          exp.arm_allowed === false ||
-                          (exp.readiness_state != null && exp.readiness_state !== 'ready')
-                        }
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>Arm & Approve</span>
-                      </button>
-
-                      <button
-                        onClick={() => rejectMutation.mutate(idx)}
-                        disabled={rejectMutation.isPending}
-                        title="Remove single scenario from queue"
-                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
+      </div></details>
       {/* --- START MODIFICATION --- */}
       {/* Legacy OUTPUT dock — session stream under Telemetry workspace */}
-      <div className="sticky bottom-0 z-10 pt-2 -mx-1 px-1 bg-gradient-to-t from-industrial-950 via-industrial-950/95 to-transparent">
+      <div className="analysis-output">
         <TelemetryOutputLog
           collapsed={outputCollapsed}
           onToggle={() => setOutputCollapsed((v) => !v)}
@@ -928,116 +659,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
       </div>
       {/* --- END MODIFICATION --- */}
 
-      {/* Arm Injection Confirmation Modal */}
-      {selectedExperiment && (
-        <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
-            <div className="flex items-center gap-3 text-amber-400">
-              <ShieldAlert className="w-8 h-8 shrink-0" />
-              <div>
-                <h3 className="text-base font-bold uppercase tracking-wider text-zinc-100">
-                  ARM INJECTION — THIS IS NOT A DRILL
-                </h3>
-                <p className="text-xs text-amber-300">
-                  Mission-critical human confirmation gate
-                </p>
-              </div>
-            </div>
 
-            <div className="p-3.5 rounded bg-industrial-950 border border-industrial-800 space-y-2 text-xs">
-              <div>
-                <span className="text-zinc-400">Experiment:</span>{' '}
-                <span className="text-zinc-100 font-semibold">{selectedExperiment.exp.name}</span>
-              </div>
-              <div>
-                <span className="text-zinc-400">Target Service:</span>{' '}
-                <span className="text-cyan-300">{selectedExperiment.exp.target}</span>{' '}
-                <span className="text-zinc-500">
-                  ({selectedExperiment.exp.namespace || 'default'})
-                </span>
-              </div>
-              <div>
-                <span className="text-zinc-400">Fault Chain:</span>{' '}
-                <span className="text-rose-300">
-                  {selectedExperiment.exp.fault_types.join(', ')}
-                </span>
-              </div>
-              <div>
-                <span className="text-zinc-400">Pinned Connect:</span>{' '}
-                <span className="text-cyan-300">
-                  {labelForInfraId(connectedTargets, selectedExperiment.exp.infra_id)}
-                </span>
-                <div className="text-[10px] text-zinc-500 mt-0.5">
-                  {selectedExperiment.exp.infra_id || 'unpinned'}
-                </div>
-              </div>
-              {selectedExperiment.exp.infra_id &&
-                activeInfraId &&
-                selectedExperiment.exp.infra_id !== activeInfraId && (
-                  <div className="text-amber-300 text-[11px]">
-                    Settings Active is {labelForInfraId(connectedTargets, activeInfraId)} —
-                    approve will be blocked (409) until Active matches pin.
-                  </div>
-                )}
-              {selectedExperiment.exp.hypothesis && (
-                <div>
-                  <span className="text-zinc-400">Resilience Hypothesis:</span>
-                  <p className="text-zinc-300 italic text-[11px] mt-0.5">
-                    "{selectedExperiment.exp.hypothesis}"
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Arming Checkbox */}
-            <label className="flex items-start gap-3 p-3 rounded bg-amber-950/40 border border-amber-900 text-xs text-amber-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={armConfirmed}
-                onChange={(e) => setArmConfirmed(e.target.checked)}
-                className="mt-0.5 rounded border-amber-600 text-amber-500 focus:ring-0 focus:ring-offset-0 bg-industrial-900 w-4 h-4"
-              />
-              <span>
-                I verify the blast radius boundaries, target namespace, and confirm that automated rollback triggers are active.
-              </span>
-            </label>
-
-            {/* MODIFIED: Stage 4 — 409 conflict honesty surface */}
-            {armError && (
-              <div
-                data-testid="error-banner"
-                className="p-2.5 rounded bg-rose-950 border border-rose-800 text-rose-300 text-xs"
-              >
-                {armError}
-              </div>
-            )}
-
-            {/* Modal Actions */}
-            <div className="flex justify-end items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedExperiment(null)}
-                className="px-4 py-2 bg-industrial-800 hover:bg-industrial-700 text-zinc-300 rounded text-xs transition"
-              >
-                Abort / Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!armConfirmed || approveMutation.isPending}
-                onClick={() => approveMutation.mutate(selectedExperiment.index)}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
-              >
-                {approveMutation.isPending ? (
-                  <RotateCcw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current" />
-                )}
-                <span>CONFIRM & INJECT</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

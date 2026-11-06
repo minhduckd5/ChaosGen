@@ -85,6 +85,7 @@ class TestA1AiHitl:
         # holds the AI queue item (multi-HITL); not a duplicate of the first queue.
         assert _sequence(orch) == [
             ("queued", "ai_hitl", None),
+            ("approval_identity_unchecked", "ai_hitl", None),
             ("approved", "ai_hitl", None),
             ("inject_started", "ai_hitl", None),
             ("inject_finished", "ai_hitl", "dry_run"),
@@ -98,7 +99,7 @@ class TestA1AiHitl:
         orch.approve_and_run(0)
 
         events = [
-            e for e in orch.audit_store.read_events() if e.event_type != "queued"
+            e for e in orch.audit_store.read_events() if e.event_type not in {"queued", "approval_identity_unchecked"}
         ]
         run_ids = {e.run_id for e in events}
         assert len(run_ids) == 1 and None not in run_ids

@@ -43,6 +43,7 @@ export type DescriptionRow = {
 };
 
 export type ScenarioReviewRow = {
+  scenario_id?: string;
   index: number;
   name: string;
   target?: string | null;
@@ -67,6 +68,17 @@ export type CompileResultRow = {
 };
 
 export type AnalyzeReview = {
+  synthetic_demo?: boolean;
+  analysis_mode?: 'adaptive' | 'selected';
+  source_capture?: { filename: string; analyzed_at: string };
+  live_model_decision?: { mode: string; model: string | null; reason: string; catalog: string };
+  model_decision?: {
+    bundle_id: string;
+    reason: string;
+    profile: string;
+    coverage_ratio: number | null;
+    unknown_entities: string[];
+  };
   summary: {
     source_label: string;
     lookback_hours: number;

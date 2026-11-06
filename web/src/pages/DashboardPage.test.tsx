@@ -20,8 +20,7 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderDash() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderDash(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
@@ -135,7 +134,9 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   });
 
   it('HALT dialog states serial FSM audit intent', async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ state: 'injecting', pending_count: 0 });
     renderDash();
+    await waitFor(() => expect(screen.getByRole('button', { name: /EMERGENCY HALT/i })).toBeEnabled());
     fireEvent.click(await screen.findByRole('button', { name: /EMERGENCY HALT/i }));
     expect(await screen.findByText(/audit intent labels only/i)).toBeInTheDocument();
     expect(screen.getByText(/FSM is serial/i)).toBeInTheDocument();
@@ -152,7 +153,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('kpi-pass').textContent).toBe('1');
-      expect(screen.getByTestId('kpi-fail').textContent).toBe('1');
+      expect(screen.getByTestId('kpi-fail').textContent).toBe('0');
       expect(screen.getByTestId('kpi-halt').textContent).toBe('1');
       expect(screen.getByTestId('kpi-pending').textContent).toBe('1');
     });
@@ -162,10 +163,10 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(screen.getAllByText(/G2=A serial FSM unchanged/i).length).toBeGreaterThan(0);
   });
 
-  it('shows Evaluation one-liner and outbound Prom/Loki as <a href> only (no iframe/embed)', async () => {
+  it('merges the operational verdict and retains outbound-only observability links', async () => {
     renderDash();
     await waitFor(() => {
-      expect(screen.getByTestId('evaluation-oneliner')).toHaveTextContent(/Last verdict:\s*PASSED/i);
+      expect(screen.getByTestId('verdict-status')).toHaveTextContent(/PASSED/i);
     });
     const links = await screen.findByTestId('outbound-obs-links');
     const prom = links.querySelector('a[href="http://prom.example:9090"]');
@@ -185,16 +186,16 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   it('does not color a failed verdict as success', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
     renderDash();
-    const line = await screen.findByTestId('evaluation-oneliner');
+    const line = await screen.findByTestId('verdict-status');
     await waitFor(() => expect(line).toHaveTextContent('FAILED — IMPROVE'));
-    expect(line.querySelector('.text-rose-400')).toBeTruthy();
+    expect(line.className).toContain('text-rose-300');
   });
 
   it('omits sparkline with honest empty when no runs in scope (no flat-zero series)', async () => {
     vi.mocked(api.getHistory).mockResolvedValue({ runs: [], count: 0 });
     renderDash();
     const spark = await screen.findByTestId('ops-sparkline');
-    expect(spark).toHaveTextContent(/honest empty/i);
+    await waitFor(() => expect(spark).toHaveTextContent(/honest empty/i));
     // Negative: must not render a faux bar series when history is empty in scope
     expect(spark.querySelectorAll('[title]').length).toBe(0);
     expect(spark.querySelector('.flex.h-8')).toBeNull();
@@ -203,6 +204,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
 
   it('ops KPI panel has no idle-duration field (negative lock)', async () => {
     renderDash();
+    expect(screen.getByLabelText('View filter')).toBeInTheDocument();
     const kpis = await screen.findByTestId('ops-kpis');
     const text = (kpis.textContent || '').toLowerCase();
     expect(kpis.querySelector('[data-testid="kpi-pass"]')).toBeTruthy();
@@ -215,4 +217,35 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(text).not.toMatch(/idle-duration|idle_duration|idle duration/);
     expect(kpis.querySelector('[data-testid="kpi-idle"]')).toBeNull();
   });
+
+  it('shows failed reads as unknown and unavailable, never idle or zero', async () => {
+    vi.mocked(api.getStatus).mockRejectedValue(new Error('Synthetic status unavailable'));
+    vi.mocked(api.getHistory).mockRejectedValue(new Error('Synthetic history unavailable'));
+    vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
+    renderDash();
+    expect(await screen.findByText('Synthetic status unavailable')).toBeInTheDocument();
+    expect(screen.getByText('unknown', { exact: true })).toBeInTheDocument();
+    expect(screen.getByTestId('kpi-pass')).toHaveTextContent('—');
+    expect(screen.getByTestId('kpi-pending')).toHaveTextContent('—');
+    expect(screen.queryByText('Queue empty in this scope')).not.toBeInTheDocument();
+    expect(screen.queryByText('No runs recorded in this scope yet.')).not.toBeInTheDocument();
+  });
+});
+
+it('shows loading separately from empty history', async () => {
+  vi.mocked(api.getHistory).mockReturnValue(new Promise(() => {}));
+  renderDash();
+  expect(await screen.findByText('Run history: Loading…')).toBeInTheDocument();
+  expect(screen.queryByText('No runs recorded in this scope yet.')).not.toBeInTheDocument();
+});
+
+it('retains cached history with a timestamp when refresh fails', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['history'], { count: 1, runs: [{ run_id: 'synthetic-stale', infra_id: 'connect-kubernetes', name: 'Cached synthetic run',
+    actor: 'synthetic', path_used: 'operator_direct', started_at: '2026-11-03T00:00:00Z', status: 'COMPLETED', outcome: 'SUCCESS' }] }, { updatedAt: Date.now() - 60000 });
+  vi.mocked(api.getHistory).mockRejectedValue(new Error('Synthetic refresh failed'));
+  renderDash(client);
+  expect(await screen.findByText(/Run history: Showing stale data/)).toBeInTheDocument();
+  expect(screen.getByText('Cached synthetic run')).toBeInTheDocument();
+  expect(document.querySelector('time[datetime]')).toBeTruthy();
 });

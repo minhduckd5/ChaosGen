@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import type { AnalyzeReview } from '../lib/analyzeReview';
+import type { AnalyzeReview, ScenarioReviewRow } from '../lib/analyzeReview';
 import { AnomalyTimelineGraph } from './AnomalyTimelineGraph';
 
 type TabId = 'evidence' | 'triage' | 'scenarios';
 
 type Props = {
   review: AnalyzeReview;
-  onApproveScenario?: (index: number) => void;
+  onApproveScenario?: (scenario: ScenarioReviewRow) => void;
   onRejectAll?: () => void;
 };
 
@@ -93,22 +93,44 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="font-semibold uppercase tracking-wider text-zinc-200">
-            Review results — Evidence / Triage / Scenarios
+            Analysis results
           </div>
-          <p className="text-[11px] text-zinc-400 mt-1" data-testid="review-summary-line">
+          <div className="review-metadata" data-testid="review-summary-line">
             {s.window_start && s.window_end
-              ? `Window: ${s.window_start} → ${s.window_end} (${s.lookback_hours.toFixed(1)}h)  |  `
+              ? <span>Window: {s.window_start} to {s.window_end} ({s.lookback_hours.toFixed(1)}h)</span>
               : ''}
-            Source: {s.source_label}  |  Series: {s.metric_series}  |  Samples: {s.total_samples}  |  Feature
-            windows: {s.feature_rows}  |  Clusters: {s.anomalies_found}
-            {s.clustering_label ? ` (${s.clustering_label})` : ''}  |  {s.gatekeeper_line}
+            <span className="metadata-source">Source: {s.source_label}</span>
+            <span>Series: {s.metric_series}</span><span>Samples: {s.total_samples}</span>
+            <span>Feature windows: {s.feature_rows}</span><span>Anomaly groups: {s.anomalies_found}</span>
+          </div>
+          <p className="text-[11px] text-zinc-400">
+            {s.clustering_label ? `Analysis method: ${s.clustering_label}. ` : ''}
+            Gatekeeper: {s.gatekeeper_line || 'Not reported'}
           </p>
-          <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
+          {!review.model_decision && !review.live_model_decision && <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
             Model: {s.model_effective || 'unknown'}
             {s.model_requested ? ` · requested ${s.model_requested}` : ''}
             {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
-          </p>
-          {s.model_fallback_reason ? (
+          </p>}
+          {review.analysis_mode && <p>Mode used: {review.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
+          {review.model_decision && (
+            <div className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="review-model-decision">
+              <p>Model: {review.model_decision.bundle_id}</p>
+              <p>Selection reason: {review.synthetic_demo ? `${review.model_decision.reason} (synthetic example; no real model decision)` : review.model_decision.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : review.model_decision.reason}</p>
+              <p>Coverage: {review.model_decision.coverage_ratio === null ? 'Not reported' : `${(review.model_decision.coverage_ratio * 100).toFixed(1)}%`}</p>
+              <p>UNKNOWN entities: {review.model_decision.unknown_entities.join(', ') || 'None reported'}</p>
+            </div>
+          )}
+          {review.live_model_decision && (
+            <section className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="live-model-decision">
+              <h3 className="font-semibold">Model decision</h3>
+              <p>Mode: {review.live_model_decision.mode}</p>
+              <p>Model: {review.live_model_decision.model || 'None reported'}</p>
+              <p>{review.live_model_decision.reason}</p>
+              <p>{review.live_model_decision.catalog}</p>
+            </section>
+          )}
+          {s.model_fallback_reason && !review.live_model_decision ? (
             <p className="text-[11px] text-amber-300 mt-1" data-testid="review-model-fallback">
               Model fallback: {s.model_fallback_reason}
             </p>
@@ -444,7 +466,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                           className="rounded border border-emerald-800 px-2 py-0.5 text-emerald-300"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onApproveScenario(sc.index);
+                            onApproveScenario(sc);
                           }}
                         >
                           Approve
@@ -465,7 +487,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
         className="min-h-[6rem] whitespace-pre-wrap rounded border border-industrial-800 bg-industrial-950 p-3 text-[11px] text-zinc-300"
         data-testid="review-detail"
       >
-        {detail || 'Select a row to inspect details (legacy detail pane).'}
+        {detail || 'Select a row to inspect its details.'}
       </pre>
     </div>
   );

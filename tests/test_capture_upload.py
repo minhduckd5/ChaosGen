@@ -1,5 +1,6 @@
 """Bounded synthetic upload transport; no lab data or model deserialization."""
 import json
+import hashlib
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
@@ -92,3 +93,61 @@ def test_upload_timeout_removes_temp_capture_and_releases_slot(client, monkeypat
     response = client.post("/v1/telemetry/analyze-capture", content=BODY, headers=HEADERS)
     assert response.status_code == 408
     assert not telemetry._CAPTURE_UPLOAD_LOCK.locked()
+
+
+def test_selected_upload_pins_the_configured_manifest_and_preserves_the_capture(client, monkeypatch, tmp_path):
+    model = tmp_path / "synthetic-current.json"
+    model.write_text(json.dumps({"schema": "lab-domain-fitted-validation-artifact/1"}), encoding="utf-8")
+    settings = ChaosGenSettings()
+    settings.anomaly.default_model_path = str(model)
+    monkeypatch.setattr(telemetry, "load_settings", lambda: settings)
+    def analyze(payload, **kwargs):
+        assert payload.analysis_mode == "selected"
+        assert payload.model_path == str(model)
+        assert payload.candidate_manifest_sha256 == hashlib.sha256(model.read_bytes()).hexdigest()
+        assert Path(payload.export_path).read_text() == BODY
+        assert payload.generate_scenarios is False and kwargs["force"] is False
+        return {"analyzed": True, "analysis_mode": "selected"}
+    monkeypatch.setattr(telemetry, "telemetry_analyze", analyze)
+    result = client.post("/v1/telemetry/analyze-capture?analysis_mode=selected", content=BODY, headers=HEADERS)
+    assert result.status_code == 200 and result.json()["analysis_mode"] == "selected"
+
+
+@pytest.mark.parametrize("kind", ["unset", "joblib", "wrong-schema", "oversized", "missing"])
+def test_selected_upload_refuses_an_unconfigured_or_incompatible_model_before_analysis(client, monkeypatch, tmp_path, kind):
+    model = tmp_path / ("synthetic.joblib" if kind == "joblib" else "synthetic.json")
+    model.write_text('x' * (2**20 + 1) if kind == "oversized" else '{}', encoding="utf-8")
+    settings = ChaosGenSettings()
+    settings.anomaly.default_model_path = None if kind == "unset" else str(model.with_name("absent.json") if kind == "missing" else model)
+    monkeypatch.setattr(telemetry, "load_settings", lambda: settings)
+    monkeypatch.setattr(telemetry, "telemetry_analyze", lambda *a, **k: pytest.fail("Unsupported model must not run"))
+    result = client.post("/v1/telemetry/analyze-capture?analysis_mode=selected", content=BODY, headers=HEADERS)
+    assert result.status_code == 422 and "No analysis was run" in result.json()["detail"]
+
+
+def test_selected_upload_reaches_the_existing_selected_capture_pipeline_without_llm_or_fit(client, monkeypatch, tmp_path):
+    from chaosgen.gui import analysis_pipeline as pipeline
+    from chaosgen.ml import lab_candidate_analysis
+    model = tmp_path / "synthetic-current.json"
+    model.write_text(json.dumps({"schema": "lab-domain-fitted-validation-artifact/1"}), encoding="utf-8")
+    settings = ChaosGenSettings()
+    settings.anomaly.default_model_path = str(model)
+    monkeypatch.setattr(telemetry, "load_settings", lambda: settings)
+    monkeypatch.setattr(pipeline, "load_settings", lambda _: settings)
+    monkeypatch.setattr(telemetry, "resolve_prometheus_url", lambda: "")
+    monkeypatch.setattr(telemetry, "resolve_loki_url", lambda: "")
+    monkeypatch.setattr(telemetry, "resolve_llm_provider", lambda *a, **k: pytest.fail("Selected numeric capture needs no LLM"))
+    monkeypatch.setattr(pipeline.AnomalyDetector, "fit", lambda *a, **k: pytest.fail("Current capture model must not refit"))
+    audits = []
+    client.app.state.orchestrator._audit_emit = lambda *a, **k: audits.append((a, k))
+    def analyze(request, **kwargs):
+        assert request.analysis_mode == "selected" and request.model_path == str(model)
+        assert Path(request.export_path).read_text() == BODY
+        return pipeline.AnalysisResult(source_label="synthetic", metric_series=1,
+            total_samples=1, log_streams=0, feature_rows=1, report=None, model_effective="synthetic-current")
+    monkeypatch.setattr(lab_candidate_analysis, "analyze_capture", analyze)
+    response = client.post("/v1/telemetry/analyze-capture?analysis_mode=selected", content=BODY, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json()["analysis_mode"] == "selected"
+    assert response.json()["review"]["summary"]["model_effective"] == "synthetic-current"
+    assert audits[0][0] == ("model_selection",)
