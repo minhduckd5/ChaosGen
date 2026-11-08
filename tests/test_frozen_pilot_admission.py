@@ -18,6 +18,9 @@ from tests.test_lab_local_bundle import healthy
 def synthetic_bundle(tmp_path_factory):
     root = tmp_path_factory.mktemp("synthetic-pilot")
     fitting, calibration, bindings = healthy()
+    for service, binding in bindings.items():
+        binding.update(pod="synthetic-" + service, namespace="default", node="synthetic-node",
+                       pod_cgroup_id="synthetic-cgroup-" + service, resource_scope="pod")
     bundle = lab.train(fitting, calibration, bindings, {"source_provenance": "invented fixture"})
     directory = root / "models" / pilot.BUNDLE_NAME
     lab.export(bundle, directory)
@@ -41,7 +44,7 @@ def admitted_inputs(tmp_path, monkeypatch, synthetic_bundle):
         "owner_approval": {"statement": "SYNTHETIC OWNER approval"},
     }
     path = tmp_path / pilot.APPROVAL_PATH
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(approval).encode()
     path.write_bytes(payload)
     monkeypatch.setattr(pilot, "APPROVAL_SHA256", hashlib.sha256(payload).hexdigest())
@@ -63,7 +66,7 @@ def admitted_inputs(tmp_path, monkeypatch, synthetic_bundle):
 
 def test_valid_pins_admit_all_three_without_telemetry_or_fitting(admitted_inputs):
     root, approval, _ = admitted_inputs
-    result = pilot.admit_frozen_pilot(approval["bindings"], root=root)
+    result = pilot.admit_frozen_pilot(approval["bindings"], source_provenance=approval["source_provenance"], root=root)
     assert result["approval"] == approval
     assert result["approval_sha256"] == pilot.APPROVAL_SHA256
     assert set(result["bundle"]["models"]) == pilot.DETECTORS
@@ -84,8 +87,9 @@ def test_bad_approval_refuses_before_bundle_load(admitted_inputs, monkeypatch, c
     else:
         monkeypatch.setattr(pilot, "APPROVAL_SHA256", "0" * 64)
     monkeypatch.setattr(lab, "load", lambda *a, **k: pytest.fail("Unapproved bundle loaded"))
-    with pytest.raises(pilot.FrozenAdmissionError, match="No eligible detector"):
-        pilot.admit_frozen_pilot(approval["bindings"], root=root)
+    message = "approval missing" if case == "missing" else "was altered"
+    with pytest.raises(pilot.FrozenAdmissionError, match=message):
+        pilot.admit_frozen_pilot(approval["bindings"], source_provenance=approval["source_provenance"], root=root)
 
 
 @pytest.mark.parametrize("case", ["json", "array", "schema", "live", "statement"])
@@ -105,10 +109,10 @@ def test_invalid_approval_content_refuses_even_with_matching_pin(admitted_inputs
     monkeypatch.setattr(pilot, "APPROVAL_SHA256", hashlib.sha256(payload).hexdigest())
     monkeypatch.setattr(lab, "load", lambda *a, **k: pytest.fail("Invalid approval reached model load"))
     with pytest.raises(pilot.FrozenAdmissionError, match="No eligible detector"):
-        pilot.admit_frozen_pilot(approval["bindings"], root=root)
+        pilot.admit_frozen_pilot(approval["bindings"], source_provenance=approval["source_provenance"], root=root)
 
 
-@pytest.mark.parametrize("case", ["manifest", "artifact", "runtime", "missing_artifact"])
+@pytest.mark.parametrize("case", ["manifest", "artifact", "swapped", "runtime", "missing_artifact"])
 def test_bad_bundle_refuses_before_deserialization(admitted_inputs, monkeypatch, case):
     root, approval, _ = admitted_inputs
     directory = root / "models" / pilot.BUNDLE_NAME
@@ -116,13 +120,15 @@ def test_bad_bundle_refuses_before_deserialization(admitted_inputs, monkeypatch,
         (directory / "manifest.json").write_bytes(b"{}")
     elif case == "artifact":
         (directory / "bundle.joblib").write_bytes(b"tampered")
+    elif case == "swapped":
+        lab.joblib.dump({"synthetic": "another owner's bundle"}, directory / "bundle.joblib")
     elif case == "missing_artifact":
         (directory / "bundle.joblib").unlink()
     else:
         monkeypatch.setattr(lab, "versions", lambda: {"incompatible": "runtime"})
     monkeypatch.setattr(lab.joblib, "load", lambda *a, **k: pytest.fail("Unverified pickle loaded"))
     with pytest.raises(pilot.FrozenAdmissionError, match="No eligible detector"):
-        pilot.admit_frozen_pilot(approval["bindings"], root=root)
+        pilot.admit_frozen_pilot(approval["bindings"], source_provenance=approval["source_provenance"], root=root)
 
 
 @pytest.mark.parametrize("case", ["changed", "missing", "extra"])
@@ -137,4 +143,11 @@ def test_identity_drift_refuses_before_loading(admitted_inputs, monkeypatch, cas
         bindings["unknownservice"] = {"uid": "unexpected"}
     monkeypatch.setattr(lab, "load", lambda *a, **k: pytest.fail("Identity drift reached model load"))
     with pytest.raises(pilot.FrozenAdmissionError, match="identity drift"):
-        pilot.admit_frozen_pilot(bindings, root=root)
+        pilot.admit_frozen_pilot(bindings, source_provenance=approval["source_provenance"], root=root)
+
+
+def test_wrong_source_refuses_before_deserialization(admitted_inputs, monkeypatch):
+    root, approval, _ = admitted_inputs
+    monkeypatch.setattr(lab.joblib, "load", lambda *a, **k: pytest.fail("Wrong source reached pickle load"))
+    with pytest.raises(pilot.FrozenAdmissionError, match="source binding differs"):
+        pilot.admit_frozen_pilot(approval["bindings"], source_provenance="different source", root=root)

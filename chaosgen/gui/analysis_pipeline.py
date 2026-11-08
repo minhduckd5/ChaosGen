@@ -9,6 +9,7 @@ from __future__ import annotations
 # --- END MODIFICATION ---
 
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Literal
 
 from chaosgen.advisor.context_builder import ContextBuilder
@@ -55,7 +56,7 @@ class AnalysisRequest:
     skip_gatekeeper: bool = False
     model_path: str | None = None
     candidate_manifest_sha256: str | None = None
-    analysis_mode: Literal["selected", "adaptive"] = "selected"
+    analysis_mode: Literal["selected", "adaptive", "frozen"] = "selected"
     # --- START MODIFICATION ---
     # P0: Telemetry tab session override (not written to disk)
     telemetry_profile: str | None = None
@@ -152,6 +153,14 @@ def run_gui_analysis_pipeline(
     progress_cb=None,
 ) -> AnalysisResult:
     """Synchronous pipeline logic called by worker thread."""
+    # MODIFIED: the frozen pilot admits only saved data at this checkpoint.
+    if request.analysis_mode == "frozen":
+        if (request.source != "export" or not request.export_path or request.generate_scenarios
+                or request.model_path or request.candidate_manifest_sha256):
+            raise ValueError("Frozen pilot requires a saved capture and generate_scenarios=false; model overrides are unavailable")
+        from chaosgen.ml.frozen_capture import analyze_saved_capture
+
+        return analyze_saved_capture(Path(request.export_path))
     if request.analysis_mode not in {"selected", "adaptive"}:
         raise ValueError("Unsupported analysis mode")
     if request.analysis_mode == "adaptive":

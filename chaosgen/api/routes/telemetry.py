@@ -66,7 +66,7 @@ class TelemetryAnalyzeRequest(BaseModel):
     generate_scenarios: bool = True
     model_path: Optional[str] = None
     candidate_manifest_sha256: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
-    analysis_mode: Literal["selected", "adaptive"] = "selected"
+    analysis_mode: Literal["selected", "adaptive", "frozen"] = "selected"
     # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
     ingest_mode: Literal["default", "custom"] = "default"
     custom_queries: Optional[list[dict[str, Any]]] = None
@@ -103,7 +103,7 @@ def _current_capture_model() -> tuple[str, str]:
 @router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
 async def analyze_capture_upload(
     request: Request,
-    analysis_mode: Literal["adaptive", "selected"] = Query("adaptive"),
+    analysis_mode: Literal["adaptive", "selected", "frozen"] = Query("adaptive"),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -133,7 +133,9 @@ async def analyze_capture_upload(
                 capture = await run_in_threadpool(lambda: json.loads(path.read_bytes()))
             except (ValueError, UnicodeError) as exc:
                 raise HTTPException(422, "Capture must contain valid JSON") from exc
-            if not isinstance(capture, dict) or capture.get("schema") != "lab-candidate-numeric-capture/1":
+            # MODIFIED: frozen resource bundles require their own physical input contract.
+            expected_schema = "lab-pod-resource-capture/1" if analysis_mode == "frozen" else "lab-candidate-numeric-capture/1"
+            if not isinstance(capture, dict) or capture.get("schema") != expected_schema:
                 raise HTTPException(422, "A source-elapsed numeric capture is required")
             selected_model = None
             selected_hash = None
@@ -303,10 +305,11 @@ def telemetry_analyze(
         dropped_count = len(orch.pending_experiments) if orch.pending_experiments else 0
         orch.set_audit_context(actor=operator, path_used="api_hitl")
 
-        settings = load_settings()
+        # MODIFIED: saved frozen captures need no endpoint or provider configuration.
+        settings = None if payload.analysis_mode == "frozen" else load_settings()
         # --- START MODIFICATION ---
         # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
-        if payload.analysis_mode == "adaptive" or payload.candidate_manifest_sha256:
+        if payload.analysis_mode in {"adaptive", "frozen"} or payload.candidate_manifest_sha256:
             llm_provider, llm_provider_source, llm_model = "", "not_used", None
         else:
             try:
@@ -318,8 +321,8 @@ def telemetry_analyze(
             llm_model = resolve_llm_model(payload.llm_model, settings=settings)
         # --- END MODIFICATION ---
 
-        prom_url = resolve_prometheus_url() or ""
-        loki_url = resolve_loki_url() or ""
+        prom_url = "" if payload.analysis_mode == "frozen" else resolve_prometheus_url() or ""
+        loki_url = "" if payload.analysis_mode == "frozen" else resolve_loki_url() or ""
 
         req = AnalysisRequest(
             source=payload.source,
@@ -388,6 +391,8 @@ def telemetry_analyze(
                 ),
                 outcome="success",
             )
+        elif payload.analysis_mode == "frozen":
+            orch._audit_emit("model_selection", notes="mode=frozen;reason=OWNER_PILOT_REFERENCE", outcome="success")
         elif payload.analysis_mode == "adaptive":
             selection = result.candidate_details["selection"]
             orch._audit_emit(
@@ -407,7 +412,8 @@ def telemetry_analyze(
         try:
             from chaosgen.advisor.report_store import save_report
 
-            if result.report:
+            # MODIFIED: scoring alone has no completed Review report to persist.
+            if result.report and payload.analysis_mode != "frozen":
                 set_progress("Persisting advisor report…", phase="persist")
                 save_report(result.report)
         except Exception:
