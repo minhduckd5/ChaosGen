@@ -20,6 +20,7 @@ def synthetic_bundle(tmp_path_factory):
     fitting, calibration, bindings = healthy()
     for service, binding in bindings.items():
         binding.update(pod="synthetic-" + service, namespace="default", node="synthetic-node",
+                       replicaset="synthetic-rs-" + service,
                        pod_cgroup_id="synthetic-cgroup-" + service, resource_scope="pod")
     bundle = lab.train(fitting, calibration, bindings, {"source_provenance": "invented fixture"})
     directory = root / "models" / pilot.BUNDLE_NAME

@@ -50,7 +50,8 @@ _CAPTURE_UPLOAD_LOCK = threading.Lock()
 @router.get("/telemetry/frozen-status")
 def frozen_status() -> dict[str, bool]:
     from chaosgen.ml.frozen_pilot import is_enabled
-    return {"enabled": is_enabled(), "live_enabled": False}
+    from chaosgen.ingestion.frozen_prometheus import live_enabled
+    return {"enabled": is_enabled(), "live_enabled": live_enabled()}
 
 
 class FrozenWindowRequest(BaseModel):
@@ -70,7 +71,8 @@ def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: 
             require_enabled()
             source = getattr(request.app.state, "frozen_query_source", None)
             if source is None:
-                raise ValueError("Live queries are not enabled. This checkpoint supports an injected simulator only.")
+                from chaosgen.ingestion.frozen_prometheus import configured_source
+                source = configured_source(start=payload.start, end=payload.end)
             result = analyze_live_window(start=payload.start, end=payload.end,
                 read_identity=source.read_identity, query=source.query)
         except (ValueError, TimeoutError, KeyError, TypeError) as exc:

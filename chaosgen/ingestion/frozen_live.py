@@ -1,4 +1,4 @@
-"""Bounded query adapter with injected I/O; real collection is not configured here."""
+"""Bounded query adapter shared by simulated and owner-approved numeric sources."""
 from __future__ import annotations
 
 import copy
@@ -39,8 +39,8 @@ def analyze_live_window(*, start: int, end: int, read_identity, query, root: Pat
                         clock=time.monotonic):
     """Plan bounded reads, verify identities twice, then use the saved-capture engine.
 
-    Injected transports must honor timeout_seconds and maximum_bytes. The production API has no
-    registered transport. The current checkpoint uses simulated responses only.
+    Injected transports must honor timeout_seconds and maximum_bytes. Real I/O requires
+    the separate live switch and an owner-pinned source approved for interactive analysis.
     """
     pilot.require_enabled()
     if (type(start) is not int or type(end) is not int or start % 60 or end % 60
