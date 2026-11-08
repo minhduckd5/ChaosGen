@@ -6,7 +6,7 @@ import { CaptureAnalyzePanel } from './CaptureAnalyzePanel';
 import { api } from '../lib/api';
 import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('../lib/api', () => ({ api: { analyzeCapture: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { analyzeCapture: vi.fn(), getFrozenPilotStatus: vi.fn() } }));
 
 function setup(client = new QueryClient()) {
   return render(<QueryClientProvider client={client}><MemoryRouter><CaptureAnalyzePanel /></MemoryRouter></QueryClientProvider>);
@@ -25,7 +25,16 @@ async function chooseCapture(mode: 'adaptive' | 'frozen' = 'adaptive') {
 }
 
 describe('Capture Analyze flow', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: true, live_enabled: false }); });
+
+  it('keeps the frozen submit disabled while the server flag is off', async () => {
+    vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: false, live_enabled: false });
+    setup();
+    await chooseCapture('frozen');
+    expect(await screen.findByText(/Frozen pilot is OFF/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Analyze capture' })).toBeDisabled();
+    expect(api.analyzeCapture).not.toHaveBeenCalled();
+  });
 
   it('defaults to the frozen pilot and shows its admission refusal plainly', async () => {
     vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('No eligible detector: approval missing. Ask the owner to restore it.'));

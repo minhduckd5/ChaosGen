@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, Button, StateBlock } from './AnalyzePrimitives';
-import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { TelemetryReviewPanel } from './TelemetryReviewPanel';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
@@ -16,6 +16,8 @@ export function CaptureAnalyzePanel() {
   const [fileError, setFileError] = useState('');
   const [mode, setMode] = useState<'frozen' | 'adaptive' | 'selected'>('frozen');
   const client = useQueryClient();
+  const pilot = useQuery({ queryKey: ['frozen-pilot-status'], queryFn: () => api.getFrozenPilotStatus(), retry: false });
+  const pilotOff = mode === 'frozen' && pilot.data?.enabled !== true;
   const ui = useAnalysisState<AnalyzeUiState>(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
   const result = useAnalysisState<AnalyzeTelemetryResult | null>(CAPTURE_RESULT_KEY, null);
   const adaptiveRefusal = useAnalysisState<string | null>(CAPTURE_REFUSAL_KEY, null);
@@ -76,12 +78,13 @@ export function CaptureAnalyzePanel() {
             }} />
         </label>
         <span className="analysis-mode-label">Mode: {mode === 'frozen' ? 'Frozen detector pilot' : mode === 'adaptive' ? 'Legacy registry capture' : 'Selected current model'}</span>
-        <Button variant="primary" disabled={!file || !confirmed || pending || analysisBusy}
+        <Button variant="primary" disabled={!file || !confirmed || pending || analysisBusy || pilotOff}
           onClick={() => file && analysis.mutate({ capture: file, mode })}
           className="capture-submit">
           {pending ? 'Analyzing capture…' : 'Analyze capture'}
         </Button>
       </div>
+      {pilotOff && <p role="status">{pilot.isError ? 'Pilot status unavailable. Analysis is blocked.' : 'Frozen pilot is OFF. Set CHAOSGEN_FROZEN_PILOT=1 in the server terminal and restart to enable saved captures. Live collection stays disabled.'}</p>}
       {mode === 'frozen' && <p>Requires a saved pod-resource capture with source sample clocks. Live fetching for the pilot is pending.</p>}
       <details><summary>Advanced</summary><label>Analysis path
         <select aria-label="Analysis path" value={mode} disabled={pending || analysisBusy}

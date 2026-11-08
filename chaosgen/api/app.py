@@ -8,7 +8,7 @@ import threading
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from chaosgen.api.routes import (
@@ -123,7 +123,13 @@ def create_app(
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str):
-            candidate = web_dist / full_path
+            # MODIFIED: SPA fallback must never expose files outside the built app.
+            relative = Path(full_path)
+            if relative.is_absolute() or relative.drive or ".." in relative.parts:
+                raise HTTPException(404, "Not found")
+            candidate = (web_dist / relative).resolve()
+            if not candidate.is_relative_to(web_dist.resolve()):
+                raise HTTPException(404, "Not found")
             if candidate.is_file() and full_path != "":
                 from starlette.responses import FileResponse
                 return FileResponse(candidate)

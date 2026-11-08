@@ -15,7 +15,7 @@ export type FrozenAnalysis = {
   limits: string;
   selection_status: string;
   agreement: Array<{ detector: string; flagged: number; overlap: Record<string, number> }>;
-  clustering: { status: string; reason: string; flagged_rows: number;
+  clustering: { label?: string; status: string; reason: string; flagged_rows: number;
     groups: Array<{ cluster_id: number; rows: number; services: string[] }> };
 };
 

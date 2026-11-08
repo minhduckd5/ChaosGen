@@ -29,6 +29,7 @@ def synthetic_bundle(tmp_path_factory):
 
 @pytest.fixture
 def admitted_inputs(tmp_path, monkeypatch, synthetic_bundle):
+    monkeypatch.setenv("CHAOSGEN_FROZEN_PILOT", "1")
     directory = tmp_path / "models" / pilot.BUNDLE_NAME
     shutil.copytree(synthetic_bundle / "models" / pilot.BUNDLE_NAME, directory)
     manifest_bytes = (directory / "manifest.json").read_bytes()
@@ -151,3 +152,13 @@ def test_wrong_source_refuses_before_deserialization(admitted_inputs, monkeypatc
     monkeypatch.setattr(lab.joblib, "load", lambda *a, **k: pytest.fail("Wrong source reached pickle load"))
     with pytest.raises(pilot.FrozenAdmissionError, match="source binding differs"):
         pilot.admit_frozen_pilot(approval["bindings"], source_provenance="different source", root=root)
+
+
+@pytest.mark.parametrize("value", [None, "0", "true"])
+def test_pilot_is_off_unless_explicitly_enabled(monkeypatch, value):
+    monkeypatch.delenv("CHAOSGEN_FROZEN_PILOT", raising=False)
+    if value is not None:
+        monkeypatch.setenv("CHAOSGEN_FROZEN_PILOT", value)
+    monkeypatch.setattr(lab.joblib, "load", lambda *a, **k: pytest.fail("Disabled pilot deserialized a model"))
+    with pytest.raises(pilot.FrozenAdmissionError, match="pilot is off"):
+        pilot.admit_frozen_pilot({}, source_provenance="untrusted")

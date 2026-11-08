@@ -9,6 +9,7 @@ import { InfraProvider } from '../context/InfraContext';
 
 vi.mock('../lib/api', () => ({
   api: {
+    getFrozenPilotStatus: vi.fn().mockResolvedValue({ enabled: false, live_enabled: false }),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     getPending: vi.fn(),

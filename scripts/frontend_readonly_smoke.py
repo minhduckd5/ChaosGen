@@ -19,15 +19,18 @@ def main():
     if not sys.flags.isolated or not sys.flags.no_site:
         raise SystemExit("Use -I -S to exclude user startup configuration")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dependencies", type=Path, required=True)
+    parser.add_argument("--dependencies", type=Path, action="append", required=True)
+    parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
-    dependencies = args.dependencies.resolve()
-    if dependencies.name != "site-packages" or not dependencies.is_dir():
+    dependencies = [path.resolve() for path in args.dependencies]
+    if any(path.name != "site-packages" or not path.is_dir() for path in dependencies) or not 0 <= args.port <= 65535:
         raise SystemExit("Existing site-packages directory required")
     run = Path(tempfile.mkdtemp(prefix="chaosgen-frontend-readonly-")).resolve()
     sys.path.insert(0, str(ROOT))
     from scripts.verify_repository_synthetic import configure_environment, install_in_memory_event_loop
-    configure_environment(run, [dependencies])
+    pilot_flag = os.environ.get("CHAOSGEN_FROZEN_PILOT", "0")
+    configure_environment(run, dependencies)
+    os.environ["CHAOSGEN_FROZEN_PILOT"] = pilot_flag
     config = run / "appdata" / "chaosgen"
     config.mkdir(parents=True)
     # A type hint avoids auto-detection processes; no cluster/profile/endpoint is configured.
@@ -37,11 +40,14 @@ def main():
 
     class ReadonlyBoundary(SyntheticBoundary):
         def allowed_source(self, path):
-            return path.is_relative_to(ROOT / "web" / "dist") or super().allowed_source(path)
+            owned = ROOT / "models" / "lab-pod-resource-gate-c-20261101T1530"
+            artifacts = {owned / name for name in ("manifest.json", "bundle.joblib", "pilot-approval.json")}
+            return (path.is_relative_to(ROOT / "web" / "dist")
+                    or pilot_flag == "1" and path in artifacts or super().allowed_source(path))
 
         def hook(self, event, values):
             if event == "socket.bind":
-                if values[1] != ("127.0.0.1", 0):
+                if values[1] != ("127.0.0.1", args.port):
                     self.deny(event, "bind outside ephemeral loopback")
                 return
             if event == "socket.connect":
@@ -52,7 +58,7 @@ def main():
                 return
             return super().hook(event, values)
 
-    boundary = ReadonlyBoundary(ROOT, run, [dependencies])
+    boundary = ReadonlyBoundary(ROOT, run, dependencies)
     sys.addaudithook(boundary.hook)
     install_in_memory_event_loop()
     from chaosgen.config.paths import CONFIG_DIR
@@ -80,13 +86,16 @@ def main():
     app = create_app(orchestrator=orch)
     reads = {"/health", "/v1/status", "/v1/settings", "/v1/pending", "/v1/experiments/history",
              "/v1/verdict/last", "/v1/telemetry/ready", "/v1/events/stream", "/v1/runs/active/log",
-             "/v1/telemetry/analyze-capture"}
+             "/v1/telemetry/analyze-capture", "/v1/telemetry/frozen-status"}
     requests = []
 
     @app.middleware("http")
     async def readonly(request, call_next):
         path = request.url.path
-        if request.method != "GET" or (path.startswith("/v1/") and path not in reads):
+        capture_allowed = (pilot_flag == "1" and request.method == "POST"
+                           and path == "/v1/telemetry/analyze-capture"
+                           and request.query_params.get("analysis_mode") == "frozen")
+        if not capture_allowed and (request.method != "GET" or (path.startswith("/v1/") and path not in reads)):
             requests.append({"method": request.method, "path": path, "status": 405, "blocked": True})
             (run / "receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
             return JSONResponse({"detail": "Read-only smoke boundary: endpoint blocked"}, status_code=405)
@@ -96,12 +105,13 @@ def main():
         return response
 
     listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
+    listener.bind(("127.0.0.1", args.port))
     listener.listen(32)
     port = listener.getsockname()[1]
     receipt = {"url": f"http://127.0.0.1:{port}", "config": str(config), "capture_refusal": refusal,
                "requests": requests, "denied_operations": boundary.denials,
-               "http_methods_allowed": ["GET"], "outbound_connections_allowed": False}
+               "http_methods_allowed": ["GET", "POST"] if pilot_flag == "1" else ["GET"],
+               "saved_capture_only_when_enabled": True, "outbound_connections_allowed": False}
     (run / "receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     print(json.dumps({"smoke": receipt["url"], "receipt": str(run / "receipt.json"), "capture": refusal}), flush=True)
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, loop="asyncio", lifespan="on"))

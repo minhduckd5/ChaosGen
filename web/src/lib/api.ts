@@ -84,6 +84,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  getFrozenPilotStatus: () => request<{ enabled: boolean; live_enabled: boolean }>('/v1/telemetry/frozen-status'),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {
       method: 'POST',

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,7 +34,7 @@ def cluster_pooled_flags(values: list, rows: list, model) -> dict:
     """Group raw pooled exceedances; the frozen detector itself is never fitted."""
     config = {"n_clusters": 2, "random_state": 42, "n_init": 10, "max_iter": 300,
               "algorithm": "lloyd", "scaled_clip": 20, "minimum_rows": 4}
-    result = {"status": "skipped", "reason": "Too few distinct flagged rows to cluster. Flags are shown below.",
+    result = {"label": "Groups (k=2, exploratory)", "status": "skipped", "reason": "Too few distinct flagged rows to cluster. Flags are shown below.",
               "flagged_rows": len(rows), "groups": [], "config": config}
     if len(rows) < 4:
         return result
@@ -179,11 +180,15 @@ def physical_channels(data: dict, binding: dict, start: int, end: int) -> pd.Dat
 
 
 def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
+    pilot.require_enabled()
+    return analyze_capture_data(read_capture(path), root=root)
+
+
+def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
     """Use only the owned bundle; capture bytes never nominate an artifact to load."""
     from chaosgen.gui.analysis_pipeline import AnalysisResult
 
     try:
-        capture = read_capture(path)
         data = capture_matrices(capture)
         admitted = pilot.admit_frozen_pilot(capture["bindings"],
             source_provenance=capture["source_provenance"], root=root)
@@ -193,11 +198,14 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
         flagged_rows = []
         counts = {name: 0 for name in sorted(pilot.DETECTORS)}
         unknown = 0
+        feature_hash = hashlib.sha256()
         for service in lab.SERVICES:
             binding = capture["bindings"][service]
             raw = physical_channels(data, binding, capture["support_start"], capture["analysis_end"])
             frame = lab.features(raw).loc[:, list(lab.COLUMNS)]
             frame = frame.loc[frame.index >= pd.to_datetime(capture["analysis_start"], unit="s", utc=True)]
+            feature_hash.update(service.encode())
+            feature_hash.update(frame.to_numpy(dtype="<f8").tobytes())
             scored = lab.score(bundle, frame, service=service, binding=binding)
             flagged_features.extend(frame.loc[scored["pooled_median_iqr__alarm"]].to_numpy())
             for timestamp, row in scored.iterrows():
@@ -227,6 +235,7 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
             "manifest_sha256": admitted["approval"]["manifest_sha256"],
             "reference_reason": "OWNER_PILOT_REFERENCE", "switching_status": "NOT_ENABLED",
             "feature_columns": list(lab.COLUMNS), "flag_counts": counts,
+            "feature_sha256": feature_hash.hexdigest(),
             "unknown_rows": int(unknown), "scoreable_rows": len(scores) - int(unknown),
             "scores": scores, "clustering_status": clustering["status"], "clustering": clustering,
             "agreement": agreement,
@@ -234,7 +243,7 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
             "limits": admitted["approval"]["owner_approval"].get("limits", "Synthetic fixture only"),
             "selection_status": admitted["approval"]["owner_approval"].get("selection_status", "Synthetic fixture only"),
             "coverage_ratio": (len(scores) - int(unknown)) / len(scores) if scores else 0}
-        return AnalysisResult(source_label="saved pod-resource capture",
+        return AnalysisResult(source_label="pod-resource telemetry window",
             metric_series=sum(len(data[role]) for role in ("resources", "network")),
             total_samples=sum(len(row["values"]) for role in ("resources", "network")
                               for row in data[role].values()),

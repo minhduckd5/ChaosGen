@@ -47,6 +47,39 @@ MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
 _CAPTURE_UPLOAD_LOCK = threading.Lock()
 
 
+@router.get("/telemetry/frozen-status")
+def frozen_status() -> dict[str, bool]:
+    from chaosgen.ml.frozen_pilot import is_enabled
+    return {"enabled": is_enabled(), "live_enabled": False}
+
+
+class FrozenWindowRequest(BaseModel):
+    start: int = Field(ge=360, strict=True)
+    end: int = Field(ge=420, strict=True)
+
+
+@router.post("/telemetry/analyze-frozen-window")
+def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: OrchestratorDep,
+                          lock: MutatingLockDep, operator: OperatorDep, _: GatewaySecretDep):
+    from chaosgen.ml.frozen_pilot import require_enabled
+    from chaosgen.ingestion.frozen_live import analyze_live_window
+    with lock:
+        if orch.pending_experiments:
+            raise HTTPException(409, "Pending approval queue blocks capture analysis.")
+        try:
+            require_enabled()
+            source = getattr(request.app.state, "frozen_query_source", None)
+            if source is None:
+                raise ValueError("Live queries are not enabled. This checkpoint supports an injected simulator only.")
+            result = analyze_live_window(start=payload.start, end=payload.end,
+                read_identity=source.read_identity, query=source.query)
+        except (ValueError, TimeoutError, KeyError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        review = build_review_payload(result)
+        return {"analyzed": True, "analysis_mode": "frozen", "review": review,
+                "candidate_details": result.candidate_details}
+
+
 class TelemetryCheckRequest(BaseModel):
     prom_url: Optional[str] = None
     loki_url: Optional[str] = None
@@ -109,6 +142,12 @@ async def analyze_capture_upload(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    if analysis_mode == "frozen":
+        from chaosgen.ml.frozen_pilot import require_enabled
+        try:
+            require_enabled()
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if request.headers.get("x-capture-provenance") != "synthetic-lab-aggregates":
         raise HTTPException(422, "Confirm synthetic lab aggregate provenance before uploading")
     if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":

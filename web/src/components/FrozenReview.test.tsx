@@ -40,7 +40,9 @@ it('renders the frozen decision, skip and overlap table and exports the same dat
     expect(screen.getByRole('status')).toHaveTextContent('Clustering skipped');
     expect(screen.queryByTestId('review-tab-evidence')).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('review-export-btn'));
-    expect(JSON.parse(String(blobs[0][0])).frozen_analysis).toEqual(frozen);
+    expect(screen.getByRole('heading', { name: 'Groups (k=2, exploratory)' })).toBeInTheDocument();
+    expect(JSON.parse(String(blobs[0][0])).frozen_analysis).toEqual({ ...frozen,
+      clustering: { ...frozen.clustering, label: 'Groups (k=2, exploratory)' } });
   } finally {
     click.mockRestore(); vi.unstubAllGlobals();
     URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke;

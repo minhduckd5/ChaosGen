@@ -74,7 +74,10 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
   }
 
   function exportJson() {
-    const blob = new Blob([JSON.stringify(review, null, 2)], { type: 'application/json' });
+    const exported = frozen ? { ...review, frozen_analysis: { ...frozen, clustering: {
+      ...frozen.clustering, label: frozen.clustering.label || 'Groups (k=2, exploratory)',
+    } } } : review;
+    const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -136,7 +139,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               </tr>)}</tbody>
             </table></div>
             <p>{frozen.flagged_row_definition}</p>
-            <h4 className="font-semibold">Pattern groups</h4>
+            <h4 className="font-semibold">{frozen.clustering.label || 'Groups (k=2, exploratory)'}</h4>
             <p role="status">{frozen.clustering.status === 'skipped' ? 'Clustering skipped. ' : ''}{frozen.clustering.reason}</p>
             {frozen.clustering.groups.map(group => <p key={group.cluster_id}>Group {group.cluster_id + 1} contains {group.rows} flagged rows from {group.services.join(', ')}.</p>)}
           </section>}
