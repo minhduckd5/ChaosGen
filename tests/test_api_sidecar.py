@@ -85,7 +85,7 @@ def client(orch: ChaosOrchestrator, tmp_path, monkeypatch) -> TestClient:
     monkeypatch.setattr(api_module, "__file__", str(tmp_path / "chaosgen/api/app.py"))
     (tmp_path / "web/dist/assets").mkdir(parents=True)
     (tmp_path / "web/dist/index.html").write_text("<title>ChaosGen synthetic SPA fixture</title>", encoding="utf-8")
-    app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+    app = create_app(orchestrator=orch, mutating_lock=threading.Lock(), serve_frontend=True)
     with TestClient(app) as test_client:
         yield test_client
 

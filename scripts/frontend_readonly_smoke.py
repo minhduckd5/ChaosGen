@@ -83,7 +83,7 @@ def main():
                    "evidence": "real selected-model guard, direct call; no capture HTTP POST"}
     else:
         raise AssertionError("Empty model configuration must refuse")
-    app = create_app(orchestrator=orch)
+    app = create_app(orchestrator=orch, serve_frontend=True)
     reads = {"/health", "/v1/status", "/v1/settings", "/v1/pending", "/v1/experiments/history",
              "/v1/verdict/last", "/v1/telemetry/ready", "/v1/events/stream", "/v1/runs/active/log",
              "/v1/telemetry/analyze-capture", "/v1/telemetry/frozen-status"}

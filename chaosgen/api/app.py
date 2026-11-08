@@ -50,6 +50,7 @@ def create_app(
     *,
     orchestrator: Optional[ChaosOrchestrator] = None,
     mutating_lock: Optional[threading.Lock] = None,
+    serve_frontend: Optional[bool] = None,
 ) -> FastAPI:
     """
     Build the ChaosGen API app.
@@ -115,9 +116,11 @@ def create_app(
     app.include_router(connect.router)
     app.include_router(lab_mesh.router)
 
-    # Mount SPA static files if built
+    # Vite serves the development UI; bundled assets require explicit enablement.
     web_dist = Path(__file__).resolve().parent.parent.parent / "web" / "dist"
-    if web_dist.is_dir():
+    if serve_frontend is None:
+        serve_frontend = os.getenv("CHAOSGEN_SERVE_FRONTEND") == "1"
+    if serve_frontend and web_dist.is_dir():
         index_html = web_dist / "index.html"
         app.mount("/assets", StaticFiles(directory=str(web_dist / "assets")), name="web_assets")
 
