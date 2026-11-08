@@ -429,7 +429,7 @@ def telemetry_analyze(
             "candidate_details": getattr(result, "candidate_details", {}),
             "metric_series": result.metric_series,
             "log_streams": result.log_streams,
-            "anomalies_found": len(result.clusters),
+            "anomalies_found": review["summary"]["anomalies_found"] if payload.analysis_mode == "frozen" else len(result.clusters),
             "generated_experiments_count": len(result.report.generated_experiments) if result.report else 0,
             "telemetry_quality": (
                 result.telemetry_quality.model_dump(mode="json")

@@ -21,6 +21,10 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
   const [descFilter, setDescFilter] = useState<'all' | 'described' | 'unknown' | 'known'>('all');
 
   const s = review.summary;
+  const frozen = review.frozen_analysis;
+  const detectorNames: Record<string, string> = { pooled_median_iqr: 'Pooled median/IQR',
+    per_service_median_iqr: 'Per-service median/IQR', isolation_forest: 'Isolation Forest' };
+  const detectorName = (name: string) => detectorNames[name] || name;
 
   const filteredDescriptions = useMemo(() => {
     if (descFilter === 'all') return review.descriptions;
@@ -105,14 +109,37 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
           </div>
           <p className="text-[11px] text-zinc-400">
             {s.clustering_label ? `Analysis method: ${s.clustering_label}. ` : ''}
-            Gatekeeper: {s.gatekeeper_line || 'Not reported'}
+            {!frozen && `Gatekeeper: ${s.gatekeeper_line || 'Not reported'}`}
           </p>
-          {!review.model_decision && !review.live_model_decision && <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
+          {!frozen && !review.model_decision && !review.live_model_decision && <p className="text-[11px] text-zinc-500 mt-1" data-testid="review-model-line">
             Model: {s.model_effective || 'unknown'}
             {s.model_requested ? ` · requested ${s.model_requested}` : ''}
             {s.ingest_mode ? ` · ingest ${s.ingest_mode}` : ''}
           </p>}
-          {review.analysis_mode && <p>Mode used: {review.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
+          {review.analysis_mode && !frozen && <p>Mode used: {review.analysis_mode === 'frozen' ? 'Frozen detector pilot' : review.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
+          {frozen && <section className="mt-3 space-y-3" aria-label="Frozen pilot review">
+            <h3 className="font-semibold">Model decision</h3>
+            <p>Frozen detector pilot. {detectorName(frozen.primary_detector)} supplies the primary flags.</p>
+            <p>Bundle {frozen.bundle}. Owner pilot reference on workload grounds. Switching {frozen.switching_status.toLowerCase().replace(/_/g, ' ')}.</p>
+            <p>Coverage {(frozen.coverage_ratio * 100).toFixed(1)}% ({frozen.scoreable_rows} scoreable, {frozen.unknown_rows} UNKNOWN rows).</p>
+            <p>{frozen.limits}</p>
+            <p>{frozen.selection_status}</p>
+            <details><summary>Artifact pins</summary><p className="break-all">Approval {frozen.approval_sha256}</p><p className="break-all">Manifest {frozen.manifest_sha256}</p></details>
+            <h4 className="font-semibold">Detector agreement</h4>
+            <p>Pairwise overlaps use the same {frozen.scoreable_rows} scoreable service-minute rows. UNKNOWN rows are excluded.</p>
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+              <caption className="text-left">Raw flags and pairwise overlap counts</caption>
+              <thead><tr><th scope="col">Detector</th><th scope="col">Flagged</th>{frozen.agreement.map(row => <th scope="col" key={row.detector}>{detectorName(row.detector)}</th>)}</tr></thead>
+              <tbody>{frozen.agreement.map(row => <tr key={row.detector}>
+                <th scope="row">{detectorName(row.detector)}{row.detector === frozen.primary_detector ? ' (primary)' : ''}</th>
+                <td>{row.flagged}</td>{frozen.agreement.map(other => <td key={other.detector}>{row.overlap[other.detector]}</td>)}
+              </tr>)}</tbody>
+            </table></div>
+            <p>{frozen.flagged_row_definition}</p>
+            <h4 className="font-semibold">Pattern groups</h4>
+            <p role="status">{frozen.clustering.status === 'skipped' ? 'Clustering skipped. ' : ''}{frozen.clustering.reason}</p>
+            {frozen.clustering.groups.map(group => <p key={group.cluster_id}>Group {group.cluster_id + 1} contains {group.rows} flagged rows from {group.services.join(', ')}.</p>)}
+          </section>}
           {review.model_decision && (
             <div className="mt-2 rounded border border-industrial-700 p-3 text-zinc-300" data-testid="review-model-decision">
               <p>Model: {review.model_decision.bundle_id}</p>
@@ -196,7 +223,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
         </div>
       ) : null}
 
-      <div className="flex gap-1 border-b border-industrial-800">
+      {!frozen && <><div className="flex gap-1 border-b border-industrial-800">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -489,6 +516,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
       >
         {detail || 'Select a row to inspect its details.'}
       </pre>
+      </>}
     </div>
   );
 };

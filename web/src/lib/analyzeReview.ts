@@ -1,5 +1,24 @@
 /** Legacy Step 3 review payload from POST /v1/telemetry/analyze. */
 
+export type FrozenAnalysis = {
+  stage: string;
+  bundle: string;
+  primary_detector: string;
+  reference_reason: string;
+  approval_sha256: string;
+  manifest_sha256: string;
+  switching_status: string;
+  coverage_ratio: number;
+  scoreable_rows: number;
+  unknown_rows: number;
+  flagged_row_definition: string;
+  limits: string;
+  selection_status: string;
+  agreement: Array<{ detector: string; flagged: number; overlap: Record<string, number> }>;
+  clustering: { status: string; reason: string; flagged_rows: number;
+    groups: Array<{ cluster_id: number; rows: number; services: string[] }> };
+};
+
 export type TimelinePoint = {
   t: string;
   score: number;
@@ -69,7 +88,8 @@ export type CompileResultRow = {
 
 export type AnalyzeReview = {
   synthetic_demo?: boolean;
-  analysis_mode?: 'adaptive' | 'selected';
+  analysis_mode?: 'adaptive' | 'selected' | 'frozen';
+  frozen_analysis?: FrozenAnalysis;
   source_capture?: { filename: string; analyzed_at: string };
   live_model_decision?: { mode: string; model: string | null; reason: string; catalog: string };
   model_decision?: {

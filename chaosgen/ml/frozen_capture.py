@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.cluster import KMeans
+from threadpoolctl import threadpool_limits
 
 from chaosgen.ml import frozen_pilot as pilot
 from chaosgen.ml import lab_local_bundle as lab
@@ -15,6 +17,7 @@ from chaosgen.ml import lab_local_bundle as lab
 SCHEMA = "lab-pod-resource-capture/1"
 MAX_BYTES = 16 * 2**20
 MAX_BINS = 1440
+MAX_CAPTURE_BINS = MAX_BINS + 6
 ROLES = {"resources", "resources_clock", "network", "network_clock"}
 METRICS = (
     "container_cpu_system_seconds_total", "container_cpu_usage_seconds_total",
@@ -24,6 +27,32 @@ METRICS = (
 )
 LABELS = {"__name__", "source_metric", "namespace", "node", "pod", "uid", "id",
           "container", "interface", "cpu"}
+
+
+def cluster_pooled_flags(values: list, rows: list, model) -> dict:
+    """Group raw pooled exceedances; the frozen detector itself is never fitted."""
+    config = {"n_clusters": 2, "random_state": 42, "n_init": 10, "max_iter": 300,
+              "algorithm": "lloyd", "scaled_clip": 20, "minimum_rows": 4}
+    result = {"status": "skipped", "reason": "Too few distinct flagged rows to cluster. Flags are shown below.",
+              "flagged_rows": len(rows), "groups": [], "config": config}
+    if len(rows) < 4:
+        return result
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        scaled = np.clip((np.asarray(values) - model.center) / model.denominator, -20, 20)
+    if not np.isfinite(scaled).all():
+        raise ValueError("Nonfinite clustering inputs")
+    if len(np.unique(scaled, axis=0)) < 2:
+        return result
+    with threadpool_limits(limits=1):
+        fitted = KMeans(n_clusters=2, random_state=42, n_init=10, max_iter=300, algorithm="lloyd").fit(scaled)
+    order = sorted(range(2), key=lambda index: tuple(fitted.cluster_centers_[index]))
+    canonical = {original: index for index, original in enumerate(order)}
+    for row, label in zip(rows, fitted.labels_, strict=True):
+        row["cluster_id"] = canonical[int(label)]
+    groups = [{"cluster_id": index, "rows": sum(row["cluster_id"] == index for row in rows),
+               "services": sorted({row["service"] for row in rows if row["cluster_id"] == index})}
+              for index in range(2)]
+    return {**result, "status": "clustered", "reason": "Grouped pooled raw threshold exceedances.", "groups": groups}
 
 
 def read_capture(path: Path) -> dict:
@@ -46,7 +75,7 @@ def capture_matrices(capture: dict) -> dict:
     start, analysis, end = (capture[key] for key in ("support_start", "analysis_start", "analysis_end"))
     if (any(type(t) is not int or t % 60 for t in (start, analysis, end))
             or start < 0 or analysis - start < 360 or analysis >= end
-            or end - start > MAX_BINS * 60):
+            or end - analysis > MAX_BINS * 60 or end - start > MAX_CAPTURE_BINS * 60):
         raise ValueError("A bounded UTC minute grid with six support minutes is required")
     items = capture["items"]
     if not isinstance(items, list) or not 1 <= len(items) <= 64:
@@ -91,7 +120,7 @@ def capture_matrices(capture: dict) -> dict:
             key = json.dumps(labels, sort_keys=True)
             target = data[role].setdefault(key, {"metric": labels, "values": {}})
             values = row["values"]
-            if not isinstance(values, list) or len(values) > MAX_BINS + 1:
+            if not isinstance(values, list) or len(values) > MAX_CAPTURE_BINS + 1:
                 raise ValueError("Resource series exceeds its sample limit")
             for tick, value in values:
                 if (type(tick) not in (int, float) or not math.isfinite(tick)
@@ -160,6 +189,8 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
             source_provenance=capture["source_provenance"], root=root)
         bundle = admitted["bundle"]
         scores = []
+        flagged_features = []
+        flagged_rows = []
         counts = {name: 0 for name in sorted(pilot.DETECTORS)}
         unknown = 0
         for service in lab.SERVICES:
@@ -168,6 +199,7 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
             frame = lab.features(raw).loc[:, list(lab.COLUMNS)]
             frame = frame.loc[frame.index >= pd.to_datetime(capture["analysis_start"], unit="s", utc=True)]
             scored = lab.score(bundle, frame, service=service, binding=binding)
+            flagged_features.extend(frame.loc[scored["pooled_median_iqr__alarm"]].to_numpy())
             for timestamp, row in scored.iterrows():
                 scoreable = row["status"] == "SCOREABLE"
                 unknown += not scoreable
@@ -179,15 +211,29 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
                     flag = bool(row[name + "__alarm"]) if scoreable else None
                     counts[name] += flag is True
                     detector_rows[name] = {"score": value, "flagged": flag}
-                scores.append({"service": service, "bin_start": int(timestamp.timestamp()),
-                               "status": row["status"], "detectors": detector_rows})
-        details = {"stage": "scored", "primary_detector": "pooled_median_iqr",
+                item = {"service": service, "bin_start": int(timestamp.timestamp()),
+                        "status": row["status"], "detectors": detector_rows, "cluster_id": None}
+                scores.append(item)
+                if detector_rows["pooled_median_iqr"]["flagged"] is True:
+                    flagged_rows.append(item)
+        clustering = cluster_pooled_flags(flagged_features, flagged_rows, bundle["models"]["pooled_median_iqr"])
+        flag_sets = {name: {i for i, row in enumerate(scores) if row["detectors"][name]["flagged"] is True}
+                     for name in counts}
+        agreement = [{"detector": name, "flagged": counts[name],
+                      "overlap": {other: len(flag_sets[name] & flag_sets[other]) for other in counts}}
+                     for name in counts]
+        details = {"stage": "review", "primary_detector": "pooled_median_iqr",
             "bundle": pilot.BUNDLE_NAME, "approval_sha256": admitted["approval_sha256"],
             "manifest_sha256": admitted["approval"]["manifest_sha256"],
             "reference_reason": "OWNER_PILOT_REFERENCE", "switching_status": "NOT_ENABLED",
             "feature_columns": list(lab.COLUMNS), "flag_counts": counts,
             "unknown_rows": int(unknown), "scoreable_rows": len(scores) - int(unknown),
-            "scores": scores, "clustering_status": "NOT_RUN_CHECKPOINT_2"}
+            "scores": scores, "clustering_status": clustering["status"], "clustering": clustering,
+            "agreement": agreement,
+            "flagged_row_definition": "One scoreable service-minute row with pooled score strictly greater than its frozen threshold; before confirmation, grouping or deduplication.",
+            "limits": admitted["approval"]["owner_approval"].get("limits", "Synthetic fixture only"),
+            "selection_status": admitted["approval"]["owner_approval"].get("selection_status", "Synthetic fixture only"),
+            "coverage_ratio": (len(scores) - int(unknown)) / len(scores) if scores else 0}
         return AnalysisResult(source_label="saved pod-resource capture",
             metric_series=sum(len(data[role]) for role in ("resources", "network")),
             total_samples=sum(len(row["values"]) for role in ("resources", "network")
@@ -196,7 +242,7 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
             lookback_hours=(capture["analysis_end"] - capture["analysis_start"]) / 3600,
             window_start=datetime.fromtimestamp(capture["analysis_start"], timezone.utc),
             window_end=datetime.fromtimestamp(capture["analysis_end"], timezone.utc),
-            clustering_label="Scored; clustering follows at the next checkpoint",
+            clustering_label=clustering["reason"],
             model_effective=pilot.BUNDLE_NAME, candidate_details=details)
     except (KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
         raise ValueError("Invalid saved resource capture structure") from exc

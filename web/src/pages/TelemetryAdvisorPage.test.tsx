@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -397,7 +397,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
     expect(screen.getByTestId('opt-ml-model')).toHaveTextContent('Use configured default (fits on this run if none)');
     expect(await screen.findByRole('option', { name: 'Reviewed' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /Legacy/ })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('opt-ml-model')).queryByRole('option', { name: /Legacy/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Unreviewed' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByTestId('opt-ml-model'), 'reviewed.joblib');
     await user.click(screen.getByTestId('opt-skip-gatekeeper'));

@@ -14,6 +14,7 @@ export function CaptureAnalyzePanel() {
   const [file, setFile] = useState<File | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [fileError, setFileError] = useState('');
+  const [mode, setMode] = useState<'frozen' | 'adaptive' | 'selected'>('frozen');
   const client = useQueryClient();
   const ui = useAnalysisState<AnalyzeUiState>(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
   const result = useAnalysisState<AnalyzeTelemetryResult | null>(CAPTURE_RESULT_KEY, null);
@@ -21,7 +22,7 @@ export function CaptureAnalyzePanel() {
   const analysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const pending = ui.phase === 'running';
   const analysis = useMutation({ mutationKey: CAPTURE_MUTATION_KEY, scope: { id: 'analyze-telemetry' },
-    mutationFn: ({ capture, mode }: { capture: File; mode: 'adaptive' | 'selected' }) => api.analyzeCapture(capture, mode), retry: false,
+    mutationFn: ({ capture, mode }: { capture: File; mode: 'adaptive' | 'selected' | 'frozen' }) => api.analyzeCapture(capture, mode), retry: false,
     onMutate: ({ mode }) => {
       if (mode === 'adaptive') client.setQueryData(CAPTURE_REFUSAL_KEY, null);
       client.setQueryData(CAPTURE_RESULT_KEY, null);
@@ -41,6 +42,7 @@ export function CaptureAnalyzePanel() {
   const decision = result?.candidate_details?.selection;
   const error = ui.phase === 'error' ? ui.error || 'Capture analysis failed' : '';
   const refused = error.includes('UNSUPPORTED_PROFILE');
+  const frozenRefusal = error.startsWith('No eligible detector:');
 
   return (
     <Panel aria-labelledby="capture-heading" className="capture-panel">
@@ -54,7 +56,7 @@ export function CaptureAnalyzePanel() {
           <span>Synthetic UI examples. No real model is run.</span>
           {(['success', 'refusal', 'error'] as const).map(outcome => <button key={outcome} type="button" disabled={pending || analysisBusy}
             onClick={() => { setFile(new File([JSON.stringify({ schema: 'chaosgen-synthetic-ui-capture/1', outcome })], `synthetic-${outcome}.json`, { type: 'application/json' }));
-              setConfirmed(false); setFileError(''); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
+              setMode('adaptive'); setConfirmed(false); setFileError(''); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
               client.setQueryData(CAPTURE_RESULT_KEY, null); client.setQueryData(CAPTURE_REFUSAL_KEY, null); }}>
             Load {outcome} example</button>)}
           {file && <span>Selected example: {file.name}</span>}
@@ -73,13 +75,21 @@ export function CaptureAnalyzePanel() {
               setFile(next && next.size <= MAX_BYTES ? next : null);
             }} />
         </label>
-        <span className="analysis-mode-label">Mode: Adaptive capture</span>
+        <span className="analysis-mode-label">Mode: {mode === 'frozen' ? 'Frozen detector pilot' : mode === 'adaptive' ? 'Legacy registry capture' : 'Selected current model'}</span>
         <Button variant="primary" disabled={!file || !confirmed || pending || analysisBusy}
-          onClick={() => file && analysis.mutate({ capture: file, mode: 'adaptive' })}
+          onClick={() => file && analysis.mutate({ capture: file, mode })}
           className="capture-submit">
           {pending ? 'Analyzing capture…' : 'Analyze capture'}
         </Button>
       </div>
+      {mode === 'frozen' && <p>Requires a saved pod-resource capture with source sample clocks. Live fetching for the pilot is pending.</p>}
+      <details><summary>Advanced</summary><label>Analysis path
+        <select aria-label="Analysis path" value={mode} disabled={pending || analysisBusy}
+          onChange={event => { setMode(event.target.value as typeof mode); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);
+            client.setQueryData(CAPTURE_RESULT_KEY, null); client.setQueryData(CAPTURE_REFUSAL_KEY, null); }}>
+          <option value="frozen">Frozen detector pilot</option><option value="adaptive">Legacy registry capture</option>
+          <option value="selected">Selected current model</option>
+        </select></label></details>
       <label className="flex items-center gap-2 text-sm text-zinc-300">
         <input type="checkbox" checked={confirmed} disabled={pending || analysisBusy}
           onChange={(event) => setConfirmed(event.target.checked)} />
@@ -87,12 +97,12 @@ export function CaptureAnalyzePanel() {
       </label>
       {fileError && <p role="alert" className="text-sm text-amber-300">{fileError}</p>}
       {pending && <StateBlock title="Analyzing capture…"><p>Please wait. You can leave this page; the job stays in this session.</p></StateBlock>}
-      {(error || adaptiveRefusal) && <StateBlock failed title={error ? (refused ? 'Automatic selection refused' : 'Capture analysis failed') : 'Adaptive selection refused'}>
+      {(error || adaptiveRefusal) && <StateBlock failed title={frozenRefusal ? 'No eligible detector' : error ? (refused ? 'Automatic selection refused' : 'Capture analysis failed') : 'Adaptive selection refused'}>
         {error && <p>{refused
           ? `No analysis was run. ${error.includes('NO_REGISTERED_BUNDLES') ? 'No approved anomaly model is registered.' : 'No approved model could be selected for this capture.'}`
           : error.includes('Queue contains') || error.includes('(409)')
             ? 'The pending approval queue blocks capture analysis (409). Run capture first, then stage a Library scenario. Review the existing queue; capture cannot replace it.'
-            : error}</p>}
+          : error.replace(/^No eligible detector:\s*/, '')}</p>}
         {adaptiveRefusal && !refused && <p>Adaptive selection was refused; no adaptive analysis was run.</p>}
         <details><summary>Technical details</summary><code>{adaptiveRefusal || error}</code></details>
         <div className="state-actions">
@@ -100,7 +110,7 @@ export function CaptureAnalyzePanel() {
             onClick={() => file && analysis.mutate({ capture: file, mode: 'selected' })}>Run with current model</Button>
             <span>{SYNTHETIC_DEMO ? 'Synthetic saved-model example only. No real configuration or model is read.' : 'Selected model uses a compatible configured saved model on the same capture.'}</span></>}
           {error && !refused && <Button disabled={!file || !confirmed || pending || analysisBusy}
-            onClick={() => file && analysis.mutate({ capture: file, mode: analysis.variables?.mode ?? 'adaptive' })}>Retry</Button>}
+            onClick={() => file && analysis.mutate({ capture: file, mode: analysis.variables?.mode ?? mode })}>Retry</Button>}
         </div>
       </StateBlock>}
       {ui.phase === 'idle' && !result && <StateBlock title="Ready when you are"><p>Choose a capture and confirm its provenance to begin. No analysis has run.</p></StateBlock>}
@@ -112,8 +122,10 @@ export function CaptureAnalyzePanel() {
           <p className="mt-1">From {result.capture?.filename || 'a previously analyzed capture'}
             {result.capture && <> · <time dateTime={result.capture.analyzed_at}>{new Date(result.capture.analyzed_at).toLocaleString()}</time></>}
           </p>
-          {!result.review && <p>Mode used: {result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
-          <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>
+          {!result.review && <p>Mode used: {result.analysis_mode === 'frozen' ? 'Frozen detector pilot' : result.analysis_mode === 'selected' ? 'Selected model' : 'Adaptive capture'}</p>}
+          {result.review?.frozen_analysis
+            ? <p className="mt-1">{result.review.frozen_analysis.clustering.flagged_rows} raw pooled flags across {result.metric_series} metric series</p>
+            : <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>}
           {!result.review && <><p className="mt-1">Model: {decision?.bundle_id ?? 'Not reported'}</p>
             <p>Selection reason: {decision?.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : decision?.reason ?? 'Not reported'}</p></>}
           {!!result.candidate_details?.unknown_entities?.length && <p className="mt-2 text-amber-200">Some entities have insufficient or incompatible support; they remain UNKNOWN.</p>}

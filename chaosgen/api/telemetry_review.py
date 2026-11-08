@@ -177,7 +177,7 @@ def build_review_payload(result: AnalysisResult) -> dict[str, Any]:
             f"{log_streams} log streams. "
             "Common causes: PromQL/pack mismatch, auth on Prometheus, or empty scrape targets."
         )
-    return {
+    payload = {
         "summary": {
             "source_label": getattr(result, "source_label", "unknown"),
             "lookback_hours": float(getattr(result, "lookback_hours", 0.0) or 0.0),
@@ -207,3 +207,10 @@ def build_review_payload(result: AnalysisResult) -> dict[str, Any]:
         "compile_results": _compile_results(report),
         "scenarios": _scenarios(report),
     }
+    # MODIFIED: the same frozen decision, agreement and groups are rendered and exported.
+    details = getattr(result, "candidate_details", {})
+    if details.get("reference_reason") == "OWNER_PILOT_REFERENCE":
+        payload["frozen_analysis"] = details
+        payload["summary"]["anomalies_found"] = len(details["clustering"]["groups"])
+        payload["summary"]["empty_help"] = None
+    return payload

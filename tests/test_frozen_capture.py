@@ -3,6 +3,7 @@ import copy
 import json
 from threading import Lock
 from types import SimpleNamespace
+import numpy as np
 
 import pandas as pd
 import pytest
@@ -179,7 +180,8 @@ def test_upload_runs_the_saved_pipeline_without_settings_network_or_scenarios(sa
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["analysis_mode"] == "frozen"
-    assert body["candidate_details"]["stage"] == "scored"
+    assert body["candidate_details"]["stage"] == "review"
+    assert body["review"]["frozen_analysis"] == body["candidate_details"]
     assert body["candidate_details"]["scoreable_rows"] == 56
     assert set(body["candidate_details"]["flag_counts"]) == pilot.DETECTORS
     assert body["generated_experiments_count"] == 0
@@ -222,3 +224,34 @@ def test_pipeline_refuses_unsupported_frozen_modes(kwargs):
                "generate_scenarios": False, "prom_url": "", "loki_url": "", **kwargs}
     with pytest.raises(ValueError, match="Frozen pilot requires"):
         pipeline.run_gui_analysis_pipeline(pipeline.AnalysisRequest(**request))
+
+
+@pytest.mark.parametrize("values", [[], [[1.] * 28] * 3, [[1.] * 28] * 4])
+def test_clustering_skips_without_enough_distinct_pooled_flags(values):
+    model = SimpleNamespace(center=np.zeros(28), denominator=np.ones(28))
+    rows = [{"service": "synthetic", "cluster_id": None} for _ in values]
+    result = capture.cluster_pooled_flags(values, rows, model)
+    assert result["status"] == "skipped"
+    assert result["flagged_rows"] == len(values)
+    assert all(row["cluster_id"] is None for row in rows)
+
+
+def test_kmeans_groups_only_supplied_flags_deterministically():
+    model = SimpleNamespace(center=np.zeros(28), denominator=np.ones(28))
+    values = [[v] * 28 for v in [-100, -99, 99, 100]]
+    def run():
+        rows = [{"service": "synthetic", "cluster_id": None} for _ in values]
+        return capture.cluster_pooled_flags(values, rows, model), rows
+    first, first_rows = run()
+    second, second_rows = run()
+    assert first == second and first_rows == second_rows
+    assert first["status"] == "clustered"
+    assert sum(g["rows"] for g in first["groups"]) == 4
+    assert first_rows[0]["cluster_id"] == first_rows[1]["cluster_id"] == 0
+    assert first_rows[2]["cluster_id"] == first_rows[3]["cluster_id"] == 1
+
+
+def test_full_day_plus_support_fits_time_budget(saved_capture):
+    _, _, value, _ = saved_capture
+    value["analysis_end"] = value["analysis_start"] + 86400
+    assert capture.capture_matrices(value)

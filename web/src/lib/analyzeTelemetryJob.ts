@@ -33,7 +33,7 @@ export type LiveModelCatalog = { models: LiveModel[]; default_model_configured?:
 export type AnalyzeTelemetryResult = {
   live_model_decision?: AnalyzeReview['live_model_decision'];
   synthetic_demo?: boolean;
-  analysis_mode?: 'adaptive' | 'selected';
+  analysis_mode?: 'adaptive' | 'selected' | 'frozen';
   capture?: { filename: string; analyzed_at: string };
   analyzed: boolean;
   metric_series: number;
@@ -43,6 +43,7 @@ export type AnalyzeTelemetryResult = {
   replaced_unapproved_count: number;
   review?: import('./analyzeReview').AnalyzeReview;
   candidate_details?: {
+    stage?: string;
     selection?: { bundle_id: string; reason: string; profile: string };
     unknown_entities?: string[];
   };

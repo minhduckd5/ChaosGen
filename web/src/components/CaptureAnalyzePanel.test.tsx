@@ -12,8 +12,12 @@ function setup(client = new QueryClient()) {
   return render(<QueryClientProvider client={client}><MemoryRouter><CaptureAnalyzePanel /></MemoryRouter></QueryClientProvider>);
 }
 
-async function chooseCapture() {
+async function chooseCapture(mode: 'adaptive' | 'frozen' = 'adaptive') {
   const user = userEvent.setup();
+  if (mode === 'adaptive') {
+    await user.click(screen.getByText('Advanced'));
+    await user.selectOptions(screen.getByLabelText('Analysis path'), 'adaptive');
+  }
   const file = new File(['{"schema":"lab-candidate-numeric-capture/1"}'], 'synthetic.json', { type: 'application/json' });
   await user.upload(screen.getByLabelText(/Capture file/), file);
   await user.click(screen.getByRole('checkbox'));
@@ -22,6 +26,17 @@ async function chooseCapture() {
 
 describe('Capture Analyze flow', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('defaults to the frozen pilot and shows its admission refusal plainly', async () => {
+    vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('No eligible detector: approval missing. Ask the owner to restore it.'));
+    setup();
+    const { user, file } = await chooseCapture('frozen');
+    await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
+    expect(api.analyzeCapture).toHaveBeenCalledWith(file, 'frozen');
+    expect(await screen.findByText('No eligible detector')).toBeInTheDocument();
+    expect(screen.getByText('approval missing. Ask the owner to restore it.')).toBeInTheDocument();
+    expect(screen.queryByText('Run with current model')).not.toBeInTheDocument();
+  });
 
   it('requires a capture and explicit synthetic-data confirmation', async () => {
     setup();
