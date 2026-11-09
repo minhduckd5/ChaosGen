@@ -21,6 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies", type=Path, action="append", required=True)
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--api-only", action="store_true", help="Serve APIs only; use Vite for the frontend")
     args = parser.parse_args()
     dependencies = [path.resolve() for path in args.dependencies]
     if any(path.name != "site-packages" or not path.is_dir() for path in dependencies) or not 0 <= args.port <= 65535:
@@ -83,7 +84,7 @@ def main():
                    "evidence": "real selected-model guard, direct call; no capture HTTP POST"}
     else:
         raise AssertionError("Empty model configuration must refuse")
-    app = create_app(orchestrator=orch, serve_frontend=True)
+    app = create_app(orchestrator=orch, serve_frontend=not args.api_only)
     reads = {"/health", "/v1/status", "/v1/settings", "/v1/pending", "/v1/experiments/history",
              "/v1/verdict/last", "/v1/telemetry/ready", "/v1/events/stream", "/v1/runs/active/log",
              "/v1/telemetry/analyze-capture", "/v1/telemetry/frozen-status"}
