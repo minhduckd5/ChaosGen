@@ -14,6 +14,7 @@ from chaosgen.ingestion.frozen_live import query_catalogue
 from chaosgen.ml import frozen_pilot as pilot
 
 SOURCE_PATH = Path("models") / pilot.BUNDLE_NAME / "live-source-approval.json"
+IDENTITY_LIMITS = {"future_clock_skew_seconds": 1, "stale_after_seconds": 90}
 
 
 def identity_catalogue(bindings):
@@ -50,6 +51,7 @@ def load_source(root, expected_sha256):
     except (OSError, ValueError) as exc:
         raise pilot.FrozenAdmissionError("No eligible detector: pilot or live source approval pin mismatch; files were altered.") from exc
     if (source["schema"] != "frozen-live-source/1" or source["bindings"] != approval["bindings"]
+            or source.get("identity_limits") != IDENTITY_LIMITS
             or source["source_provenance"] != approval["source_provenance"]
             or not source["owner_authorization"] or set(source["controllers"]) != set(approval["bindings"])):
         raise ValueError("Live source approval differs from the frozen binding")
@@ -114,10 +116,10 @@ class FrozenPrometheusSource:
                 stamp, value = map(float, row["value"])
                 now = self.wall_clock()
                 if (key in values or not math.isfinite(value) or not math.isfinite(stamp)
-                        or not 0 <= now - stamp <= 90):
+                        or not -IDENTITY_LIMITS["future_clock_skew_seconds"] <= now - stamp <= IDENTITY_LIMITS["stale_after_seconds"]):
                     raise ValueError("Stale, duplicated or invalid identity observation")
                 if role.endswith("_sample_clock"):
-                    if not 0 <= now - value <= 90:
+                    if not -IDENTITY_LIMITS["future_clock_skew_seconds"] <= now - value <= IDENTITY_LIMITS["stale_after_seconds"]:
                         raise ValueError("Stale identity source clock")
                 elif value != 1:
                     raise ValueError("Inactive identity mapping")

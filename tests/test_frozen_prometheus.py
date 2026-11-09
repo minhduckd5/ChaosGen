@@ -17,7 +17,8 @@ def source_record(value):
             "bindings": value["bindings"], "source_provenance": value["source_provenance"],
             "controllers": {s: {"deployment": s, "deployment_uid": "synthetic-deploy-" + s,
                                  "replicaset_uid": "synthetic-rs-" + s} for s in value["bindings"]},
-            "owner_authorization": "synthetic", "qualification_only": True}
+            "owner_authorization": "synthetic", "qualification_only": True,
+            "identity_limits": prom.IDENTITY_LIMITS}
 
 
 def fake_transport(value, case="normal"):
@@ -49,8 +50,10 @@ def fake_transport(value, case="normal"):
                 else:
                     labels = {"namespace": binding["namespace"], "replicaset": binding["replicaset"],
                               "owner_kind": "Deployment", "owner_name": service}
-                number = (999999000 if case == "stale" else 1000000000) if role != base else 1
-                rows.append({"metric": labels, "value": [1000000000, str(number)]})
+                stamp = 1000000000 + (.053 if case == "skew_53ms" else 5 if case == "future" else 0)
+                sample = 999999000 if case == "stale" else stamp
+                number = sample if role != base else 1
+                rows.append({"metric": labels, "value": [stamp, str(number)]})
             return {"status": "success", "data": {"resultType": "vector", "result": rows}}
     return Transport
 
@@ -70,7 +73,7 @@ def test_prometheus_and_upload_review_export_match(saved_capture, upload_client,
     assert len(source.transport.calls) == 16
 
 
-@pytest.mark.parametrize("case", ["drift", "stale"])
+@pytest.mark.parametrize("case", ["drift", "stale", "future"])
 def test_identity_failure_prevents_numeric_calls(saved_capture, case):
     root, _, value, _ = saved_capture
     source = prom.FrozenPrometheusSource(source_record(value), start=360, end=1200,
@@ -79,6 +82,13 @@ def test_identity_failure_prevents_numeric_calls(saved_capture, case):
         live.analyze_live_window(start=360, end=1200, read_identity=source.read_identity,
                                  query=source.query, root=root)
     assert all(path == "/api/v1/query" for path, _ in source.transport.calls)
+
+
+def test_53ms_future_evaluation_and_sample_clocks_are_accepted(saved_capture):
+    _, _, value, _ = saved_capture
+    source = prom.FrozenPrometheusSource(source_record(value), start=360, end=1200,
+        transport_factory=fake_transport(value, "skew_53ms"), wall_clock=lambda: 1000000000)
+    assert source.read_identity(timeout_seconds=5)["bindings"] == value["bindings"]
 
 
 def test_source_pin_and_separate_live_switch(admitted_inputs, monkeypatch):
