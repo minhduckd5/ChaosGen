@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -45,6 +45,7 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 
 describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   beforeEach(() => {
+    vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: true, live_enabled: true });
     vi.mocked(api.getSettings).mockResolvedValue({
       settings: {
         llm_provider: 'openai',
@@ -71,7 +72,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       },
     });
     vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: {} });
-    vi.mocked(api.analyzeTelemetry).mockResolvedValue({
+    vi.mocked(api.analyzeFrozenWindow).mockResolvedValue({
       analyzed: true,
       metric_series: 0,
       log_streams: 0,
@@ -235,30 +236,22 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(await screen.findByText('Synthetic rejection failed')).toBeInTheDocument();
   });
 
-  it('shows read-only active LLM from settings with no dropdown or DeepSeek', async () => {
-    const { waitFor } = await import('@testing-library/react');
+  it('shows the trained frozen pipeline without legacy model or LLM controls', async () => {
     renderPage();
-    const llm = await screen.findByTestId('telemetry-active-llm');
-    await waitFor(() => expect(llm).toHaveTextContent(/openai/i));
-    expect(llm).toHaveTextContent(/gpt-4o/i);
-    expect(llm.querySelector('select')).toBeNull();
-    expect(screen.queryByText(/DeepSeek/i)).toBeNull();
-    expect(screen.getByRole('link', { name: /Settings → AI/i })).toHaveAttribute(
-      'href',
-      '/settings'
-    );
-    const opts = await screen.findByTestId('telemetry-analysis-options');
-    expect(opts.querySelector('select[data-testid="opt-ml-model"]')).toBeNull();
-    expect(opts).toHaveTextContent(/openai/);
+    const live = within(document.getElementById('live-tools')!);
+    expect(live.getByText('Frozen detector pilot')).toBeInTheDocument();
+    expect(live.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('telemetry-active-llm')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
+    expect(api.getMlModels).not.toHaveBeenCalled();
   });
 
-  it('labels the saved selection as Execution profile', async () => {
+  it('analyzes without changing the saved execution profile', async () => {
     renderPage();
-    expect(await screen.findByTestId('advisor-target-banner')).toBeInTheDocument();
-    const sel = await screen.findByTestId('advisor-target-select');
-    expect(screen.getByLabelText('Execution profile')).toBe(sel);
-    expect(sel).toHaveValue('connect-kubernetes:hotelbbbbbbbb');
-    expect(screen.getByTestId('advisor-target-active-label')).toHaveTextContent(/hotel/i);
+    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('advisor-target-select')).not.toBeInTheDocument();
   });
 
   it('surfaces empty analyze outcome instead of silence', async () => {
@@ -267,14 +260,14 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     renderPage();
     await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
     expect(await screen.findByTestId('advisor-analysis-outcome')).toHaveTextContent(
-      /No experiments queued/i
+      /No scenarios were staged/i
     );
   });
 
   it('renders Evidence timeline graph after analyze review payload', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const user = userEvent.setup();
-    vi.mocked(api.analyzeTelemetry).mockResolvedValue({
+    vi.mocked(api.analyzeFrozenWindow).mockResolvedValue({
       analyzed: true,
       metric_series: 10,
       log_streams: 1,
@@ -335,79 +328,33 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(screen.getByTestId('review-triage')).toBeInTheDocument();
   });
 
-  it('Custom ingest mode requires Check connection then shows golden signals', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    const user = userEvent.setup();
+  it('shows admission refusal without trying legacy analysis, discovery or fitting', async () => {
+    vi.mocked(api.analyzeFrozenWindow).mockRejectedValueOnce(new Error('No eligible detector: identity drift.'));
     renderPage();
-    expect(await screen.findByTestId('guided-signals-panel')).toBeInTheDocument();
-    expect(screen.getByTestId('ingest-mode-select')).toBeDisabled();
-    expect(screen.queryByTestId('guided-custom-panel')).toBeNull();
-
-    await user.click(screen.getByTestId('telemetry-check-connection-btn'));
-    expect(await screen.findByTestId('telemetry-check-status')).toHaveTextContent(/prometheus: OK/i);
-    expect(api.checkTelemetry).toHaveBeenCalled();
-    expect(api.guidedDiscover).toHaveBeenCalled();
-    expect(screen.getByTestId('ingest-mode-select')).toBeEnabled();
-
-    await user.selectOptions(screen.getByTestId('ingest-mode-select'), 'custom');
-    expect(await screen.findByTestId('guided-custom-panel')).toBeInTheDocument();
-    expect(await screen.findByTestId('guided-bucket-traffic')).toBeInTheDocument();
-    expect(screen.getByTestId('guided-catalog-summary')).toHaveTextContent(/2 candidates/i);
-    expect(screen.getByText(/query previews use generated templates/i)).toBeInTheDocument();
-    // MODIFIED: Custom starts collapsed; expanding a group reveals its query preview.
-    const traffic = screen.getByRole('button', { name: /Traffic \(1\)/i });
-    expect(traffic).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByTestId('guided-signal-traffic:http_requests_total')).toBeNull();
-    await user.click(traffic);
-    expect(traffic).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByTestId('guided-signal-traffic:http_requests_total')).toBeInTheDocument();
-    await user.selectOptions(screen.getByTestId('ingest-mode-select'), 'default');
-    await user.selectOptions(screen.getByTestId('ingest-mode-select'), 'custom');
-    expect(screen.getByRole('button', { name: /Traffic \(1\)/i })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByTestId('guided-signal-traffic:http_requests_total')).toBeNull();
-    expect(screen.getByTestId('analyze-telemetry-btn')).toBeEnabled();
-    await user.click(screen.getByTestId('analyze-telemetry-btn'));
-    expect(api.analyzeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ingest_mode: 'custom',
-        custom_queries: expect.arrayContaining([
-          expect.objectContaining({ id: 'traffic:http_requests_total' }),
-        ]),
-        generate_scenarios: true,
-        skip_gatekeeper: false,
-      })
-    );
+    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    expect(await screen.findByTestId('advisor-analysis-error')).toHaveTextContent('identity drift');
+    expect(api.analyzeFrozenWindow).toHaveBeenCalledTimes(1);
+    expect(api.analyzeTelemetry).not.toHaveBeenCalled();
+    expect(api.guidedDiscover).not.toHaveBeenCalled();
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Force Replace Queue/)).not.toBeInTheDocument();
   });
 
-  it('keeps saved capture outside live tools and shows live options and OUTPUT log dock', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    const user = userEvent.setup();
-    vi.mocked(api.getMlModels).mockResolvedValueOnce({ default_model_configured: false, models: [
-      { path: 'legacy.joblib', label: 'Legacy', group: 'research', reason: 'Incompatible feature contract' },
-      { path: 'unreviewed.joblib', label: 'Unreviewed' },
-      { path: 'reviewed.joblib', label: 'Reviewed', group: 'candidate' },
-    ] });
+  it('keeps saved capture separate and sends only a bounded frozen window', async () => {
     renderPage();
     const captures = screen.getAllByRole('heading', { name: 'Analyze a synthetic lab capture', hidden: true });
     expect(captures).toHaveLength(1);
     expect(captures[0].closest('#live-tools')).toBeNull();
-    expect(await screen.findByTestId('telemetry-analysis-options')).toBeInTheDocument();
-    expect(screen.getByTestId('opt-generate-scenarios')).toBeChecked();
-    expect(screen.getByTestId('opt-skip-gatekeeper')).not.toBeChecked();
-    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('telemetry-analysis-options')).not.toBeInTheDocument();
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
-    expect(screen.getByText(/No output yet/i)).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('opt-show-advanced'));
-    expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
-    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
-    expect(api.getMlModels).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByLabelText('Live analysis mode'), 'fit');
-    await user.click(screen.getByTestId('opt-skip-gatekeeper'));
-    await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
-    expect(api.analyzeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true, live_model_mode: 'fit' })
-    );
+    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
+    const calls = vi.mocked(api.analyzeFrozenWindow).mock.calls;
+    const [start, end] = calls[calls.length - 1];
+    expect(end - start).toBe(86400);
+    expect(start % 60).toBe(0);
+    expect(end % 60).toBe(0);
+    expect(api.analyzeTelemetry).not.toHaveBeenCalled();
   });
 
   it('keeps Analyzing state across route remount (shared QueryClient)', async () => {
@@ -415,10 +362,10 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     const user = userEvent.setup();
     // MODIFIED: pin Promise<unknown> so resolve matches (value: unknown) => void.
     let resolveAnalyze!: (value: unknown) => void;
-    vi.mocked(api.analyzeTelemetry).mockReturnValue(
+    vi.mocked(api.analyzeFrozenWindow).mockReturnValue(
       new Promise<unknown>((resolve) => {
         resolveAnalyze = resolve;
-      }) as ReturnType<typeof api.analyzeTelemetry>
+      }) as ReturnType<typeof api.analyzeFrozenWindow>
     );
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -448,12 +395,13 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       generated_experiments_count: 1,
       replaced_unapproved_count: 0,
     });
-    expect(await screen.findByTestId('advisor-analysis-outcome')).toHaveTextContent(/Queued 1/i);
+    expect(await screen.findByTestId('advisor-analysis-outcome')).toHaveTextContent(/No scenarios were staged/i);
   });
 });
 
 describe('TelemetryAdvisorPage Arm readiness gate', () => {
   beforeEach(() => {
+    vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: true, live_enabled: true });
     vi.mocked(api.getSettings).mockResolvedValue({
       settings: {
         llm_provider: 'openai',
@@ -474,7 +422,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
       },
     });
     vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: {} });
-    vi.mocked(api.analyzeTelemetry).mockResolvedValue({
+    vi.mocked(api.analyzeFrozenWindow).mockResolvedValue({
       analyzed: true,
       metric_series: 0,
       log_streams: 0,
@@ -653,9 +601,20 @@ it('uses the frozen live endpoint by default when enabled, without updating sett
   vi.mocked(api.getSettings).mockResolvedValue({settings: {}});
   vi.mocked(api.getPending).mockResolvedValue({pending: [], state: 'idle'} as any);
   renderPage();
-  await waitFor(() => expect(screen.getByLabelText('Live analysis mode')).toHaveValue('frozen'));
+  await waitFor(() => expect(screen.getByTestId('analyze-telemetry-btn')).toBeEnabled());
   await userEvent.click(screen.getByTestId('analyze-telemetry-btn'));
   await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
   expect(api.analyzeTelemetry).not.toHaveBeenCalled();
   expect(api.updateSettings).not.toHaveBeenCalled();
+});
+
+it('blocks live analysis when the frozen pilot is off without offering a fitting fallback', async () => {
+  vi.clearAllMocks();
+  vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: false, live_enabled: false });
+  renderPage();
+  expect(await screen.findByTestId('analyze-telemetry-btn')).toBeDisabled();
+  const live = within(document.getElementById('live-tools')!);
+  expect(live.queryByRole('combobox')).not.toBeInTheDocument();
+  expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
+  expect(api.analyzeTelemetry).not.toHaveBeenCalled();
 });

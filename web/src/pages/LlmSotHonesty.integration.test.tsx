@@ -1,9 +1,8 @@
 /**
- * MS-LLM Slice 2 — cross-page honesty: Settings→AI OpenAI ↔ Telemetry read-only
- * ↔ Analyze body omits llm_provider (server cascade uses settings).
+ * Settings retains AI configuration; frozen live analysis uses no LLM or legacy fitting path.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -29,6 +28,9 @@ vi.mock('../lib/api', () => ({
     rejectPending: vi.fn(),
     rejectAllPending: vi.fn(),
     analyzeTelemetry: vi.fn(),
+    analyzeFrozenWindow: vi.fn(),
+    getFrozenPilotStatus: vi.fn(),
+    getLabMeshStatus: vi.fn(),
   },
   getStoredOperator: () => 'operator',
   getStoredGatewaySecret: () => '',
@@ -98,7 +100,9 @@ describe('MS-LLM SOT cross-page honesty', () => {
       pending: [],
       active_infra_id: null,
     } as never);
-    vi.mocked(api.analyzeTelemetry).mockResolvedValue({
+    vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: true, live_enabled: true });
+    vi.mocked(api.getLabMeshStatus).mockResolvedValue({ state: 'absent', auto_approve: false, auto_inject: false });
+    vi.mocked(api.analyzeFrozenWindow).mockResolvedValue({
       analyzed: true,
       metric_series: 0,
       log_streams: 0,
@@ -123,7 +127,7 @@ describe('MS-LLM SOT cross-page honesty', () => {
     );
   }
 
-  it('Settings OpenAI → Telemetry read-only matches → Analyze omits body provider', async () => {
+  it('keeps saved OpenAI settings separate from frozen live analysis', async () => {
     const user = userEvent.setup();
 
     // --- Settings: select OpenAI, keep a typed model, save ---
@@ -148,21 +152,19 @@ describe('MS-LLM SOT cross-page honesty', () => {
 
     cleanup();
 
-    // --- Telemetry: same QueryClient cache / fresh getSettings → read-only OpenAI ---
-    // MODIFIED: provider/model is rendered in the header badge and the options block.
-    // This step checks the header control the next assertions inspect, not every match.
+    const settingsWrites = vi.mocked(api.updateSettings).mock.calls.length;
     renderAt('/telemetry');
-    const llm = await screen.findByTestId('telemetry-active-llm');
-    expect(llm).toHaveTextContent(/gpt-4o-demo/i);
-    expect(llm.querySelector('select')).toBeNull();
+    expect(screen.queryByTestId('telemetry-active-llm')).not.toBeInTheDocument();
 
     const analyzeBtn = await screen.findByTestId('analyze-telemetry-btn');
-    expect(analyzeBtn).toBeEnabled();
+    await waitFor(() => expect(analyzeBtn).toBeEnabled());
     await user.click(analyzeBtn);
-    expect(api.analyzeTelemetry).toHaveBeenCalled();
-    const analyzeCalls = vi.mocked(api.analyzeTelemetry).mock.calls;
-    const analyzeArg = analyzeCalls[analyzeCalls.length - 1]?.[0] as Record<string, unknown>;
-    expect(analyzeArg.llm_provider).toBeUndefined();
-    expect(analyzeArg.lookback_hours).toBeDefined();
+    await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
+    const calls = vi.mocked(api.analyzeFrozenWindow).mock.calls;
+    const [start, end] = calls[calls.length - 1];
+    expect(end - start).toBe(86400);
+    expect(api.analyzeTelemetry).not.toHaveBeenCalled();
+    expect(api.updateSettings).toHaveBeenCalledTimes(settingsWrites);
+    expect(settingsStore.llm_model).toBe('gpt-4o-demo');
   });
 });
