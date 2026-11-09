@@ -116,7 +116,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const pilot = useQuery({ queryKey: ['frozen-pilot-status'], queryFn: api.getFrozenPilotStatus, retry: false });
   const [chosenLiveMode, setChosenLiveMode] = useState<'frozen' | 'selected' | 'fit' | null>(null);
   const liveMode = chosenLiveMode ?? (pilot.data?.enabled ? 'frozen' : 'selected');
-  const liveModelMode = liveMode === 'frozen' ? 'Frozen detector pilot' : liveMode === 'fit' ? 'Fit on this run (exploratory)' : 'Selected model (Settings default)';
   const frozenLiveOff = liveMode === 'frozen' && pilot.data?.live_enabled !== true;
 
   useEffect(() => {
@@ -463,7 +462,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <option value="fit">Fit on this run (exploratory, live only)</option>
             </select>
           </label>
-          <span className="text-zinc-400">{liveModelMode}</span>
           {frozenLiveOff && <p role="status">Frozen live pilot is OFF. Enable the documented server toggle and restart.</p>}
           <button
             onClick={() => analyzeMutation.mutate(false)}
