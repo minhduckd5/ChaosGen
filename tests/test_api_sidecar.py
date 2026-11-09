@@ -27,6 +27,19 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 
+@pytest.mark.parametrize("payload, message", [
+    ({"live_model_mode": "configured"}, "No configured default model"),
+    ({"live_model_mode": "fit", "source": "export"}, "cannot be combined"),
+])
+def test_explicit_live_mode_refuses_missing_default_or_capture(client, monkeypatch, payload, message):
+    from chaosgen.api.routes import telemetry
+    from chaosgen.config.settings import ChaosGenSettings
+    monkeypatch.setattr(telemetry, "load_settings", lambda: ChaosGenSettings())
+    response = client.post("/v1/telemetry/analyze", json={"lookback_hours": 1, **payload},
+                           headers={"X-Operator-Name": "synthetic"})
+    assert response.status_code == 422 and message in response.json()["detail"]
+
+
 @pytest.fixture(autouse=True)
 def _stub_target_selector_ready(monkeypatch):
     """API sidecar unit tests do not require live pod selector matches."""

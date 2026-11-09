@@ -79,7 +79,9 @@ def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: 
             raise HTTPException(422, str(exc)) from exc
         review = build_review_payload(result)
         return {"analyzed": True, "analysis_mode": "frozen", "review": review,
-                "candidate_details": result.candidate_details}
+                "candidate_details": result.candidate_details, "metric_series": 28,
+                "log_streams": 0, "anomalies_found": review["summary"]["anomalies_found"],
+                "generated_experiments_count": 0, "replaced_unapproved_count": 0}
 
 
 class TelemetryCheckRequest(BaseModel):
@@ -100,6 +102,7 @@ class TelemetryAnalyzeRequest(BaseModel):
     # Legacy AdvisorView analysis options
     generate_scenarios: bool = True
     model_path: Optional[str] = None
+    live_model_mode: Optional[Literal["configured", "fit"]] = None
     candidate_manifest_sha256: Optional[str] = Field(None, pattern=r"^[0-9a-f]{64}$")
     analysis_mode: Literal["selected", "adaptive", "frozen"] = "selected"
     # Guided Custom (legacy GUI parity): session-only; not persisted to settings.yaml
@@ -348,6 +351,12 @@ def telemetry_analyze(
 
         # MODIFIED: saved frozen captures need no endpoint or provider configuration.
         settings = None if payload.analysis_mode == "frozen" else load_settings()
+        if payload.live_model_mode is not None:
+            if (payload.source != "live" or payload.analysis_mode != "selected"
+                    or payload.model_path or payload.candidate_manifest_sha256):
+                raise HTTPException(422, "Explicit live modes cannot be combined with capture or model overrides.")
+            if payload.live_model_mode == "configured" and not settings.anomaly.default_model_path:
+                raise HTTPException(422, "No configured default model. Choose Fit on this run explicitly or enable the frozen pilot.")
         # --- START MODIFICATION ---
         # MS-LLM-SOT: cascade request → settings → 4xx (no hardcode ollama)
         if payload.analysis_mode in {"adaptive", "frozen"} or payload.candidate_manifest_sha256:
@@ -378,6 +387,7 @@ def telemetry_analyze(
             skip_gatekeeper=payload.skip_gatekeeper,
             generate_scenarios=payload.generate_scenarios,
             model_path=(payload.model_path or "").strip() or None,
+            fit_on_this_run=payload.live_model_mode == "fit",
             candidate_manifest_sha256=payload.candidate_manifest_sha256,
             analysis_mode=payload.analysis_mode,
             # MODIFIED: Guided Custom parity with legacy AdvisorView

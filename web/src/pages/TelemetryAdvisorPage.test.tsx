@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({
     rejectPending: vi.fn(),
     rejectAllPending: vi.fn(),
     analyzeTelemetry: vi.fn(),
+    analyzeFrozenWindow: vi.fn(),
     guidedDiscover: vi.fn(),
     checkTelemetry: vi.fn(),
     getMlModels: vi.fn(),
@@ -396,15 +397,13 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
 
     await user.click(screen.getByTestId('opt-show-advanced'));
     expect(screen.getByTestId('opt-advanced-panel')).toBeInTheDocument();
-    expect(screen.getByTestId('opt-ml-model')).toHaveTextContent('Use configured default (fits on this run if none)');
-    expect(await screen.findByRole('option', { name: 'Reviewed' })).toBeInTheDocument();
-    expect(within(screen.getByTestId('opt-ml-model')).queryByRole('option', { name: /Legacy/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Unreviewed' })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByTestId('opt-ml-model'), 'reviewed.joblib');
+    expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
+    expect(api.getMlModels).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText('Live analysis mode'), 'fit');
     await user.click(screen.getByTestId('opt-skip-gatekeeper'));
     await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
     expect(api.analyzeTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true, model_path: 'reviewed.joblib' })
+      expect.objectContaining({ skip_gatekeeper: true, generate_scenarios: true, live_model_mode: 'fit' })
     );
   });
 
@@ -642,4 +641,18 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
     });
     expect(api.approvePending).toHaveBeenCalledTimes(1);
   });
+});
+
+it('uses the frozen live endpoint by default when enabled, without updating settings or choosing a bundle path', async () => {
+  vi.clearAllMocks();
+  vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: true, live_enabled: true });
+  vi.mocked(api.analyzeFrozenWindow).mockResolvedValue({ analyzed: true, analysis_mode: 'frozen', metric_series: 28, log_streams: 0, anomalies_found: 0, generated_experiments_count: 0, replaced_unapproved_count: 0 });
+  vi.mocked(api.getSettings).mockResolvedValue({settings: {}});
+  vi.mocked(api.getPending).mockResolvedValue({pending: [], state: 'idle'} as any);
+  renderPage();
+  await waitFor(() => expect(screen.getByLabelText('Live analysis mode')).toHaveValue('frozen'));
+  await userEvent.click(screen.getByTestId('analyze-telemetry-btn'));
+  await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
+  expect(api.analyzeTelemetry).not.toHaveBeenCalled();
+  expect(api.updateSettings).not.toHaveBeenCalled();
 });

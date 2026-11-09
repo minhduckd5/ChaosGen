@@ -85,7 +85,7 @@ export function CaptureAnalyzePanel() {
         </Button>
       </div>
       {pilotOff && <p role="status">{pilot.isError ? 'Pilot status unavailable. Analysis is blocked.' : 'Frozen pilot is OFF. Set CHAOSGEN_FROZEN_PILOT=1 in the server terminal and restart to enable saved captures. Live collection stays disabled.'}</p>}
-      {mode === 'frozen' && <p>Requires a saved pod-resource capture with source sample clocks. Live fetching for the pilot is pending.</p>}
+      {mode === 'frozen' && <p>Requires a saved pod-resource capture with source sample clocks. For a server-fetched window, use Frozen detector pilot in Live tools; its separate server toggle is OFF by default.</p>}
       <details><summary>Advanced</summary><label>Analysis path
         <select aria-label="Analysis path" value={mode} disabled={pending || analysisBusy}
           onChange={event => { setMode(event.target.value as typeof mode); client.setQueryData(CAPTURE_UI_KEY, ANALYZE_UI_IDLE);

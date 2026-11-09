@@ -49,15 +49,6 @@ export type AnalyzeTelemetryResult = {
   };
 };
 
-export function liveCatalogSummary(catalog?: LiveModelCatalog): string {
-  if (!catalog) return 'Model catalog unavailable.';
-  const models = catalog.models.filter(model => model.path);
-  const candidates = models.filter(model => model.group === 'candidate').length;
-  const reasons = [...new Set(models.filter(model => model.group !== 'candidate')
-    .map(model => model.reason || 'Compatibility metadata unavailable'))];
-  return `${candidates} of ${models.length} models qualify for the live dropdown.${reasons.length ? ` ${reasons.join('. ')}.` : ''}`;
-}
-
 export function reviewWithModelDecision(result: AnalyzeTelemetryResult, liveCatalog?: string): AnalyzeReview | undefined {
   if (!result.review) return undefined;
   const review = { ...result.review, analysis_mode: result.analysis_mode, source_capture: result.capture, synthetic_demo: result.synthetic_demo };

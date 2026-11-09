@@ -55,6 +55,7 @@ class AnalysisRequest:
     config_path: str | None = None
     skip_gatekeeper: bool = False
     model_path: str | None = None
+    fit_on_this_run: bool = False
     candidate_manifest_sha256: str | None = None
     analysis_mode: Literal["selected", "adaptive", "frozen"] = "selected"
     # --- START MODIFICATION ---
@@ -180,7 +181,10 @@ def run_gui_analysis_pipeline(
         result.candidate_details["selection"] = selection
         return result
     settings = load_settings(request.config_path)
-    model_requested = request.model_path or settings.anomaly.default_model_path
+    if request.fit_on_this_run and (request.source != "live" or request.model_path
+            or request.candidate_manifest_sha256 or request.analysis_mode != "selected"):
+        raise ValueError("Fit on this run is available only for exploratory live analysis without a model override")
+    model_requested = None if request.fit_on_this_run else request.model_path or settings.anomaly.default_model_path
     if model_requested and not os.path.isfile(model_requested):
         raise FileNotFoundError(f"Requested model path does not exist: {model_requested}")
     if request.candidate_manifest_sha256:

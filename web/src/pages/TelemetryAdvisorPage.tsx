@@ -14,7 +14,6 @@ import {
   ANALYZE_UI_IDLE,
   ANALYZE_UI_KEY,
   formatAnalyzeOutcome,
-  liveCatalogSummary,
   useAnalysisState,
   reviewWithModelDecision,
   type AnalyzeUiState,
@@ -51,7 +50,6 @@ function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptio
   return {
     generateScenarios: true,
     skipGatekeeper: false,
-    modelPath: '',
     showAdvanced: false,
     clusteringMode: anomaly.clustering_mode === 'fixed' ? 'fixed' : 'auto',
     nClusters: Number(anomaly.n_clusters || 5),
@@ -115,19 +113,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const activeModel =
     settingsDoc.llm_model != null ? String(settingsDoc.llm_model) : '';
 
-  const { data: mlModelsData } = useQuery({
-    queryKey: ['ml-models'],
-    queryFn: api.getMlModels,
-  });
-  const liveModelPath = mlModelsData?.models.find(model =>
-    model.path === analysisOpts.modelPath && model.group === 'candidate')?.path;
-  const liveOverrideUnavailable = Boolean(analysisOpts.modelPath && !liveModelPath);
-  const liveModelMode = SYNTHETIC_DEMO ? 'Synthetic model selection'
-    : liveOverrideUnavailable ? 'Model override unavailable. Choose another model.'
-    : liveModelPath ? 'Selected model'
-    : mlModelsData?.default_model_configured === false ? 'Fit on this run'
-    : mlModelsData?.default_model_configured ? 'Use configured default'
-    : 'Use configured default or fit on this run';
+  const pilot = useQuery({ queryKey: ['frozen-pilot-status'], queryFn: api.getFrozenPilotStatus, retry: false });
+  const [chosenLiveMode, setChosenLiveMode] = useState<'frozen' | 'selected' | 'fit' | null>(null);
+  const liveMode = chosenLiveMode ?? (pilot.data?.enabled ? 'frozen' : 'selected');
+  const liveModelMode = liveMode === 'frozen' ? 'Frozen detector pilot' : liveMode === 'fit' ? 'Fit on this run (exploratory)' : 'Selected model (Settings default)';
+  const frozenLiveOff = liveMode === 'frozen' && pilot.data?.live_enabled !== true;
 
   useEffect(() => {
     if (!settingsData?.settings || analysisOptsSeeded) return;
@@ -197,9 +187,17 @@ export const TelemetryAdvisorPage: React.FC = () => {
     mutationKey: ANALYZE_MUTATION_KEY,
     scope: { id: 'analyze-telemetry' },
     mutationFn: async (force: boolean) => {
+      if (liveMode === 'frozen') {
+        if (frozenLiveOff) throw new Error('Frozen live pilot is OFF. Enable it explicitly in the server terminal and restart.');
+        queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, { phase: 'running' });
+        const end = Math.floor(Date.now() / 60000) * 60 - 60;
+        const res = await api.analyzeFrozenWindow(end - Math.round(lookbackHours * 60) * 60, end);
+        queryClient.setQueryData(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res));
+        queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, { phase: 'success', outcome: 'Frozen live analysis complete. No scenarios were staged.' });
+        return res;
+      }
       const pinLabel = labelForInfraId(connectedTargets, activeInfraId);
-      const unavailable = liveOverrideUnavailable ? 'Choose an available model override or use the configured default.'
-        : ingestMode === 'custom' && selectedSignalIds.size === 0 ? 'Select at least one metric to proceed' : null;
+      const unavailable = ingestMode === 'custom' && selectedSignalIds.size === 0 ? 'Select at least one metric to proceed' : null;
       if (!SYNTHETIC_DEMO && unavailable) {
         const msg = unavailable;
         pushLog(msg, 'error');
@@ -274,12 +272,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
             String(settingsDoc.ingest?.scope_namespace || '').trim() || undefined,
           skip_gatekeeper: analysisOpts.skipGatekeeper,
           generate_scenarios: !SYNTHETIC_DEMO && analysisOpts.generateScenarios,
-          model_path: liveModelPath,
+          live_model_mode: liveMode === 'fit' ? 'fit' : 'configured',
           clustering_mode: analysisOpts.clusteringMode,
           n_clusters: analysisOpts.nClusters,
         });
         if (res.review) {
-          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res, liveCatalogSummary(mlModelsData)));
+          queryClient.setQueryData<AnalyzeReview>(ANALYZE_REVIEW_KEY, reviewWithModelDecision(res, 'Configured Settings default or explicit exploratory live fit; no model override.'));
         }
         const outcome = formatAnalyzeOutcome(res, pinLabel);
         pushLog(outcome, res.generated_experiments_count ? 'ok' : 'warn');
@@ -308,6 +306,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
+    },
+    onError: (error: Error) => {
+      if (liveMode === 'frozen') queryClient.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, { phase: 'error', error: error.message });
     },
   });
 
@@ -426,7 +427,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl font-mono">
-            Analyze live Prometheus/Loki with the selected model or dynamic fit; optionally generate scenarios.
+            Use the frozen pilot, the configured Settings model, or an explicit exploratory fit. Frozen analysis never stages scenarios.
             No inject without HITL approval.
           </p>
         </div>
@@ -438,7 +439,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             <input
               type="number"
               min={1}
-              max={168}
+              max={liveMode === 'frozen' ? 24 : 168}
               value={lookbackHours}
               onChange={(e) => setLookbackHours(Number(e.target.value))}
               className="w-16 bg-industrial-900 border border-industrial-700 px-2 py-1 rounded text-zinc-100 text-center focus:border-cyan-500 focus:outline-none"
@@ -454,10 +455,19 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </span>
           </div>
 
+          <label>Analysis mode
+            <select aria-label="Live analysis mode" value={liveMode} disabled={analyzePending || anyAnalysisBusy}
+              onChange={event => { setChosenLiveMode(event.target.value as 'frozen' | 'selected' | 'fit'); setLookbackHours(hours => Math.min(hours, 24)); }}>
+              <option value="frozen">Frozen detector pilot</option>
+              <option value="selected">Selected model (Settings default)</option>
+              <option value="fit">Fit on this run (exploratory, live only)</option>
+            </select>
+          </label>
           <span className="text-zinc-400">{liveModelMode}</span>
+          {frozenLiveOff && <p role="status">Frozen live pilot is OFF. Enable the documented server toggle and restart.</p>}
           <button
             onClick={() => analyzeMutation.mutate(false)}
-            disabled={analyzePending || anyAnalysisBusy || (!SYNTHETIC_DEMO && (!primaryInfraId || customAnalyzeBlocked || liveOverrideUnavailable))}
+            disabled={analyzePending || anyAnalysisBusy || frozenLiveOff || (liveMode !== 'frozen' && !SYNTHETIC_DEMO && (!primaryInfraId || customAnalyzeBlocked))}
             data-testid="analyze-telemetry-btn"
             title={analyzePending && analyzeProgressLabel ? analyzeProgressLabel : undefined}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-medium rounded transition max-w-xs"
@@ -524,7 +534,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
       <TelemetryAnalysisOptions
         value={analysisOpts}
         onChange={setAnalysisOpts}
-        mlModels={mlModelsData?.models ?? []}
         llmProvider={activeProvider}
         llmModel={activeModel}
         onTestLlm={() => llmTestMutation.mutate()}

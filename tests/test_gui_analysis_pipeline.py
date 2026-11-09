@@ -12,6 +12,23 @@ from chaosgen.ml.feature_engineering import FeatureLayoutMismatchError
 FIXTURE = Path(__file__).parent / "fixtures" / "export_bundle"
 
 
+def test_explicit_live_fit_ignores_configured_model_without_mutating_settings(monkeypatch, tmp_path):
+    settings = ChaosGenSettings()
+    settings.anomaly.default_model_path = str(tmp_path / "absent-configured.joblib")
+    monkeypatch.setattr(pipeline, "load_settings", lambda _: settings)
+    def collector(*args, **kwargs):
+        raise RuntimeError("Reached synthetic collector")
+    monkeypatch.setattr(pipeline, "build_telemetry_collector", collector)
+    req = AnalysisRequest(source="live", prom_url="http://fixture.invalid", loki_url="",
+                          generate_scenarios=False, fit_on_this_run=True)
+    with pytest.raises(RuntimeError, match="synthetic collector"):
+        run_analysis(req)
+    assert settings.anomaly.default_model_path.endswith("absent-configured.joblib")
+    req.source = "export"
+    with pytest.raises(ValueError, match="exploratory live"):
+        run_analysis(req)
+
+
 def test_missing_requested_model_stops_before_collection(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "load_settings", lambda _: ChaosGenSettings())
 

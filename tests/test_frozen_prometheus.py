@@ -51,7 +51,7 @@ def fake_transport(value, case="normal"):
                     labels = {"namespace": binding["namespace"], "replicaset": binding["replicaset"],
                               "owner_kind": "Deployment", "owner_name": service}
                 stamp = 1000000000 + (.053 if case == "skew_53ms" else 5 if case == "future" else 0)
-                sample = 999999000 if case == "stale" else stamp
+                sample = 999999000 if case == "stale" else stamp + (5 if case == "future_sample" else 0)
                 number = sample if role != base else 1
                 rows.append({"metric": labels, "value": [stamp, str(number)]})
             return {"status": "success", "data": {"resultType": "vector", "result": rows}}
@@ -73,7 +73,7 @@ def test_prometheus_and_upload_review_export_match(saved_capture, upload_client,
     assert len(source.transport.calls) == 16
 
 
-@pytest.mark.parametrize("case", ["drift", "stale", "future"])
+@pytest.mark.parametrize("case", ["drift", "stale", "future", "future_sample"])
 def test_identity_failure_prevents_numeric_calls(saved_capture, case):
     root, _, value, _ = saved_capture
     source = prom.FrozenPrometheusSource(source_record(value), start=360, end=1200,
