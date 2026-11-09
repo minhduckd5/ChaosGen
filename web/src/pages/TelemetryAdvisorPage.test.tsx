@@ -379,7 +379,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     );
   });
 
-  it('shows analysis options (generate / skip GK / ML) and OUTPUT log dock', async () => {
+  it('keeps saved capture outside live tools and shows live options and OUTPUT log dock', async () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const user = userEvent.setup();
     vi.mocked(api.getMlModels).mockResolvedValueOnce({ default_model_configured: false, models: [
@@ -388,6 +388,9 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       { path: 'reviewed.joblib', label: 'Reviewed', group: 'candidate' },
     ] });
     renderPage();
+    const captures = screen.getAllByRole('heading', { name: 'Analyze a synthetic lab capture', hidden: true });
+    expect(captures).toHaveLength(1);
+    expect(captures[0].closest('#live-tools')).toBeNull();
     expect(await screen.findByTestId('telemetry-analysis-options')).toBeInTheDocument();
     expect(screen.getByTestId('opt-generate-scenarios')).toBeChecked();
     expect(screen.getByTestId('opt-skip-gatekeeper')).not.toBeChecked();

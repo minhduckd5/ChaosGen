@@ -486,7 +486,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
         </div>
       </div>
 
-      <CaptureAnalyzePanel />
       {/* --- START MODIFICATION --- */}
       {/* Legacy GUI Guided Discovery / golden signals on Telemetry tab */}
       <GuidedSignalsPanel
