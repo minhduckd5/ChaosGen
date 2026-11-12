@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from chaosgen.ml import lab_local_bundle as lab
@@ -18,18 +17,6 @@ DETECTORS = {"isolation_forest", "per_service_median_iqr", "pooled_median_iqr"}
 
 class FrozenAdmissionError(ValueError):
     """A visible refusal; callers must never substitute or fit a detector."""
-
-
-def is_enabled() -> bool:
-    return os.environ.get("CHAOSGEN_FROZEN_PILOT") == "1"
-
-
-def require_enabled() -> None:
-    if not is_enabled():
-        raise FrozenAdmissionError(
-            "No eligible detector: frozen pilot is off. Set CHAOSGEN_FROZEN_PILOT=1 "
-            "in the server terminal and restart the server to enable saved-capture analysis."
-        )
 
 
 def _read_pinned(path: Path, expected_sha256: str) -> dict:
@@ -52,7 +39,6 @@ def admit_frozen_pilot(bindings: dict, *, source_provenance: str, root: Path = P
     A live adapter must independently obtain and validate identities before scoring.
     Approval pins identify trusted local bytes; they do not authenticate an uploader.
     """
-    require_enabled()
     try:
         root = Path(root).resolve()
         approval_path = root / APPROVAL_PATH

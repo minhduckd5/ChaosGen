@@ -22,6 +22,8 @@ export type AnalysisOptionsState = {
 
 type Props = {
   value: AnalysisOptionsState;
+  frozen?: boolean;
+  clusteringBusy?: boolean;
   onChange: (next: AnalysisOptionsState) => void;
   llmProvider: string;
   llmModel: string;
@@ -33,6 +35,8 @@ type Props = {
 /** Legacy AdvisorView "Analysis options" — compact web layout. */
 export const TelemetryAnalysisOptions: React.FC<Props> = ({
   value,
+  frozen = false,
+  clusteringBusy = false,
   onChange,
   llmProvider,
   llmModel,
@@ -51,13 +55,14 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
 
   return (
     <div
-      className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 font-mono text-xs space-y-3"
+      className="ui-panel analysis-options space-y-3 text-sm"
       data-testid="telemetry-analysis-options"
     >
       <div>
         <div className="font-semibold uppercase tracking-wider text-zinc-200">Analysis options</div>
         <p className="text-[11px] text-zinc-500 mt-0.5">
-          Choose scenario generation, noise filtering, and anomaly model settings.
+          {frozen ? 'Cluster Mode controls grouping. Disabled options are not used by frozen analysis.'
+            : 'Choose scenario generation, noise filtering, and anomaly model settings.'}
         </p>
       </div>
 
@@ -66,6 +71,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
           <input
             type="checkbox"
             className="mt-0.5"
+            disabled={frozen}
             checked={value.generateScenarios}
             onChange={(e) => patch({ generateScenarios: e.target.checked })}
             data-testid="opt-generate-scenarios"
@@ -76,6 +82,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
           <input
             type="checkbox"
             className="mt-0.5"
+            disabled={frozen}
             checked={value.skipGatekeeper}
             onChange={(e) => patch({ skipGatekeeper: e.target.checked })}
             data-testid="opt-skip-gatekeeper"
@@ -131,6 +138,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
               <label className="flex items-center gap-2 text-zinc-300">
                 <input
                   type="radio"
+                  disabled={clusteringBusy}
                   checked={value.clusteringMode === 'auto'}
                   onChange={() => patch({ clusteringMode: 'auto' })}
                 />
@@ -139,17 +147,18 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
               <label className="flex items-center gap-2 text-zinc-300">
                 <input
                   type="radio"
+                  disabled={clusteringBusy}
                   checked={value.clusteringMode === 'fixed'}
                   onChange={() => patch({ clusteringMode: 'fixed' })}
                 />
                 Custom K
                 <input
                   type="number"
-                  min={1}
+                  min={frozen ? 2 : 1}
                   max={20}
-                  disabled={value.clusteringMode !== 'fixed'}
+                  disabled={clusteringBusy || value.clusteringMode !== 'fixed'}
                   value={value.nClusters}
-                  onChange={(e) => patch({ nClusters: Number(e.target.value) || 5 })}
+                  onChange={(e) => patch({ nClusters: frozen ? Number(e.target.value) : Number(e.target.value) || 5 })}
                   className="w-14 rounded border border-industrial-700 bg-industrial-900 px-1 py-0.5 disabled:opacity-40"
                 />
               </label>
@@ -162,6 +171,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                 step={0.1}
                 min={0.5}
                 max={10}
+                disabled={frozen}
                 value={value.zscoreThreshold}
                 onChange={(e) => patch({ zscoreThreshold: Number(e.target.value) })}
                 className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"
@@ -174,6 +184,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                 step={0.01}
                 min={0.01}
                 max={0.49}
+                disabled={frozen}
                 value={value.contamination}
                 onChange={(e) => patch({ contamination: Number(e.target.value) })}
                 className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"
@@ -185,6 +196,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                 type="number"
                 min={30}
                 max={3600}
+                disabled={frozen}
                 value={value.rollingWindowSeconds}
                 onChange={(e) => patch({ rollingWindowSeconds: Number(e.target.value) })}
                 className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"
@@ -196,6 +208,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                 type="number"
                 min={10}
                 max={1800}
+                disabled={frozen}
                 value={value.resampleStepSeconds}
                 onChange={(e) => patch({ resampleStepSeconds: Number(e.target.value) })}
                 className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"
@@ -207,6 +220,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                 type="number"
                 min={1}
                 max={50}
+                disabled={frozen}
                 value={value.maxAffectedNodes}
                 onChange={(e) => patch({ maxAffectedNodes: Number(e.target.value) })}
                 className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"
@@ -230,6 +244,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                     type="range"
                     min={0}
                     max={100}
+                    disabled={frozen}
                     value={raw}
                     onChange={(e) => patch({ [key]: Number(e.target.value) } as Partial<AnalysisOptionsState>)}
                     className="flex-1"
@@ -246,6 +261,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
             Blocked Namespaces
             <input
               type="text"
+              disabled={frozen}
               value={value.blockedNamespaces}
               onChange={(e) => patch({ blockedNamespaces: e.target.value })}
               className="mt-1 w-full rounded border border-industrial-700 bg-industrial-900 px-2 py-1 text-zinc-200"

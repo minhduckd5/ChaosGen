@@ -9,6 +9,10 @@ import json
 import tempfile
 import threading
 import hashlib
+import time
+from collections import OrderedDict
+from dataclasses import replace
+from uuid import UUID, uuid4
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -45,40 +49,99 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
 
 MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
 _CAPTURE_UPLOAD_LOCK = threading.Lock()
+_FROZEN_ADVISOR_LOCK = threading.Lock()
+_FROZEN_REVIEW_TTL = 30 * 60
+
+
+def _remember_frozen_review(request, operator, result):
+    reviews = getattr(request.app.state, "frozen_reviews", None)
+    if reviews is None:
+        reviews = request.app.state.frozen_reviews = OrderedDict()
+    review_id = uuid4()
+    reviews[review_id] = (operator, time.monotonic() + _FROZEN_REVIEW_TTL, result)
+    while len(reviews) > 4:
+        reviews.popitem(last=False)
+    return str(review_id)
+
+
+def _require_empty_idle_queue(orch):
+    if orch.pending_experiments or orch.state != "idle":
+        raise HTTPException(409, "Finish the current run or resolve pending approvals before generating scenarios.")
+
+
+@router.post("/telemetry/frozen-review/{review_id}/generate")
+def generate_frozen_review_scenarios(
+    review_id: UUID, request: Request, orch: OrchestratorDep,
+    lock: MutatingLockDep, operator: OperatorDep, _: GatewaySecretDep,
+):
+    from chaosgen.advisor.frozen_review import FrozenReviewRefusal, generate_review_drafts
+
+    if not _FROZEN_ADVISOR_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Scenario generation is already running.")
+    try:
+        with lock:
+            _require_empty_idle_queue(orch)
+            reviews = getattr(request.app.state, "frozen_reviews", {})
+            entry = reviews.get(review_id)
+            if entry is None or entry[0] != operator or entry[1] <= time.monotonic():
+                raise HTTPException(404, "This Review is unavailable. Run Analyze again.")
+        try:
+            report = generate_review_drafts(entry[2])
+        except (LLMProviderUnresolved, MissingAPIKeyError, FrozenReviewRefusal) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:
+            logger.warning("Frozen Review Advisor failed (%s)", type(exc).__name__)
+            raise HTTPException(502, "Scenario generation failed. Check the configured Advisor provider.") from exc
+        review = build_review_payload(replace(entry[2], report=report, candidate_details={}))
+        with lock:
+            _require_empty_idle_queue(orch)
+            if reviews.get(review_id) is not entry or entry[1] <= time.monotonic():
+                raise HTTPException(404, "This Review expired during generation. Run Analyze again.")
+            if report.generated_experiments:
+                orch.set_audit_context(actor=operator, path_used="api_hitl")
+                orch.run_ai_experiment(report, review_drafts=True)
+            reviews.pop(review_id)
+        return {
+            "queued": len(report.generated_experiments),
+            "review": review,
+        }
+    finally:
+        _FROZEN_ADVISOR_LOCK.release()
 
 
 @router.get("/telemetry/frozen-status")
 def frozen_status() -> dict[str, bool]:
-    from chaosgen.ml.frozen_pilot import is_enabled
     from chaosgen.ingestion.frozen_prometheus import live_enabled
-    return {"enabled": is_enabled(), "live_enabled": live_enabled()}
+    return {"enabled": True, "live_enabled": live_enabled()}
 
 
 class FrozenWindowRequest(BaseModel):
     start: int = Field(ge=360, strict=True)
     end: int = Field(ge=420, strict=True)
+    clustering_mode: Literal["fixed", "auto"] = "fixed"
+    n_clusters: int = Field(default=2, ge=2, le=20, strict=True)
 
 
 @router.post("/telemetry/analyze-frozen-window")
 def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: OrchestratorDep,
                           lock: MutatingLockDep, operator: OperatorDep, _: GatewaySecretDep):
-    from chaosgen.ml.frozen_pilot import require_enabled
     from chaosgen.ingestion.frozen_live import analyze_live_window
     with lock:
         if orch.pending_experiments:
             raise HTTPException(409, "Pending approval queue blocks capture analysis.")
         try:
-            require_enabled()
             source = getattr(request.app.state, "frozen_query_source", None)
             if source is None:
                 from chaosgen.ingestion.frozen_prometheus import configured_source
                 source = configured_source(start=payload.start, end=payload.end)
             result = analyze_live_window(start=payload.start, end=payload.end,
-                read_identity=source.read_identity, query=source.query)
+                read_identity=source.read_identity, query=source.query,
+                clustering_mode=payload.clustering_mode, n_clusters=payload.n_clusters)
         except (ValueError, TimeoutError, KeyError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
         review = build_review_payload(result)
         return {"analyzed": True, "analysis_mode": "frozen", "review": review,
+                "review_id": _remember_frozen_review(request, operator, result),
                 "candidate_details": result.candidate_details, "metric_series": 28,
                 "log_streams": 0, "anomalies_found": review["summary"]["anomalies_found"],
                 "generated_experiments_count": 0, "replaced_unapproved_count": 0}
@@ -147,12 +210,6 @@ async def analyze_capture_upload(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
-    if analysis_mode == "frozen":
-        from chaosgen.ml.frozen_pilot import require_enabled
-        try:
-            require_enabled()
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
     if request.headers.get("x-capture-provenance") != "synthetic-lab-aggregates":
         raise HTTPException(422, "Confirm synthetic lab aggregate provenance before uploading")
     if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":
@@ -189,7 +246,7 @@ async def analyze_capture_upload(
                                               generate_scenarios=False, analysis_mode=analysis_mode,
                                               model_path=selected_model, candidate_manifest_sha256=selected_hash)
             return await run_in_threadpool(telemetry_analyze, payload, force=False, orch=orch,
-                                          lock=lock, operator=operator, _=_)
+                                          lock=lock, operator=operator, _=_, request=request)
     finally:
         _CAPTURE_UPLOAD_LOCK.release()
 
@@ -333,6 +390,7 @@ def telemetry_analyze(
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
+    request: Request = None,
 ) -> dict[str, Any]:
     with lock:
         # Symmetrical 409 Guard: Do not silently overwrite unapproved pending queue
@@ -474,7 +532,11 @@ def telemetry_analyze(
         review = build_review_payload(result)
         set_progress("Analyze complete", phase="done")
 
+        review_binding = {}
+        if payload.analysis_mode == "frozen" and request is not None:
+            review_binding["review_id"] = _remember_frozen_review(request, operator, result)
         return {
+            **review_binding,
             "analyzed": True,
             "analysis_mode": payload.analysis_mode,
             "candidate_details": getattr(result, "candidate_details", {}),

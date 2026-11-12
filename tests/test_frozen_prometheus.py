@@ -91,7 +91,7 @@ def test_53ms_future_evaluation_and_sample_clocks_are_accepted(saved_capture):
     assert source.read_identity(timeout_seconds=5)["bindings"] == value["bindings"]
 
 
-def test_source_pin_and_separate_live_switch(admitted_inputs, monkeypatch):
+def test_source_pin_and_default_live_access(admitted_inputs, monkeypatch):
     root, approval, calls = admitted_inputs
     monkeypatch.setattr(pilot, "PROJECT_ROOT", root)
     record = source_record(approval)
@@ -100,12 +100,18 @@ def test_source_pin_and_separate_live_switch(admitted_inputs, monkeypatch):
     path.write_bytes(raw)
     pin = hashlib.sha256(raw).hexdigest()
     assert prom.load_source(root, pin) == record
-    for enabled, expected in [("0", "not enabled"), ("1", "qualification only")]:
-        monkeypatch.setenv("CHAOSGEN_FROZEN_LIVE", enabled)
-        monkeypatch.setenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", pin)
-        assert prom.live_enabled() is False
-        with pytest.raises(ValueError, match=expected):
-            prom.configured_source(start=360, end=1200)
+    monkeypatch.setattr(prom, "SOURCE_APPROVAL_SHA256", pin)
+    monkeypatch.delenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", raising=False)
+    monkeypatch.setenv("CHAOSGEN_FROZEN_LIVE", "0")
+    with pytest.raises(ValueError, match="qualification only"):
+        prom.configured_source(start=360, end=1200)
+    record["qualification_only"] = False
+    raw = json.dumps(record).encode()
+    pin = hashlib.sha256(raw).hexdigest()
+    path.write_bytes(raw)
+    monkeypatch.setattr(prom, "SOURCE_APPROVAL_SHA256", pin)
+    assert prom.live_enabled() is True
+    assert len(prom.configured_source(start=360, end=1200).requests) == 4
     path.write_bytes(raw + b" ")
     with pytest.raises(ValueError, match="pin mismatch"):
         prom.load_source(root, pin)

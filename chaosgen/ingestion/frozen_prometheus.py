@@ -1,4 +1,4 @@
-"""Owner-pinned Prometheus source for the frozen pilot; disabled unless explicitly enabled."""
+"""Owner-pinned Prometheus source for the frozen pilot; available by default with pinned owner approval."""
 from __future__ import annotations
 
 import copy
@@ -14,6 +14,7 @@ from chaosgen.ingestion.frozen_live import query_catalogue
 from chaosgen.ml import frozen_pilot as pilot
 
 SOURCE_PATH = Path("models") / pilot.BUNDLE_NAME / "live-source-approval.json"
+SOURCE_APPROVAL_SHA256 = "45cb41f4d79fb8d1fbc59680b21517369983518f0950e41550687a503f3b304d"
 IDENTITY_LIMITS = {"future_clock_skew_seconds": 1, "stale_after_seconds": 90}
 
 
@@ -140,20 +141,16 @@ class FrozenPrometheusSource:
 
 
 def configured_source(*, start, end):
-    if os.getenv("CHAOSGEN_FROZEN_LIVE") != "1":
-        raise ValueError("Live queries are not enabled. Set the explicit live switch after source qualification.")
-    source = load_source(pilot.PROJECT_ROOT, os.getenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", ""))
+    source = load_source(pilot.PROJECT_ROOT, os.getenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", SOURCE_APPROVAL_SHA256))
     if source.get("qualification_only") is not False:
         raise ValueError("This source approval permits qualification only; interactive live analysis remains off.")
     return FrozenPrometheusSource(source, start=start, end=end)
 
 
 def live_enabled():
-    if not pilot.is_enabled() or os.getenv("CHAOSGEN_FROZEN_LIVE") != "1":
-        return False
     try:
         source = pilot._read_pinned(pilot.PROJECT_ROOT / SOURCE_PATH,
-                                   os.getenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", ""))
+                                   os.getenv("CHAOSGEN_FROZEN_LIVE_APPROVAL_SHA256", SOURCE_APPROVAL_SHA256))
         return source.get("qualification_only") is False
     except (OSError, ValueError):
         return False

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, Radio, MessageSquare } from 'lucide-react';
+import { Activity, Radio, MessageSquare, UserCheck } from 'lucide-react';
 import { api, getStoredOperator, setStoredOperator } from '../lib/api';
 import { Button } from './AnalyzePrimitives';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
@@ -25,18 +25,20 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
   const { data: telemetry } = useQuery({ queryKey: ['telemetry-check'], queryFn: () => api.checkTelemetry(), refetchInterval: 15000 });
   const connection = (connected?: boolean) => connected === undefined ? 'unknown' : connected ? 'connected' : 'disconnected';
   return <header className="app-topbar">
-    <div className="topbar-identity"><Activity aria-hidden="true" size={22} /><span className="topbar-brand">ChaosGen</span>
-      <span className="topbar-state">{words(status?.state || 'unknown')}</span>
-      <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
-        Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
-      </span>
-      <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(history.runs[0].outcome) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
+    <div className="topbar-identity"><span className="topbar-mark"><Activity aria-hidden="true" size={16} /></span><span className="topbar-brand">Chaos<span>Gen</span></span>
+      <div className="topbar-readouts">
+        <span className="topbar-state">{words(status?.state || 'unknown')}</span>
+        <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
+          Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
+        </span>
+        <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(history.runs[0].outcome) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
+      </div>
     </div>
     <div className="topbar-actions">
       {editingOperator ? <form onSubmit={event => { event.preventDefault(); setStoredOperator(tempOperator); setOperator(getStoredOperator()); setEditingOperator(false); }}>
         <input aria-label="Operator name" autoFocus value={tempOperator} onChange={event => setTempOperator(event.target.value)} />
         <Button type="submit">Save</Button><Button onClick={() => setEditingOperator(false)}>Cancel</Button>
-      </form> : <Button onClick={() => { setTempOperator(operator); setEditingOperator(true); }} title="Edit operator identity">Operator: {operator}</Button>}
+      </form> : <Button onClick={() => { setTempOperator(operator); setEditingOperator(true); }} title="Edit operator identity"><UserCheck aria-hidden="true" size={14} />Operator: {operator}</Button>}
       <Button onClick={onToggleChat} aria-pressed={chatOpen} data-testid="copilot-toggle" title="AI copilot, suggestions only">
         <MessageSquare aria-hidden="true" size={16} />Copilot
       </Button>

@@ -31,6 +31,7 @@ export type LiveModel = { label: string; path: string; group?: 'candidate' | 're
 export type LiveModelCatalog = { models: LiveModel[]; default_model_configured?: boolean };
 
 export type AnalyzeTelemetryResult = {
+  review_id?: string;
   live_model_decision?: AnalyzeReview['live_model_decision'];
   synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected' | 'frozen';
@@ -51,7 +52,7 @@ export type AnalyzeTelemetryResult = {
 
 export function reviewWithModelDecision(result: AnalyzeTelemetryResult, liveCatalog?: string): AnalyzeReview | undefined {
   if (!result.review) return undefined;
-  const review = { ...result.review, analysis_mode: result.analysis_mode, source_capture: result.capture, synthetic_demo: result.synthetic_demo };
+  const review = { ...result.review, review_id: result.review_id, analysis_mode: result.analysis_mode, source_capture: result.capture, synthetic_demo: result.synthetic_demo };
   if (result.live_model_decision) return { ...review, live_model_decision: result.live_model_decision };
   if (liveCatalog !== undefined) {
     const summary = review.summary;

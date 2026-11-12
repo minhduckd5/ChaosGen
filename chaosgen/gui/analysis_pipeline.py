@@ -93,6 +93,7 @@ class AnalysisResult:
     model_fallback_reason: str | None = None
     ingest_mode: str = "default"
     candidate_details: dict[str, Any] = field(default_factory=dict)
+    frozen_advisor_evidence: dict[str, Any] = field(default_factory=dict)
 
 
 def check_telemetry_endpoints(prom_url: str, loki_url: str) -> dict[str, str]:

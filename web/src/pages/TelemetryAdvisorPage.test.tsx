@@ -236,11 +236,18 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(await screen.findByText('Synthetic rejection failed')).toBeInTheDocument();
   });
 
-  it('shows the trained frozen pipeline without legacy model or LLM controls', async () => {
+  it('restores analysis controls without restoring model selectors', async () => {
     renderPage();
     const live = within(document.getElementById('live-tools')!);
-    expect(live.getByText('Frozen detector pilot')).toBeInTheDocument();
-    expect(live.queryByRole('combobox')).not.toBeInTheDocument();
+    await userEvent.click(live.getByText('Live tools (advanced)'));
+    expect(live.getByTestId('telemetry-analysis-options')).toBeVisible();
+    expect(live.getByRole('button', { name: 'Check connection' })).toBeVisible();
+    expect(live.getByText('Discovery only: does not change the frozen analysis')).toBeVisible();
+    expect(live.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
+    await userEvent.click(live.getByLabelText('Show Advanced / Developer Options'));
+    expect(live.getByRole('group', { name: 'Cluster Mode (K)' })).toBeVisible();
+    expect(live.getByLabelText('Z-Score Threshold')).toBeDisabled();
+    expect(live.queryByLabelText('Live analysis mode')).not.toBeInTheDocument();
     expect(screen.queryByTestId('telemetry-active-llm')).not.toBeInTheDocument();
     expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
     expect(api.getMlModels).not.toHaveBeenCalled();
@@ -251,7 +258,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
     expect(api.updateSettings).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('advisor-target-select')).not.toBeInTheDocument();
+    expect(screen.getByTestId('advisor-target-select')).toHaveValue('connect-kubernetes:hotelbbbbbbbb');
   });
 
   it('surfaces empty analyze outcome instead of silence', async () => {
@@ -345,12 +352,17 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     const captures = screen.getAllByRole('heading', { name: 'Analyze a synthetic lab capture', hidden: true });
     expect(captures).toHaveLength(1);
     expect(captures[0].closest('#live-tools')).toBeNull();
-    expect(screen.queryByTestId('telemetry-analysis-options')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText('Live tools (advanced)'));
+    await userEvent.click(screen.getByLabelText('Show Advanced / Developer Options'));
+    const count = within(screen.getByRole('group', { name: 'Cluster Mode (K)' })).getByRole('spinbutton');
+    await userEvent.clear(count);
+    await userEvent.type(count, '3');
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
     const calls = vi.mocked(api.analyzeFrozenWindow).mock.calls;
-    const [start, end] = calls[calls.length - 1];
+    const [start, end, mode, k] = calls[calls.length - 1];
+    expect([mode, k]).toEqual(['fixed', 3]);
     expect(end - start).toBe(86400);
     expect(start % 60).toBe(0);
     expect(end % 60).toBe(0);
@@ -471,7 +483,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
   it('disables Arm when readiness_state is not ready', async () => {
     vi.mocked(api.getPending).mockResolvedValue({
       state: 'pending_approval',
-      count: 2,
+      count: 3,
       active_infra_id: 'connect-kubernetes:hotelbbbbbbbb',
       pending: [
         {
@@ -503,6 +515,17 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           readiness_reasons: ['Chaos Mesh CRDs not found'],
           arm_allowed: false,
         },
+        {
+          name: 'frozen-review-draft',
+          target: 'frontend',
+          fault_types: ['resource_exhaustion'],
+          origin: 'ai_advisor',
+          confidence: 0.5,
+          consumed: false,
+          readiness_state: 'requires_setup',
+          readiness_reasons: ['Frozen Review draft; target and readiness require separate verification.'],
+          arm_allowed: false,
+        },
       ],
     });
     renderPage(undefined, true);
@@ -510,7 +533,10 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
     const blockedBtn = await screen.findByTestId('arm-approve-1');
     expect(readyBtn).not.toBeDisabled();
     expect(blockedBtn).toBeDisabled();
-    expect(screen.getByText('requires_setup')).toBeInTheDocument();
+    expect(screen.getByTestId('arm-approve-2')).toBeDisabled();
+    expect(screen.getByText('80%')).toBeInTheDocument();
+    expect(screen.getByText('unvalidated draft')).toBeInTheDocument();
+    expect(screen.queryByText('50%')).not.toBeInTheDocument();
   });
 
   it('shows Arm blocked capability-drift reason and refreshes readiness (no success)', async () => {
@@ -608,13 +634,12 @@ it('uses the frozen live endpoint by default when enabled, without updating sett
   expect(api.updateSettings).not.toHaveBeenCalled();
 });
 
-it('blocks live analysis when the frozen pilot is off without offering a fitting fallback', async () => {
+it('uses frozen live analysis by default without querying an enable switch', async () => {
   vi.clearAllMocks();
   vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: false, live_enabled: false });
   renderPage();
-  expect(await screen.findByTestId('analyze-telemetry-btn')).toBeDisabled();
-  const live = within(document.getElementById('live-tools')!);
-  expect(live.queryByRole('combobox')).not.toBeInTheDocument();
-  expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
+  expect(await screen.findByTestId('analyze-telemetry-btn')).toBeEnabled();
+  expect(api.getFrozenPilotStatus).not.toHaveBeenCalled();
+  expect(screen.queryByText(/pilot is OFF/)).not.toBeInTheDocument();
   expect(api.analyzeTelemetry).not.toHaveBeenCalled();
 });

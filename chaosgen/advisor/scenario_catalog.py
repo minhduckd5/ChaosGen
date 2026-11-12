@@ -39,12 +39,16 @@ class CatalogEntry:
     description: str
     architecture: ArchitectureType
     fault_type: FaultType
-    experiment_factory: Callable[[], ChaosExperiment]
+    experiment_factory: Callable[[], ChaosExperiment] | None
     tags: list[str] = field(default_factory=list)
     source: str = "builtin"  # "builtin" | "promoted"
     acceptance_criteria: dict[str, Any] | None = None
 
+    unavailable_reason: str | None = None
+
     def build(self) -> ChaosExperiment:
+        if self.experiment_factory is None:
+            raise ValueError(self.unavailable_reason or "Scenario unavailable")
         return self.experiment_factory()
 
 
@@ -230,17 +234,8 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
         architecture=ArchitectureType.MONOLITH,
         fault_type=FaultType.RESOURCE_EXHAUSTION,
         tags=["disk", "storage", "alerting"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="disk-fill-95",
-            description="Disk fill to 95% on monolith host",
-            target=_make_target("monolith-app", TargetType.PROCESS),
-            faults=[ResourceFaultSpec(
-                fault_type=FaultType.RESOURCE_EXHAUSTION,
-                duration="60s",
-                memory_percent=95,
-            )],
-            rollback=True,
-        ),
+        experiment_factory=None,
+        unavailable_reason="Disk fill is unavailable because the fault schema has no disk actuator.",
     ),
 
     CatalogEntry(

@@ -205,7 +205,7 @@ export function PendingApprovals() {
                   <th className="py-3 px-4 font-medium">Pinned profile</th>
                   <th className="py-3 px-4 font-medium">Target</th>
                   <th className="py-3 px-4 font-medium">Faults</th>
-                  <th className="py-3 px-4 font-medium">Origin & Confidence</th>
+                  <th className="py-3 px-4 font-medium">Origin & Assessment</th>
                   <th className="py-3 px-4 font-medium text-right">Action Gate</th>
                 </tr>
               </thead>
@@ -276,7 +276,7 @@ export function PendingApprovals() {
                       </div>
                     </td>
 
-                    {/* Column 4: Origin & Confidence */}
+                    {/* Column 4: Origin & Assessment */}
                     <td className="py-3.5 px-4 align-top whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {exp.origin === 'ai_advisor' ? (
@@ -291,7 +291,9 @@ export function PendingApprovals() {
                           </span>
                         )}
 
-                        {exp.confidence !== null && exp.confidence !== undefined && (
+                        {exp.readiness_reasons?.includes('Frozen Review draft; target and readiness require separate verification.') ? (
+                          <span className="text-[11px] text-zinc-400">unvalidated draft</span>
+                        ) : exp.confidence !== null && exp.confidence !== undefined && (
                           <span className="text-[11px] font-semibold text-emerald-400">
                             {Math.round(exp.confidence * 100)}%
                           </span>

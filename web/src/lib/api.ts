@@ -84,9 +84,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  generateFrozenReviewScenarios: (id: string) => request<{ queued: number; review: import('./analyzeReview').AnalyzeReview }>(
+    `/v1/telemetry/frozen-review/${encodeURIComponent(id)}/generate`, { method: 'POST' }),
   getFrozenPilotStatus: () => request<{ enabled: boolean; live_enabled: boolean }>('/v1/telemetry/frozen-status'),
-  analyzeFrozenWindow: (start: number, end: number) => request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-frozen-window', {
-    method: 'POST', body: JSON.stringify({ start, end }),
+  analyzeFrozenWindow: (start: number, end: number, clustering_mode: 'fixed' | 'auto' = 'fixed', n_clusters = 2) => request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-frozen-window', {
+    method: 'POST', body: JSON.stringify({ start, end, clustering_mode, n_clusters }),
   }),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {

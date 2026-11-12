@@ -271,6 +271,7 @@ def run_advisor_pipeline(
     available_targets: Optional[Dict[str, TargetSpec]] = None,
     history_store: Optional["HistoryStore"] = None,
     report_path: Optional[str] = None,
+    review_drafts: bool = False,
 ) -> AdvisorReport:
     """
     Run gatekeeper → describe → downstream filter → interpret → generate.
@@ -348,6 +349,10 @@ def run_advisor_pipeline(
         1 for c in candidates if c.verdict == IncidentVerdict.TRANSIENT
     )
     passed = [c for c in candidates if c.passes_downstream]
+    if review_drafts:
+        evidence_by_id = {summary.source_cluster_id: summary.evidence for summary in summaries}
+        for candidate in passed:
+            candidate.metadata["measured_evidence"] = evidence_by_id[candidate.cluster_id]
 
     descriptions: List[UnknownScenarioDescription] = []
     if passed:
@@ -367,6 +372,7 @@ def run_advisor_pipeline(
     hypotheses = []
     candidate_hypotheses: List[FaultHypothesis] = []
     experiments = []
+    drafts = []
     compile_results: List[ScenarioCompileResult] = []
     manifest_paths: List[str] = []
     sci_scores = []
@@ -402,10 +408,27 @@ def run_advisor_pipeline(
             from chaosgen.advisor.lab_cpu_profile import contexts_from_audits
             generator.evidence_contexts = contexts_from_audits(
                 hypotheses, chaos_summaries, advisor.grounding_audits)
-        compiler = RunnableScenarioCompiler(settings=settings, generator=generator)
-        compile_results, experiments, ready_hypotheses = compiler.compile_batch(
-            hypotheses, available_targets=available_targets
-        )
+        if review_drafts:
+            # Evidence-checked proposals are review-only. Current inventory and
+            # readiness must be verified separately before a runnable compile.
+            reason = "Review draft: target and readiness require separate verification."
+            ready_hypotheses = []
+            for hypothesis in hypotheses:
+                target = (available_targets or {}).get(hypothesis.target_hint)
+                generated = generator.generate([hypothesis], available_targets) if target else []
+                for draft in generated:
+                    drafts.append(draft)
+                    ready_hypotheses.append(hypothesis)
+                    compile_results.append(ScenarioCompileResult(
+                        candidate_id=hypothesis.source_cluster_id, status=CompileStatus.REQUIRES_SETUP,
+                        reason=reason, scenario_name=draft.name, target_name=target.name,
+                        target_namespace=target.namespace, fault_type=hypothesis.fault_type,
+                    ))
+        else:
+            compiler = RunnableScenarioCompiler(settings=settings, generator=generator)
+            compile_results, experiments, ready_hypotheses = compiler.compile_batch(
+                hypotheses, available_targets=available_targets
+            )
         hypotheses = ready_hypotheses
         dropped_hypotheses = raw_hypothesis_count - len(
             [
@@ -505,7 +528,7 @@ def run_advisor_pipeline(
         candidate_hypotheses=candidate_hypotheses,
         compile_results=compile_results,
         dropped_hypotheses=dropped_hypotheses,
-        generated_experiments=experiments,
+        generated_experiments=drafts if review_drafts else experiments,
         manifest_paths=manifest_paths,
         sci_scores=sci_scores,
         run_id=run_id,

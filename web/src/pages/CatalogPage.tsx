@@ -212,6 +212,7 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                   <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
                     {sc.description}
                   </p>
+                  {sc.unavailable_reason && <p className="mt-2 text-amber-300">{sc.unavailable_reason}</p>}
 
                   {/* Fault Badge */}
                   <div className="mt-3 flex items-center gap-1.5">
@@ -270,7 +271,7 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                         override: override.target || override.namespace ? override : undefined,
                       })
                     }
-                    disabled={queueMutation.isPending}
+                    disabled={queueMutation.isPending || Boolean(sc.unavailable_reason)}
                     className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />

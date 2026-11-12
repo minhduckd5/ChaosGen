@@ -14,6 +14,12 @@ export type FrozenAnalysis = {
   flagged_row_definition: string;
   limits: string;
   selection_status: string;
+  scores?: Array<{
+    service: string;
+    bin_start: number;
+    detectors: Record<string, { score: number | null; flagged: boolean | null }>;
+    cluster_id: number | null;
+  }>;
   agreement: Array<{ detector: string; flagged: number; overlap: Record<string, number> }>;
   clustering: { label?: string; status: string; reason: string; flagged_rows: number;
     groups: Array<{ cluster_id: number; rows: number; services: string[] }> };
@@ -24,6 +30,7 @@ export type TimelinePoint = {
   score: number;
   cluster: number;
   anomalous: boolean;
+  breakBefore?: boolean;
 };
 
 export type AnomalyRow = {
@@ -87,6 +94,7 @@ export type CompileResultRow = {
 };
 
 export type AnalyzeReview = {
+  review_id?: string;
   synthetic_demo?: boolean;
   analysis_mode?: 'adaptive' | 'selected' | 'frozen';
   frozen_analysis?: FrozenAnalysis;

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
+from sklearn.metrics import silhouette_score
 from threadpoolctl import threadpool_limits
 
 from chaosgen.ml import frozen_pilot as pilot
@@ -30,30 +31,46 @@ LABELS = {"__name__", "source_metric", "namespace", "node", "pod", "uid", "id",
           "container", "interface", "cpu"}
 
 
-def cluster_pooled_flags(values: list, rows: list, model) -> dict:
+def cluster_pooled_flags(values: list, rows: list, model, *, clustering_mode="fixed", n_clusters=2) -> dict:
     """Group raw pooled exceedances; the frozen detector itself is never fitted."""
-    config = {"n_clusters": 2, "random_state": 42, "n_init": 10, "max_iter": 300,
-              "algorithm": "lloyd", "scaled_clip": 20, "minimum_rows": 4}
-    result = {"label": "Groups (k=2, exploratory)", "status": "skipped", "reason": "Too few distinct flagged rows to cluster. Flags are shown below.",
+    k = 2 if clustering_mode == "auto" else n_clusters
+    fit_options = {"random_state": 42, "n_init": 10, "max_iter": 300, "algorithm": "lloyd"}
+    config = {"n_clusters": k, **fit_options, "scaled_clip": 20, "minimum_rows": max(4, k)}
+    result = {"label": f"Groups (k={k}, exploratory)", "status": "skipped", "reason": "Too few distinct flagged rows to cluster. Flags are shown below.",
               "flagged_rows": len(rows), "groups": [], "config": config}
-    if len(rows) < 4:
+    if len(rows) < config["minimum_rows"]:
         return result
     with np.errstate(over="raise", invalid="raise", divide="raise"):
         scaled = np.clip((np.asarray(values) - model.center) / model.denominator, -20, 20)
     if not np.isfinite(scaled).all():
         raise ValueError("Nonfinite clustering inputs")
-    if len(np.unique(scaled, axis=0)) < 2:
+    distinct = len(np.unique(scaled, axis=0))
+    if distinct < k:
         return result
     with threadpool_limits(limits=1):
-        fitted = KMeans(n_clusters=2, random_state=42, n_init=10, max_iter=300, algorithm="lloyd").fit(scaled)
-    order = sorted(range(2), key=lambda index: tuple(fitted.cluster_centers_[index]))
+        fitted = KMeans(n_clusters=k, **fit_options).fit(scaled)
+        if clustering_mode == "auto":
+            sample = np.random.default_rng(42).choice(len(rows), min(len(rows), 512), replace=False)
+            best_score = -math.inf
+            for candidate in range(2, min(8, distinct, len(rows) - 1) + 1):
+                trial = fitted if candidate == 2 else KMeans(n_clusters=candidate, **fit_options).fit(scaled)
+                labels = trial.labels_[sample]
+                if 1 < len(np.unique(labels)) < len(sample):
+                    score = silhouette_score(scaled[sample], labels)
+                    if score > best_score:
+                        best_score = score
+                        fitted = trial
+    k = fitted.n_clusters
+    config["n_clusters"] = k
+    order = sorted(range(k), key=lambda index: tuple(fitted.cluster_centers_[index]))
     canonical = {original: index for index, original in enumerate(order)}
     for row, label in zip(rows, fitted.labels_, strict=True):
         row["cluster_id"] = canonical[int(label)]
     groups = [{"cluster_id": index, "rows": sum(row["cluster_id"] == index for row in rows),
                "services": sorted({row["service"] for row in rows if row["cluster_id"] == index})}
-              for index in range(2)]
-    return {**result, "status": "clustered", "reason": "Grouped pooled raw threshold exceedances.", "groups": groups}
+              for index in range(k)]
+    return {**result, "label": f"Groups (k={k}, exploratory)", "status": "clustered",
+            "reason": "Grouped pooled raw threshold exceedances.", "groups": groups}
 
 
 def read_capture(path: Path) -> dict:
@@ -180,11 +197,10 @@ def physical_channels(data: dict, binding: dict, start: int, end: int) -> pd.Dat
 
 
 def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
-    pilot.require_enabled()
     return analyze_capture_data(read_capture(path), root=root)
 
 
-def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
+def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT, clustering_mode="fixed", n_clusters=2):
     """Use only the owned bundle; capture bytes never nominate an artifact to load."""
     from chaosgen.gui.analysis_pipeline import AnalysisResult
 
@@ -196,6 +212,9 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
         scores = []
         flagged_features = []
         flagged_rows = []
+        advisor_evidence = {}
+        primary_model = bundle["models"]["pooled_median_iqr"]
+        threshold = float(bundle["thresholds"]["pooled_median_iqr"]["value"])
         counts = {name: 0 for name in sorted(pilot.DETECTORS)}
         unknown = 0
         feature_hash = hashlib.sha256()
@@ -207,7 +226,26 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
             feature_hash.update(service.encode())
             feature_hash.update(frame.to_numpy(dtype="<f8").tobytes())
             scored = lab.score(bundle, frame, service=service, binding=binding)
-            flagged_features.extend(frame.loc[scored["pooled_median_iqr__alarm"]].to_numpy())
+            flagged = scored.loc[scored["pooled_median_iqr__alarm"]]
+            flagged_features.extend(frame.loc[flagged.index].to_numpy())
+            if not flagged.empty:
+                peak = flagged["pooled_median_iqr"].idxmax()
+                row = frame.loc[peak].to_numpy()
+                deviations = (row - primary_model.center) / primary_model.denominator
+                ordered = sorted(
+                    (i for i, value in enumerate(deviations) if math.isfinite(value)),
+                    key=lambda i: -abs(deviations[i]),
+                )
+                advisor_evidence[service] = {
+                    "namespace": binding["namespace"],
+                    "threshold": threshold,
+                    "peak_features": {
+                        f"feature_{j}": {"metric": lab.COLUMNS[i], "value": float(row[i]),
+                                         "robust_scaled_deviation": float(deviations[i]),
+                                         "timestamp": int(peak.timestamp())}
+                        for j, i in enumerate(ordered[:3], 1)
+                    },
+                }
             for timestamp, row in scored.iterrows():
                 scoreable = row["status"] == "SCOREABLE"
                 unknown += not scoreable
@@ -224,7 +262,8 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
                 scores.append(item)
                 if detector_rows["pooled_median_iqr"]["flagged"] is True:
                     flagged_rows.append(item)
-        clustering = cluster_pooled_flags(flagged_features, flagged_rows, bundle["models"]["pooled_median_iqr"])
+        clustering = cluster_pooled_flags(flagged_features, flagged_rows, bundle["models"]["pooled_median_iqr"],
+                                          clustering_mode=clustering_mode, n_clusters=n_clusters)
         flag_sets = {name: {i for i, row in enumerate(scores) if row["detectors"][name]["flagged"] is True}
                      for name in counts}
         agreement = [{"detector": name, "flagged": counts[name],
@@ -252,6 +291,7 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT):
             window_start=datetime.fromtimestamp(capture["analysis_start"], timezone.utc),
             window_end=datetime.fromtimestamp(capture["analysis_end"], timezone.utc),
             clustering_label=clustering["reason"],
-            model_effective=pilot.BUNDLE_NAME, candidate_details=details)
+            model_effective=pilot.BUNDLE_NAME, candidate_details=details,
+            frozen_advisor_evidence=advisor_evidence)
     except (KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
         raise ValueError("Invalid saved resource capture structure") from exc

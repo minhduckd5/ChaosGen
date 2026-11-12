@@ -46,6 +46,7 @@ def test_upload_and_simulated_server_export_identically(saved_capture, upload_cl
                                 headers={"X-Operator-Name": "synthetic"})
     assert saved.status_code == fetched.status_code == 200, fetched.text
     assert saved.json()["review"] == fetched.json()["review"]
+    assert saved.json()["review_id"] != fetched.json()["review_id"]
     details = fetched.json()["candidate_details"]
     assert details["feature_sha256"] == saved.json()["candidate_details"]["feature_sha256"]
     assert details["clustering"]["label"] == "Groups (k=2, exploratory)"
@@ -54,7 +55,7 @@ def test_upload_and_simulated_server_export_identically(saved_capture, upload_cl
     assert all(r["step"] == 60 and r["timeout_seconds"] == 5 and r["maximum_bytes"] == 2 * 2**20 for r in source.requests)
 
 
-@pytest.mark.parametrize("case", ["approval", "bundle", "disabled", "identity", "source", "after", "timeout", "oversize", "projection", "identity_timeout", "total_budget"])
+@pytest.mark.parametrize("case", ["approval", "bundle", "approval_missing", "identity", "source", "after", "timeout", "oversize", "projection", "identity_timeout", "total_budget"])
 def test_simulated_source_refuses_drift_or_budget_failure(saved_capture, monkeypatch, case):
     root, _, value, _ = saved_capture
     source = SimulatedSource(value)
@@ -63,8 +64,8 @@ def test_simulated_source_refuses_drift_or_budget_failure(saved_capture, monkeyp
         (root / pilot.APPROVAL_PATH).write_bytes(b"changed")
     elif case == "bundle":
         (root / "models" / pilot.BUNDLE_NAME / "bundle.joblib").write_bytes(b"changed")
-    elif case == "disabled":
-        monkeypatch.delenv("CHAOSGEN_FROZEN_PILOT")
+    elif case == "approval_missing":
+        (root / pilot.APPROVAL_PATH).unlink()
     elif case == "identity":
         source.value = copy.deepcopy(value)
         source.value["bindings"][next(iter(value["bindings"]))]["uid"] = "drift"
@@ -95,7 +96,7 @@ def test_simulated_source_refuses_drift_or_budget_failure(saved_capture, monkeyp
     with pytest.raises((ValueError, TimeoutError)):
         live.analyze_live_window(start=360, end=86760 if case == "total_budget" else 1200, read_identity=identity,
                                  query=query, root=root, clock=lambda: ticks[0])
-    if case in {"approval", "bundle", "disabled"}:
+    if case in {"approval", "bundle", "approval_missing"}:
         assert source.identities == 0 and source.requests == []
     if case in {"identity", "source"}:
         assert source.requests == []
@@ -116,10 +117,11 @@ def test_full_day_queries_are_bounded_and_nonoverlapping(saved_capture, monkeypa
         assert all(a["end"] + 60 == b["start"] for a, b in zip(requests, requests[1:]))
 
 
-def test_unconfigured_production_transport_stays_off(saved_capture, upload_client):
+def test_missing_source_approval_refuses_without_network(saved_capture, upload_client, monkeypatch):
+    monkeypatch.setattr(pilot, "PROJECT_ROOT", saved_capture[0])
     response = upload_client.post("/v1/telemetry/analyze-frozen-window", json={"start":360,"end":1200},
                                   headers={"X-Operator-Name":"synthetic"})
-    assert response.status_code == 422 and "not enabled" in response.json()["detail"]
+    assert response.status_code == 422 and "approval missing" in response.json()["detail"]
     assert upload_client.get("/v1/telemetry/frozen-status").json() == {"enabled":True,"live_enabled":False}
 
 

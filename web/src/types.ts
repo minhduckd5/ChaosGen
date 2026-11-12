@@ -38,6 +38,7 @@ export interface PendingResponse {
 }
 
 export interface CatalogScenario {
+  unavailable_reason?: string | null;
   name: string;
   description: string;
   architecture: string;

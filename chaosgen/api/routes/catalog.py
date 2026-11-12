@@ -38,6 +38,7 @@ def list_catalog() -> dict[str, Any]:
                 "fault_type": e.fault_type.value if hasattr(e.fault_type, "value") else str(e.fault_type),
                 "tags": list(e.tags or []),
                 "source": getattr(e, "source", "builtin"),
+                "unavailable_reason": e.unavailable_reason,
                 "acceptance_criteria": getattr(e, "acceptance_criteria", None),
             }
         )
@@ -81,6 +82,8 @@ def queue_catalog_scenario(
         raise HTTPException(status_code=404, detail=f"Catalog scenario '{name}' not found")
 
     entry = matches[0]
+    if entry.unavailable_reason:
+        raise HTTPException(422, entry.unavailable_reason)
 
     with lock:
         # 409 Guard against silent overwrite of unapproved queue

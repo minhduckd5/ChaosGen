@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import { api } from '../lib/api';
@@ -11,20 +11,95 @@ import { ANALYZE_MUTATION_KEY, ANALYZE_UI_IDLE, ANALYZE_UI_KEY, useAnalysisState
 import { ANALYZE_REVIEW_KEY, type AnalyzeReview } from '../lib/analyzeReview';
 import { TELEMETRY_OUTPUT_LOG_KEY, appendOutputLine, type OutputLogLine } from '../lib/telemetryOutputLog';
 
+import type { DiscoveredSignal, GuidedCatalogResponse } from '../lib/guidedSignals';
+import { GuidedSignalsPanel } from '../components/GuidedSignalsPanel';
+import {
+  TelemetryAnalysisOptions,
+  type AnalysisOptionsState,
+} from '../components/TelemetryAnalysisOptions';
+import { useInfraContext } from '../context/InfraContext';
+import { labelForInfraId } from '../lib/connectedEnvironments';
+import {
+  applyPrimaryConnect,
+  listPrimaryConnectOptions,
+  resolvePrimaryInfraId,
+} from '../lib/primaryConnect';
+
+function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptionsState {
+  const anomaly = settingsDoc.anomaly || {};
+  const features = settingsDoc.features || {};
+  const ranking = settingsDoc.ranking || {};
+  const safety = settingsDoc.safety || {};
+  return {
+    generateScenarios: true,
+    skipGatekeeper: false,
+    showAdvanced: false,
+    clusteringMode: 'fixed',
+    nClusters: 2,
+    zscoreThreshold: Number(features.zscore_threshold ?? 2.9),
+    contamination: Number(anomaly.contamination ?? 0.1),
+    rollingWindowSeconds: Number(features.rolling_window_seconds ?? 300),
+    resampleStepSeconds: Number(features.resample_step_seconds ?? 59),
+    weightConfidence: Math.round(Number(ranking.weight_confidence ?? 0.4) * 100),
+    weightHistorical: Math.round(Number(ranking.weight_historical ?? 0.23) * 100),
+    weightCoverage: Math.round(Number(ranking.weight_coverage ?? 0.18) * 100),
+    weightSafety: Math.round(Number(ranking.weight_safety ?? 0.18) * 100),
+    maxAffectedNodes: Number(safety.max_affected_nodes ?? 1),
+    blockedNamespaces: Array.isArray(safety.blocked_namespaces)
+      ? safety.blocked_namespaces.join(', ')
+      : 'kube-system, monitoring',
+  };
+}
+
 export const TelemetryAdvisorPage: React.FC = () => {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [lookbackHours, setLookbackHours] = useState(24);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
-  const pilot = useQuery({ queryKey: ['frozen-pilot-status'], queryFn: api.getFrozenPilotStatus, retry: false });
+  const { connectedTargets } = useInfraContext();
+  const [targetSaving, setTargetSaving] = useState(false);
+  const [ingestMode, setIngestMode] = useState<'default' | 'custom'>('default');
+  const [guidedCatalog, setGuidedCatalog] = useState<GuidedCatalogResponse | null>(null);
+  const [selectedSignalIds, setSelectedSignalIds] = useState<Set<string>>(new Set());
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [telemetryConnected, setTelemetryConnected] = useState(false);
+  const [checkStatus, setCheckStatus] = useState<string | null>(null);
+  const [analysisOpts, setAnalysisOpts] = useState<AnalysisOptionsState>(() =>
+    defaultAnalysisOptions({})
+  );
+  const [analysisOptsSeeded, setAnalysisOptsSeeded] = useState(false);
+  const [llmTestMsg, setLlmTestMsg] = useState<string | null>(null);
+  const { data: settingsData } = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+  });
+  const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
+  const activeProvider = String(settingsDoc.llm_provider || 'ollama');
+  const activeModel =
+    settingsDoc.llm_model != null ? String(settingsDoc.llm_model) : '';
+
+  useEffect(() => {
+    if (!settingsData?.settings || analysisOptsSeeded) return;
+    setAnalysisOpts(previous => ({
+      ...defaultAnalysisOptions(settingsData.settings),
+      showAdvanced: previous.showAdvanced,
+      clusteringMode: previous.clusteringMode,
+      nClusters: previous.nClusters,
+    }));
+    setAnalysisOptsSeeded(true);
+  }, [settingsData, analysisOptsSeeded]);
+
+  const primaryOptions = listPrimaryConnectOptions(settingsDoc);
+  const primaryInfraId = resolvePrimaryInfraId(settingsDoc);
+  const { clusteringMode: clusterMode, nClusters: clusterCount } = analysisOpts;
   const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const ui = useAnalysisState<AnalyzeUiState>(ANALYZE_UI_KEY, ANALYZE_UI_IDLE);
   const review = useAnalysisState<AnalyzeReview | null>(ANALYZE_REVIEW_KEY, null);
   const liveBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0 || ui.phase === 'running';
   const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
-  const pilotOff = pilot.data?.enabled !== true || pilot.data?.live_enabled !== true;
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
+  const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
   }
@@ -33,10 +108,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
     scope: { id: 'analyze-telemetry' },
     retry: false,
     mutationFn: async () => {
-      if (pilotOff) throw new Error('Frozen live pilot is OFF. Enable it explicitly in the server terminal and restart.');
       if (!validLookback) throw new Error('Choose a lookback from 1 to 24 hours.');
+      if (!validClusters) throw new Error('Choose a whole cluster count from 2 to 20.');
       const end = Math.floor(Date.now() / 60000) * 60 - 60;
-      return api.analyzeFrozenWindow(end - Math.round(lookbackHours * 60) * 60, end);
+      return api.analyzeFrozenWindow(end - Math.round(lookbackHours * 60) * 60, end,
+        clusterMode, clusterMode === 'fixed' ? clusterCount : 2);
     },
     onMutate: () => {
       client.setQueryData(ANALYZE_REVIEW_KEY, null);
@@ -58,40 +134,232 @@ export const TelemetryAdvisorPage: React.FC = () => {
       log(error.message, 'error');
     },
   });
+  const llmTestMutation = useMutation({
+    mutationFn: () => api.checkAi(),
+    onSuccess: (res) => {
+      const msg = `${res.ok ? 'ok' : 'fail'} ${res.provider}${res.model ? `/${res.model}` : ''} — ${res.message}`;
+      setLlmTestMsg(msg);
+      log(`LLM test: ${msg}`, res.ok ? 'ok' : 'error');
+    },
+    onError: (err: Error) => {
+      setLlmTestMsg(err.message);
+      log(`LLM test failed: ${err.message}`, 'error');
+    },
+  });
+
+  const discoverMutation = useMutation({
+    mutationFn: () =>
+      api.guidedDiscover({
+        namespace:
+          String(settingsDoc.ingest?.scope_namespace || '').trim() ||
+          String(settingsDoc.connect?.kubernetes?.default_namespace || '').trim() ||
+          undefined,
+      }),
+    onSuccess: (catalog) => {
+      setDiscoverError(null);
+      setGuidedCatalog(catalog);
+      const suggested = new Set(
+        (catalog.queries || []).filter((q) => q.suggested).map((q) => q.id)
+      );
+      setSelectedSignalIds(suggested.size ? suggested : new Set());
+      log(
+        `Guided discovery: ${catalog.query_count} candidates, ${catalog.suggested_count} suggested (${catalog.stack_summary || 'live'})`,
+        'ok'
+      );
+    },
+    onError: (err: Error) => {
+      setGuidedCatalog(null);
+      setSelectedSignalIds(new Set());
+      setDiscoverError(err.message || 'Guided discovery failed');
+      log(err.message || 'Guided discovery failed', 'error');
+    },
+  });
+
+  // MODIFIED: legacy GUI — Check connection unlocks ingest mode + prefetches catalog
+  const checkMutation = useMutation({
+    mutationFn: () => api.checkTelemetry(),
+    onSuccess: (res) => {
+      const promMsg = res.prometheus?.message || '';
+      const lokiMsg = res.loki?.message || '';
+      const allOk = Boolean(res.prometheus?.connected && res.loki?.connected);
+      setCheckStatus(`prometheus: ${promMsg}  |  loki: ${lokiMsg}`);
+      setTelemetryConnected(allOk);
+      setGuidedCatalog(null);
+      setSelectedSignalIds(new Set());
+      setDiscoverError(null);
+      log(`Check connection: prometheus=${promMsg} | loki=${lokiMsg}`, allOk ? 'ok' : 'warn');
+      if (!allOk) {
+        setIngestMode('default');
+        return;
+      }
+      // Prefetch guided catalog in background (warm Custom panel)
+      discoverMutation.mutate();
+    },
+    onError: (err: Error) => {
+      setTelemetryConnected(false);
+      setIngestMode('default');
+      setGuidedCatalog(null);
+      setSelectedSignalIds(new Set());
+      setCheckStatus(err.message || 'Check connection failed');
+      log(err.message || 'Check connection failed', 'error');
+    },
+  });
+
+  function applySuggestedSignals(queries: DiscoveredSignal[]) {
+    setSelectedSignalIds(new Set(queries.filter((q) => q.suggested).map((q) => q.id)));
+  }
+
+  async function onPrimaryTargetChange(infraId: string) {
+    if (!infraId || infraId === primaryInfraId) return;
+    setTargetSaving(true);
+    try {
+      const next = applyPrimaryConnect(settingsDoc, infraId);
+      await api.updateSettings(next);
+      await client.invalidateQueries({ queryKey: ['settings'] });
+      await client.invalidateQueries({ queryKey: ['pending'] });
+    } catch (err: any) {
+      client.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, {
+        phase: 'error',
+        error: err.message || 'Failed to update execution profile',
+      });
+    } finally {
+      setTargetSaving(false);
+    }
+  }
+
   return (
     <div className="analyze-workspace">
       <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze saved or live telemetry with the trained frozen detectors.</p></div>
-        <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pending.data ? pending.data.pending.length : '�'}</strong></Link>
+        <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pending.data ? pending.data.pending.length : '—'}</strong></Link>
       </header>
       <CaptureAnalyzePanel />
       <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
         <div className="advanced-body">
-          <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 space-y-3">
-            <h2 className="text-lg font-bold text-zinc-100">Live analysis</h2>
-            <p className="text-sm text-zinc-400">Frozen detector pilot</p>
-            <p className="text-sm text-zinc-400">All three trained detectors score the telemetry without retraining. Pooled flags feed Groups (k=2, exploratory); grouping is skipped when there are too few suitable rows. No scenarios are staged.</p>
-            <label className="text-sm text-zinc-300">Lookback hours
-              <input aria-label="Live lookback hours" type="number" min={1} max={24} value={lookbackHours}
-                disabled={liveBusy || anyAnalysisBusy} onChange={event => setLookbackHours(Number(event.target.value))}
-                className="ml-2 w-20 rounded border border-industrial-700 bg-industrial-950 px-2 py-1" />
-            </label>
+          <section className="live-analysis-form ui-panel">
+            <div>
+              <h2 className="font-semibold">Live analysis</h2>
+              <p className="text-sm text-zinc-400">Score live telemetry with the trained detectors and group the pooled flags.</p>
+            </div>
+            <div className="live-analysis-fields">
+              <label>Lookback hours
+                <input type="number" min={1} max={24} value={lookbackHours}
+                  disabled={liveBusy || anyAnalysisBusy} onChange={event => setLookbackHours(Number(event.target.value))} />
+              </label>
+              <button type="button" className="ui-button ui-button-primary" data-testid="analyze-telemetry-btn"
+                onClick={() => analyze.mutate()} disabled={!validLookback || !validClusters || liveBusy || anyAnalysisBusy}>
+                {liveBusy ? 'Analyzing...' : 'Analyze Telemetry'}
+              </button>
+            </div>
             {!validLookback && <p role="alert">Choose a lookback from 1 to 24 hours.</p>}
-            {pilotOff && <p role="status">{pilot.isError ? 'Pilot status unavailable. Analysis is blocked.' : pilot.isPending
-              ? 'Checking frozen pilot status�' : 'Frozen live pilot is OFF. Enable the documented server toggle and restart.'}</p>}
-            <button data-testid="analyze-telemetry-btn" onClick={() => analyze.mutate()}
-              disabled={pilotOff || !validLookback || liveBusy || anyAnalysisBusy}
-              className="rounded bg-cyan-600 px-3 py-2 text-white disabled:opacity-50">
-              {liveBusy ? 'Analyzing�' : 'Analyze Telemetry'}
-            </button>
+            {!validClusters && <p role="alert">Choose a whole cluster count from 2 to 20.</p>}
+          </section>
+          <section className="live-diagnostics">
+            <p className="text-sm text-zinc-400">Discovery only: does not change the frozen analysis</p>
+            <GuidedSignalsPanel
+              ingestMode={ingestMode}
+              onIngestModeChange={(mode) => {
+                setIngestMode(mode);
+                setDiscoverError(null);
+                if (mode === 'default') {
+                  setSelectedSignalIds(new Set());
+                  return;
+                }
+                // Custom: use prefetched catalog; if empty, re-trigger discover
+                if (guidedCatalog) {
+                  applySuggestedSignals(guidedCatalog.queries || []);
+                } else if (telemetryConnected && !discoverMutation.isPending) {
+                  discoverMutation.mutate();
+                }
+              }}
+              catalog={guidedCatalog}
+              discovering={discoverMutation.isPending}
+              discoverError={discoverError}
+              selectedIds={selectedSignalIds}
+              onToggle={(id) => {
+                setSelectedSignalIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                });
+              }}
+              onSuggested={() => applySuggestedSignals(guidedCatalog?.queries || [])}
+              onSelectAll={() =>
+                setSelectedSignalIds(new Set((guidedCatalog?.queries || []).map((q) => q.id)))
+              }
+              onDeselectAll={() => setSelectedSignalIds(new Set())}
+              onRediscover={() => discoverMutation.mutate()}
+              telemetryConnected={telemetryConnected}
+              checking={checkMutation.isPending}
+              checkStatus={checkStatus}
+              onCheckConnection={() => checkMutation.mutate()}
+            />
+          </section>
+
+          <TelemetryAnalysisOptions
+            frozen
+            clusteringBusy={liveBusy || anyAnalysisBusy}
+            value={analysisOpts}
+            onChange={setAnalysisOpts}
+            llmProvider={activeProvider}
+            llmModel={activeModel}
+            onTestLlm={() => llmTestMutation.mutate()}
+            testingLlm={llmTestMutation.isPending}
+            llmTestMsg={llmTestMsg}
+          />
+
+          <div
+            className="ui-panel space-y-2 text-sm"
+            data-testid="advisor-target-banner"
+          >
+            <div className="font-semibold uppercase tracking-wider text-cyan-300">
+              Execution profile
+            </div>
+            <p className="text-zinc-500 text-[11px]">
+              This saved profile is used for experiment execution. Frozen analysis uses its pinned source.
+            </p>
+            <label className="block text-zinc-400 max-w-xl">
+              Execution profile
+              <select
+                data-testid="advisor-target-select"
+                value={primaryInfraId || ''}
+                disabled={targetSaving || primaryOptions.length === 0}
+                onChange={(e) => onPrimaryTargetChange(e.target.value)}
+                className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+              >
+                {primaryOptions.length === 0 ? (
+                  <option value="">No configured Connect profile — open Settings → Connect</option>
+                ) : (
+                  primaryOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.type} · {o.profileName || o.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <div className="text-zinc-400" data-testid="advisor-target-active-label">
+              Saved execution profile:{' '}
+              <span className="text-zinc-200">
+                {labelForInfraId(connectedTargets.length ? connectedTargets : primaryOptions, primaryInfraId)}
+              </span>
+              {primaryInfraId ? (
+                <span className="text-zinc-600 ml-2">{primaryInfraId}</span>
+              ) : null}
+            </div>
+            <Link to="/settings" className="text-cyan-400 hover:underline text-[11px]">
+              Manage profiles → Settings Lab Profile / Connect
+            </Link>
           </div>
+
+          <LabMeshPanel />
           {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-rose-700 p-3 text-rose-300">{ui.error}</div>}
-          {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="rounded border border-emerald-800 p-3 text-emerald-400">{ui.outcome}</div>}
+          {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="review-outcome">{ui.outcome}</div>}
           {reviewApprovalError && <p role="alert">{reviewApprovalError}</p>}
-          {review && <TelemetryReviewPanel review={review} onApproveScenario={scenario => {
+          {review && <TelemetryReviewPanel key={review.review_id} review={review} onApproveScenario={scenario => {
             if (!scenario.scenario_id) { setReviewApprovalError('This saved review has no scenario identity. Review the current queue in Experiments before approving.'); return; }
             navigate('/experiments?tab=approvals&scenario=' + encodeURIComponent(scenario.scenario_id));
           }} />}
-          <LabMeshPanel />
         </div>
       </details>
       <div className="analysis-output"><TelemetryOutputLog collapsed={outputCollapsed} onToggle={() => setOutputCollapsed(value => !value)} /></div>

@@ -180,6 +180,8 @@ def test_upload_runs_the_saved_pipeline_without_settings_network_or_scenarios(sa
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["analysis_mode"] == "frozen"
+    assert body["review_id"]
+    assert "frozen_advisor_evidence" not in body["review"]
     assert body["candidate_details"]["stage"] == "review"
     assert body["review"]["frozen_analysis"] == body["candidate_details"]
     assert body["candidate_details"]["scoreable_rows"] == 56
@@ -249,6 +251,21 @@ def test_kmeans_groups_only_supplied_flags_deterministically():
     assert sum(g["rows"] for g in first["groups"]) == 4
     assert first_rows[0]["cluster_id"] == first_rows[1]["cluster_id"] == 0
     assert first_rows[2]["cluster_id"] == first_rows[3]["cluster_id"] == 1
+
+
+@pytest.mark.parametrize(("mode", "requested", "status", "effective"), [
+    ("fixed", 3, "clustered", 3),
+    ("auto", 2, "clustered", 3),
+    ("fixed", 4, "skipped", 4),
+])
+def test_frozen_grouping_honors_k_and_distinct_rows(mode, requested, status, effective):
+    model = SimpleNamespace(center=np.zeros(28), denominator=np.ones(28))
+    values = [[v] * 28 for v in [-10, -10, 0, 0, 10, 10]]
+    rows = [{"service": "synthetic", "cluster_id": None} for _ in values]
+    result = capture.cluster_pooled_flags(values, rows, model, clustering_mode=mode, n_clusters=requested)
+    assert result["status"] == status
+    assert result["config"]["n_clusters"] == effective
+    assert len(result["groups"]) == (effective if status == "clustered" else 0)
 
 
 def test_full_day_plus_support_fits_time_budget(saved_capture):

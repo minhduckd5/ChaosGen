@@ -36,13 +36,12 @@ def query_catalogue(bindings: dict) -> dict[str, str]:
 
 
 def analyze_live_window(*, start: int, end: int, read_identity, query, root: Path | None = None,
-                        clock=time.monotonic):
+                        clock=time.monotonic, clustering_mode="fixed", n_clusters=2):
     """Plan bounded reads, verify identities twice, then use the saved-capture engine.
 
     Injected transports must honor timeout_seconds and maximum_bytes. Real I/O requires
     the separate live switch and an owner-pinned source approved for interactive analysis.
     """
-    pilot.require_enabled()
     if (type(start) is not int or type(end) is not int or start % 60 or end % 60
             or start < 360 or not 0 < end - start <= 86400):
         raise ValueError("A UTC minute window of at most 24 hours is required")
@@ -104,4 +103,4 @@ def analyze_live_window(*, start: int, end: int, read_identity, query, root: Pat
              "analysis_start": start, "analysis_end": end, "items": items}
     if len(json.dumps(value, allow_nan=False).encode()) > capture.MAX_BYTES:
         raise ValueError("Capture exceeds the 16 MiB limit")
-    return capture.analyze_capture_data(value, root=root)
+    return capture.analyze_capture_data(value, root=root, clustering_mode=clustering_mode, n_clusters=n_clusters)

@@ -2049,7 +2049,7 @@ class ChaosOrchestrator:
 
     # --- HITL Approval Gate ---
 
-    def run_ai_experiment(self, report: AdvisorReport) -> None:
+    def run_ai_experiment(self, report: AdvisorReport, *, review_drafts: bool = False) -> None:
         """
         Submit AI-generated experiments for human approval.
         Experiments enter pending_approval state and require explicit
@@ -2073,7 +2073,7 @@ class ChaosOrchestrator:
         for exp in report.generated_experiments:
             # MODIFIED: reports loaded from disk get the same target contract as
             # freshly generated scenarios before the HITL readiness probe.
-            if not exp.steady_state_check and self._cg_settings is not None:
+            if not review_drafts and not exp.steady_state_check and self._cg_settings is not None:
                 exp.steady_state_check = self._cg_settings.evaluation.criteria_for(
                     namespace=exp.target.namespace or self._cg_settings.inject.default_namespace,
                     name=exp.target.name,
@@ -2085,7 +2085,13 @@ class ChaosOrchestrator:
         # Lab Mesh PR2: ensure readiness tags before HITL list/Arm.
         from chaosgen.ucal.capability import annotate_experiments_readiness
 
-        annotate_experiments_readiness(stamped, settings=self._cg_settings)
+        if review_drafts:
+            for draft in stamped:
+                draft.steady_state_check = None
+                draft.readiness_state = "requires_setup"
+                draft.readiness_reasons = ["Frozen Review draft; target and readiness require separate verification."]
+        else:
+            annotate_experiments_readiness(stamped, settings=self._cg_settings)
         self.pending_experiments = stamped
         # --- END MODIFICATION ---
         self._experiment_db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
