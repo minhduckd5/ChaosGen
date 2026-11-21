@@ -300,6 +300,10 @@ async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool
 # (the same source pin the frozen path verifies), then the same evidence, triage and optional bounded
 # model inspection as the saved-capture upload. The frozen detector route above stays as the rollback.
 LIVE_SETTLE_SECONDS = 120   # leave the newest scrape interval out so every series has its last sample
+# The baseline is the stretch of history just before the observation window. Longer is not better:
+# on three healthy lab days, +10% memory rises were detected 77% of the time with 6 h, 31% with 24 h and
+# 2% with 48 h, because a long baseline absorbs drift and old regime changes and widens "normal".
+LIVE_BASELINE_HOURS = 6
 
 
 def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tuple[dict, dict]:
@@ -325,7 +329,7 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tupl
 @router.post("/telemetry/analyze-live-evidence", summary="Collect live lab telemetry (read-only) and analyze it")
 async def analyze_live_evidence(
     observation_minutes: int = Query(15, ge=5, le=1440),
-    baseline_hours: int = Query(6, ge=1, le=24),
+    baseline_hours: int = Query(LIVE_BASELINE_HOURS, ge=1, le=24),
     inspect_model: bool = Query(False),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,

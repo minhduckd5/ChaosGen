@@ -28,6 +28,8 @@ import {
   resolvePrimaryInfraId,
 } from '../lib/primaryConnect';
 
+const utcTime = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16);
+
 function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptionsState {
   const anomaly = settingsDoc.anomaly || {};
   const features = settingsDoc.features || {};
@@ -60,7 +62,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const [lookbackHours, setLookbackHours] = useState(24);
   // Live analysis with the current evidence pipeline (observation window + earlier baseline).
   const [observationMinutes, setObservationMinutes] = useState(15);
-  const [baselineHours, setBaselineHours] = useState(6);
   const [liveInspect, setLiveInspect] = useState(false);
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
@@ -108,7 +109,6 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
   const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
-  const validBaseline = Number.isInteger(baselineHours) && baselineHours >= 1 && baselineHours <= 24;
   const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
@@ -148,10 +148,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
     mutationKey: [...ANALYZE_MUTATION_KEY, 'live-evidence'],
     scope: { id: 'analyze-telemetry' },
     retry: false,
-    mutationFn: () => api.analyzeLiveEvidence(observationMinutes, baselineHours, liveInspect),
+    mutationFn: () => api.analyzeLiveEvidence(observationMinutes, liveInspect),
     onMutate: () => {
       setLiveResult(null);
-      log(`Collecting the last ${observationMinutes} min and a ${baselineHours} h baseline from the lab (read-only).`, 'info');
+      log(`Collecting the last ${observationMinutes} min and the preceding baseline from the lab (read-only).`, 'info');
     },
     onSuccess: result => {
       setLiveResult(result);
@@ -268,16 +268,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
             <div className="live-analysis-fields">
-              <label>Observation minutes
+              <label>Observation window (minutes)
                 <input type="number" min={5} max={1440} value={observationMinutes}
                   disabled={anyAnalysisBusy} onChange={event => setObservationMinutes(Number(event.target.value))} />
               </label>
-              <label>Baseline hours
-                <input type="number" min={1} max={24} value={baselineHours}
-                  disabled={anyAnalysisBusy} onChange={event => setBaselineHours(Number(event.target.value))} />
-              </label>
               <button type="button" className="ui-button ui-button-primary" data-testid="analyze-live-evidence-btn"
-                onClick={() => liveEvidence.mutate()} disabled={!validObservation || !validBaseline || anyAnalysisBusy}>
+                onClick={() => liveEvidence.mutate()} disabled={!validObservation || anyAnalysisBusy}>
                 {liveEvidence.isPending ? 'Analyzing...' : 'Analyze Telemetry'}
               </button>
             </div>
@@ -286,8 +282,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
               Also send flagged services to the configured model for review.
             </label>
             {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
-            {!validBaseline && <p role="alert">Choose a baseline from 1 to 24 hours.</p>}
             {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
+            {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
+              Observation {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end)} UTC,
+              compared with the {Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.
+            </p>}
             {liveResult && <EvidenceResults result={liveResult} />}
           </section>
           <details className="ui-panel" data-testid="frozen-rollback">

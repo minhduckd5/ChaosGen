@@ -647,7 +647,7 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   const user = userEvent.setup();
   vi.mocked(api.analyzeLiveEvidence).mockResolvedValue({
     analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
-    live_window: { observation_start: 3960, observation_end: 4860, baseline_start: 0, baseline_end: 3960,
+    live_window: { observation_start: 3960, observation_end: 4860, baseline_start: 3960 - 6 * 3600, baseline_end: 3960,
       source: 'approved lab Prometheus', mode: 'read-only queries' },
     report: { observation_start: 3960, observation_end: 4860, baseline_capture_sha256: ['b'], unavailable_inputs: ['logs', 'traces'],
       services: [{ namespace: 'default', service: 'adservice', signals: {}, triage: {
@@ -656,7 +656,9 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   });
   renderPage();
   await user.click(await screen.findByTestId('analyze-live-evidence-btn'));
-  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, 6, false);
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false);
+  expect(screen.getByTestId('live-window-note')).toHaveTextContent('compared with the 6 h before it');
+  expect(screen.queryByLabelText('Baseline hours')).not.toBeInTheDocument();
   expect(await screen.findByText('1 services in the capture')).toBeInTheDocument();
   expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
   expect(screen.getByTestId('frozen-rollback')).toHaveTextContent('Rollback: frozen detectors (legacy)');

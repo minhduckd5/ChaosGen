@@ -61,6 +61,13 @@ def test_live_route_maps_collection_failures(client, monkeypatch, error, status)
     assert not telemetry._CAPTURE_UPLOAD_LOCK.locked()
 
 
+def test_live_route_uses_a_six_hour_baseline_unless_told_otherwise(client, monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda m, h: (calls.append((m, h)), _payload(tmp_path))[1])
+    assert client.post(URL + "?observation_minutes=60", headers=HEADERS).status_code == 200
+    assert calls == [(60, 6)] and telemetry.LIVE_BASELINE_HOURS == 6
+
+
 def test_live_route_bounds_and_concurrency(client, monkeypatch):
     monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *_: pytest.fail("must not collect"))
     assert client.post(URL + "?observation_minutes=4", headers=HEADERS).status_code == 422
