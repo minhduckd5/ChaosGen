@@ -156,7 +156,7 @@ describe('MS-LLM SOT cross-page honesty', () => {
     renderAt('/telemetry');
     expect(screen.queryByTestId('telemetry-active-llm')).not.toBeInTheDocument();
 
-    const analyzeBtn = await screen.findByTestId('analyze-telemetry-btn');
+    const analyzeBtn = await screen.findByTestId('analyze-frozen-btn');
     await waitFor(() => expect(analyzeBtn).toBeEnabled());
     await user.click(analyzeBtn);
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());

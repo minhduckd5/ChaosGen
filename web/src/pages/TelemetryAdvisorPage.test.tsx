@@ -18,6 +18,7 @@ vi.mock('../lib/api', () => ({
     rejectAllPending: vi.fn(),
     analyzeTelemetry: vi.fn(),
     analyzeFrozenWindow: vi.fn(),
+    analyzeLiveEvidence: vi.fn(),
     guidedDiscover: vi.fn(),
     checkTelemetry: vi.fn(),
     getMlModels: vi.fn(),
@@ -255,7 +256,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
 
   it('analyzes without changing the saved execution profile', async () => {
     renderPage();
-    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await userEvent.click(await screen.findByTestId('analyze-frozen-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
     expect(api.updateSettings).not.toHaveBeenCalled();
     expect(screen.getByTestId('advisor-target-select')).toHaveValue('connect-kubernetes:hotelbbbbbbbb');
@@ -265,7 +266,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     const { default: userEvent } = await import('@testing-library/user-event');
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
+    await user.click(await screen.findByTestId('analyze-frozen-btn'));
     expect(await screen.findByTestId('advisor-analysis-outcome')).toHaveTextContent(
       /No scenarios were staged/i
     );
@@ -324,7 +325,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       },
     });
     renderPage();
-    await user.click(await screen.findByRole('button', { name: /Analyze Telemetry/i }));
+    await user.click(await screen.findByTestId('analyze-frozen-btn'));
     expect(await screen.findByTestId('telemetry-review-panel')).toBeInTheDocument();
     expect(screen.getByTestId('anomaly-timeline-graph')).toBeInTheDocument();
     expect(screen.getByTestId('review-anomaly-0')).toHaveTextContent(/frontend/i);
@@ -338,7 +339,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   it('shows admission refusal without trying legacy analysis, discovery or fitting', async () => {
     vi.mocked(api.analyzeFrozenWindow).mockRejectedValueOnce(new Error('No eligible detector: identity drift.'));
     renderPage();
-    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await userEvent.click(await screen.findByTestId('analyze-frozen-btn'));
     expect(await screen.findByTestId('advisor-analysis-error')).toHaveTextContent('identity drift');
     expect(api.analyzeFrozenWindow).toHaveBeenCalledTimes(1);
     expect(api.analyzeTelemetry).not.toHaveBeenCalled();
@@ -358,7 +359,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     await userEvent.clear(count);
     await userEvent.type(count, '3');
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
-    await userEvent.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await userEvent.click(await screen.findByTestId('analyze-frozen-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
     const calls = vi.mocked(api.analyzeFrozenWindow).mock.calls;
     const [start, end, mode, k] = calls[calls.length - 1];
@@ -392,7 +393,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     );
 
     const first = render(tree);
-    await user.click(await screen.findByTestId('analyze-telemetry-btn'));
+    await user.click(await screen.findByTestId('analyze-frozen-btn'));
     expect(await screen.findByRole('button', { name: /Analyzing/i })).toBeDisabled();
 
     first.unmount();
@@ -627,19 +628,39 @@ it('uses the frozen live endpoint by default when enabled, without updating sett
   vi.mocked(api.getSettings).mockResolvedValue({settings: {}});
   vi.mocked(api.getPending).mockResolvedValue({pending: [], state: 'idle'} as any);
   renderPage();
-  await waitFor(() => expect(screen.getByTestId('analyze-telemetry-btn')).toBeEnabled());
-  await userEvent.click(screen.getByTestId('analyze-telemetry-btn'));
+  await waitFor(() => expect(screen.getByTestId('analyze-frozen-btn')).toBeEnabled());
+  await userEvent.click(screen.getByTestId('analyze-frozen-btn'));
   await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
   expect(api.analyzeTelemetry).not.toHaveBeenCalled();
   expect(api.updateSettings).not.toHaveBeenCalled();
 });
 
-it('uses frozen live analysis by default without querying an enable switch', async () => {
+it('keeps the frozen rollback available without querying an enable switch', async () => {
   vi.clearAllMocks();
   vi.mocked(api.getFrozenPilotStatus).mockResolvedValue({ enabled: false, live_enabled: false });
   renderPage();
-  expect(await screen.findByTestId('analyze-telemetry-btn')).toBeEnabled();
+  expect(await screen.findByTestId('analyze-frozen-btn')).toBeEnabled();
   expect(api.getFrozenPilotStatus).not.toHaveBeenCalled();
   expect(screen.queryByText(/pilot is OFF/)).not.toBeInTheDocument();
   expect(api.analyzeTelemetry).not.toHaveBeenCalled();
+});
+
+it('runs live analysis with the evidence pipeline and keeps frozen detectors as a rollback', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValue({
+    analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
+    live_window: { observation_start: 3960, observation_end: 4860, baseline_start: 0, baseline_end: 3960,
+      source: 'approved lab Prometheus', mode: 'read-only queries' },
+    report: { observation_start: 3960, observation_end: 4860, baseline_capture_sha256: ['b'], unavailable_inputs: ['logs', 'traces'],
+      services: [{ namespace: 'default', service: 'adservice', signals: {}, triage: {
+        verdict: 'noise', reason: 'comparable_samples_within_range', baseline_pod_binding: 'same_pod',
+        workload_match: 'comparable', impact: 'unknown', experiment_eligible: false, deviations: [] } }] },
+  });
+  renderPage();
+  await user.click(await screen.findByTestId('analyze-live-evidence-btn'));
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, 6, false);
+  expect(await screen.findByText('1 services in the capture')).toBeInTheDocument();
+  expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
+  expect(screen.getByTestId('frozen-rollback')).toHaveTextContent('Rollback: frozen detectors (legacy)');
 });

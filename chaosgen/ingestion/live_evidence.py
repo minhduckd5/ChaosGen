@@ -1,0 +1,205 @@
+"""Read-only live collection from the approved lab Prometheus for the evidence pipeline.
+
+collect_resources: a lab-pod-resource-capture/1 file for the 12 Online Boutique services. Pods are bound
+to services through kube-state-metrics (Ready pod -> ReplicaSet -> Deployment) and to a pod-level cgroup.
+Identity is read before and after the range queries, and the capture is refused if it changed.
+
+collect_http: a lab-http-evidence/1 file (request rate, error rate, p95 latency) for the frontend HTTP
+and checkoutservice RPC entry points.
+
+Only /api/v1/query and /api/v1/query_range are used. Nothing here changes lab state.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import urllib.parse
+import urllib.request
+
+from chaosgen.evaluation.http_evidence import MAX_POINTS, MINUTE, SCHEMA as HTTP_SCHEMA, load as load_http
+from chaosgen.ml.frozen_capture import MAX_BINS, METRICS, SCHEMA
+
+PROVENANCE = "verified-synthetic-lab-live-aggregate"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+ROSTER = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
+          "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
+          "redis-cart", "shippingservice")
+NAMESPACE = "default"
+MAX_RESPONSE = 6 * 1024 * 1024
+RESOURCE_METRICS = tuple(m for m in METRICS if not m.startswith("container_network"))
+NETWORK_METRICS = tuple(m for m in METRICS if m.startswith("container_network"))
+
+
+class Prometheus:
+    def __init__(self, origin: str, opener=None):
+        self.origin = origin.rstrip("/")
+        self.opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+    def get(self, path: str, params: dict, cap: int = MAX_RESPONSE) -> dict:
+        if path not in ("/api/v1/query", "/api/v1/query_range"):
+            raise ValueError("Only read-only query endpoints are allowed")
+        url = self.origin + path + "?" + urllib.parse.urlencode({**params, "timeout": "10s"})
+        with self.opener.open(url, timeout=15) as reply:
+            raw = reply.read(cap + 1)
+        if len(raw) > cap:
+            raise ValueError("Prometheus response exceeds the read bound")
+        body = json.loads(raw)
+        if body.get("status") != "success" or body.get("warnings") or body.get("infos"):
+            raise ValueError("Prometheus query failed or warned")
+        return body
+
+    def vector(self, expression: str) -> list:
+        data = self.get("/api/v1/query", {"query": expression}, 1 << 20)["data"]
+        if data["resultType"] != "vector":
+            raise ValueError("Expected a vector result")
+        return data["result"]
+
+
+def inventory(prom: Prometheus, roster=ROSTER) -> dict:
+    """Ready pods bound to exactly one service and one pod-level cgroup. Ambiguity is an error."""
+    pods = "^(" + "|".join(map(re.escape, roster)) + ")-[a-z0-9]+-[a-z0-9]+$"
+    flt = f'namespace="{NAMESPACE}",pod=~{json.dumps(pods)}'
+    deployments = "^(" + "|".join(map(re.escape, roster)) + ")$"
+    kube = prom.vector(f'max by(namespace,pod,uid,node)(kube_pod_info{{{flt}}}) and on(namespace,pod) '
+                       f'(max by(namespace,pod)(kube_pod_status_ready{{{flt},condition="true"}}) == 1)')
+    owners = prom.vector(f'max by(namespace,pod,owner_name)(kube_pod_owner{{{flt},owner_kind="ReplicaSet",owner_is_controller="true"}})')
+    controllers = prom.vector('max by(namespace,replicaset,owner_name)(kube_replicaset_owner{namespace="%s",'
+                              'owner_kind="Deployment",owner_is_controller="true",owner_name=~%s})' % (NAMESPACE, json.dumps(deployments)))
+    roots = prom.vector(f'max by(namespace,pod,node,id)(container_memory_working_set_bytes{{{flt},container="",'
+                        'job=~"k3s-cadvisor.*",id=~".*pod[^/]+[.]slice"})')
+    bindings = {}
+    for row in kube:
+        label = row["metric"]
+        if not all(isinstance(label.get(k), str) and label[k] for k in ("namespace", "pod", "uid", "node")):
+            continue
+        replicasets = {x["metric"].get("owner_name") for x in owners if x["metric"].get("pod") == label["pod"]}
+        services = {x["metric"].get("owner_name") for x in controllers if x["metric"].get("replicaset") in replicasets}
+        cgroups = {x["metric"].get("id") for x in roots if x["metric"].get("pod") == label["pod"]
+                   and x["metric"].get("node") == label["node"]}
+        if len(replicasets) != 1 or len(services) != 1 or len(cgroups) != 1 or None in cgroups:
+            continue
+        service, root = next(iter(services)), next(iter(cgroups))
+        uid = label["uid"]
+        if service not in roster or service in bindings or not any(u in root for u in (uid, uid.replace("-", "_"))):
+            raise ValueError("Ambiguous service or cgroup identity")
+        bindings[service] = {"namespace": label["namespace"], "pod": label["pod"], "uid": uid,
+                             "node": label["node"], "pod_cgroup_id": root}
+    return bindings
+
+
+def _resource_expression(metric: str, bindings: dict, clock: bool) -> str:
+    parts = []
+    for b in bindings.values():
+        exact = ",".join(f"{k}={json.dumps(b[k])}" for k in ("namespace", "node", "pod"))
+        parts.append(f'{metric}{{{exact},job=~"k3s-cadvisor.*",container="",id={json.dumps(b["pod_cgroup_id"])}}}')
+    union = " or ".join(parts)
+    group = "job,instance,namespace,pod,node,id"
+    if clock:
+        body = " or ".join(f'label_replace(timestamp({p}),"source_metric","{metric}","",".*")' for p in parts)
+        return f"min by ({group},source_metric) ({body})"
+    return f'max by ({group},source_metric) (label_replace(({union}),"source_metric","{metric}","__name__",".*"))'
+
+
+def _network_expression(metric: str, bindings: dict, clock: bool) -> str:
+    parts = []
+    for b in bindings.values():
+        exact = ",".join(f"{k}={json.dumps(b[k])}" for k in ("namespace", "node", "pod"))
+        parts.append(f'{metric}{{{exact},job=~"k3s-cadvisor.*"}}')
+    group = "namespace,pod,node,source_metric"
+    if clock:
+        body = " or ".join(f'label_replace(timestamp({p}),"source_metric","{metric}","",".*")' for p in parts)
+        return f"min by ({group}) ({body})"
+    union = " or ".join(parts)
+    return f'sum by ({group}) (label_replace(({union}),"source_metric","{metric}","__name__",".*"))'
+
+
+def collect_resources(prom: Prometheus, start: int, end: int, roster=ROSTER) -> dict:
+    if start % 60 or end % 60 or not 0 < end - start <= MAX_BINS * 60:
+        raise ValueError("Use a minute-aligned window of at most 24 hours per capture")
+    before = inventory(prom, roster)
+    missing = sorted(set(roster) - set(before))
+    if missing:
+        raise ValueError("Ready identity missing for: " + ", ".join(missing))
+    items, by_pod = [], {b["pod"]: b for b in before.values()}
+    plan = [("resources", _resource_expression, RESOURCE_METRICS), ("network", _network_expression, NETWORK_METRICS)]
+    for role, build, metrics in plan:
+        for clock in (False, True):
+            for metric in metrics:
+                query = {"query": build(metric, before, clock), "start": start - 360, "end": end, "step": 60}
+                body = prom.get("/api/v1/query_range", query)
+                if body["data"]["resultType"] != "matrix":
+                    raise ValueError("Expected a matrix result")
+                for row in body["data"]["result"]:
+                    labels = row["metric"]
+                    keep = {k: labels[k] for k in ("namespace", "pod", "node", "source_metric", *(("id",) if role == "resources" else ()))}
+                    ident = by_pod[keep["pod"]]
+                    if (keep["namespace"], keep["node"]) != (ident["namespace"], ident["node"]) or keep["source_metric"] != metric:
+                        raise ValueError("Series identity differs from the bound pod")
+                    if role == "resources" and keep["id"] != ident["pod_cgroup_id"]:
+                        raise ValueError("Series cgroup differs from the bound pod")
+                    row["metric"] = keep
+                items.append({"role": role + ("_clock" if clock else ""), "response": body})
+    if inventory(prom, roster) != before:
+        raise ValueError("Pod identity changed during the capture. Nothing was written.")
+    return {"schema": SCHEMA, "bindings": before, "source_provenance": PROVENANCE,
+            "support_start": start - 360, "analysis_start": start, "analysis_end": end, "items": items}
+
+
+
+HTTP = 'service_name="frontend"'
+RPC = 'service_name="checkoutservice"'
+HC, HB = "http_server_request_duration_seconds_count", "http_server_request_duration_seconds_bucket"
+RC, RB = "rpc_server_call_duration_seconds_count", "rpc_server_call_duration_seconds_bucket"
+REQUEST = f"(sum by (service_name) (rate({HC}{{{HTTP}}}[1m])) or sum by (service_name) (rate({RC}{{{RPC}}}[1m])))"
+# Zero-fill so a healthy minute is an explicit zero and not a missing sample.
+ERRORS = (f'(sum by (service_name) (rate({HC}{{{HTTP},http_response_status_code=~"5.."}}[1m]))'
+          f' or sum by (service_name) (rate({RC}{{{RPC},rpc_response_status_code!="OK"}}[1m]))'
+          f" or ({REQUEST} * 0))")
+LATENCY = (f"(histogram_quantile(0.95, sum by (service_name, le) (rate({HB}{{{HTTP}}}[1m])))"
+           f" or histogram_quantile(0.95, sum by (service_name, le) (rate({RB}{{{RPC}}}[1m]))))")
+QUERIES = {"request_rate": REQUEST, "error_rate": ERRORS, "latency_p95": LATENCY}
+MAX_HTTP_RESPONSE = 4 * 1024 * 1024
+
+
+def collect_http(origin: str, start: int, end: int, provenance: str = PROVENANCE, *, opener=None) -> dict:
+    if start % MINUTE or end % MINUTE or not 0 < end - start <= 7 * 24 * 3600:
+        raise ValueError("Use a minute-aligned window of at most seven days")
+    if (end - start) // MINUTE + 6 > MAX_POINTS:
+        raise ValueError("Window exceeds the bounded point count")
+    opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    services: dict[str, dict] = {}
+    for signal, expression in QUERIES.items():
+        query = urllib.parse.urlencode({"query": expression, "start": start - 360, "end": end,
+                                        "step": MINUTE, "timeout": "10s"})
+        with opener.open(origin.rstrip("/") + "/api/v1/query_range?" + query, timeout=15) as reply:
+            raw = reply.read(MAX_HTTP_RESPONSE + 1)
+        if len(raw) > MAX_HTTP_RESPONSE:
+            raise ValueError("Prometheus response exceeds the read bound")
+        body = json.loads(raw)
+        if body.get("status") != "success" or body.get("warnings") or body["data"]["resultType"] != "matrix":
+            raise ValueError("Prometheus query failed or warned")
+        for row in body["data"]["result"]:
+            name = row["metric"].get("service_name")
+            if not isinstance(name, str) or name in ("", "None"):
+                raise ValueError("Series without a service name")
+            points = []
+            for stamp, value in row["values"]:
+                number = float(value)
+                # histogram_quantile yields NaN for idle minutes; leave those minutes as gaps.
+                if (math.isfinite(number) and number >= 0 and int(stamp) % MINUTE == 0
+                        and start - 360 < int(stamp) <= end):
+                    points.append([int(stamp), number])
+            services.setdefault(name, {})[signal] = points
+    if not services:
+        raise ValueError("No entry-point series found for the window")
+    document = {"schema": HTTP_SCHEMA, "source_provenance": provenance, "support_start": start - 360,
+                "analysis_start": start, "analysis_end": end, "services": services}
+    load_http(document)  # fail here rather than in the report
+    return document

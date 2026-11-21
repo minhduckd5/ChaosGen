@@ -46,7 +46,7 @@ function download(result: EvidenceResult) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function EvidenceResults({ result }: { result: EvidenceResult }) {
+export function EvidenceResults({ result }: { result: EvidenceResult }) {
   const { report, inspection } = result;
   return <div className="space-y-3 text-sm text-zinc-300">
     <div className="flex flex-wrap items-center justify-between gap-2">

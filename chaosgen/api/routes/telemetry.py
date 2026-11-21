@@ -295,6 +295,62 @@ async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool
 # --- END MODIFICATION ---
 
 
+# --- START MODIFICATION ---
+# Live analysis for the current evidence pipeline. Read-only collection from the approved lab Prometheus
+# (the same source pin the frozen path verifies), then the same evidence, triage and optional bounded
+# model inspection as the saved-capture upload. The frozen detector route above stays as the rollback.
+LIVE_SETTLE_SECONDS = 120   # leave the newest scrape interval out so every series has its last sample
+
+
+def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tuple[dict, dict]:
+    from chaosgen.ingestion import live_evidence as live
+    from chaosgen.ingestion.frozen_prometheus import SOURCE_APPROVAL_SHA256, load_source
+    from chaosgen.ml import frozen_pilot as pilot
+
+    source = load_source(pilot.PROJECT_ROOT, SOURCE_APPROVAL_SHA256)
+    origin = source["origin"]
+    end = (int(time.time()) - LIVE_SETTLE_SECONDS) // 60 * 60
+    start = end - observation_minutes * 60
+    base_start = start - baseline_hours * 3600
+    prom = live.Prometheus(origin)
+    payload = {"observations": [live.collect_resources(prom, start, end)],
+               "baseline": [live.collect_resources(prom, base_start, start)],
+               "http": live.collect_http(origin, start, end),
+               "http_baseline": [live.collect_http(origin, base_start, start)]}
+    window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
+              "baseline_end": start, "source": "approved lab Prometheus", "mode": "read-only queries"}
+    return payload, window
+
+
+@router.post("/telemetry/analyze-live-evidence", summary="Collect live lab telemetry (read-only) and analyze it")
+async def analyze_live_evidence(
+    observation_minutes: int = Query(15, ge=5, le=1440),
+    baseline_hours: int = Query(6, ge=1, le=24),
+    inspect_model: bool = Query(False),
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
+        raise HTTPException(429, "Another analysis is running; try again after it finishes")
+    try:
+        try:
+            payload, window = await run_in_threadpool(_collect_live_payload, observation_minutes, baseline_hours)
+        except (OSError, TimeoutError) as exc:
+            raise HTTPException(503, "Lab Prometheus is unreachable. No analysis was run.") from exc
+        except (ValueError, KeyError, TypeError) as exc:
+            # Includes a pod identity change during collection and a missing or unapproved source pin.
+            raise HTTPException(409, f"Live collection refused: {exc}") from exc
+        with tempfile.TemporaryDirectory(prefix="chaosgen-live-") as directory:
+            result = await _analyze_evidence_upload(payload, Path(directory), inspect_model, True)
+        result["live_window"] = window
+        return result
+    finally:
+        _CAPTURE_UPLOAD_LOCK.release()
+# --- END MODIFICATION ---
+
+
 @router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
 async def analyze_capture_upload(
     request: Request,

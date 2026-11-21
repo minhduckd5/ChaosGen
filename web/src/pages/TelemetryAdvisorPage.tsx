@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
-import { EvidenceCapturePanel } from '../components/EvidenceCapturePanel';
+import { EvidenceCapturePanel, EvidenceResults } from '../components/EvidenceCapturePanel';
+import type { EvidenceResult, LiveWindow } from '../lib/analyzeEvidence';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
 import { TelemetryOutputLog } from '../components/TelemetryOutputLog';
@@ -57,6 +58,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [lookbackHours, setLookbackHours] = useState(24);
+  // Live analysis with the current evidence pipeline (observation window + earlier baseline).
+  const [observationMinutes, setObservationMinutes] = useState(15);
+  const [baselineHours, setBaselineHours] = useState(6);
+  const [liveInspect, setLiveInspect] = useState(false);
+  const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
   const { connectedTargets } = useInfraContext();
@@ -101,6 +107,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const liveBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0 || ui.phase === 'running';
   const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
+  const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
+  const validBaseline = Number.isInteger(baselineHours) && baselineHours >= 1 && baselineHours <= 24;
   const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
@@ -135,6 +143,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
       client.setQueryData<AnalyzeUiState>(ANALYZE_UI_KEY, { phase: 'error', error: error.message });
       log(error.message, 'error');
     },
+  });
+  const liveEvidence = useMutation({
+    mutationKey: [...ANALYZE_MUTATION_KEY, 'live-evidence'],
+    scope: { id: 'analyze-telemetry' },
+    retry: false,
+    mutationFn: () => api.analyzeLiveEvidence(observationMinutes, baselineHours, liveInspect),
+    onMutate: () => {
+      setLiveResult(null);
+      log(`Collecting the last ${observationMinutes} min and a ${baselineHours} h baseline from the lab (read-only).`, 'info');
+    },
+    onSuccess: result => {
+      setLiveResult(result);
+      const flagged = result.report.services.filter(service => service.triage && service.triage.verdict !== 'noise').length;
+      log(`Live analysis complete: ${result.report.services.length} services, ${flagged} flagged for review. Nothing was staged.`, 'ok');
+    },
+    onError: (error: Error) => log(error.message, 'error'),
   });
   const llmTestMutation = useMutation({
     mutationFn: () => api.checkAi(),
@@ -231,31 +255,58 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
   return (
     <div className="analyze-workspace">
-      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze telemetry with the frozen detectors or review saved evidence.</p></div>
+      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry or saved evidence. Frozen detectors remain available as a rollback.</p></div>
         <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pending.data ? pending.data.pending.length : '—'}</strong></Link>
       </header>
       <CaptureAnalyzePanel />
       {!SYNTHETIC_DEMO && <EvidenceCapturePanel />}
       <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
         <div className="advanced-body">
-          <section className="live-analysis-form ui-panel">
+          <section className="live-analysis-form ui-panel" aria-labelledby="live-analysis-heading">
             <div>
-              <h2 className="font-semibold">Live analysis</h2>
-              <p className="text-sm text-zinc-400">Score live telemetry with the trained detectors and group the pooled flags.</p>
+              <h2 id="live-analysis-heading" className="font-semibold">Live analysis</h2>
+              <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
             <div className="live-analysis-fields">
+              <label>Observation minutes
+                <input type="number" min={5} max={1440} value={observationMinutes}
+                  disabled={anyAnalysisBusy} onChange={event => setObservationMinutes(Number(event.target.value))} />
+              </label>
+              <label>Baseline hours
+                <input type="number" min={1} max={24} value={baselineHours}
+                  disabled={anyAnalysisBusy} onChange={event => setBaselineHours(Number(event.target.value))} />
+              </label>
+              <button type="button" className="ui-button ui-button-primary" data-testid="analyze-live-evidence-btn"
+                onClick={() => liveEvidence.mutate()} disabled={!validObservation || !validBaseline || anyAnalysisBusy}>
+                {liveEvidence.isPending ? 'Analyzing...' : 'Analyze Telemetry'}
+              </button>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-zinc-300">
+              <input type="checkbox" checked={liveInspect} disabled={anyAnalysisBusy} onChange={event => setLiveInspect(event.target.checked)} />
+              Also send flagged services to the configured model for review.
+            </label>
+            {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
+            {!validBaseline && <p role="alert">Choose a baseline from 1 to 24 hours.</p>}
+            {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
+            {liveResult && <EvidenceResults result={liveResult} />}
+          </section>
+          <details className="ui-panel" data-testid="frozen-rollback">
+            <summary className="cursor-pointer text-sm text-zinc-300">Rollback: frozen detectors (legacy)</summary>
+            {/* Previous live analysis, kept as the rollback path. It scores the trained frozen detectors and
+                refuses when pod identity no longer matches the frozen bundle. */}
+            <div className="live-analysis-fields mt-3">
               <label>Lookback hours
                 <input type="number" min={1} max={24} value={lookbackHours}
                   disabled={liveBusy || anyAnalysisBusy} onChange={event => setLookbackHours(Number(event.target.value))} />
               </label>
-              <button type="button" className="ui-button ui-button-primary" data-testid="analyze-telemetry-btn"
+              <button type="button" className="ui-button" data-testid="analyze-frozen-btn"
                 onClick={() => analyze.mutate()} disabled={!validLookback || !validClusters || liveBusy || anyAnalysisBusy}>
-                {liveBusy ? 'Analyzing...' : 'Analyze Telemetry'}
+                {liveBusy ? 'Analyzing...' : 'Analyze with frozen detectors'}
               </button>
             </div>
             {!validLookback && <p role="alert">Choose a lookback from 1 to 24 hours.</p>}
             {!validClusters && <p role="alert">Choose a whole cluster count from 2 to 20.</p>}
-          </section>
+          </details>
           <section className="live-diagnostics">
             <p className="text-sm text-zinc-400">Discovery only: does not change the frozen analysis</p>
             <GuidedSignalsPanel

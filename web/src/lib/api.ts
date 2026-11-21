@@ -90,6 +90,11 @@ export const api = {
   analyzeFrozenWindow: (start: number, end: number, clustering_mode: 'fixed' | 'auto' = 'fixed', n_clusters = 2) => request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze-frozen-window', {
     method: 'POST', body: JSON.stringify({ start, end, clustering_mode, n_clusters }),
   }),
+  // Live analysis with the current evidence pipeline: read-only collection from the approved lab Prometheus.
+  analyzeLiveEvidence: (observationMinutes: number, baselineHours: number, inspectModel: boolean) =>
+    request<import('./analyzeEvidence').EvidenceResult & { live_window: import('./analyzeEvidence').LiveWindow }>(
+      `/v1/telemetry/analyze-live-evidence?observation_minutes=${observationMinutes}&baseline_hours=${baselineHours}`
+        + `&inspect_model=${inspectModel}`, { method: 'POST' }),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {
       method: 'POST',

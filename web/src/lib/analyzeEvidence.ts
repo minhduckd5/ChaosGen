@@ -61,3 +61,12 @@ export type EvidenceResult = {
   inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';
   inspection: { services: InspectionService[]; usage: { requests: number; reserved_tokens: number } } | null;
 };
+
+export type LiveWindow = {
+  observation_start: number;
+  observation_end: number;
+  baseline_start: number;
+  baseline_end: number;
+  source: string;
+  mode: string;
+};
