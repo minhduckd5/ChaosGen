@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CLOCK_PROBE = "import json,time;print(json.dumps({'worker_unix_seconds':time.time(),'wall_resolution_seconds':time.get_clock_info('time').resolution}))"
 NTP_PROBE = "import json,subprocess;r=subprocess.run(['timedatectl','show','--property=NTPSynchronized','--value'],capture_output=True,timeout=2);print(json.dumps({'ntp_synchronized':r.returncode==0 and r.stdout.strip()==b'yes'}))"
 REHEARSED = {
-    'scripts/lab_resource_guard.py': 'b464e799e235b60953fa52adbb4829ae923a96f6ae0b613eb4876cb85bd14e94',
-    'scripts/lab_safety_control.py': '5dfc85acaab2f6052df638c77bdd2bfd04f2c4c660755003ca4416e7d84cf19d',
+    'scripts/lab_resource_guard.py': '715d5ee4a4678f6f4389daf4475035470d04f69d4ba123fec9db5ce2b50a4d40',
+    'scripts/lab_safety_control.py': '3082c9ebb91ebcc97e3c8aa11e36f4bfff3c37338cce70c73422619ba10120d6',
     'scripts/run_lab_first_light.py': 'cce32180fb9b291743b366d198bec93f2b495877785952490b5bfc13e3c1db0e',
 }
 

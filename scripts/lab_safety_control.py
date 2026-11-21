@@ -18,7 +18,12 @@ import urllib.request
 import uuid
 
 HOSTS={'k3s-worker1':'10.50.1.211','k3s-worker2':'10.50.1.212'}
-SERVICES={'recommendationservice','productcatalogservice','paymentservice','shippingservice'}
+PLACED_CPU_PROFILES={'adservice':('k3s-worker1',.3,300), 'checkoutservice':('k3s-worker2',.2,128),
+                     'currencyservice':('k3s-worker2',.5,192), 'frontend':('k3s-worker2',.4,128),
+                     'loadgenerator':('k3s-worker1',.5,704)}
+MEMORY_CHAIN_PROFILES={name:PLACED_CPU_PROFILES[name] for name in ('adservice','checkoutservice','currencyservice')}
+MEMORY_CHAIN_PROFILES['emailservice']=('k3s-worker2',.2,128)
+SERVICES={'recommendationservice','productcatalogservice','paymentservice','shippingservice','emailservice','cartservice','redis-cart'} | set(PLACED_CPU_PROFILES)
 REHEARSAL={'rehearsal-worker1','rehearsal-worker2'}
 NAMESPACE='chaosgen-lab-rehearsal'
 LOCK='lab-resource-global'
@@ -28,6 +33,17 @@ PROMETHEUS='http://10.50.1.220:9090'
 SOURCES={'otel-collector':'otel-collector:8889','kube-state-metrics':'10.50.1.210:30081'}
 HEALTH_SERVICES=('adservice','cartservice','checkoutservice','currencyservice','emailservice','frontend',
                  'paymentservice','productcatalogservice','recommendationservice','redis-cart','shippingservice','loadgenerator')
+FRONTEND_PROBES=('http://10.50.1.210:30080/','http://10.50.1.211:30080/','http://10.50.1.212:30080/')
+FRONTEND_PROBE_SIGNALS={'probe_success','probe_status','probe_success_count','probe_status_count','probe_clock'}
+
+
+def verify_frontend_probes(signals,now):
+    if (not FRONTEND_PROBE_SIGNALS<=set(signals)
+            or signals['probe_success']!=1 or signals['probe_status']!=1
+            or signals['probe_success_count']!=len(FRONTEND_PROBES)
+            or signals['probe_status_count']!=len(FRONTEND_PROBES)
+            or not 0<=now-signals['probe_clock']<=60):
+        raise ValueError('Independent storefront probe failed, missing, or stale')
 
 
 def safety_window_seconds(intervals):
@@ -40,10 +56,14 @@ def healthy(snapshot,now,identity,baseline):
     """Finite, fresh, complete support only; detector scores are never an input."""
     required={'p95','errors','traffic','count_clock','bucket_clock','kube_clock','ready','ready_count',
               'count_support','bucket_support'}
+    if identity.get('service')=='frontend':
+        required.update(FRONTEND_PROBE_SIGNALS)
     signals=snapshot['signals']
     if set(signals)!=required or any(not math.isfinite(v) for v in signals.values()):
         raise ValueError('Missing/nonfinite health support')
     if not 0<=now-snapshot['collected_at']<=10:raise ValueError('Health snapshot expired')
+    if identity.get('service')=='frontend':
+        verify_frontend_probes(signals,now)
     intervals=snapshot['scrape_intervals']
     safety_window_seconds(intervals)
     if signals['count_support']<2 or signals['bucket_support']<2:
@@ -181,7 +201,7 @@ def scrape_intervals():
     return result
 
 
-def health_query(intervals):
+def health_query(intervals, *, check_frontend_probes=False):
     window=str(safety_window_seconds(intervals))+'s'
     frontend='job="otel-collector",instance="'+SOURCES['otel-collector']+'",service_namespace="default",service_name="frontend"'
     count='http_server_request_duration_seconds_count{'+frontend+'}'
@@ -197,11 +217,21 @@ def health_query(intervals):
         'bucket_support':'min(count_over_time('+buckets+'['+window+']))',
         'count_clock':'min(timestamp('+count+'))','bucket_clock':'min(timestamp('+buckets+'))',
         'kube_clock':'min(timestamp('+ready+'))','ready':'min('+ready+')','ready_count':'count('+ready+')'}
+    if check_frontend_probes:
+        instance_pattern='|'.join(target.replace('.','[.]') for target in FRONTEND_PROBES)
+        selector='{job="blackbox-frontend",instance=~"'+instance_pattern+'"}'
+        success='probe_success'+selector
+        status='probe_http_status_code'+selector
+        for signal,metric,expected in (
+                ('probe_success',success,1),('probe_status',status,200)):
+            expressions[signal+'_count']=f'count(count by(instance) ({metric}))'
+            expressions[signal]=f'min({metric} == bool {expected})'
+        expressions['probe_clock']=f'min(min(timestamp({success})) or label_replace(min(timestamp({status})),"source","status","",".*"))'
     return ' or '.join('label_replace(('+expr+'),"signal","'+key+'","",".*")' for key,expr in expressions.items())
 
 
 def snapshot(identity,node,intervals):
-    query=health_query(intervals)
+    query=health_query(intervals,check_frontend_probes=identity.get('service')=='frontend')
     now=time.time()
     body=get_json('/api/v1/query',{'query':query,'time':now,'timeout':'1s'})
     if body.get('status')!='success' or body.get('warnings') or body['data']['resultType']!='vector':
@@ -231,6 +261,28 @@ def execute(identity,node,output):
     output.mkdir(parents=True,exist_ok=False)
     episode=identity['episode']
     if str(uuid.UUID(episode))!=episode or identity['service'] not in SERVICES|REHEARSAL:raise ValueError('Study identity invalid')
+    if identity['service'] in MEMORY_CHAIN_PROFILES and identity['kind']=='memory':
+        worker,cpu,memory_mib=MEMORY_CHAIN_PROFILES[identity['service']]
+        if (node,identity['dose'],identity['duration_seconds'],identity['cpu_limit_cores'],
+                identity['memory_limit_bytes'])!=(worker,'low',120,cpu,memory_mib*2**20):
+            raise ValueError('Memory chain controller profile differs')
+    elif identity['service']=='emailservice' and (node!='k3s-worker2' or identity['kind']!='cpu'
+            or identity['dose']!='low' or identity['duration_seconds']!=120
+            or identity['cpu_limit_cores']!=.2 or identity['memory_limit_bytes']!=128*2**20):
+        raise ValueError('Email service controller profile differs')
+    elif identity['service']=='cartservice' and (node!='k3s-worker2' or identity['kind']!='cpu'
+            or identity['dose']!='low' or identity['duration_seconds']!=120
+            or identity['cpu_limit_cores']!=.3 or identity['memory_limit_bytes']!=128*2**20):
+        raise ValueError('Cart service controller profile differs')
+    elif identity['service']=='redis-cart' and (node!='k3s-worker2' or identity['kind']!='cpu'
+            or identity['dose']!='low' or identity['duration_seconds']!=120
+            or identity['cpu_limit_cores']!=.125 or identity['memory_limit_bytes']!=256*2**20):
+        raise ValueError('Redis cart controller profile differs')
+    elif identity['service'] in PLACED_CPU_PROFILES:
+        worker,cpu,memory_mib=PLACED_CPU_PROFILES[identity['service']]
+        if (node,identity['kind'],identity['dose'],identity['duration_seconds'],
+                identity['cpu_limit_cores'],identity['memory_limit_bytes'])!=(worker,'cpu','low',120,cpu,memory_mib*2**20):
+            raise ValueError('Placed service controller profile differs')
     expected_namespace=NAMESPACE if identity['service'] in REHEARSAL else 'default'
     if identity.get('namespace','default')!=expected_namespace:raise ValueError('Study namespace invalid')
     intervals=scrape_intervals()

@@ -64,6 +64,26 @@ def test_scope_and_changed_column_meaning_denied():
     with pytest.raises(ValueError):b.score(bundle,cal[service],service=service,binding=bindings[service])
 
 
+def test_pod_root_cpu_round_trip_rejects_application_scope_and_public_rows(tmp_path):
+    fit, cal, bindings = healthy()
+    for split in (fit, cal):
+        for service, frame in split.items():
+            split[service] = frame.iloc[:, :len(b.CPU_COLUMNS)].set_axis(b.CPU_COLUMNS, axis=1)
+    options = dict(service_inventory=b.SERVICES, cpu_only=True, pod_root_cpu=True)
+    with pytest.raises(ValueError, match='local CPU-only'):
+        b.train(fit, cal, bindings, {}, public_cpu=np.zeros((1, len(b.CPU_COLUMNS))), **options)
+    bundle = b.train(fit, cal, bindings, {}, **options)
+    pin = b.export(bundle, tmp_path/'pod-root')
+    restored = b.load(tmp_path/'pod-root', manifest_sha256=pin)
+    service = b.SERVICES[0]
+    args = dict(service=service, binding=bindings[service])
+    with pytest.raises(ValueError, match='UNSUPPORTED_PROFILE'):
+        b.score(restored, cal[service], domain=b.CPU_CONTRACT['version'], **args)
+    domain = b.POD_ROOT_CPU_CONTRACT['version']
+    pd.testing.assert_frame_equal(b.score(bundle, cal[service], domain=domain, **args),
+                                  b.score(restored, cal[service], domain=domain, **args), check_exact=True)
+
+
 def test_bad_calibration_rejected_before_any_learning(monkeypatch):
     fit,cal,bindings=healthy()
     cal[b.SERVICES[-1]].iloc[0,0]=np.nan
@@ -87,3 +107,25 @@ def test_resource_rolling_keeps_spike_zero_and_gap():
     assert frame.iloc[5]['lab_resource__cpu_usage_system__mean']==0
     assert frame.iloc[11]['lab_resource__cpu_usage_system__mean__missing']==1
     assert tuple(frame.columns[:28])==b.COLUMNS
+
+
+def test_inventory_bundle_scores_all_twelve_services_after_reload(tmp_path):
+    fit, cal, bindings = healthy()
+    reference = b.SERVICES[0]
+    for service in ('adservice', 'cartservice', 'checkoutservice', 'currencyservice',
+                    'emailservice', 'frontend', 'loadgenerator', 'redis-cart'):
+        fit[service] = fit[reference].copy()
+        cal[service] = cal[reference].copy()
+        bindings[service] = {'uid': 'synthetic-' + service}
+    with pytest.raises(ValueError, match='Exact reviewed service inventory'):
+        b.train(fit, cal, bindings, {}, service_inventory=tuple(bindings)[:-1])
+    bundle = b.train(fit, cal, bindings, {}, service_inventory=sorted(bindings))
+    out = tmp_path / 'bundle'
+    restored = b.load(out, manifest_sha256=b.export(bundle, out))
+    assert len(restored['support']) == 12
+    for service in bindings:
+        before = b.score(bundle, cal[service], service=service, binding=bindings[service])
+        after = b.score(restored, cal[service], service=service, binding=bindings[service])
+        pd.testing.assert_frame_equal(before, after, check_exact=True)
+        assert (after['status'] == 'SCOREABLE').all()
+        assert len([name for name in after if name.endswith('__alarm')]) == 3

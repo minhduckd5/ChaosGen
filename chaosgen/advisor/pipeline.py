@@ -325,6 +325,8 @@ def run_advisor_pipeline(
         candidates = _bypass_candidates(clusters, summaries, lookback_hours)
         dropped_noise = 0
     else:
+        # Cluster-based triage belongs to the legacy Advisor path. Saved-evidence Analyze
+        # classifies service measurements without KMeans or the Advisor compiler.
         candidates, dropped_noise = gk.filter(
             clusters, lookback_hours, summaries=summaries, state_store=lookback
         )

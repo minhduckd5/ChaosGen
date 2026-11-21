@@ -12,6 +12,7 @@ import pytest
 from chaosgen.api.routes import telemetry
 from chaosgen.config.settings import ChaosGenSettings
 from chaosgen.ml import adaptive_selection
+from tests.test_telemetry_evidence import write_capture
 
 BODY = json.dumps({"schema": "lab-candidate-numeric-capture/1"})
 HEADERS = {"Content-Type": "application/json", "X-Operator-Name": "synthetic",
@@ -83,6 +84,119 @@ def test_concurrent_capture_is_rejected_without_reading_or_queueing(client):
         assert response.status_code == 429
     finally:
         telemetry._CAPTURE_UPLOAD_LOCK.release()
+
+
+def evidence_envelope(tmp_path):
+    baseline = write_capture(tmp_path / "baseline.json", 360, 60, services=("adservice",))
+    observed = write_capture(tmp_path / "observed.json", 3960, 5, peak_ticks=[4080, 4140], services=("adservice",))
+    return {"observations": [json.loads(observed.read_bytes())],
+            "baseline": [json.loads(baseline.read_bytes())]}
+
+
+def test_evidence_upload_compares_baseline_without_provider_or_legacy_review(client, monkeypatch, tmp_path):
+    from chaosgen.evaluation import openai_inspection
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Deterministic evidence must not contact a provider or stage a frozen Review")
+
+    monkeypatch.setattr(telemetry, "telemetry_analyze", forbidden)
+    monkeypatch.setattr(openai_inspection, "OpenAIInspectionTransport", forbidden)
+    body = evidence_envelope(tmp_path)
+    response = client.post("/v1/telemetry/analyze-capture?analysis_mode=evidence", json=body, headers=HEADERS)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["inspection_status"] == "not_requested" and result["inspection"] is None
+    memory = result["report"]["services"][0]["signals"]["memory_working_set"]
+    assert memory["peak"] == {"value": 122, "minute_end": 4080}
+    assert memory["baseline_comparison"]["outside_minutes"] == 2
+    triage = result["report"]["services"][0]["triage"]
+    assert triage["verdict"] == "transient" and not triage["experiment_eligible"]
+    assert triage["deviations"][0]["longest_episode_minutes"] == 2
+    assert "review_id" not in result and client.app.state.orchestrator.pending_experiments == []
+
+    response = client.post("/v1/telemetry/analyze-capture?analysis_mode=evidence&inspect_model=true",
+                           json=body, headers=HEADERS)
+    assert response.status_code == 200 and response.json()["inspection_status"] == "unconfigured"
+    assert response.json()["report"] == result["report"]
+
+
+def test_evidence_upload_uses_http_evidence_and_rejects_a_mismatched_file(client, monkeypatch, tmp_path):
+    from tests.test_http_evidence import BASE_START, OBS_START, evidence
+
+    monkeypatch.setattr(telemetry, "telemetry_analyze", lambda *a, **k: pytest.fail("No legacy review"))
+    body = evidence_envelope(tmp_path)
+    body["http"] = evidence(OBS_START, 5, errors={4080: 0.5, 4140: 0.5})
+    body["http_baseline"] = [evidence(BASE_START, 60)]
+    response = client.post("/v1/telemetry/analyze-capture?analysis_mode=evidence", json=body, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    report = response.json()["report"]
+    triage = report["services"][0]["triage"]
+    assert (triage["verdict"], triage["impact"]) == ("eligible", "observed")
+    assert report["user_impact"]["status"] == "evaluated"
+    assert client.app.state.orchestrator.pending_experiments == []
+
+    body["http"] = evidence(OBS_START, 4)
+    assert client.post("/v1/telemetry/analyze-capture?analysis_mode=evidence", json=body,
+                       headers=HEADERS).status_code == 422
+
+
+def test_evidence_upload_with_authenticated_provider_retains_rejected_assessment(client, monkeypatch, tmp_path):
+    from chaosgen.config import secrets
+    from chaosgen.evaluation import openai_inspection
+
+    class Inspection:
+        receipts = []
+
+        def __init__(self, client, base_url, key, model, *, reserve_full_input, combo_models):
+            assert base_url == "https://provider.invalid/v1" and key == "synthetic-provider-secret"
+            assert model == "synthetic-model" and reserve_full_input
+            assert combo_models == ""
+
+        def count_input_tokens(self, system, data):
+            assert "adservice" not in data and "synthetic-provider-secret" not in data
+            return 128
+
+        async def complete(self, system, data, *, max_output_tokens):
+            assert max_output_tokens == 512
+            return '{"action":"assess","assessment":"unusual","citations":["memory_working_set@4020"]}'
+
+    monkeypatch.setenv("CHAOSGEN_GATEWAY_SECRET", "synthetic-gateway-secret")
+    monkeypatch.setenv("CHAOSGEN_INSPECTION_BASE_URL", "https://provider.invalid/v1")
+    monkeypatch.setenv("CHAOSGEN_INSPECTION_MODEL", "synthetic-model")
+    monkeypatch.delenv(secrets.INSPECTION_API_KEY, raising=False)
+    credentials = tmp_path / "synthetic-credentials.env"
+    credentials.write_text(f"{secrets.INSPECTION_API_KEY}=synthetic-provider-secret\n", encoding="utf-8")
+    credentials.chmod(0o600)
+    monkeypatch.setattr(secrets, "_ENV_FILE", credentials)
+    monkeypatch.setenv("CHAOSGEN_INSPECTION_RESERVE_FULL_INPUT", "1")
+    monkeypatch.delenv("CHAOSGEN_INSPECTION_COMBO_MODELS", raising=False)
+    monkeypatch.setattr(openai_inspection, "OpenAIInspectionTransport", Inspection)
+    body = evidence_envelope(tmp_path)
+    path = "/v1/telemetry/analyze-capture?analysis_mode=evidence&inspect_model=true"
+    assert client.post(path, json=body, headers=HEADERS).status_code == 401
+    response = client.post(path, json=body, headers={**HEADERS, "X-Gateway-Secret": "synthetic-gateway-secret"})
+    assert response.status_code == 200 and "synthetic-provider-secret" not in response.text
+    result = response.json()
+    assert result["inspection_status"] == "partial"
+    service, = result["inspection"]["services"]
+    assert service["rejected_assessment"]["evidence"][0]["value"] == 110
+    assert service["baseline_deviations"][0]["value"] == 122
+
+
+@pytest.mark.parametrize(("case", "status"), [("provenance", 422), ("overlap", 422), ("count", 422), ("size", 413)])
+def test_evidence_upload_rejects_invalid_capture_batches(client, monkeypatch, tmp_path, case, status):
+    body = evidence_envelope(tmp_path)
+    headers = HEADERS.copy()
+    if case == "provenance":
+        headers.pop("X-Capture-Provenance")
+    elif case == "overlap":
+        body["baseline"] = body["observations"]
+    elif case == "count":
+        body["observations"] *= 8
+    else:
+        monkeypatch.setattr(telemetry, "MAX_CAPTURE_UPLOAD_BYTES", 16)
+    response = client.post("/v1/telemetry/analyze-capture?analysis_mode=evidence", json=body, headers=headers)
+    assert response.status_code == status
 
 
 def test_upload_timeout_removes_temp_capture_and_releases_slot(client, monkeypatch):

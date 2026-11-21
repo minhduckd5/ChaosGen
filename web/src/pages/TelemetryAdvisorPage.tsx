@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
+import { EvidenceCapturePanel } from '../components/EvidenceCapturePanel';
+import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
 import { TelemetryOutputLog } from '../components/TelemetryOutputLog';
 import { LabMeshPanel } from '../components/LabMeshPanel';
@@ -229,10 +231,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
   return (
     <div className="analyze-workspace">
-      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze saved or live telemetry with the trained frozen detectors.</p></div>
+      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze telemetry with the frozen detectors or review saved evidence.</p></div>
         <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pending.data ? pending.data.pending.length : '—'}</strong></Link>
       </header>
       <CaptureAnalyzePanel />
+      {!SYNTHETIC_DEMO && <EvidenceCapturePanel />}
       <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
         <div className="advanced-body">
           <section className="live-analysis-form ui-panel">

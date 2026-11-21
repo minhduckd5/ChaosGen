@@ -10,13 +10,39 @@ import uuid
 
 from chaosgen.lab import cpu_pilot as cpu
 from chaosgen.lab.memory_pilot import MEMORY_READ, kernel_memory_cap, validate_child_caps
-from chaosgen.lab.counted_admission import identity_hash, load_rehearsed, staging_design, validate_cells, validate_label
+from chaosgen.lab.counted_admission import fit_cell, identity_hash, load_rehearsed, staging_design, validate_cells, validate_label
 from chaosgen.lab.counted_session import CountedSession
 from chaosgen.lab import error_safety
 
 ERROR_POLICY_VERSION = 'lab-counter-error-safety/7'
 WRAPPER_COUNTER_CHECKS = {'phases': ['admission', 'pre_arm'], 'attempts': 1,
     'require_expected_series': True, 'require_observed_5xx_series': True}
+CPU_DEMO_MODE = 'cpu-demo'
+CPU_CHAIN_MODE = 'cpu-chain'
+MEMORY_CHAIN_MODE = 'memory-chain-a'
+MEMORY_CHAIN_METADATA_RETRY = {'attempts': 2, 'api_timeout_seconds': 1,
+                               'total_process_budget_seconds': 5, 'retry_category': 'request_timeout'}
+MEMORY_CHAIN_TARGETS = {
+    'adservice': ('k3s-worker1', .3, 300),
+    'checkoutservice': ('k3s-worker2', .2, 128),
+    'currencyservice': ('k3s-worker2', .5, 192),
+    'emailservice': ('k3s-worker2', .2, 128),
+    'shippingservice': ('k3s-worker2', .2, 128),
+}
+CPU_DIAGNOSTIC_MODES = {CPU_DEMO_MODE, CPU_CHAIN_MODE}
+CPU_CHAIN_TARGETS = (
+    ('productcatalogservice', 'k3s-worker2'),
+    ('paymentservice', 'k3s-worker1'),
+    ('shippingservice', 'k3s-worker2'),
+)
+CPU_CHAIN_REMAINING_TARGETS = (
+    ('redis-cart', 'k3s-worker2'),
+    ('adservice', 'k3s-worker1'),
+    ('checkoutservice', 'k3s-worker2'),
+    ('currencyservice', 'k3s-worker2'),
+    ('frontend', 'k3s-worker2'),
+    ('loadgenerator', 'k3s-worker1'),
+)
 
 SOURCES = cpu.SOURCES + ('chaosgen/lab/memory_pilot.py', 'chaosgen/lab/counted_admission.py',
     'chaosgen/lab/counted_session.py', 'chaosgen/lab/counted_executor.py', 'chaosgen/lab/telemetry_export.py',
@@ -61,17 +87,81 @@ class RehearsalSession(CountedSession):
     validate_actual_label = staticmethod(rehearsal_label)
 
 
-def qualification_cells(session, cells):
-    if session != 'memory-qualification' or len(cells) != 1:
-        raise ValueError('Separate single-cell memory qualification required')
-    cell = cells[0]; identity = cell['identity']
-    load_rehearsed('lab_resource_guard').validate_request({**identity, 'app_pid': 2, 'app_start_ticks': 1})
-    if (set(cell) != {'slot', 'worker', 'identity'} or cell['slot'] != 'memory-qualification-attempt-01'
-            or cell['worker'] != 'k3s-worker1' or identity['service'] != 'recommendationservice'
-            or identity['kind'] != 'memory' or identity['dose'] != 'full' or identity['duration_seconds'] != 120
+def _validate_diagnostic_cell(cell, *, slot, mode, kind, targets):
+    identity = cell['identity']
+    guard = load_rehearsed('lab_resource_guard')
+    guard.validate_request({**identity, 'app_pid': 2, 'app_start_ticks': 1})
+    if (set(cell) != {'slot', 'worker', 'identity'} or cell['slot'] != slot
+            or targets.get(identity['service']) != (cell['worker'], identity['dose'])
+            or identity['kind'] != kind or identity['duration_seconds'] != 120
             or identity.get('namespace') != 'default' or identity['scope'] != 'pod'
             or identity['target_cgroup'] != '/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'+identity['pod_uid'].replace('-', '_')+'.slice'):
-        raise ValueError('Memory qualification identity/dose/order differs')
+        raise ValueError('Single-cell session identity, dose or duration differs')
+    expected_cpu, low_quota = {
+        'cartservice': (.3, 1500), 'redis-cart': (.125, 625), 'adservice': (.3, 1500),
+        'currencyservice': (.5, 2500), 'frontend': (.4, 2000), 'loadgenerator': (.5, 2500),
+    }.get(identity['service'], (.2, 1000))
+    if mode in CPU_DIAGNOSTIC_MODES and (
+            set(identity) != guard.REQUIRED - {'app_pid', 'app_start_ticks'} | guard.OPTIONAL
+            or identity['cpu_limit_cores'] != expected_cpu
+            or guard.dose_limits(identity['cpu_limit_cores'], identity['memory_limit_bytes'],
+                                 identity['dose'])['cpu_quota_us'] != {'full': 5000, 'low': low_quota}[identity['dose']]):
+        raise ValueError('CPU demo requires the exact Pod identity and CPU cap')
+    if mode == CPU_DEMO_MODE and identity['service'] == 'paymentservice' and identity['memory_limit_bytes'] != 160 * 2**20:
+        raise ValueError('Payment CPU demo requires the reviewed 160 MiB Pod limit')
+
+
+def _single_cell(session, cells, *, mode, kind, targets):
+    if session != mode or len(cells) != 1:
+        raise ValueError('Separate reviewed single-cell session required')
+    _validate_diagnostic_cell(cells[0], slot=f'{session}-attempt-01', mode=mode, kind=kind, targets=targets)
+    return cells
+
+
+def qualification_cells(session, cells):
+    return _single_cell(session, cells, mode='memory-qualification', kind='memory',
+                        targets={'recommendationservice': ('k3s-worker1', 'full')})
+
+
+def memory_chain_cells(session, cells):
+    if session != MEMORY_CHAIN_MODE or tuple(c['identity']['service'] for c in cells) != tuple(MEMORY_CHAIN_TARGETS):
+        raise ValueError('Exact Memory Chain A roster required')
+    for index, cell in enumerate(cells, 1):
+        identity = cell['identity']
+        service = identity['service']
+        worker, cpu, memory_mib = MEMORY_CHAIN_TARGETS[service]
+        _validate_diagnostic_cell(cell, slot=f'{session}-attempt-{index:02d}', mode=session,
+                                  kind='memory', targets={service: (worker, 'low')})
+        if (identity['cpu_limit_cores'], identity['memory_limit_bytes']) != (cpu, memory_mib*2**20):
+            raise ValueError('Memory chain capacity differs')
+    for key in ('episode', 'pod_uid', 'container_id'):
+        if len({cell['identity'][key] for cell in cells}) != len(cells):
+            raise ValueError('Memory chain identities must be distinct')
+    return cells
+
+
+def cpu_demo_cells(session, cells):
+    return _single_cell(session, cells, mode=CPU_DEMO_MODE, kind='cpu', targets={
+        'recommendationservice': ('k3s-worker1', 'full'),
+        'shippingservice': ('k3s-worker2', 'low'),
+        'emailservice': ('k3s-worker2', 'low'),
+        'cartservice': ('k3s-worker2', 'low'),
+        'redis-cart': ('k3s-worker2', 'low'),
+        'paymentservice': ('k3s-worker1', 'low'),
+        'frontend': ('k3s-worker2', 'low'),
+    })
+
+
+def cpu_chain_cells(session, cells):
+    roster = tuple((cell['identity']['service'], cell['worker']) for cell in cells)
+    if session != CPU_CHAIN_MODE or roster not in (CPU_CHAIN_TARGETS, CPU_CHAIN_REMAINING_TARGETS):
+        raise ValueError('Exact reviewed serial CPU chain roster required')
+    for index, (cell, (service, worker)) in enumerate(zip(cells, roster), 1):
+        _validate_diagnostic_cell(cell, slot=f'{session}-attempt-{index:02d}', mode=session,
+                                  kind='cpu', targets={service: (worker, 'low')})
+    for key in ('episode', 'pod_uid', 'container_id'):
+        if len({cell['identity'][key] for cell in cells}) != len(cells):
+            raise ValueError('CPU chain identities must be distinct')
     return cells
 
 
@@ -87,17 +177,66 @@ class MemoryQualificationSession(CountedSession):
     validate_actual_label = staticmethod(qualification_label)
 
 
+class MemoryChainSession(MemoryQualificationSession):
+    validate_input = staticmethod(memory_chain_cells)
+
+
+class CpuDemoSession(CountedSession):
+    validate_input = staticmethod(cpu_demo_cells)
+    validate_actual_label = staticmethod(qualification_label)
+
+
+class CpuChainSession(CpuDemoSession):
+    validate_input = staticmethod(cpu_chain_cells)
+
+
 def reviewed_pack(path, digest):
     path = Path(path)
     if cpu.pin(path) != digest:
         raise ValueError('Session review changed')
     pack = json.loads(path.read_bytes())
-    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'memory-qualification', 'gate-c', 'gate-d', 'gate-c-amended7'}
+    if (pack['schema'] != 'lab-owner-session/1' or pack['mode'] not in {'rehearsal', 'memory-qualification', MEMORY_CHAIN_MODE, 'gate-c', 'gate-d', 'gate-c-amended7'} | CPU_DIAGNOSTIC_MODES
             or str(uuid.UUID(pack['session_id'])) != pack['session_id']
             or pack['clock_contract'] != 'lab-source-clock/2' or set(pack['source_sha256']) != set(SOURCES)):
         raise ValueError('Closed session contract/pins required')
-    validator = {'rehearsal': rehearsal_cells, 'memory-qualification': qualification_cells}.get(pack['mode'], validate_cells)
+    validator = {'rehearsal': rehearsal_cells, 'memory-qualification': qualification_cells, MEMORY_CHAIN_MODE: memory_chain_cells,
+                 CPU_DEMO_MODE: cpu_demo_cells, CPU_CHAIN_MODE: cpu_chain_cells}.get(pack['mode'], validate_cells)
     validator(pack['mode'], pack['cells'])
+    remaining_chain = pack['mode'] == CPU_CHAIN_MODE and len(pack['cells']) == len(CPU_CHAIN_REMAINING_TARGETS)
+    frontend_retry = pack['mode'] == CPU_DEMO_MODE and pack['cells'][0]['identity']['service'] == 'frontend'
+    memory_chain = pack['mode'] == MEMORY_CHAIN_MODE
+    if memory_chain and 'memory_scoring' not in pack:
+        raise ValueError('Memory chain requires a frozen scoring protocol')
+    if 'memory_scoring' in pack:
+        ref = pack['memory_scoring']
+        scoring_path = (cpu.ROOT/ref['path']).resolve()
+        if (pack['mode'] not in {'memory-qualification', MEMORY_CHAIN_MODE} or not scoring_path.is_relative_to(cpu.ROOT)
+                or cpu.pin(scoring_path) != ref['sha256']):
+            raise ValueError('Pinned memory scoring protocol required')
+        scoring = json.loads(scoring_path.read_bytes())
+        expected_services = list(MEMORY_CHAIN_TARGETS) if memory_chain else ['recommendationservice']
+        if (scoring.get('schema') != 'chaosgen-memory-diagnostic/1'
+                or scoring.get('services', [scoring.get('service')]) != expected_services
+                or scoring.get('counted') is not False
+                or scoring.get('coverage_required_services') != 12):
+            raise ValueError('Closed memory scoring protocol required')
+        for key in ('model_manifest', 'model_artifact', 'scorer', 'qualification'):
+            record = scoring[key]
+            source = (cpu.ROOT/record['path']).resolve()
+            if not source.is_relative_to(cpu.ROOT) or cpu.pin(source) != record['sha256']:
+                raise ValueError('Memory scoring evidence pin changed')
+        qualification = json.loads((cpu.ROOT/scoring['qualification']['path']).read_bytes())
+        if (qualification.get('passed') is not True or qualification.get('faults_started') is not False
+                or memory_chain and (qualification.get('roster_retry_passed') is not True
+                                    or qualification.get('metadata_retry_passed') is not True)):
+            raise ValueError('Memory qualification did not pass')
+        targets = qualification['targets'] if memory_chain else {'recommendationservice':qualification}
+        for cell in pack['cells']:
+            identity = cell['identity']
+            target = targets[identity['service']]
+            if (target.get('pod_uid') != identity['pod_uid']
+                    or target.get('memory_limit_bytes') != identity['memory_limit_bytes']):
+                raise ValueError('Memory qualification target differs')
     for name, expected in pack['source_sha256'].items():
         if cpu.pin(cpu.ROOT/name) != expected or name in cpu.REHEARSED and expected != cpu.REHEARSED[name]:
             raise ValueError('Session source drift')
@@ -119,6 +258,20 @@ def reviewed_pack(path, digest):
                 'outer_timeout_seconds': 8, 'max_gap_episodes': 2,
                 'max_gap_seconds': 30, 'max_total_gap_seconds': 60}:
             raise ValueError('Explicit post-removal observation policy required')
+        if remaining_chain and policy.get('remaining_chain_counters') != {
+                'metric': error_safety.REMAINING_CHAIN_COUNT, 'disarmed_metadata_api_timeout_seconds': 5,
+                'requires_fresh_frontend_probes': True, 'requires_live_locust_counters': True}:
+            raise ValueError('Explicit remaining-chain observation policy required')
+        if frontend_retry and policy.get('frontend_followup_retry') != {
+                'metric': error_safety.REMAINING_CHAIN_COUNT, 'inventory_retries': 1,
+                'inventory_timeout_seconds': 8, 'restart_followup_seconds': 900}:
+            raise ValueError('Explicit Frontend follow-up retry policy required')
+        if memory_chain and policy.get('memory_chain_followup_retry') != {
+                'metric': error_safety.REMAINING_CHAIN_COUNT, 'inventory_retries': 1,
+                'inventory_timeout_seconds': 8, 'restart_followup_seconds': 900}:
+            raise ValueError('Explicit memory chain follow-up policy required')
+        if memory_chain and policy.get('memory_chain_metadata_retry') != MEMORY_CHAIN_METADATA_RETRY:
+            raise ValueError('Explicit memory chain metadata retry policy required')
     if pack['mode'] == 'gate-c-amended7':
         ref = pack['amendment']; path = (cpu.ROOT/ref['path']).resolve()
         if not path.is_relative_to(cpu.ROOT) or cpu.pin(path) != ref['sha256']:
@@ -130,7 +283,7 @@ def reviewed_pack(path, digest):
                 or amendment['omission_status'] != 'UNAVAILABLE_BEFORE_COUNTED_DATA'
                 or amendment['doses_changed'] is not False):
             raise ValueError('Closed seven-cell amendment differs')
-    if pack['mode'] in {'gate-c', 'gate-d', 'gate-c-amended7'}:
+    if pack['mode'] in {'gate-c', 'gate-d', 'gate-c-amended7'} | CPU_DIAGNOSTIC_MODES:
         freeze = pack['freeze']
         if (freeze['fixed_baseline'] is not True or freeze['heldout_used_for_selection'] is not False
                 or freeze['gates_preapproved'] is not False):
@@ -145,23 +298,103 @@ def reviewed_pack(path, digest):
                 raise ValueError('Frozen artifact changed or absent')
         if freeze['files']['label_schema']['path'] != 'docs/lab-counted-label-schema-v2-20261030.json':
             raise ValueError('Prospective counted clock/label schema must be frozen explicitly')
-        inventory = []
-        for service in {c['identity']['service'] for c in pack['cells']}:
-            cell = next(c for c in pack['cells'] if c['identity']['service'] == service)
-            inventory.append({**cell['identity'], 'worker': cell['worker']})
         fit = json.loads((cpu.ROOT/freeze['files']['fit_admission']['path']).read_bytes())
-        design = staging_design(pack['mode'], pack['cells'], fit, inventory)
-        if any(row['saved_fit_status'] != 'ADMITTED_FIT_RULE_ONLY' for row in design['rows']):
-            raise ValueError('Every counted dose needs frozen fit-only admission')
+        if remaining_chain or frontend_retry:
+            if fit.get('fit', {}).get('minutes') != 30 or len(fit.get('bindings', {})) != 12:
+                raise ValueError('Fresh 30-minute qualification and complete inventory required')
+            receipt_ref = pack['qualification_receipt']
+            receipt_path = (cpu.ROOT/receipt_ref['path']).resolve()
+            if not receipt_path.is_relative_to(cpu.ROOT) or cpu.pin(receipt_path) != receipt_ref['sha256']:
+                raise ValueError('Sealed disarmed qualification receipt required')
+            receipt = json.loads(receipt_path.read_bytes())
+            if (receipt['passed'] is not True or receipt['faults_started'] is not False
+                    or receipt['fit_sha256'] != freeze['files']['fit_admission']['sha256']
+                    or receipt['bindings'] != fit['bindings']):
+                raise ValueError('Disarmed qualification receipt differs')
+            for cell in pack['cells']:
+                identity = cell['identity']
+                binding = fit['bindings'][identity['service']]
+                if (binding['uid'], binding['container_id'], binding['node']) != (
+                        identity['pod_uid'], identity['container_id'], cell['worker']):
+                    raise ValueError('Remaining-chain fit target binding differs')
+        if pack['mode'] in CPU_DIAGNOSTIC_MODES:
+            guard = load_rehearsed('lab_resource_guard')
+            if any(not fit_cell(guard, cell['identity'], fit)[1] for cell in pack['cells']):
+                raise ValueError('CPU demo dose needs frozen fit-only admission')
+        else:
+            inventory = []
+            for service in {c['identity']['service'] for c in pack['cells']}:
+                cell = next(c for c in pack['cells'] if c['identity']['service'] == service)
+                inventory.append({**cell['identity'], 'worker': cell['worker']})
+            design = staging_design(pack['mode'], pack['cells'], fit, inventory)
+            if any(row['saved_fit_status'] != 'ADMITTED_FIT_RULE_ONLY' for row in design['rows']):
+                raise ValueError('Every counted dose needs frozen fit-only admission')
     return pack
 
 
-SESSION_MEMORY_READ = MEMORY_READ
+LOCUST_COUNTER_READ = r'''
+import csv
+from contextlib import ExitStack
+
+def read_locust_counts(pid):
+    with ExitStack() as handles:
+        parent=os.open(f'/proc/{pid}/root',os.O_RDONLY|os.O_DIRECTORY)
+        handles.callback(os.close,parent)
+        for name in ('run','chaosgen-locust'):
+            parent=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
+            handles.callback(os.close,parent)
+        fd=os.open('traffic_stats_history.csv',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        stream=handles.enter_context(os.fdopen(fd,'rb'))
+        header=stream.readline(8192)
+        size=stream.seek(0,os.SEEK_END)
+        offset=max(len(header),size-8192)
+        stream.seek(offset)
+        lines=stream.read(8192).split(b'\n')
+        if offset>len(header):
+            lines=lines[1:]
+        rows=csv.DictReader([header.decode(),*(line.decode() for line in lines[:-1])])
+        aggregate=[row for row in rows if row.get('Name')=='Aggregated']
+        if not aggregate:
+            raise ValueError('Locust aggregate traffic sample unavailable')
+        row=aggregate[-1]
+        return {'timestamp':int(row['Timestamp']),'requests':int(row['Total Request Count']),
+                'failures':int(row['Total Failure Count']),'users':int(row['User Count'])}
+
+traffic_fields={}
+if request['service']=='loadgenerator':
+    traffic_fields['locust_traffic']=read_locust_counts(request['app_pid'])
+'''
+SESSION_MEMORY_READ = MEMORY_READ.replace(
+    "print(json.dumps({'request':request,", LOCUST_COUNTER_READ+"\nprint(json.dumps({**traffic_fields,'request':request,")
+assert SESSION_MEMORY_READ != MEMORY_READ
+
+
+def validate_locust_traffic(sample, worker_utc, previous):
+    if (set(sample) != {'timestamp', 'requests', 'failures', 'users'}
+            or any(type(value) is not int for value in sample.values())
+            or not 0 <= worker_utc - sample['timestamp'] <= 20
+            or not 0 <= sample['failures'] <= sample['requests'] or sample['requests'] <= 0
+            or sample['users'] <= 0):
+        raise ValueError('Missing, stale or invalid Locust traffic counters')
+    if previous is None:
+        return sample['timestamp']
+    old, last_progress = previous
+    if (sample['timestamp'] < old['timestamp'] or sample['requests'] < old['requests']
+            or sample['failures'] < old['failures']):
+        raise ValueError('Locust traffic counters reset')
+    if sample['requests'] > old['requests']:
+        return sample['timestamp']
+    if worker_utc - last_progress > 20:
+        raise ValueError('Locust request completions have stalled')
+    return last_progress
 
 
 SESSION_STAGE = cpu.STAGE.replace(
     "i['service']!='recommendationservice' or i['namespace']!='default' or i['kind']!='cpu'\n    or i['dose']!='low' or i['duration_seconds']!=30 or i['cpu_limit_cores']!=.2",
-    "i['service'] not in {'recommendationservice','paymentservice','productcatalogservice','shippingservice'} or i['namespace']!='default' or i['kind'] not in {'cpu','memory'}\n    or i['dose'] not in {'low','full'} or i['duration_seconds'] not in {30,120}").replace(
+    "i['service'] not in {'recommendationservice','paymentservice','productcatalogservice','shippingservice',"
+    "'emailservice','cartservice','redis-cart','adservice','checkoutservice','currencyservice','frontend','loadgenerator'}"
+    " or i['namespace']!='default' or i['kind'] not in {'cpu','memory'}\n"
+    "    or i['dose'] not in {'low','full'} or i['duration_seconds'] not in {30,120}").replace(
     " or limits['cpu_quota_us']!=1000", '')
 assert SESSION_STAGE != cpu.STAGE and "i['kind']!='cpu'" not in SESSION_STAGE
 
@@ -174,11 +407,16 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         self.review = reviewed_pack(path, digest)
         self.bindings, self.statuses, self.baselines = {}, {}, {}
         self.observed_caps = set()
+        self.locust_traffic = None
         self.guard = load_rehearsed('lab_resource_guard')
         self.owner_approval = None
         self.post_removal_policy = bool(self.review.get('error_policy'))
+        self.retry_inventory = self.review['mode'] == MEMORY_CHAIN_MODE or (self.review['mode'] == CPU_DEMO_MODE
+                                and self.review['cells'][0]['identity']['service'] == 'frontend')
+        self.control._remaining_chain_counters = 'memory_scoring' in self.review or self.retry_inventory or (self.review['mode'] == CPU_CHAIN_MODE
+                                                   and len(self.review['cells']) == len(CPU_CHAIN_REMAINING_TARGETS))
         if 'error_policy' in self.review:
-            error_safety.install(self.control, self.first)
+            error_safety.install(self.control, self.first, retry_armed_metadata=self.review['mode'] == MEMORY_CHAIN_MODE)
 
     def require_approval(self):
         value = self.owner_approval
@@ -211,6 +449,10 @@ class CountedExecutor(cpu.CpuPilotExecutor):
             payload={'identity': cell['identity'], 'helper_sha256': cpu.REHEARSED['scripts/lab_resource_guard.py']}, timeout=4)
         cpu.write(directory/'memory.json', value)
         identity, limits = cell['identity'], binding['limits']
+        if identity['service'] == 'loadgenerator':
+            sample = value['locust_traffic']
+            progress = validate_locust_traffic(sample, value['worker_utc'], self.locust_traffic)
+            self.locust_traffic = (sample, progress)
         page = value['worker_page_size_bytes']
         kernel_memory_cap(limits['memory_budget_bytes'], page)
         if (value['request'] != binding['request'] or value['limits'] != limits
@@ -220,7 +462,8 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                 or identity['kind'] == 'memory' and limits['payload_bytes'] <= 0):
             raise ValueError('Current session memory/capacity/headroom differs')
         if value.get('child_caps') is not None:
-            validate_child_caps(limits, value['child_caps'], page)
+            validate_child_caps(limits, value['child_caps'], page,
+                                cpu_bandwidth=self.guard.cpu_bandwidth(limits))
             self.observed_caps.add(identity['episode'])
         return {'worker_page_size_bytes': page, 'baseline_memory_events': value['events']}
 
@@ -332,7 +575,8 @@ class CountedExecutor(cpu.CpuPilotExecutor):
                 or status['stopped']['owned_workers_remaining'] is not False or status['stopped']['reason'] != 'duration_expired'):
             raise ValueError('Session removal/target differs')
         metrics = status['stopped']['kernel_metrics']
-        cap = validate_child_caps(binding['limits'], metrics, binding['worker_page_size_bytes'], swap_required=False)
+        cap = validate_child_caps(binding['limits'], metrics, binding['worker_page_size_bytes'], swap_required=False,
+                                  cpu_bandwidth=self.guard.cpu_bandwidth(binding['limits']))
         events = dict(row.split() for row in metrics['memory.events'].splitlines())
         if any(int(events[k]) != 0 for k in ('oom', 'oom_kill')):
             raise ValueError('Child OOM during session')
@@ -349,7 +593,8 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         label = self.first.labels(identity, status)
         label.update(schema='lab-actual-fault-label/2', clock_contract='lab-source-clock/2',
                      kind=identity['kind'], dose=identity['dose'], counted=self.review['mode'] in {'gate-c', 'gate-d', 'gate-c-amended7'})
-        validator = {'rehearsal': rehearsal_label, 'memory-qualification': qualification_label}.get(self.review['mode'], validate_label)
+        validator = {'rehearsal': rehearsal_label, 'memory-qualification': qualification_label, MEMORY_CHAIN_MODE: qualification_label,
+                     CPU_DEMO_MODE: qualification_label, CPU_CHAIN_MODE: qualification_label}.get(self.review['mode'], validate_label)
         return validator(identity, label)
 
     def observe(self, cells):
@@ -357,9 +602,15 @@ class CountedExecutor(cpu.CpuPilotExecutor):
         reviewed_pack(self.path, self.digest)
         intervals = self.control.scrape_intervals()
         observations = []
+        extended_disarmed = (self.review.get('mode') == MEMORY_CHAIN_MODE
+                             or (len(cells) == len(CPU_CHAIN_REMAINING_TARGETS)
+                                 and self.review.get('mode') == CPU_CHAIN_MODE))
         for cell in {cell['identity']['service']: cell for cell in cells}.values():
             identity = cell['identity']
-            observation = self.control.snapshot(identity, cell['worker'], intervals)
+            if extended_disarmed and not getattr(self.control, '_post_removal_observation', False):
+                observation = self.control.snapshot(identity, cell['worker'], intervals, disarmed_metadata=True)
+            else:
+                observation = self.control.snapshot(identity, cell['worker'], intervals)
             baseline = self.baselines.setdefault(identity['service'], observation['target'])
             try:
                 self.control.healthy(observation, time.time(), identity, baseline)

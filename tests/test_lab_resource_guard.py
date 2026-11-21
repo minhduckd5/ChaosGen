@@ -1,5 +1,5 @@
 import importlib.util
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import uuid
 
 import pytest
@@ -26,6 +26,29 @@ def request():
 def test_unsafe_request_denied(field,value):
     guard=module();item=request();item[field]=value
     with pytest.raises((ValueError,TypeError)):guard.validate_request(item)
+
+
+@pytest.mark.parametrize(('service', 'cpu', 'memory'), [
+    ('adservice', .3, 300), ('checkoutservice', .2, 128),
+    ('currencyservice', .5, 192), ('frontend', .4, 128), ('loadgenerator', .5, 704)])
+def test_placed_services_allow_only_exact_low_cpu_profile(monkeypatch, service, cpu, memory):
+    guard=module()
+    monkeypatch.setattr(guard, 'Path', PurePosixPath)
+    monkeypatch.setattr(guard, 'CGROUP', PurePosixPath('/sys/fs/cgroup'))
+    item={**request(), 'service':service, 'dose':'low',
+          'cpu_limit_cores':cpu, 'memory_limit_bytes':memory*2**20}
+    assert guard.validate_request(item)==item
+    for override in ({'dose':'full'}, {'duration_seconds':119},
+                     {'cpu_limit_cores':.25}, {'memory_limit_bytes':256*2**20}):
+        with pytest.raises(ValueError, match='fixed low CPU qualification profile'):
+            guard.validate_request({**item, **override})
+    if service in guard.MEMORY_CHAIN_PROFILES:
+        assert guard.validate_request({**item, 'kind':'memory'})['kind']=='memory'
+        with pytest.raises(ValueError, match='Fixed low memory'):
+            guard.validate_request({**item, 'kind':'memory', 'dose':'full'})
+    else:
+        with pytest.raises(ValueError, match='fixed low CPU'):
+            guard.validate_request({**item, 'kind':'memory'})
 
 
 def test_container_and_host_scope_are_not_silently_supported():

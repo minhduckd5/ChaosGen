@@ -141,6 +141,82 @@ def test_armed_metadata_failure_has_safe_specific_reason(monkeypatch, stdout, st
     assert str(exc.value) == reason
     assert len(calls) == 1
     assert '--request-timeout=1s' in calls[0][0] and calls[0][1]['timeout'] == 5
+    expected = {
+        'Target metadata access denied': 'access_denied',
+        'Target metadata request timed out': 'request_timeout',
+        'Target metadata nonzero exit (unclassified)': 'unclassified',
+    }
+    if reason in expected:
+        diagnostic = exc.value.metadata_failure
+        assert set(diagnostic) == {'category', 'returncode', 'elapsed_seconds'}
+        assert diagnostic['category'] == expected[reason]
+        assert diagnostic['returncode'] == 1
+        assert diagnostic['elapsed_seconds'] >= 0
+
+
+@pytest.mark.parametrize(('failures', 'expected_calls'), [
+    ([b'context deadline exceeded'], 2),
+    ([b'i/o timeout', b'i/o timeout'], 2),
+    ([b'forbidden: i/o timeout'], 1),
+    ([b'unknown transport failure'], 1),
+])
+def test_memory_chain_retries_only_a_confirmed_metadata_timeout(monkeypatch, failures, expected_calls):
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(kwargs['timeout'])
+        assert '--request-timeout=1s' in args
+        if len(calls) <= len(failures):
+            return SimpleNamespace(returncode=1, stdout=b'', stderr=failures[len(calls)-1])
+        return SimpleNamespace(returncode=0, stdout=b'uid|k3s-worker1|containerd://abc|true|0|\n', stderr=b'')
+
+    monkeypatch.setattr(error_safety.subprocess, 'run', run)
+    identity = {'service': 'adservice'}
+    if expected_calls > len(failures):
+        target, _, attempts = error_safety.retry_metadata_timeout(identity, 'k3s-worker1')
+        assert target['uid'] == 'uid' and attempts == 2
+    else:
+        with pytest.raises(ValueError):
+            error_safety.retry_metadata_timeout(identity, 'k3s-worker1')
+    assert len(calls) == expected_calls and calls[0] == 5
+    if len(calls) == 2:
+        assert 1 <= calls[1] <= 5
+
+
+def test_memory_chain_has_no_retry_without_time_for_an_api_request(monkeypatch):
+    times = iter([0, 0, 4.1, 4.1])
+    monkeypatch.setattr(error_safety.time, 'monotonic', lambda: next(times))
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(kwargs['timeout'])
+        return SimpleNamespace(returncode=1, stdout=b'', stderr=b'context deadline exceeded')
+
+    monkeypatch.setattr(error_safety.subprocess, 'run', run)
+    with pytest.raises(ValueError, match='request timed out'):
+        error_safety.retry_metadata_timeout({'service': 'adservice'}, 'k3s-worker1')
+    assert calls == [5]
+
+
+def test_armed_snapshot_failure_is_safe_for_the_abort_receipt(monkeypatch):
+    from chaosgen.lab.counted_session import failure_diagnostic
+
+    monkeypatch.setattr(error_safety.subprocess, 'run', lambda *a, **k: SimpleNamespace(
+        returncode=7, stdout=b'', stderr=b'private endpoint details'))
+    control = SimpleNamespace(
+        healthy=lambda *a: None, health_query=lambda _: 'synthetic',
+        get_json=lambda *a: {'status': 'success', 'data': {'resultType': 'vector', 'result': []}},
+    )
+    error_safety.install(control, SimpleNamespace())
+    with pytest.raises(ValueError, match=r'category=unclassified, exit=7, elapsed=') as caught:
+        control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {})
+    assert 'private endpoint details' not in str(caught.value)
+    assert len(str(caught.value)) <= 160
+    diagnostic = failure_diagnostic(caught.value)
+    assert diagnostic['reason'] == 'Target metadata nonzero exit (unclassified)'
+    assert diagnostic['metadata_failure'] == caught.value.metadata_failure
+    caught.value.metadata_failure = {'category': 'private endpoint details', 'returncode': 7, 'elapsed_seconds': 0.2}
+    assert failure_diagnostic(caught.value)['reason'] == 'UNCLASSIFIED'
 
 
 def test_worker_read_timeout_is_bounded_and_does_not_expose_payload(monkeypatch, tmp_path):
@@ -163,6 +239,42 @@ def test_slow_success_alone_cannot_hide_overlong_unobserved_interval(tmp_path):
     phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock); phase.poll(ex, [], lambda: None)
     clock.sleep(12)
     with pytest.raises(GapBudgetExceeded, match='interval exceeded'): phase.poll(ex, [], lambda: None)
+
+
+@pytest.mark.parametrize('retry_result', ['clear', 'timeout', 'active', 'busy_lock'])
+def test_frontend_inventory_timeout_rechecks_workers_and_lock(tmp_path, retry_result):
+    clock = Clock()
+    ex = Executor(clock, [(True, 0)])
+    attempts = iter(['timeout', retry_result])
+    lock_reads = []
+
+    def inventory(args, **kwargs):
+        result = next(attempts)
+        assert kwargs['timeout'] == 8 and 'ConnectTimeout=5' in args
+        if result == 'timeout':
+            clock.sleep(8)
+            raise subprocess.TimeoutExpired(args, 8)
+        return result != 'active'
+
+    ex.control.command = inventory
+    ex.control.workers_clear = lambda: ex.control.command([
+        'ssh', '-o', 'ConnectTimeout=2', 'worker', 'sudo /opt/chaosgen-lab/lab_resource_guard.py inventory'])
+
+    def lock(*args, **kwargs):
+        lock_reads.append(True)
+        return {'data': {'phase': 'active' if retry_result == 'busy_lock' else 'idle', 'episode': '', 'worker': ''}}
+
+    ex.control.kubectl = lock
+    phase = RecoveryPhase(tmp_path, 'FOLLOWUP', clock=clock, retry_inventory=True)
+    if retry_result == 'clear':
+        assert phase.poll(ex, [], lambda: None)['passed']
+        assert phase.restarted_at == 8 and not phase.gaps
+    else:
+        with pytest.raises((ValueError, TimeoutError)):
+            phase.poll(ex, [], lambda: None)
+        assert phase.restarted_at is None and ex.calls == 0
+    assert not phase.retry_inventory
+    assert len(lock_reads) == int(retry_result in {'clear', 'busy_lock'})
 
 
 def test_unhealthy_signal_is_checked_before_missing_counter_can_be_a_gap(monkeypatch):

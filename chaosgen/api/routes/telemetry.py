@@ -6,6 +6,7 @@ import logging
 import inspect
 import asyncio
 import json
+import os
 import tempfile
 import threading
 import hashlib
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
@@ -28,7 +29,7 @@ from chaosgen.config.llm_resolve import (
     resolve_llm_model,
     resolve_llm_provider,
 )
-from chaosgen.config.secrets import MissingAPIKeyError
+from chaosgen.config.secrets import INSPECTION_API_KEY, MissingAPIKeyError, get_key
 from chaosgen.config.settings import load_settings
 from chaosgen.config.telemetry_endpoints import (
     resolve_loki_url,
@@ -122,6 +123,7 @@ class FrozenWindowRequest(BaseModel):
     n_clusters: int = Field(default=2, ge=2, le=20, strict=True)
 
 
+# Rollback entry point for the original three-detector Analyze workflow.
 @router.post("/telemetry/analyze-frozen-window")
 def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: OrchestratorDep,
                           lock: MutatingLockDep, operator: OperatorDep, _: GatewaySecretDep):
@@ -201,10 +203,83 @@ def _current_capture_model() -> tuple[str, str]:
         raise HTTPException(422, "The current model is not a compatible saved capture model. No analysis was run.") from exc
 
 
+# --- START MODIFICATION ---
+class EvidenceCaptureUpload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    observations: list[dict[str, Any]] = Field(min_length=1, max_length=7)
+    baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
+    # Optional entry-point error, latency and traffic evidence (schema lab-http-evidence/1).
+    http: dict[str, Any] | None = None
+    http_baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
+
+
+def _prepare_evidence_upload(payload, directory: Path):
+    from chaosgen.evaluation.telemetry_inspection import prepare_saved_captures
+
+    captures = EvidenceCaptureUpload.model_validate(payload)
+    groups = []
+    for kind, batch in (("observation", captures.observations), ("baseline", captures.baseline)):
+        paths = []
+        for index, capture in enumerate(batch):
+            path = directory / f"{kind}-{index}.json"
+            with path.open("x", encoding="utf-8") as dest:
+                json.dump(capture, dest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            paths.append(path)
+        groups.append(paths)
+    return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline)
+
+
+async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool, flagged_only: bool = False) -> dict:
+    try:
+        windows, report = await run_in_threadpool(_prepare_evidence_upload, payload, directory)
+        # Ensure malformed arithmetic cannot reach response serialization or the provider.
+        await run_in_threadpool(json.dumps, report, allow_nan=False)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as exc:
+        raise HTTPException(422, "Invalid evidence capture or baseline. Check the capture schema, source and time bounds.") from exc
+
+    result: dict[str, Any] = {"analysis_mode": "evidence", "report": report,
+                              "inspection_status": "not_requested", "inspection": None}
+    if not inspect_model:
+        return result
+
+    base_url = os.environ.get("CHAOSGEN_INSPECTION_BASE_URL", "").strip()
+    model = os.environ.get("CHAOSGEN_INSPECTION_MODEL", "").strip()
+    # Paid inspection requires the existing gateway secret check to have been active.
+    if not all((base_url, model, os.environ.get("CHAOSGEN_GATEWAY_SECRET", "").strip())):
+        result["inspection_status"] = "unconfigured"
+        return result
+
+    try:
+        import httpx
+
+        from chaosgen.evaluation.openai_inspection import OpenAIInspectionTransport
+        from chaosgen.evaluation.telemetry_inspection import inspect_prepared_captures
+
+        key = await run_in_threadpool(get_key, INSPECTION_API_KEY, "telemetry inspection")
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=20) as client:
+            transport = await run_in_threadpool(
+                OpenAIInspectionTransport, client, base_url, key, model,
+                reserve_full_input=os.environ.get("CHAOSGEN_INSPECTION_RESERVE_FULL_INPUT") == "1",
+                combo_models=os.environ.get("CHAOSGEN_INSPECTION_COMBO_MODELS", ""),
+            )
+            inspection = await inspect_prepared_captures(windows, report, transport, flagged_only=flagged_only)
+            result.update(inspection=inspection, inspection_status=inspection["status"],
+                          provider={"model": model, "calls": transport.receipts})
+    except MissingAPIKeyError:
+        result["inspection_status"] = "unconfigured"
+    except Exception as exc:
+        logger.warning("Evidence inspection unavailable (%s)", type(exc).__name__)
+        result["inspection_status"] = "unavailable"
+    return result
+# --- END MODIFICATION ---
+
+
 @router.post("/telemetry/analyze-capture", summary="Analyze an uploaded synthetic numeric capture")
 async def analyze_capture_upload(
     request: Request,
-    analysis_mode: Literal["adaptive", "selected", "frozen"] = Query("adaptive"),
+    analysis_mode: Literal["adaptive", "selected", "frozen", "evidence"] = Query("adaptive"),
+    inspect_model: bool = Query(False),
+    inspect_scope: Literal["all", "flagged"] = Query("all"),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -214,6 +289,8 @@ async def analyze_capture_upload(
         raise HTTPException(422, "Confirm synthetic lab aggregate provenance before uploading")
     if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":
         raise HTTPException(415, "A JSON numeric capture is required")
+    if inspect_model and analysis_mode != "evidence":
+        raise HTTPException(422, "Model inspection requires evidence analysis mode")
     if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
         raise HTTPException(429, "Another capture is being analyzed; try again after it finishes")
     try:
@@ -232,9 +309,12 @@ async def analyze_capture_upload(
                 raise HTTPException(408, "Capture upload timed out") from exc
             try:
                 capture = await run_in_threadpool(lambda: json.loads(path.read_bytes()))
-            except (ValueError, UnicodeError) as exc:
+            except (ValueError, UnicodeError, RecursionError) as exc:
                 raise HTTPException(422, "Capture must contain valid JSON") from exc
-            # MODIFIED: frozen resource bundles require their own physical input contract.
+            # MODIFIED: Route the evidence envelope through the same upload guard and cleanup.
+            if analysis_mode == "evidence":
+                return await _analyze_evidence_upload(capture, path.parent, inspect_model, inspect_scope == "flagged")
+            # The frozen upload path uses the same original scorer as Frozen Analyze.
             expected_schema = "lab-pod-resource-capture/1" if analysis_mode == "frozen" else "lab-candidate-numeric-capture/1"
             if not isinstance(capture, dict) or capture.get("schema") != expected_schema:
                 raise HTTPException(422, "A source-elapsed numeric capture is required")

@@ -151,7 +151,7 @@ def test_binding_replaces_only_ratio_decision_and_retains_original_evidence(monk
     monkeypatch.setattr(e, 'time', SimpleNamespace(time=lambda: 630))
     first = SimpleNamespace(calm_history=None)
     e.install(control, first)
-    observed = control.snapshot({}, '', {})
+    observed = control.snapshot({'service': 'recommendationservice'}, 'k3s-worker1', {})
     assert observed['signals']['errors'] == .02 and observed['error_counts']['slow']['total'] == 600
     assert control.healthy(observed, 630, {}, {})
     assert checked[0]['signals']['errors'] == 0 and observed['signals']['errors'] == .02

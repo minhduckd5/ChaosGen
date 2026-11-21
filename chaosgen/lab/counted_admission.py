@@ -69,6 +69,25 @@ def validate_cells(session, cells):
     return cells
 
 
+def fit_cell(guard, identity, fit_admission):
+    if fit_admission['helper_source_sha256'] != REHEARSED['scripts/lab_resource_guard.py']:
+        raise ValueError('Pinned helper required')
+    admission = fit_admission['services'][identity['service']]
+    if admission['capacity'] != {k: identity[k] for k in ('cpu_limit_cores', 'memory_limit_bytes')}:
+        raise ValueError('Fit-admission capacity differs')
+    profile = admission['profiles'][identity['dose']]
+    limits = guard.dose_limits(identity['cpu_limit_cores'], identity['memory_limit_bytes'], identity['dose'])
+    if profile['limits'] != limits:
+        raise ValueError('Dose mapping differs; never lower or substitute')
+    fit = profile['cells'][identity['kind']]
+    expected_dose = limits['cpu_quota_us'] / 100000 if identity['kind'] == 'cpu' else limits['payload_bytes']
+    if fit['bounded_dose'] != expected_dose:
+        raise ValueError('Fit dose amount differs from unchanged helper profile')
+    admitted = (expected_dose > 0 and fit['status'] == 'ADMITTED_FIT_RULE_ONLY'
+                and fit['headroom_passed'] is True and not fit['reasons'])
+    return limits, admitted
+
+
 def staging_design(session, cells, fit_admission, inventory):
     """Match saved inputs; runtime admission remains UNKNOWN until live qualification."""
     validate_cells(session, cells)
@@ -83,19 +102,7 @@ def staging_design(session, cells, fit_admission, inventory):
         if (target['worker'] != cell['worker'] or any(target[k] != identity[k] for k in
                 ('namespace', 'pod_uid', 'container_id', 'target_cgroup', 'cpu_limit_cores', 'memory_limit_bytes'))):
             raise ValueError('Saved target binding or capacity drift')
-        admission = fit_admission['services'][identity['service']]
-        if admission['capacity'] != {k: identity[k] for k in ('cpu_limit_cores', 'memory_limit_bytes')}:
-            raise ValueError('Fit-admission capacity differs')
-        profile = admission['profiles'][identity['dose']]
-        limits = guard.dose_limits(identity['cpu_limit_cores'], identity['memory_limit_bytes'], identity['dose'])
-        if profile['limits'] != limits:
-            raise ValueError('Dose mapping differs; never lower or substitute')
-        fit = profile['cells'][identity['kind']]
-        expected_dose = limits['cpu_quota_us'] / 100000 if identity['kind'] == 'cpu' else limits['payload_bytes']
-        if fit['bounded_dose'] != expected_dose:
-            raise ValueError('Fit dose amount differs from unchanged helper profile')
-        admitted = (expected_dose > 0 and fit['status'] == 'ADMITTED_FIT_RULE_ONLY'
-                    and fit['headroom_passed'] is True and not fit['reasons'])
+        limits, admitted = fit_cell(guard, identity, fit_admission)
         rows.append({'slot': cell['slot'], 'identity_sha256': identity_hash(identity),
             'saved_fit_status': 'ADMITTED_FIT_RULE_ONLY' if admitted else 'UNAVAILABLE',
             'runtime_status': 'UNKNOWN', 'limits': limits,

@@ -1,0 +1,380 @@
+"""Build reproducible evidence from saved numeric pod-resource captures."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Sequence
+
+import pandas as pd
+import numpy as np
+
+from chaosgen.evaluation import http_evidence
+from chaosgen.ml.frozen_capture import capture_matrices, physical_channels, read_capture
+
+
+MINUTE = 60
+MAX_CAPTURES = 7
+MIN_BASELINE_SAMPLES = 60
+MAX_GAP_DETAILS = 20
+MAX_DETAIL_MINUTES = 60
+# A reference range is p05-p95 of earlier samples. Used alone it is exceeded about one minute in ten
+# by construction, so a deviation must also be material and persistent (measured on three healthy lab days:
+# 87% of service windows flagged by p05-p95 alone, about 1% with these limits).
+MATERIAL_MARGIN = 1.0      # beyond p05/p95 by at least one p05-p95 spread
+MATERIAL_FLOOR = 0.05      # and at least 5% away from the reference median
+MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
+CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
+UNITS = {
+    "cpu_usage_system": "cores", "cpu_usage_total": "cores", "cpu_usage_user": "cores",
+    "memory_usage": "bytes", "memory_working_set": "bytes",
+    "rx_bytes": "bytes/second", "tx_bytes": "bytes/second",
+}
+
+
+def _load_windows(paths: Sequence[Path], identity: tuple[str, str] | None = None):
+    if not 1 <= len(paths) <= MAX_CAPTURES:
+        raise ValueError("Supply between one and seven captures per observation or baseline")
+    windows = []
+    for path in paths:
+        capture = read_capture(path)
+        provenance = capture["source_provenance"]
+        if not isinstance(provenance, str) or not provenance.strip():
+            raise ValueError("Capture source provenance is required")
+        bindings = capture["bindings"]
+        if not isinstance(bindings, dict) or len(bindings) > 64:
+            raise ValueError("Capture must declare at most 64 service bindings")
+        pods = set()
+        for service, binding in bindings.items():
+            keys = ("namespace", "pod", "uid", "node", "pod_cgroup_id")
+            if (not service.strip() or not isinstance(binding, dict)
+                    or any(not isinstance(binding.get(k), str) or not binding[k].strip() for k in keys)):
+                raise ValueError("Incomplete service or pod identity in capture")
+            if binding["pod"] in pods:
+                raise ValueError("A capture cannot share a pod binding between services")
+            pods.add(binding["pod"])
+        data = capture_matrices(capture)
+        start, end = capture["analysis_start"], capture["analysis_end"]
+        frames = {}
+        for service, binding in bindings.items():
+            key = binding["namespace"], service
+            if identity is not None and key != identity:
+                continue
+            frame = physical_channels(data, binding, capture["support_start"], end)
+            frame = frame.replace([np.inf, -np.inf], np.nan)
+            # The frozen adapter labels bins by start. Evidence uses the sample endpoint.
+            frame.index = frame.index.map(lambda tick: int(tick.timestamp()) + MINUTE)
+            frame = frame.loc[frame.index > start]
+            frame["pod_uid"] = binding["uid"]
+            frames[key] = frame
+        digest = hashlib.sha256(json.dumps(capture, sort_keys=True).encode()).hexdigest()
+        windows.append((start, end, provenance, digest, frames))
+    windows.sort(key=lambda row: row[0])
+    if len({row[2] for row in windows}) != 1:
+        raise ValueError("Captures must use the same telemetry source")
+    if any(left[1] > right[0] for left, right in zip(windows, windows[1:])):
+        raise ValueError("Capture analysis intervals must not overlap")
+    return windows
+
+
+def _stitch(windows, index=None):
+    by_service = {}
+    for _, _, _, _, frames in windows:
+        for service, frame in frames.items():
+            by_service.setdefault(service, []).append(frame)
+    return {
+        service: pd.concat(frames).reindex(index) if index is not None else pd.concat(frames)
+        for service, frames in sorted(by_service.items())
+    }
+
+
+# Bind citations to the normalized metric series and the ordered capture contents.
+def _series_id(capture_hashes: list[str], namespace: str, service: str, signal: str) -> str:
+    identity = json.dumps(["pod-minute/1", capture_hashes, namespace, service, signal])
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
+# MODIFIED: Share detail validation and citation construction with saved-capture inspection.
+def _validate_detail(signal: str, start: int, end: int) -> None:
+    if signal not in UNITS:
+        raise ValueError("Unsupported detail signal")
+    if (any(type(tick) is not int or tick % MINUTE for tick in (start, end))
+            or not 0 < end - start <= MAX_DETAIL_MINUTES * MINUTE):
+        raise ValueError("Detail requires a minute-aligned window of one to 60 minutes")
+
+
+def _detail_page(windows, identity: tuple[str, str], signal: str, start: int, end: int) -> dict:
+    _validate_detail(signal, start, end)
+    observation_start, observation_end = _observation_bounds(windows)
+    if start < observation_start or end > observation_end:
+        raise ValueError("Detail window must be inside the observation")
+    parts = [frames[identity][signal] for _, _, _, _, frames in windows if identity in frames]
+    if not parts:
+        raise ValueError("Unknown namespace and service in observation")
+
+    namespace, service = identity
+    capture_hashes = [window[3] for window in windows]
+    series_id = _series_id(capture_hashes, namespace, service, signal)
+    samples = pd.concat(parts).reindex(range(start + MINUTE, end + 1, MINUTE))
+    points = [
+        {"minute_end": int(tick), "value": float(value), "evidence_id": f"{series_id}:{tick}"}
+        if pd.notna(value) else {"minute_end": int(tick), "value": None, "evidence_id": None}
+        for tick, value in samples.items()
+    ]
+    return {"schema": "chaosgen-telemetry-detail/1", "series_id": series_id,
+            "namespace": namespace, "service": service, "signal": signal, "unit": UNITS[signal],
+            "detail_start": start, "detail_end": end, "points": points}
+
+
+def inspect_detail(observations: Sequence[Path], *, namespace: str, service: str,
+                   signal: str, start: int, end: int) -> dict:
+    """Return a single bounded series page on the analysis grid (start, end]."""
+    _validate_detail(signal, start, end)
+    if any(not isinstance(name, str) or not 1 <= len(name) <= 512 for name in (namespace, service)):
+        raise ValueError("Detail requires bounded namespace and service names")
+    identity = namespace, service
+    return _detail_page(_load_windows(observations, identity), identity, signal, start, end)
+
+
+def _runs(states: pd.Series, pod_uids: pd.Series | None = None) -> list[dict]:
+    """Group adjacent nonempty states, breaking at gaps and changes of pod identity."""
+    runs = []
+    current = None
+    previous_uid = None
+    for endpoint, state in states.items():
+        if not state:
+            current = None
+            continue
+        uid = pod_uids.at[endpoint] if pod_uids is not None else None
+        if (current is None or current["state"] != state or previous_uid != uid
+                or endpoint != current["last_minute_end"] + MINUTE):
+            current = {"state": state, "first_minute_end": int(endpoint),
+                       "last_minute_end": int(endpoint), "minutes": 1}
+            runs.append(current)
+        else:
+            current["last_minute_end"] = int(endpoint)
+            current["minutes"] += 1
+        previous_uid = uid
+    return runs
+
+
+def _extrema(valid: pd.Series) -> dict:
+    if valid.empty:
+        return {"minimum": None, "median": None, "peak": None}
+    low, high = valid.idxmin(), valid.idxmax()
+    return {
+        "minimum": {"value": float(valid.at[low]), "minute_end": int(low)},
+        "median": float(valid.median()),
+        "peak": {"value": float(valid.at[high]), "minute_end": int(high)},
+    }
+
+
+def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series) -> dict:
+    if len(history) < MIN_BASELINE_SAMPLES:
+        return {"status": "insufficient_baseline", "baseline_samples": len(history)}
+    low, center, high = map(float, history.quantile([.05, .5, .95]))
+    spread = high - low
+    reference_high = max(high + MATERIAL_MARGIN * spread, center * (1 + MATERIAL_FLOOR) if center > 0 else high)
+    reference_low = min(low - MATERIAL_MARGIN * spread, center * (1 - MATERIAL_FLOOR) if center > 0 else low)
+    states = pd.Series("", index=samples.index)
+    states.loc[samples > reference_high] = "above"
+    states.loc[samples < reference_low] = "below"
+    runs = _runs(states, pod_uids)
+    return {
+        "status": "historical_reference" if samples.notna().any() else "no_observations",
+        "baseline_samples": len(history), "workload_match": "unverified",
+        "p05": low, "median": center, "p95": high, "constant_reference_range": low == high,
+        "reference_low": reference_low, "reference_high": reference_high,
+        "peak_minus_p95": float(samples.max()) - high if samples.notna().any() else None,
+        "outside_minutes": sum(run["minutes"] for run in runs),
+        "outside_episode_count": len(runs),
+        "longest_outside_episode": max(runs, key=lambda run: run["minutes"], default=None),
+    }
+
+
+def _observation_bounds(windows) -> tuple[int, int]:
+    start, end = windows[0][0], windows[-1][1]
+    if end - start > 7 * 24 * 60 * MINUTE:
+        raise ValueError("Observation span exceeds seven days")
+    return start, end
+
+
+IMPACT_LEAD = 2 * MINUTE    # impact may start slightly before the resource run is detected
+IMPACT_LAG = 5 * MINUTE     # or follow it, as in the five-minute confirmation window
+
+
+def _overlapping_impact(deviations: list[dict], impact: dict) -> list[dict]:
+    """Impact windows that overlap any resource deviation. Overlap in time is not attribution."""
+    return [w for w in impact["windows"] for d in deviations
+            if w["first_minute_end"] <= d["last_minute_end"] + IMPACT_LAG
+            and w["last_minute_end"] >= d["first_minute_end"] - IMPACT_LEAD]
+
+
+def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None) -> dict:
+    """Classify numeric evidence for operator review without requiring a cluster."""
+    comparable = {
+        name: row for name, row in signals.items()
+        if row["baseline_comparison"]["status"] == "historical_reference"
+    }
+    deviations, isolated = [], []
+    for name, row in comparable.items():
+        comparison = row["baseline_comparison"]
+        if not comparison["outside_minutes"]:
+            continue
+        entry = {
+            "signal": name,
+            "outside_minutes": comparison["outside_minutes"],
+            "episodes": comparison["outside_episode_count"],
+            "longest_episode_minutes": comparison["longest_outside_episode"]["minutes"],
+            "first_minute_end": comparison["longest_outside_episode"]["first_minute_end"],
+            "last_minute_end": comparison["longest_outside_episode"]["last_minute_end"],
+            "below_p05_by": max(0.0, comparison["p05"] - row["minimum"]["value"]),
+            "above_p95_by": max(0.0, row["peak"]["value"] - comparison["p95"]),
+            "unit": row["unit"],
+        }
+        (deviations if entry["longest_episode_minutes"] >= MIN_PERSISTENCE else isolated).append(entry)
+    corroborating, observed_impact = [], "unknown"
+    if deviations:
+        verdict, reason = "transient", "deviation_needs_corroboration"
+        if impact is not None and impact["status"] == "evaluated":
+            corroborating = _overlapping_impact(deviations, impact)
+            if corroborating:
+                verdict, reason, observed_impact = "eligible", "deviation_with_user_impact", "observed"
+            else:
+                reason, observed_impact = "deviation_without_user_impact", "none_observed"
+    elif not comparable or pod_binding != "same_pod" or any(
+        (row["usable_minutes"] or row["baseline_comparison"]["status"] == "no_observations")
+        and (name not in comparable or row["gap_count"])
+        for name, row in signals.items()
+    ):
+        verdict, reason = "unknown", "incomplete_comparison"
+    else:
+        verdict, reason = ("noise", "isolated_excursions_only") if isolated else (
+            "noise", "comparable_samples_within_range")
+    return {
+        "verdict": verdict,
+        "reason": reason,
+        "baseline_pod_binding": pod_binding,
+        "workload_match": impact["workload"]["status"] if impact is not None else "unverified",
+        "impact": observed_impact,
+        # Eligibility only admits experiment drafting. Execution still needs operator approval.
+        "experiment_eligible": verdict == "eligible",
+        "attribution": "temporal_overlap_only" if corroborating else "not_established",
+        "corroborating_impact": corroborating,
+        "deviations": deviations,
+        "isolated_excursions": isolated,
+    }
+
+
+def _correlated(services: list[dict]) -> dict:
+    """Signals that deviate together on many services. That points at a shared cause, not one fault."""
+    counts: dict[str, list[str]] = {}
+    for row in services:
+        for deviation in row["triage"]["deviations"]:
+            counts.setdefault(deviation["signal"], []).append(row["service"])
+    need = max(CORRELATED_MIN_SERVICES, (len(services) + 1) // 2)
+    return {signal: {"services": sorted(names), "of": len(services)}
+            for signal, names in sorted(counts.items()) if len(names) >= need}
+
+
+# MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
+def _report_from_windows(windows, reference, impact: dict | None = None) -> dict:
+    start, end = _observation_bounds(windows)
+    capture_hashes = [window[3] for window in windows]
+    if reference and (reference[0][2] != windows[0][2] or reference[-1][1] > start):
+        raise ValueError("Baseline must come from the same source and end before observation minutes begin")
+    history = _stitch(reference)
+    services = []
+    for identity, frame in _stitch(windows, range(start + MINUTE, end + 1, MINUTE)).items():
+        namespace, service = identity
+        signals = {}
+        historical = history.get(identity)
+        for name, unit in UNITS.items():
+            samples = frame[name]
+            valid = samples.dropna()
+            gaps = _runs(samples.isna().map({True: "unusable", False: ""}))
+            daily = []
+            for day, group in samples.groupby((samples.index - MINUTE) // 86400 * 86400):
+                daily.append({"utc_day_start": int(day), "expected_minutes": len(group),
+                              "usable_minutes": int(group.count()), **_extrema(group.dropna())})
+            past = historical[name].dropna() if historical is not None else valid.iloc[:0]
+            signals[name] = {
+                "series_id": _series_id(capture_hashes, namespace, service, name),
+                "unit": unit, "expected_minutes": len(samples), "usable_minutes": len(valid),
+                "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily,
+                "baseline_comparison": _compare(samples, past, frame["pod_uid"]),
+            }
+        observed_pods = set(frame["pod_uid"].dropna())
+        reference_pods = set(historical["pod_uid"].dropna()) if historical is not None else set()
+        if len(observed_pods) == 1 and observed_pods == reference_pods:
+            pod_binding = "same_pod"
+        else:
+            pod_binding = "different_or_unverified"
+        services.append({"namespace": namespace, "service": service, "signals": signals,
+                         "triage": _triage_service(signals, pod_binding, impact)})
+    correlated = _correlated(services)
+    for row in services:
+        row["triage"]["common_cause_suspected"] = any(
+            d["signal"] in correlated for d in row["triage"]["deviations"])
+    return {
+        "schema": "chaosgen-telemetry-evidence/1", "source_provenance": windows[0][2],
+        "resource_scope": "pod", "observation_start": start, "observation_end": end,
+        "observation_capture_sha256": capture_hashes,
+        "baseline_capture_sha256": [row[3] for row in reference],
+        "unavailable_inputs": ["logs", "traces"] if impact is not None and impact["status"] == "evaluated" else
+        ["traffic", "latency", "errors", "logs", "traces"],
+        "user_impact": impact,
+        "correlated_deviations": correlated,
+        "services": services,
+    }
+
+
+def _impact(windows, http: dict | None, http_baseline: Sequence[dict]) -> dict | None:
+    if http is None:
+        if http_baseline:
+            raise ValueError("An HTTP baseline needs HTTP evidence for the observation")
+        return None
+    observation = http_evidence.load(http)
+    start, end = _observation_bounds(windows)
+    if observation["provenance"] != windows[0][2] or (observation["start"], observation["end"]) != (start, end):
+        raise ValueError("HTTP evidence must share the capture source and observation window")
+    return http_evidence.evaluate(observation, [http_evidence.load(row) for row in http_baseline])
+
+
+def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
+                 http: dict | None = None, http_baseline: Sequence[dict] = ()) -> dict:
+    windows = _load_windows(observations)
+    reference = _load_windows(baseline) if baseline else []
+    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--capture", action="append", required=True, type=Path)
+    parser.add_argument("--baseline", action="append", default=[], type=Path)
+    parser.add_argument("--http", type=Path, help="Entry-point error, latency and traffic evidence for the observation")
+    parser.add_argument("--http-baseline", action="append", default=[], type=Path,
+                        help="Earlier entry-point evidence from the same source")
+    parser.add_argument("--detail", nargs=5, metavar=("NAMESPACE", "SERVICE", "SIGNAL", "START", "END"),
+                        help="Read up to 60 minutes of one signal between UTC epoch-second bounds")
+    args = parser.parse_args()
+    try:
+        if args.detail is None:
+            read = lambda path: json.loads(Path(path).read_bytes())
+            report = build_report(args.capture, args.baseline,
+                                  http=read(args.http) if args.http else None,
+                                  http_baseline=[read(path) for path in args.http_baseline])
+        else:
+            if args.baseline:
+                parser.error("--detail uses observation captures only")
+            namespace, service, signal, start, end = args.detail
+            report = inspect_detail(args.capture, namespace=namespace, service=service,
+                                    signal=signal, start=int(start), end=int(end))
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

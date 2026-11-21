@@ -85,7 +85,20 @@ class TestGetSecrets:
         assert by_key["OLLAMA_URL"]["value"] == "http://127.0.0.1:11434"
         assert by_key["OPENAI_BASE_URL"]["is_set"] is True
         assert by_key["OPENAI_BASE_URL"]["value"] == "https://api.openai.com/v1"
-        assert len(data["secrets"]) == 5
+        assert len(data["secrets"]) == 6
+
+    def test_inspection_credential_persists_and_is_redacted(self, client: TestClient, monkeypatch) -> None:
+        key = "CHAOSGEN_INSPECTION_API_KEY"
+        monkeypatch.delenv(key, raising=False)
+        headers = {"X-Operator-Name": "synthetic"}
+        response = client.put("/v1/secrets", headers=headers, json={key: "synthetic-inspection-key"})
+        assert response.status_code == 200
+        assert response.json()["updated_keys"] == [key]
+        assert "synthetic-inspection-key" not in response.text
+        monkeypatch.delenv(key, raising=False)
+        readback = client.get("/v1/secrets", headers=headers)
+        assert readback.status_code == 200
+        assert any(entry == {"key": key, "is_set": True, "value": None} for entry in readback.json()["secrets"])
 
 
 class TestPutSecrets:

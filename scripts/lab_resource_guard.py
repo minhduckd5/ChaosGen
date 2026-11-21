@@ -18,7 +18,11 @@ import sys
 import time
 import uuid
 
-SERVICES = {'recommendationservice','paymentservice','productcatalogservice','shippingservice'}
+PLACED_CPU_PROFILES = {'adservice':(.3,300), 'checkoutservice':(.2,128),
+                       'currencyservice':(.5,192), 'frontend':(.4,128), 'loadgenerator':(.5,704)}
+MEMORY_CHAIN_PROFILES = {'adservice':(.3,300), 'checkoutservice':(.2,128),
+                         'currencyservice':(.5,192), 'emailservice':(.2,128)}
+SERVICES = {'recommendationservice','paymentservice','productcatalogservice','shippingservice','emailservice','cartservice','redis-cart'} | set(PLACED_CPU_PROFILES)
 REHEARSAL = {'rehearsal-worker1','rehearsal-worker2'}
 REQUIRED = {'episode','service','kind','target_cgroup','app_pid','app_start_ticks',
             'duration_seconds','cpu_limit_cores','memory_limit_bytes','pod_uid','container_id','scope'}
@@ -33,15 +37,22 @@ def utc_now():
 
 def dose_limits(cpu_limit_cores,memory_limit_bytes,dose='full'):
     """Caps derive from actual capacity; dose never changes declared capacity."""
+    loadgenerator_capacity=(cpu_limit_cores,memory_limit_bytes,dose)==(.5,704*2**20,'low')
     if (type(dose) is not str or dose not in {'full','low'}
             or type(cpu_limit_cores) not in (int,float) or not math.isfinite(cpu_limit_cores)
             or not .01<=cpu_limit_cores<=.5 or type(memory_limit_bytes) is not int
-            or not 64*2**20<=memory_limit_bytes<=512*2**20):
+            or not (64*2**20<=memory_limit_bytes<=512*2**20 or loadgenerator_capacity)):
         raise ValueError('Unsupported capacity or dose')
     cpu_fraction,memory_fraction=(.25,.1) if dose=='full' else (.05,.05)
     budget=math.floor(memory_fraction*memory_limit_bytes)
     return {'cpu_quota_us':math.floor(cpu_fraction*cpu_limit_cores*100000),
             'memory_budget_bytes':budget,'payload_bytes':max(0,budget-4*2**20)}
+
+
+def cpu_bandwidth(limits):
+    quota=limits['cpu_quota_us']
+    # Redis's normalized 625 us is below the kernel minimum of 1 ms.
+    return (1250,200000) if quota==625 else (quota,100000)
 
 
 def validate_request(request):
@@ -57,12 +68,35 @@ def validate_request(request):
             or type(request['app_pid']) is not int or request['app_pid']<=1
             or type(request['app_start_ticks']) is not int or request['app_start_ticks']<=0
             or type(request['memory_limit_bytes']) is not int
-            or not 64*2**20<=request['memory_limit_bytes']<=512*2**20
+            or not (64*2**20<=request['memory_limit_bytes']<=512*2**20
+                    or (request['service']=='loadgenerator' and request['memory_limit_bytes']==704*2**20))
             or type(request['cpu_limit_cores']) not in (int,float)
             or not math.isfinite(request['cpu_limit_cores']) or not .01<=request['cpu_limit_cores']<=.5
             or not re.fullmatch(r'[0-9a-f]{64}',request['container_id'])
             or str(uuid.UUID(request['pod_uid']))!=request['pod_uid']):
         raise ValueError('Unsupported identity, dose or duration')
+    if request['kind']=='memory' and request['service'] in MEMORY_CHAIN_PROFILES:
+        cpu,memory_mib=MEMORY_CHAIN_PROFILES[request['service']]
+        if (request.get('dose'),request['duration_seconds'],request['cpu_limit_cores'],
+                request['memory_limit_bytes'])!=('low',120,cpu,memory_mib*2**20):
+            raise ValueError('Fixed low memory qualification profile required')
+    elif request['service']=='emailservice' and (request['kind']!='cpu' or request.get('dose')!='low'
+            or request['duration_seconds']!=120 or request['cpu_limit_cores']!=.2
+            or request['memory_limit_bytes']!=128*2**20):
+        raise ValueError('Email service requires the fixed low CPU qualification profile')
+    elif request['service']=='cartservice' and (request['kind']!='cpu' or request.get('dose')!='low'
+            or request['duration_seconds']!=120 or request['cpu_limit_cores']!=.3
+            or request['memory_limit_bytes']!=128*2**20):
+        raise ValueError('Cart service requires the fixed low CPU qualification profile')
+    elif request['service']=='redis-cart' and (request['kind']!='cpu' or request.get('dose')!='low'
+            or request['duration_seconds']!=120 or request['cpu_limit_cores']!=.125
+            or request['memory_limit_bytes']!=256*2**20):
+        raise ValueError('Redis cart requires the fixed low CPU qualification profile')
+    elif request['service'] in PLACED_CPU_PROFILES:
+        cpu, memory_mib=PLACED_CPU_PROFILES[request['service']]
+        if (request['kind'], request.get('dose'), request['duration_seconds'],
+                request['cpu_limit_cores'], request['memory_limit_bytes'])!=('cpu','low',120,cpu,memory_mib*2**20):
+            raise ValueError('Placed service requires its fixed low CPU qualification profile')
     dose_limits(request['cpu_limit_cores'],request['memory_limit_bytes'],request.get('dose','full'))
     target=Path(request['target_cgroup'])
     if not target.is_absolute() or '..' in target.parts or not target.is_relative_to(CGROUP) or target==CGROUP:
@@ -138,7 +172,14 @@ def preflight(request):
     if not {'cpu','memory','pids'}<=enabled or (target/'cgroup.procs').read_text().strip():
         raise ValueError('UNSUPPORTED_DELEGATION: existing empty parent with cpu/memory/pids children required')
     quota,period=(target/'cpu.max').read_text().split()
-    if quota=='max' or not math.isclose(int(quota)/int(period),request['cpu_limit_cores'],rel_tol=1e-6):
+    if request['service']=='redis-cart':
+        # The reviewed Redis pod and application cgroups both enforce 130 mCPU.
+        # Keep the helper cap derived from the declared 125 mCPU limit.
+        container=target/('cri-containerd-'+request['container_id']+'.scope')
+        if (container.resolve()!=container or (quota,period)!=('13000','100000')
+                or (container/'cpu.max').read_text().split()!=['13000','100000']):
+            raise ValueError('Redis CPU cgroup quota differs from the reviewed 130 mCPU')
+    elif quota=='max' or not math.isclose(int(quota)/int(period),request['cpu_limit_cores'],rel_tol=1e-6):
         raise ValueError('Target CPU limit changed or is unbounded')
     limit=(target/'memory.max').read_text().strip()
     if limit=='max' or int(limit)!=request['memory_limit_bytes']:
@@ -285,7 +326,10 @@ def run(root,request):
     state=None
     pid=None
     try:
-        (child/'cpu.max').write_text(f"{limits['cpu_quota_us']} 100000")
+        quota,period=cpu_bandwidth(limits)
+        (child/'cpu.max').write_text(f'{quota} {period}')
+        if tuple(map(int,(child/'cpu.max').read_text().split()))!=(quota,period):
+            raise ValueError('Installed fault CPU bandwidth differs')
         (child/'memory.max').write_text(str(limits['memory_budget_bytes']))
         (child/'memory.swap.max').write_text('0')
         (child/'pids.max').write_text('1')

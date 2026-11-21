@@ -8,13 +8,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
-from chaosgen.config.secrets import read_secrets_file, save_secret
+from chaosgen.config.secrets import INSPECTION_API_KEY, read_secrets_file, save_secret
 
 router = APIRouter(prefix="/v1", tags=["secrets"])
 
 # --- START MODIFICATION ---
 # MS-LLM-Secrets: web allowlist only (Prometheus/Loki tokens stay out of this route)
 SECRETS_API_ALLOWLIST: tuple[str, ...] = (
+    INSPECTION_API_KEY,
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "ANTHROPIC_API_KEY",

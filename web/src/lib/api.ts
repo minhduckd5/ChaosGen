@@ -96,6 +96,21 @@ export const api = {
       headers: { 'Content-Type': 'application/json', 'X-Capture-Provenance': 'synthetic-lab-aggregates' },
       body: file,
     }),
+  analyzeEvidence: (observations: File[], baseline: File[], inspectModel: boolean,
+    http?: { observation?: File; baseline?: File[] }) => {
+    const jsonArray = (files: File[]) => files.flatMap((file, i) => i ? [',', file] : [file]);
+    const body = new Blob(['{"observations":[', ...jsonArray(observations),
+      '],"baseline":[', ...jsonArray(baseline), ']',
+      ...(http?.observation ? [',"http":', http.observation] : []),
+      ...(http?.baseline?.length ? [',"http_baseline":[', ...jsonArray(http.baseline), ']'] : []),
+      '}'], { type: 'application/json' });
+    if (body.size > 16 * 1024 * 1024) return Promise.reject(new Error('The combined upload exceeds 16 MiB.'));
+    return request<import('./analyzeEvidence').EvidenceResult>(
+      `/v1/telemetry/analyze-capture?analysis_mode=evidence&inspect_model=${inspectModel}${inspectModel ? '&inspect_scope=flagged' : ''}`, {
+        method: 'POST', body,
+        headers: { 'Content-Type': 'application/json', 'X-Capture-Provenance': 'synthetic-lab-aggregates' },
+      });
+  },
   // Status & Health
   getStatus: () => request<StatusResponse>('/v1/status'),
   getHealth: () => request<{ status: string }>('/health'),

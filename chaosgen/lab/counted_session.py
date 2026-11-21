@@ -12,6 +12,11 @@ from chaosgen.lab.recovery_observer import RecoveryPhase
 
 _TRACE_FILES = {'counted_session.py', 'counted_executor.py', 'error_safety.py', 'recovery_observer.py',
                 'lab_safety_control.py', 'run_lab_first_light.py', 'lab_resource_guard.py'}
+_METADATA_REASONS = {
+    'access_denied': 'Target metadata access denied',
+    'request_timeout': 'Target metadata request timed out',
+    'unclassified': 'Target metadata nonzero exit (unclassified)',
+}
 _SAFE_REASONS = {
     'Raw frontend counters unavailable', 'Raw frontend series escaped pinned scope',
     'Duplicate raw frontend series', 'Invalid raw frontend counter sample',
@@ -40,7 +45,7 @@ _SAFE_REASONS = {
 
 
 def failure_diagnostic(exc):
-    """Record bounded static source locations and preapproved reason strings only."""
+    """Record bounded source locations, fixed reasons, and validated numeric diagnostics."""
     frames = []
     tb = exc.__traceback__
     root = Path(__file__).resolve().parents[2]
@@ -56,6 +61,16 @@ def failure_diagnostic(exc):
               'source_frames': frames[-12:]}
     if isinstance(exc, CounterIntervalError):
         result['counter_support'] = exc.support
+    metadata = getattr(exc, 'metadata_failure', None)
+    if isinstance(exc, ValueError) and type(metadata) is dict:
+        category = metadata.get('category')
+        exit_code = metadata.get('returncode')
+        elapsed = metadata.get('elapsed_seconds')
+        if (type(category) is str and category in _METADATA_REASONS
+                and type(exit_code) is int and 0 < abs(exit_code) <= 2**32 - 1
+                and type(elapsed) in (int, float) and 0 <= elapsed <= 60):
+            result['reason'] = _METADATA_REASONS[category]
+            result['metadata_failure'] = {'category': category, 'returncode': exit_code, 'elapsed_seconds': elapsed}
     return result
 
 
@@ -80,7 +95,8 @@ class CountedSession:
 
     def observe(self, executor, directory, phase, seconds):
         began, observations = self.clock.monotonic(), 0
-        recovery = (RecoveryPhase(directory, phase, clock=self.clock)
+        recovery = (RecoveryPhase(directory, phase, clock=self.clock,
+                                  retry_inventory=phase == 'FOLLOWUP' and getattr(executor, 'retry_inventory', False))
                     if phase in {'FOLLOWUP', 'FINAL_RECOVERY', 'SOAK'} and getattr(executor, 'post_removal_policy', False)
                     else None)
         self.state['phase'] = phase
@@ -97,6 +113,8 @@ class CountedSession:
                 recovery.check_budget()
                 continue
             observations += 1
+            if recovery is not None and recovery.restarted_at is not None:
+                began = max(began, recovery.restarted_at)
             write(directory / (phase + '-progress.json'), {'elapsed_seconds': self.clock.monotonic() - began,
                 'observations': observations, 'latest': value, 'operator_utc_status': 'uncorrected'})
             with (directory / (phase + '-observations.jsonl')).open('a', encoding='utf-8') as stream:

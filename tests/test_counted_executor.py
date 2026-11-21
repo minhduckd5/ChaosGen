@@ -9,7 +9,7 @@ import uuid
 import pytest
 
 from chaosgen.lab import counted_executor as c
-from tests.test_counted_session import cells, Clock
+from tests.test_counted_session import admission_inputs, cells, Clock, FakeExecutor
 
 
 def two_cells():
@@ -85,6 +85,250 @@ def make_pack(tmp_path):
     return path, c.cpu.pin(path), pack
 
 
+def cpu_demo_cells():
+    cell = cells()[0]
+    cell['slot'] = 'cpu-demo-attempt-01'
+    return [cell]
+
+
+@pytest.mark.parametrize('field,value', [
+    ('service', 'paymentservice'), ('kind', 'memory'), ('namespace', 'other'),
+    ('scope', 'container'), ('dose', 'low'), ('duration_seconds', 30),
+    ('cpu_limit_cores', .25), ('worker', 'k3s-worker2'), ('slot', 'gate-c-attempt-01'),
+    ('target_cgroup', '/sys/fs/cgroup/other'), ('episode', 'not-a-uuid'),
+    ('app_pid', 2), ('second_cell', None),
+])
+def test_cpu_demo_refuses_scope_expansion(field, value):
+    plan = cpu_demo_cells()
+    if field == 'second_cell':
+        plan.append(copy.deepcopy(plan[0]))
+    elif field in {'worker', 'slot'}:
+        plan[0][field] = value
+    else:
+        plan[0]['identity'][field] = value
+    with pytest.raises(ValueError):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, plan)
+
+
+def test_shipping_cpu_demo_accepts_only_worker2_at_low_dose():
+    cell = next(cell for cell in cells() if cell['identity']['service'] == 'shippingservice'
+                and cell['identity']['kind'] == 'cpu')
+    cell['slot'] = 'cpu-demo-attempt-01'
+    assert c.cpu_demo_cells(c.CPU_DEMO_MODE, [cell]) == [cell]
+    with pytest.raises(ValueError):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, [{**cell, 'worker': 'k3s-worker1'}])
+    with pytest.raises(ValueError):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, [{**cell, 'identity': {**cell['identity'], 'dose': 'full'}}])
+
+
+def test_payment_cpu_demo_requires_worker1_low_dose_and_160_mib():
+    cell = next(cell for cell in cells() if cell['identity']['service'] == 'paymentservice'
+                and cell['identity']['kind'] == 'cpu')
+    cell['slot'] = 'cpu-demo-attempt-01'
+    cell['identity'].update(dose='low', memory_limit_bytes=160 * 2**20)
+    assert c.cpu_demo_cells(c.CPU_DEMO_MODE, [cell]) == [cell]
+    with pytest.raises(ValueError, match='160 MiB'):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, [{**cell, 'identity': {**cell['identity'], 'memory_limit_bytes': 128 * 2**20}}])
+    with pytest.raises(ValueError):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, [{**cell, 'worker': 'k3s-worker2'}])
+    with pytest.raises(ValueError):
+        c.cpu_demo_cells(c.CPU_DEMO_MODE, [{**cell, 'identity': {**cell['identity'], 'dose': 'full'}}])
+
+
+def test_cpu_demo_requires_frozen_fit_and_policy(tmp_path, monkeypatch):
+    path, _, pack = make_pack(tmp_path)
+    _, fit, _ = admission_inputs()
+    root = tmp_path
+    for name in c.SOURCES:
+        target = root/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((c.cpu.ROOT/name).read_bytes())
+    monkeypatch.setattr(c.cpu, 'ROOT', root)
+
+    def pinned(name, value):
+        target = root/name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(value))
+        return {'path': name, 'sha256': c.cpu.pin(target)}
+
+    pack.update(mode=c.CPU_DEMO_MODE, cells=cpu_demo_cells(), error_policy=pinned('policy.json', {
+        'version': c.ERROR_POLICY_VERSION, 'counter_calculation_version': c.error_safety.VERSION,
+        'status': 'ACCEPTED_PROSPECTIVE', 'implementation_sha256': pack['source_sha256']['chaosgen/lab/error_safety.py'],
+        'wrapper_implementation_sha256': pack['source_sha256']['chaosgen/lab/counted_executor.py'],
+        'wrapper_counter_checks': c.WRAPPER_COUNTER_CHECKS,
+        'post_removal_policy': {'attempts': 3, 'api_timeout_seconds': 5, 'outer_timeout_seconds': 8,
+                                'max_gap_episodes': 2, 'max_gap_seconds': 30, 'max_total_gap_seconds': 60},
+    }))
+    def review():
+        path.write_text(json.dumps(pack))
+        return c.reviewed_pack(path, c.cpu.pin(path))
+
+    with pytest.raises(KeyError, match='freeze'):
+        review()
+    files = {role: pinned(role+'.json', {}) for role in ('bundle_manifest', 'bundle_artifact', 'recipe', 'exclusions', 'splits')}
+    files.update(label_schema=pinned('docs/lab-counted-label-schema-v2-20261030.json', {}),
+                 fit_admission=pinned('fit.json', fit))
+    pack['freeze'] = {'fixed_baseline': True, 'heldout_used_for_selection': False, 'gates_preapproved': False,
+                      'anchor': '2099-01-01T00:00:00+00:00', 'files': files}
+    assert review()['mode'] == c.CPU_DEMO_MODE
+    fit['services']['recommendationservice']['profiles']['full']['cells']['cpu']['headroom_passed'] = False
+    files['fit_admission'] = pinned('fit.json', fit)
+    with pytest.raises(ValueError, match='fit-only admission'):
+        review()
+    pack['error_policy']['sha256'] = '0'*64
+    with pytest.raises(ValueError, match='prospective error-policy pin'):
+        review()
+
+
+def test_cpu_demo_dispatches_once_and_records_uncounted_label(tmp_path):
+    class DemoExecutor(FakeExecutor):
+        def observe(self, all_cells):
+            assert len(all_cells) == 1 and not self.active
+            return {'passed': True}
+
+        def labels(self, cell, receipt):
+            return {**super().labels(cell, receipt), 'schema': 'lab-actual-fault-label/2',
+                    'clock_contract': 'lab-source-clock/2', 'counted': False}
+
+    clock = Clock()
+    executor = DemoExecutor(clock)
+    output = tmp_path/'run'
+    runner = c.CpuDemoSession(c.CPU_DEMO_MODE, cpu_demo_cells(), output, clock=clock)
+    assert runner.run(executor, owner_approved=True)['phase'] == 'COMPLETE'
+    assert len(executor.starts) == 1
+    label = json.loads((output/'cpu-demo-attempt-01/actual-label.json').read_text())
+    assert label['counted'] is False
+    with pytest.raises(ValueError):
+        c.validate_label(runner.cells[0]['identity'], label)
+    with pytest.raises(FileExistsError):
+        runner.run(executor, owner_approved=True)
+
+
+def cpu_chain_cells():
+    by_service = {cell['identity']['service']: cell for cell in cells() if cell['identity']['kind'] == 'cpu'}
+    chain = []
+    for index, (service, worker) in enumerate(c.CPU_CHAIN_TARGETS, 1):
+        cell = by_service[service]
+        cell.update(worker=worker, slot=f'cpu-chain-attempt-{index:02d}')
+        cell['identity']['dose'] = 'low'
+        chain.append(cell)
+    return chain
+
+
+@pytest.mark.parametrize('fail', [None, 'execute'])
+@pytest.mark.parametrize('count', [3, 5, 6])
+def test_chain_finalizes_each_cell_and_stops_on_failure(tmp_path, fail, count):
+    class ChainExecutor(FakeExecutor):
+        def observe(self, all_cells):
+            assert len(all_cells) == count and not self.active
+            return {'passed': True}
+
+        def admit(self, cell, directory):
+            for prior in runner.cells[:len(self.starts)]:
+                previous = runner.directory/prior['slot']
+                assert (previous/'actual-label.json').exists()
+                followup = json.loads((previous/'FOLLOWUP-progress.json').read_text())
+                assert followup['elapsed_seconds'] >= 900
+            return super().admit(cell, directory)
+
+        def labels(self, cell, receipt):
+            return {**super().labels(cell, receipt), 'schema': 'lab-actual-fault-label/2',
+                    'clock_contract': 'lab-source-clock/2', 'counted': False}
+
+    clock = Clock()
+    executor = ChainExecutor(clock, fail=fail)
+    if count == 5:
+        chain = memory_chain_fixture()
+        runner = c.MemoryChainSession(c.MEMORY_CHAIN_MODE, chain, tmp_path/'run', clock=clock)
+    else:
+        chain = cpu_chain_cells() if count == 3 else remaining_cpu_chain_cells()
+        runner = c.CpuChainSession(c.CPU_CHAIN_MODE, chain, tmp_path/'run', clock=clock)
+    if fail:
+        with pytest.raises(RuntimeError, match='uncertain execute'):
+            runner.run(executor, owner_approved=True)
+        assert len(executor.starts) == 1
+        assert [cell['status'] for cell in runner.state['cells']] == ['UNKNOWN']+['NOT_RUN']*(count-1)
+    else:
+        state = runner.run(executor, owner_approved=True)
+        assert state['phase'] == 'COMPLETE' and len(executor.starts) == count
+        for cell in runner.cells:
+            label = json.loads((runner.directory/cell['slot']/'actual-label.json').read_text())
+            assert label['counted'] is False
+
+
+def test_cpu_chain_refuses_changed_order_or_duplicate_episode():
+    chain = cpu_chain_cells()
+    with pytest.raises(ValueError):
+        c.cpu_chain_cells(c.CPU_CHAIN_MODE, list(reversed(chain)))
+    chain[1]['identity']['episode'] = chain[0]['identity']['episode']
+    with pytest.raises(ValueError, match='identities must be distinct'):
+        c.cpu_chain_cells(c.CPU_CHAIN_MODE, chain)
+
+
+def remaining_cpu_chain_cells():
+    chain = []
+    profiles = ((.125, 256), (.3, 300), (.2, 128), (.5, 192), (.4, 128), (.5, 704))
+    for index, ((service, worker), (cpu, memory)) in enumerate(zip(c.CPU_CHAIN_REMAINING_TARGETS, profiles), 1):
+        cell = cpu_demo_cells()[0]
+        identity = cell['identity']
+        pod = str(uuid.uuid4())
+        identity.update(service=service, episode=str(uuid.uuid4()), pod_uid=pod,
+                        container_id=f'{index:064x}', dose='low', duration_seconds=120,
+                        cpu_limit_cores=cpu, memory_limit_bytes=memory*2**20,
+                        target_cgroup='/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'
+                        +pod.replace('-', '_')+'.slice')
+        chain.append({'identity':identity, 'worker':worker, 'slot':f'cpu-chain-attempt-{index:02d}'})
+    return chain
+
+
+def test_cpu_chain_accepts_only_complete_remaining_roster():
+    chain = remaining_cpu_chain_cells()
+    assert c.cpu_chain_cells(c.CPU_CHAIN_MODE, chain)==chain
+    with pytest.raises(ValueError, match='roster'):
+        c.cpu_chain_cells(c.CPU_CHAIN_MODE, chain[:-1])
+    chain[-1]['identity']['memory_limit_bytes']=512*2**20
+    with pytest.raises(ValueError, match='fixed low CPU'):
+        c.cpu_chain_cells(c.CPU_CHAIN_MODE, chain)
+
+
+def memory_chain_fixture():
+    chain = []
+    for index, (service, (worker, cpu, memory)) in enumerate(c.MEMORY_CHAIN_TARGETS.items(), 1):
+        identity = dict(cpu_demo_cells()[0]['identity'])
+        pod = str(uuid.uuid4())
+        identity.update(service=service, kind='memory', episode=str(uuid.uuid4()), pod_uid=pod,
+                        container_id=f'{index:064x}', dose='low', cpu_limit_cores=cpu,
+                        memory_limit_bytes=memory*2**20,
+                        target_cgroup='/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod'
+                        +pod.replace('-', '_')+'.slice')
+        chain.append({'worker':worker,'slot':f'{c.MEMORY_CHAIN_MODE}-attempt-{index:02d}','identity':identity})
+    return chain
+
+
+def test_memory_chain_rejects_reordered_roster_and_alternate_dose():
+    chain = memory_chain_fixture()
+    assert c.memory_chain_cells(c.MEMORY_CHAIN_MODE, chain)==chain
+    with pytest.raises(ValueError, match='roster'):
+        c.memory_chain_cells(c.MEMORY_CHAIN_MODE, list(reversed(chain)))
+    chain[-1]['identity']['dose']='full'
+    with pytest.raises(ValueError, match='dose'):
+        c.memory_chain_cells(c.MEMORY_CHAIN_MODE, chain)
+
+
+def test_locust_traffic_must_be_fresh_monotonic_and_advancing():
+    initial = {'timestamp':100, 'requests':40, 'failures':1, 'users':10}
+    assert c.validate_locust_traffic(initial, 102, None)==100
+    assert c.validate_locust_traffic(dict(initial,timestamp=115), 116, (initial,100))==100
+    advancing = dict(initial,timestamp=119,requests=42)
+    assert c.validate_locust_traffic(advancing, 121, (initial,100))==119
+    with pytest.raises(ValueError, match='stalled'):
+        c.validate_locust_traffic(dict(initial,timestamp=121), 122, (initial,100))
+    with pytest.raises(ValueError, match='reset'):
+        c.validate_locust_traffic(dict(initial,timestamp=101,requests=39), 102, (initial,100))
+    with pytest.raises(ValueError, match='stale'):
+        c.validate_locust_traffic(initial, 121, None)
+
+
 def test_review_checks_pins_and_gate_c_needs_real_freeze(tmp_path):
     path, digest, pack = make_pack(tmp_path)
     assert c.reviewed_pack(path, digest)['mode'] == 'rehearsal'
@@ -136,6 +380,7 @@ def test_runtime_memory_checks_actual_caps_and_captures_witness(tmp_path):
         'events': {'oom': 0, 'oom_kill': 0}, 'child_caps': {'cpu.max': '1000 100000', 'memory.max': '6709248', 'memory.swap.max': '0'}}
     executor.control = SimpleNamespace(HOSTS={'k3s-worker2': 'SYNTHETIC'}, command=lambda *a, **k: value)
     executor.observed_caps = set()
+    executor.guard = c.load_rehearsed('lab_resource_guard')
     assert executor.memory_snapshot(cell, tmp_path, binding)['worker_page_size_bytes'] == 4096
     assert cell['identity']['episode'] in executor.observed_caps
     value['child_caps']['memory.max'] = '6713344'

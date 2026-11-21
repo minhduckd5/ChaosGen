@@ -12,7 +12,7 @@ from chaosgen.lab.counted_admission import (
     SERVICES, counted_label, identity_hash, load_rehearsed, staging_design, validate_cells, validate_label,
 )
 from chaosgen.lab.counted_session import CountedSession
-from chaosgen.lab.recovery_observer import TransientReadError
+from chaosgen.lab.recovery_observer import InventoryReadTimeout, TransientReadError
 
 
 def cells(session='gate-c'):
@@ -36,6 +36,29 @@ class Clock:
     def __init__(self): self.value = 0.
     def monotonic(self): return self.value
     def sleep(self, seconds): self.value += seconds
+
+
+def test_frontend_followup_counts_full_window_after_inventory_retry(tmp_path):
+    clock = Clock()
+    session = CountedSession('gate-c', cells(), tmp_path, clock=clock)
+    inventory_calls = 0
+
+    def workers_clear():
+        nonlocal inventory_calls
+        inventory_calls += 1
+        if inventory_calls == 2:
+            clock.sleep(8)
+            raise InventoryReadTimeout('Worker inventory read timed out')
+        return True
+
+    control = SimpleNamespace(command=lambda *args: None, get_json=lambda *args: None,
+                              workers_clear=workers_clear, LOCK='synthetic',
+                              kubectl=lambda *args: {'data': {'phase': 'idle', 'episode': '', 'worker': ''}})
+    executor = SimpleNamespace(control=control, post_removal_policy=True, retry_inventory=True,
+                               observe=lambda _: {'passed': True})
+    result = session.observe(executor, tmp_path, 'FOLLOWUP', 900)
+    assert clock.monotonic() == 920
+    assert result['gaps'] == []
 
 
 class FakeExecutor:
@@ -86,6 +109,33 @@ def test_serial_eight_faults_spacing_followup_and_final_recovery(tmp_path):
             assert progress['elapsed_seconds'] >= duration
         assert json.loads((directory/'actual-label.json').read_text())['counted'] is True
     assert json.loads((runner.directory/'FINAL_RECOVERY-progress.json').read_text())['elapsed_seconds'] >= 420
+
+
+def test_pre_calm_metadata_failure_is_saved_before_any_dispatch(tmp_path, monkeypatch):
+    from chaosgen.lab import error_safety
+
+    clock = Clock()
+    executor = FakeExecutor(clock)
+    runner = CountedSession('gate-c', cells(), tmp_path/'session', clock=clock)
+    control = SimpleNamespace(
+        healthy=lambda *a: None, health_query=lambda _: 'synthetic',
+        get_json=lambda *a: {'status': 'success', 'data': {'resultType': 'vector', 'result': []}},
+    )
+    error_safety.install(control, SimpleNamespace())
+    monkeypatch.setattr(error_safety.subprocess, 'run', lambda *a, **kw: SimpleNamespace(
+        returncode=8, stdout=b'', stderr=b'private payload'))
+    executor.observe = lambda rows: control.snapshot(rows[0]['identity'], rows[0]['worker'], {})
+
+    with pytest.raises(ValueError, match='category=unclassified'):
+        runner.run(executor, owner_approved=True)
+
+    receipt = (runner.directory/'session.json').read_text()
+    state = json.loads(receipt)
+    assert state['phase'] == 'STOPPED_NO_RESUME' and state['failed_phase'] == 'PRE_CALM'
+    assert not executor.starts and all(cell['status'] == 'NOT_RUN' for cell in state['cells'])
+    metadata = state['diagnostic']['metadata_failure']
+    assert metadata['category'] == 'unclassified' and metadata['returncode'] == 8
+    assert metadata['elapsed_seconds'] >= 0 and 'private payload' not in receipt
 
 
 def test_post_removal_transient_produces_gap_label_then_next_cell(tmp_path):

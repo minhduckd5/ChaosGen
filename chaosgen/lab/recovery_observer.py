@@ -28,6 +28,10 @@ class GapBudgetExceeded(ValueError):
     """Incomplete observation or a gap exceeded the prospective budget."""
 
 
+class InventoryReadTimeout(TimeoutError):
+    """The bounded SSH inventory read expired."""
+
+
 def append(path, event):
     with path.open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(event, allow_nan=False, sort_keys=True)+'\n')
@@ -86,7 +90,13 @@ def instrumented_reads(control, record, baselines=None):
                 if len(response.stdout) > 1024*1024: raise ValueError('Control response exceeds budget')
                 result = json.loads(response.stdout) if response.stdout.strip() else None
             else:
-                result = original_command(args, payload=payload, timeout=8)
+                try:
+                    result = original_command(args, payload=payload, timeout=8)
+                except subprocess.TimeoutExpired as exc:
+                    if args and args[0] == 'ssh' and args[-1].endswith('/lab_resource_guard.py inventory'):
+                        category = 'transient_timeout'
+                        raise InventoryReadTimeout('Worker inventory read timed out') from exc
+                    raise
             category = 'ok'; return result
         finally:
             event('worker_read' if args and args[0] == 'ssh' else 'lock_read', category, time.monotonic()-began)
@@ -102,13 +112,15 @@ def instrumented_reads(control, record, baselines=None):
 
 class RecoveryPhase:
     """Two gaps per phase, <=30 s each and <=60 s total; no open gap at completion."""
-    def __init__(self, directory, phase, *, clock=time):
+    def __init__(self, directory, phase, *, clock=time, retry_inventory=False):
         self.path = directory/(phase+'-attempts.jsonl')
         self.phase, self.clock = phase, clock
         self.phase_start = clock.monotonic()
         self.last_verified = None
         self.gap_start = None
         self.gaps = []
+        self.retry_inventory = retry_inventory
+        self.restarted_at = None
 
     def record(self, event):
         append(self.path, {'phase': self.phase, 'monotonic': self.clock.monotonic(), **event})
@@ -121,6 +133,21 @@ class RecoveryPhase:
                 raise GapBudgetExceeded('Post-removal gap budget exceeded')
 
     def poll(self, executor, cells, cancel):
+        try:
+            return self._poll(executor, cells, cancel)
+        except InventoryReadTimeout:
+            if not self.retry_inventory:
+                raise
+            self.retry_inventory = False
+            self.record({'event': 'inventory_retry'})
+            value = self._poll(executor, cells, cancel)
+            if value is None:
+                raise GapBudgetExceeded('Inventory retry did not verify recovery')
+            self.restarted_at = self.last_verified
+            self.record({'event': 'followup_restarted', 'verified_at': self.restarted_at})
+            return value
+
+    def _poll(self, executor, cells, cancel):
         self.check_budget()
         with instrumented_reads(executor.control, self.record, getattr(executor, 'baselines', {})):
             for number in range(1, 4):

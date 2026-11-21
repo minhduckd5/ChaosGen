@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 _CHAOSGEN_DIR = CONFIG_DIR
 _ENV_FILE = SECRETS_FILE
+INSPECTION_API_KEY = "CHAOSGEN_INSPECTION_API_KEY"
 
 _PROVIDER_API_KEYS: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
@@ -32,6 +33,7 @@ _PROVIDER_API_KEYS: dict[str, str] = {
 }
 
 _KNOWN_KEYS = {
+    INSPECTION_API_KEY,
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "ANTHROPIC_API_KEY",
@@ -106,6 +108,7 @@ def load_secrets() -> dict[str, str | None]:
         return file_vals.get(name) or os.environ.get(name) or default
 
     return {
+        INSPECTION_API_KEY: _get(INSPECTION_API_KEY),
         "OPENAI_API_KEY":    _get("OPENAI_API_KEY"),
         "OPENAI_BASE_URL":   _get("OPENAI_BASE_URL"),
         "ANTHROPIC_API_KEY": _get("ANTHROPIC_API_KEY"),

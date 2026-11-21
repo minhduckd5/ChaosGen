@@ -1,6 +1,7 @@
 """Fabricated health and CAS responses; no cluster or SSH access."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,24 @@ def test_one_sample_cannot_pass_health_even_with_finite_aggregates(signal):
     m=module();identity,baseline,data=fixture();data['signals'][signal]=1.
     with pytest.raises(ValueError,match='Insufficient per-series'):
         m.healthy(data,100.,identity,baseline)
+
+
+@pytest.mark.parametrize('bad', [None, ('probe_success', 0), ('probe_status', 0),
+    ('probe_success_count', 2), ('probe_status_count', 2), ('probe_clock', 39)])
+def test_frontend_requires_independent_fresh_storefront_probes(bad):
+    m=module()
+    identity, baseline, data=fixture()
+    identity['service']='frontend'
+    with pytest.raises(ValueError):
+        m.healthy(data, 100., identity, baseline)
+    data['signals'].update(probe_success=1, probe_status=1, probe_success_count=3,
+                           probe_status_count=3, probe_clock=95)
+    if bad is None:
+        assert m.healthy(data, 100., identity, baseline)
+    else:
+        data['signals'][bad[0]]=bad[1]
+        with pytest.raises(ValueError, match='Independent storefront probe'):
+            m.healthy(data, 100., identity, baseline)
 
 
 def test_snapshot_pins_metric_instances_and_missing_rates_block_admission(monkeypatch):
@@ -145,12 +164,18 @@ def test_transport_is_pinned_and_argument_quoted():
     assert args[-1].endswith("--episode 'a; echo x'")
 
 
-@pytest.mark.parametrize('case',['normal','health_abort','cleanup_uncertain','target_changed','postreadback_denied'])
+@pytest.mark.parametrize('case',['normal','health_abort','metadata_abort','cpu_demo_abort','cleanup_uncertain','target_changed','postreadback_denied'])
 def test_episode_lifecycle_and_uncertain_cleanup_keep_global_lock(monkeypatch,tmp_path,case):
     m=module();identity,baseline,data=fixture()
     identity.update({'episode':str(uuid.uuid4()),'service':'shippingservice','duration_seconds':120})
     normal=case in {'normal','target_changed','postreadback_denied'}
     calls=[];held=lock();stopped=normal
+    worker = 'k3s-worker2'
+    if case == 'cpu_demo_abort':
+        from tests.test_counted_session import cells
+        demo = cells()[0]
+        identity, worker = demo['identity'], demo['worker']
+        data['target'].update(uid=identity['pod_uid'], container_id=identity['container_id'])
     class Process:
         returncode=0 if normal else None
         def poll(self):return self.returncode
@@ -161,19 +186,36 @@ def test_episode_lifecycle_and_uncertain_cleanup_keep_global_lock(monkeypatch,tm
     monkeypatch.setattr(m,'scrape_intervals',lambda:data['scrape_intervals'])
     observations=[copy.deepcopy(data),copy.deepcopy(data)]
     observations[1]['signals']['p95']=2.
-    monkeypatch.setattr(m,'snapshot',lambda *a:observations.pop(0))
-    monkeypatch.setattr(m,'workers_clear',lambda:True)
-    monkeypatch.setattr(m,'claim',lambda *a:held)
-    monkeypatch.setattr(m,'release',lambda *a,**k:calls.append('released'))
+    def snapshot(*args):
+        observation = observations.pop(0)
+        if case == 'metadata_abort' and not observations:
+            raise ValueError('Target metadata nonzero exit (unclassified) [category=unclassified, exit=7, elapsed=0.211s]')
+        return observation
+    monkeypatch.setattr(m,'snapshot',snapshot)
+    if case == 'cpu_demo_abort':
+        def kubectl(*args, payload=None):
+            if args[0] == 'get':
+                return copy.deepcopy(held)
+            assert args[0] == 'replace'
+            held.update(copy.deepcopy(payload))
+            return copy.deepcopy(held)
+        monkeypatch.setattr(m,'kubectl',kubectl)
+        monkeypatch.setattr(m,'workers_clear',lambda: 'preflight' not in calls or stopped)
+    else:
+        monkeypatch.setattr(m,'workers_clear',lambda:True)
+        monkeypatch.setattr(m,'claim',lambda *a:held)
+        monkeypatch.setattr(m,'release',lambda *a,**k:calls.append('released'))
     def readback(*args):
         if case=='postreadback_denied':raise ValueError('Recorded PID changed')
         return {'target_identity_unchanged':True}
     monkeypatch.setattr(m,'verify_recorded_target',readback)
     def remote(node,action,*args):
         nonlocal stopped
+        assert node == worker
         calls.append(action)
         if action=='preflight':return {'request':{**identity,'app_pid':2,'app_start_ticks':1}}
         if action=='stop':
+            assert args == ('--episode', identity['episode'])
             if case=='cleanup_uncertain':raise RuntimeError('partition')
             stopped=True;return None
         if action=='status':
@@ -182,13 +224,20 @@ def test_episode_lifecycle_and_uncertain_cleanup_keep_global_lock(monkeypatch,tm
                                'removed_monotonic':120.} if stopped else None}
         raise AssertionError(action)
     monkeypatch.setattr(m,'remote',remote)
-    result=m.execute(identity,'k3s-worker2',tmp_path/'result')
+    result=m.execute(identity,worker,tmp_path/'result')
     assert (tmp_path/'result/receipt.json').exists()
     assert result['completed'] is normal
+    if case == 'metadata_abort':
+        receipt = json.loads((tmp_path/'result/receipt.json').read_text())
+        assert receipt['abort_reason'].endswith('[category=unclassified, exit=7, elapsed=0.211s]')
+        assert calls.count('stop') == 1
     if case in {'cleanup_uncertain','target_changed','postreadback_denied'}:
         assert not result['cleanup_confirmed'] and 'released' not in calls
         assert 'reconciliation_required' in result
     else:assert result['cleanup_confirmed'] and result['global_lock_released']
+    if case == 'cpu_demo_abort':
+        assert calls.count('stop') == 1 and m.workers_clear()
+        assert held['data'] == {'phase': 'idle', 'episode': '', 'worker': ''}
 
 
 @pytest.mark.parametrize('service',['shippingservice','rehearsal-worker1'])

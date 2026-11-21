@@ -51,6 +51,38 @@ def saved_capture(admitted_inputs, monkeypatch):
     return root, approval, value, path
 
 
+def test_inventory_candidate_reviews_twelve_services_without_live_admission(tmp_path, monkeypatch):
+    from tests.test_lab_local_bundle import healthy
+
+    fit, cal, _ = healthy()
+    reference = lab.SERVICES[0]
+    bindings = {}
+    services = (*lab.SERVICES, "adservice", "cartservice", "checkoutservice", "currencyservice",
+                "emailservice", "frontend", "loadgenerator", "redis-cart")
+    for service in services:
+        fit.setdefault(service, fit[reference])
+        cal.setdefault(service, cal[reference])
+        bindings[service] = {"namespace": "default", "pod": service, "node": "fixture",
+                             "uid": service, "pod_cgroup_id": "/" + service}
+    provenance = "synthetic-fixture"
+    candidate = lab.train(fit, cal, bindings, {"source_provenance": provenance},
+                          service_inventory=services)
+    directory = tmp_path / "candidate"
+    pin = lab.export(candidate, directory)
+    value = numeric_capture({"bindings": bindings, "source_provenance": provenance})
+    monkeypatch.setattr(pilot, "admit_frozen_pilot", lambda *args, **kwargs:
+                        pytest.fail("Saved candidate review attempted live pilot admission"))
+    result = capture.analyze_inventory_capture(value, directory=directory, manifest_sha256=pin)
+    report = result.candidate_details
+    assert {row["service"] for row in report["scores"]} == set(services)
+    assert report["scoreable_rows"] == 12 * 14
+    assert all(set(row["detectors"]) == pilot.DETECTORS for row in report["scores"])
+    assert report["bundle"] == "candidate"
+    value["source_provenance"] = "other-source"
+    with pytest.raises(pilot.FrozenAdmissionError, match="inventory or source"):
+        capture.analyze_inventory_capture(value, directory=directory, manifest_sha256=pin)
+
+
 @pytest.mark.parametrize("case", ["normal", "reset", "stale", "clock_gap", "stalled", "nan", "ambiguous", "zero"])
 def test_saved_features_and_all_scores_match_pinned_arithmetic(saved_capture, case):
     root, approval, value, path = saved_capture

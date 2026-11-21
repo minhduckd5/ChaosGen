@@ -72,7 +72,7 @@ def test_final_export_error_cannot_mask_primary_session_failure(tmp_path, monkey
 
 def test_counted_observation_reads_each_service_once(monkeypatch):
     executor = c.CountedExecutor.__new__(c.CountedExecutor)
-    executor.path, executor.digest = None, None
+    executor.path, executor.digest, executor.review = None, None, {'mode': 'gate-c'}
     executor.require_approval = lambda: None
     executor.baselines, executor.bindings = {}, {}
     calls = []
@@ -89,7 +89,7 @@ def test_counted_observation_reads_each_service_once(monkeypatch):
 
 def test_scheduler_observation_records_inventory_outside_fault(monkeypatch):
     executor = c.CountedExecutor.__new__(c.CountedExecutor)
-    executor.path, executor.digest = None, None
+    executor.path, executor.digest, executor.review = None, None, {'mode': 'gate-c'}
     executor.require_approval = lambda: None
     executor.baselines, executor.bindings = {}, {}
     executor.control = SimpleNamespace(scrape_intervals=lambda: {},

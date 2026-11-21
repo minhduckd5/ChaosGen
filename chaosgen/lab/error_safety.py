@@ -11,6 +11,11 @@ SELECTOR = 'job="otel-collector",instance="otel-collector:8889",service_namespac
 COUNT = 'http_server_request_duration_seconds_count{'+SELECTOR+'}'
 QUERY = ('label_replace('+COUNT+',"sample_kind","count","",".*") or '
          'label_replace(timestamp('+COUNT+'),"sample_kind","clock","",".*")')
+REMAINING_CHAIN_COUNT = 'chaosgen_frontend_http_responses_total'
+REMAINING_CHAIN_QUERY = QUERY.replace('http_server_request_duration_seconds_count', REMAINING_CHAIN_COUNT)
+PLACED_TARGET_WORKERS = {'adservice': 'k3s-worker1', 'checkoutservice': 'k3s-worker2',
+                         'currencyservice': 'k3s-worker2', 'frontend': 'k3s-worker2',
+                         'loadgenerator': 'k3s-worker1'}
 LABELS = set('__name__ cluster deployment_environment environment exported_job http_request_method http_response_status_code instance job network_protocol_name network_protocol_version server_address server_port service_name service_namespace telemetry_sdk_language telemetry_sdk_name telemetry_sdk_version url_scheme sample_kind'.split())
 
 
@@ -22,8 +27,11 @@ class CounterIntervalError(ValueError):
 
 
 def target_metadata(identity, node, *, api_timeout=1, process_timeout=5, classify_transient=False):
-    if (identity['service'] not in {'recommendationservice', 'paymentservice', 'productcatalogservice', 'shippingservice'}
-            or identity.get('namespace', 'default') != 'default' or node not in {'k3s-worker1', 'k3s-worker2'}):
+    service = identity['service']
+    if (service not in {'recommendationservice', 'paymentservice', 'productcatalogservice', 'shippingservice', 'emailservice', 'cartservice', 'redis-cart'} | PLACED_TARGET_WORKERS.keys()
+            or identity.get('namespace', 'default') != 'default' or node not in {'k3s-worker1', 'k3s-worker2'}
+            or service in {'emailservice', 'cartservice', 'redis-cart'} and node != 'k3s-worker2'
+            or service in PLACED_TARGET_WORKERS and node != PLACED_TARGET_WORKERS[service]):
         raise ValueError('Target metadata scope differs')
     projection = '{range .items[*]}{.metadata.uid}{"|"}{.spec.nodeName}{"|"}{.status.containerStatuses[0].containerID}{"|"}{.status.containerStatuses[0].ready}{"|"}{.status.containerStatuses[0].restartCount}{"|"}{.status.containerStatuses[0].state.terminated.reason}{"\\n"}{end}'
     began = time.monotonic()
@@ -41,13 +49,19 @@ def target_metadata(identity, node, *, api_timeout=1, process_timeout=5, classif
     if result.returncode:
         stderr = result.stderr.lower()
         if any(x in stderr for x in (b'forbidden', b'unauthorized', b'permission denied')):
-            raise ValueError('Target metadata access denied')
-        if any(x in stderr for x in (b'context deadline exceeded', b'i/o timeout')):
+            category, reason = 'access_denied', 'Target metadata access denied'
+        elif any(x in stderr for x in (b'context deadline exceeded', b'i/o timeout')):
             if classify_transient:
                 from chaosgen.lab.recovery_observer import TransientReadError
                 raise TransientReadError('metadata_request_timeout')
-            raise ValueError('Target metadata request timed out')
-        raise ValueError('Target metadata nonzero exit (unclassified)')
+            category, reason = 'request_timeout', 'Target metadata request timed out'
+        else:
+            category, reason = 'unclassified', 'Target metadata nonzero exit (unclassified)'
+        error = ValueError(reason)
+        error.metadata_failure = {
+            'category': category, 'returncode': result.returncode, 'elapsed_seconds': round(elapsed, 3),
+        }
+        raise error
     rows = result.stdout.decode().strip().splitlines()
     if len(rows) != 1: raise ValueError('Exactly one target metadata row required')
     uid, actual_node, cid, ready, restarts, reason = rows[0].split('|')
@@ -158,7 +172,8 @@ def require_safe(value):
 
 
 def fetch(control, start, end):
-    body = control.get_json('/api/v1/query_range', {'query': QUERY,
+    query = REMAINING_CHAIN_QUERY if getattr(control, '_remaining_chain_counters', False) else QUERY
+    body = control.get_json('/api/v1/query_range', {'query': query,
         'start': int(start//15)*15, 'end': int(end//15)*15, 'step': 15, 'timeout': '1s'})
     if (getattr(control, '_post_removal_observation', False) and body.get('status') == 'success'
             and not body.get('warnings') and not body.get('infos')
@@ -195,14 +210,33 @@ def check_recovery_signals(signals, tick, intervals, now):
         raise ValueError('Frontend/traffic/readiness safety threshold failed')
 
 
-def install(control, first):
+def retry_metadata_timeout(identity, node):
+    began = time.monotonic()
+    try:
+        target, elapsed = target_metadata(identity, node)
+    except ValueError as exc:
+        remaining = 5 - (time.monotonic() - began)
+        if getattr(exc, 'metadata_failure', {}).get('category') != 'request_timeout' or remaining < 1:
+            raise
+        target, _ = target_metadata(identity, node, process_timeout=remaining)
+        return target, time.monotonic() - began, 2
+    return target, elapsed, 1
+
+
+def install(control, first, *, retry_armed_metadata=False):
     """Bind explicitly to one fresh executor; imports and installation do not connect."""
     original_healthy = control.healthy
     control._frontend_series_inventory = {}
 
-    def snapshot(identity, node, intervals):
+    def health_query(identity, intervals):
+        if identity['service'] == 'frontend':
+            return control.health_query(intervals, check_frontend_probes=True)
+        return control.health_query(intervals)
+
+    def snapshot(identity, node, intervals, *, disarmed_metadata=False):
+        metadata_attempts = 1
         tick = time.time()
-        body = control.get_json('/api/v1/query', {'query': control.health_query(intervals), 'time': tick, 'timeout': '1s'})
+        body = control.get_json('/api/v1/query', {'query': health_query(identity, intervals), 'time': tick, 'timeout': '1s'})
         if (body.get('status') != 'success' or body.get('warnings') or body.get('infos')
                 or body['data']['resultType'] != 'vector'):
             raise ValueError('Incomplete numeric safety response')
@@ -213,7 +247,11 @@ def install(control, first):
                 raise ValueError('Ambiguous or mismatched safety response')
             signals[name] = float(row['value'][1])
         if getattr(control, '_post_removal_observation', False):
-            check_recovery_signals(signals, tick, intervals, time.time())
+            recovery_signals = signals
+            if identity['service'] == 'frontend':
+                control.verify_frontend_probes(signals, time.time())
+                recovery_signals = {key: value for key, value in signals.items() if key not in control.FRONTEND_PROBE_SIGNALS}
+            check_recovery_signals(recovery_signals, tick, intervals, time.time())
         if getattr(control, '_post_removal_observation', False):
             began = time.monotonic()
             try:
@@ -223,10 +261,30 @@ def install(control, first):
                 raise
             control._recovery_event('metadata', 'ok', elapsed)
         else:
-            target, elapsed = target_metadata(identity, node)
+            try:
+                if disarmed_metadata:
+                    target, elapsed = target_metadata(identity, node, api_timeout=5, process_timeout=8)
+                elif retry_armed_metadata:
+                    target, elapsed, metadata_attempts = retry_metadata_timeout(identity, node)
+                else:
+                    target, elapsed = target_metadata(identity, node)
+            except ValueError as exc:
+                failure = getattr(exc, 'metadata_failure', None)
+                if failure is None:
+                    raise
+                # Keep the pinned controller's receipt format and never forward kubectl stderr.
+                receipt_error = ValueError(
+                    f'{exc} [category={failure["category"]}, exit={failure["returncode"]}, '
+                    f'elapsed={failure["elapsed_seconds"]:.3f}s]'
+                )
+                receipt_error.metadata_failure = failure
+                raise receipt_error from None
+        extended_metadata = disarmed_metadata or getattr(control, '_post_removal_observation', False)
         value = {'signals': signals, 'target': target, 'collected_at': tick, 'scrape_intervals': intervals,
-                 'metadata_transport': {'process_budget_seconds': 8 if getattr(control, '_post_removal_observation', False) else 5, 'api_request_timeout_seconds': 5 if getattr(control, '_post_removal_observation', False) else 1,
+                 'metadata_transport': {'process_budget_seconds': 8 if extended_metadata else 5, 'api_request_timeout_seconds': 5 if extended_metadata else 1,
                                         'elapsed_seconds': elapsed}}
+        if retry_armed_metadata and not extended_metadata:
+            value['metadata_transport']['attempts'] = metadata_attempts
         if getattr(control, '_post_removal_observation', False):
             # Never hide a measured readiness, identity, restart or latency breach behind a missing counter.
             baseline = control._recovery_baselines.get(identity['service'], target)
@@ -260,7 +318,7 @@ def install(control, first):
         latest = snapshot(identity, node, intervals)
         healthy(latest, time.time(), identity, latest['target'])
         end = latest['collected_at']; start = end-1800
-        body = control.get_json('/api/v1/query_range', {'query': control.health_query(intervals),
+        body = control.get_json('/api/v1/query_range', {'query': health_query(identity, intervals),
             'start': start, 'end': end, 'step': 60, 'timeout': '1s'})
         if (body.get('status') != 'success' or body.get('warnings') or body.get('infos')
                 or body['data']['resultType'] != 'matrix'):

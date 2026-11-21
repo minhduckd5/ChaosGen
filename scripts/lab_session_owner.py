@@ -8,7 +8,11 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), 'H:/Project/AIO-Chaos-Tool/.venv/Lib/site-packages']
-from chaosgen.lab.counted_executor import CountedExecutor, CountedSession, RehearsalSession, MemoryQualificationSession, reviewed_pack
+from chaosgen.lab.counted_executor import (
+    CPU_CHAIN_MODE, CPU_CHAIN_REMAINING_TARGETS, CPU_DEMO_MODE, CPU_DIAGNOSTIC_MODES, CountedExecutor, CountedSession,
+    CpuChainSession, CpuDemoSession, MEMORY_CHAIN_MODE, MemoryChainSession, MemoryQualificationSession,
+    RehearsalSession, reviewed_pack,
+)
 from chaosgen.lab.counted_session import failure_diagnostic
 from chaosgen.lab.approved_bridge import write
 from chaosgen.lab.telemetry_export import export_session
@@ -48,7 +52,11 @@ def main():
                           'qualification': 'Inspect session/worker cleanup; cancellation is not proof of removal'}))
         return 0 if confirmed is not False else 2
     until = datetime.fromisoformat(args.until) if args.until else None
-    seconds = {'rehearsal': 3900, 'memory-qualification': 3600}.get(pack['mode'], 18000)
+    seconds = {'rehearsal': 3900, 'memory-qualification': 3600, CPU_DEMO_MODE: 3600,
+               CPU_CHAIN_MODE: 7200, MEMORY_CHAIN_MODE: 10800}.get(pack['mode'], 18000)
+    full_remaining_chain = pack['mode'] == CPU_CHAIN_MODE and len(pack['cells']) == len(CPU_CHAIN_REMAINING_TARGETS)
+    if full_remaining_chain:
+        seconds = 10800
     if until is None or until.tzinfo is None or (until-datetime.now(timezone.utc)).total_seconds() < seconds:
         raise ValueError('Insufficient explicit owner window for the complete session')
     not_before = pack.get('not_before_unix')
@@ -62,7 +70,9 @@ def main():
         prior = json.loads(path.read_bytes())
         if prior.get('status') != 'COMPLETE' or prior.get('episode') != record['episode']:
             raise ValueError('Required pilot did not qualify')
-    runner_type = {'rehearsal': RehearsalSession, 'memory-qualification': MemoryQualificationSession}.get(pack['mode'], CountedSession)
+    runner_type = {'rehearsal': RehearsalSession, 'memory-qualification': MemoryQualificationSession,
+                   CPU_DEMO_MODE: CpuDemoSession, CPU_CHAIN_MODE: CpuChainSession,
+                   MEMORY_CHAIN_MODE: MemoryChainSession}.get(pack['mode'], CountedSession)
     runner = runner_type(pack['mode'], pack['cells'], directory)
     executor = CountedExecutor(args.pack, args.sha256)
     executor.owner_approval = {'owner': args.owner, 'pack_sha256': args.sha256,
@@ -88,7 +98,11 @@ def main():
     finally:
         if directory.exists():
             try:
-                export_session(executor.control, directory/'telemetry', began-420, time.time()-60)
+                export_session(executor.control, directory/'telemetry', began-420, time.time()-60,
+                               include_remaining_chain=full_remaining_chain or executor.retry_inventory or 'memory_scoring' in pack,
+                               include_email=any(cell['identity']['service']=='emailservice' for cell in pack['cells']),
+                               include_cart=any(cell['identity']['service']=='cartservice' for cell in pack['cells']),
+                               include_redis=any(cell['identity']['service']=='redis-cart' for cell in pack['cells']))
             except Exception as exc:
                 if primary_failure is None:
                     try:
@@ -98,8 +112,11 @@ def main():
                     raise
                 print(json.dumps({'export_exception_type': type(exc).__name__,
                                   'preserved_primary_exception_type': type(primary_failure).__name__}), flush=True)
-    write(directory/'owner-receipt.json', {'owner': args.owner, 'session_id': pack['session_id'],
-                                         'phase': result['phase'], 'pack_sha256': args.sha256})
+    receipt = {'owner': args.owner, 'session_id': pack['session_id'],
+               'phase': result['phase'], 'pack_sha256': args.sha256}
+    if pack['mode'] in CPU_DIAGNOSTIC_MODES:
+        receipt['counted'] = False
+    write(directory/'owner-receipt.json', receipt)
     print(json.dumps({'status': result['phase'], 'cells': result['cells']}), flush=True)
     return 0 if result['phase'] in {'COMPLETE', 'COMPLETE_WITH_GAP'} else 2
 

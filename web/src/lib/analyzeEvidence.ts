@@ -1,0 +1,63 @@
+type Sample = { value: number; minute_end: number };
+export type CitedMeasurement = Sample & { signal: string; unit: string; evidence_id: string;
+  historical_position: 'above' | 'below' | 'inside' | 'unavailable' };
+
+type SignalSummary = {
+  unit: string;
+  usable_minutes: number;
+  expected_minutes: number;
+  median: number | null;
+  minimum: Sample | null;
+  peak: Sample | null;
+  baseline_comparison: { status: string; p05?: number; p95?: number; outside_minutes?: number };
+};
+
+type Service = { namespace: string; service: string };
+type ImpactWindow = { service: string; signal: string; first_minute_end: number; last_minute_end: number;
+  minutes: number; peak: number; baseline_p95: number; material_limit: number };
+export type UserImpact = {
+  status: 'evaluated' | 'no_baseline' | 'no_observations';
+  evaluated_signals: string[];
+  unobserved_signals: string[];
+  windows: ImpactWindow[];
+  workload: { status: 'comparable' | 'different' | 'unknown' };
+};
+type EvidenceTriage = {
+  verdict: 'noise' | 'transient' | 'eligible' | 'unknown';
+  reason: 'comparable_samples_within_range' | 'deviation_needs_corroboration' | 'incomplete_comparison'
+    | 'deviation_with_user_impact' | 'deviation_without_user_impact' | 'isolated_excursions_only';
+  baseline_pod_binding: 'same_pod' | 'different_or_unverified';
+  workload_match: 'unverified' | 'comparable' | 'different' | 'unknown';
+  impact: 'unknown' | 'observed' | 'none_observed';
+  experiment_eligible: boolean;
+  attribution?: 'temporal_overlap_only' | 'not_established';
+  corroborating_impact?: ImpactWindow[];
+  deviations: { signal: string; outside_minutes: number; episodes: number; longest_episode_minutes: number;
+    below_p05_by: number; above_p95_by: number; unit: string }[];
+  common_cause_suspected?: boolean;
+  isolated_excursions?: { signal: string; outside_minutes: number; longest_episode_minutes: number; unit: string }[];
+};
+type Assessment = 'expected' | 'unusual' | 'insufficient_evidence';
+type InspectionService = Service & {
+  status: string;
+  reason?: string;
+  assessment?: Assessment;
+  evidence?: CitedMeasurement[];
+  baseline_deviations: CitedMeasurement[];
+  rejected_assessment?: { assessment: Assessment; reason: string; evidence: CitedMeasurement[] };
+};
+
+export type EvidenceResult = {
+  analysis_mode: 'evidence';
+  report: {
+    observation_start: number;
+    observation_end: number;
+    baseline_capture_sha256: string[];
+    unavailable_inputs: string[];
+    user_impact?: UserImpact | null;
+    correlated_deviations?: Record<string, { services: string[]; of: number }>;
+    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage })[];
+  };
+  inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';
+  inspection: { services: InspectionService[]; usage: { requests: number; reserved_tokens: number } } | null;
+};

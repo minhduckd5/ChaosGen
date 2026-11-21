@@ -37,31 +37,49 @@ UNITS = {'cpu_usage_system': 'cores',
  'tx_bytes': 'bytes_per_second'}
 
 
-def export_session(control, directory, start, end):
+def export_session(control, directory, start, end, *, include_email=False, include_cart=False, include_redis=False,
+                   include_remaining_chain=False):
+    services={'recommendationservice','paymentservice','productcatalogservice','shippingservice'}
+    queries=QUERIES
+    if include_email:
+        services.add('emailservice')
+        queries={role:query.replace('paymentservice|shippingservice)', 'paymentservice|shippingservice|emailservice)')
+                 for role,query in QUERIES.items()}
+    if include_cart:
+        services.add('cartservice')
+        queries={role:query.replace('paymentservice|', 'paymentservice|cartservice|') for role,query in queries.items()}
+    if include_redis:
+        services.add('redis-cart')
+        queries={role:query.replace('paymentservice|', 'paymentservice|redis-cart|') for role,query in queries.items()}
+    if include_remaining_chain:
+        services.update({'adservice','cartservice','checkoutservice','currencyservice','emailservice',
+                         'frontend','loadgenerator','redis-cart'})
+        original='recommendationservice|productcatalogservice|paymentservice|shippingservice'
+        queries={role:query.replace(original,'|'.join(sorted(services))) for role,query in QUERIES.items()}
+    pod_pattern=r'('+'|'.join(sorted(services))+r')-.+'
     directory=Path(directory)
     directory.mkdir(exist_ok=False)
     start, end=int(start//60)*60, int(end//60)*60
     if end<start:
         raise ValueError('Closed export interval required')
     result={'source':'http://10.50.1.220:9090','start':start,'end':end,'step_seconds':60,
-            'units':UNITS,'retries':0,'quality':'EXPORT_ONLY; not calm certification','queries':QUERIES,'files':[]}
+            'units':UNITS,'retries':0,'quality':'EXPORT_ONLY; not calm certification','queries':queries,'files':[]}
     write(directory/'plan.json',result)
     try:
-        for role,query in QUERIES.items():
+        for role,query in queries.items():
             response=control.get_json('/api/v1/query_range',{'query':query,'start':start,'end':end,'step':60,'timeout':'15s'})
             write(directory/(role+'.json'),response)
             if (response.get('status')!='success' or response.get('warnings') or response.get('infos')
                     or response['data']['resultType']!='matrix' or not response['data']['result']):
                 raise ValueError('Aggregate export incomplete; no retry')
             count,nonfinite,short=0,0,0
-            services={'recommendationservice','paymentservice','productcatalogservice','shippingservice'}
             metrics={'container_network_receive_bytes_total','container_network_transmit_bytes_total'} if role.startswith('network') else {
                 'container_cpu_system_seconds_total','container_cpu_usage_seconds_total','container_cpu_user_seconds_total',
                 'container_memory_usage_bytes','container_memory_working_set_bytes'}
             seen=set()
             for row in response['data']['result']:
                 labels=row['metric']
-                pod=re.fullmatch(r'(recommendationservice|paymentservice|productcatalogservice|shippingservice)-.+',labels.get('pod',''))
+                pod=re.fullmatch(pod_pattern,labels.get('pod',''))
                 if (pod is None or labels.get('namespace')!='default' or labels.get('source_metric') not in metrics
                         or set(labels)-{'job','instance','cluster','namespace','pod','node','id','source_metric','container','interface'}):
                     raise ValueError('Export escaped approved channel/label scope')

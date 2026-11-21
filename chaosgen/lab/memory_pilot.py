@@ -23,10 +23,11 @@ def kernel_memory_cap(budget, page_size):
     return budget//page_size*page_size
 
 
-def validate_child_caps(limits, caps, page_size, *, swap_required=True):
+def validate_child_caps(limits, caps, page_size, *, swap_required=True, cpu_bandwidth=None):
     expected = kernel_memory_cap(limits['memory_budget_bytes'], page_size)
+    expected_cpu = (limits['cpu_quota_us'], 100000) if cpu_bandwidth is None else cpu_bandwidth
     if (int(caps['memory.max']) != expected or int(caps['memory.max']) > limits['memory_budget_bytes']
-            or tuple(int(v) for v in caps['cpu.max'].split()) != (limits['cpu_quota_us'], 100000)
+            or tuple(int(v) for v in caps['cpu.max'].split()) != expected_cpu
             or swap_required and int(caps['memory.swap.max']) != 0):
         raise ValueError('Kernel memory/CPU/no-swap cap differs')
     return expected

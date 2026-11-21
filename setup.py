@@ -56,6 +56,15 @@ setup(
             "fastapi>=0.110",
             "uvicorn[standard]>=0.27",
         ],
+        "inspection": [
+            "httpx>=0.27,<1",
+            "tiktoken==0.12.0",
+        ],
+        # Lab evidence scripts (scripts/extract_clean_live.py and the clean-live pipeline).
+        "lab": [
+            "psutil>=5.9",
+            "pyarrow>=14",
+        ],
         "dev": [
             "pytest>=7.0",
             "pytest-cov>=4.0",

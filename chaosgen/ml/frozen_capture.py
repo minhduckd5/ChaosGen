@@ -202,13 +202,37 @@ def analyze_saved_capture(path: Path, *, root: Path = pilot.PROJECT_ROOT):
 
 def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT, clustering_mode="fixed", n_clusters=2):
     """Use only the owned bundle; capture bytes never nominate an artifact to load."""
+    return _analyze_capture(capture, lambda: pilot.admit_frozen_pilot(
+        capture["bindings"], source_provenance=capture["source_provenance"], root=root),
+        clustering_mode=clustering_mode, n_clusters=n_clusters)
+
+
+def analyze_inventory_capture(capture: dict, *, directory: Path, manifest_sha256: str):
+    """Review a locally selected and pinned candidate without changing live admission."""
+    def admit():
+        bundle = lab.load(directory, manifest_sha256=manifest_sha256)
+        if (bundle["schema"] != "lab-local-bundle/2"
+                or bundle["bindings"] != capture["bindings"]
+                or bundle["evidence"]["source_provenance"] != capture["source_provenance"]):
+            raise pilot.FrozenAdmissionError("Candidate inventory or source differs from the capture")
+        return {"bundle": bundle, "approval_sha256": None, "approval": {
+            "bundle": directory.name, "manifest_sha256": manifest_sha256, "owner_approval": {
+                "limits": "Saved-capture review only. Detection quality has not been evaluated.",
+                "selection_status": "Pooled median/IQR is the provisional grouping reference.",
+            },
+        }}
+
+    return _analyze_capture(capture, admit, clustering_mode="fixed", n_clusters=2)
+
+
+def _analyze_capture(capture, admit, *, clustering_mode, n_clusters):
     from chaosgen.gui.analysis_pipeline import AnalysisResult
 
     try:
         data = capture_matrices(capture)
-        admitted = pilot.admit_frozen_pilot(capture["bindings"],
-            source_provenance=capture["source_provenance"], root=root)
+        admitted = admit()
         bundle = admitted["bundle"]
+        approval = admitted["approval"]
         scores = []
         flagged_features = []
         flagged_rows = []
@@ -218,7 +242,8 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT, clus
         counts = {name: 0 for name in sorted(pilot.DETECTORS)}
         unknown = 0
         feature_hash = hashlib.sha256()
-        for service in lab.SERVICES:
+        services = lab.SERVICES if bundle["schema"] == "lab-local-bundle/1" else sorted(bundle["bindings"])
+        for service in services:
             binding = capture["bindings"][service]
             raw = physical_channels(data, binding, capture["support_start"], capture["analysis_end"])
             frame = lab.features(raw).loc[:, list(lab.COLUMNS)]
@@ -270,9 +295,11 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT, clus
                       "overlap": {other: len(flag_sets[name] & flag_sets[other]) for other in counts}}
                      for name in counts]
         details = {"stage": "review", "primary_detector": "pooled_median_iqr",
-            "bundle": pilot.BUNDLE_NAME, "approval_sha256": admitted["approval_sha256"],
-            "manifest_sha256": admitted["approval"]["manifest_sha256"],
-            "reference_reason": "OWNER_PILOT_REFERENCE", "switching_status": "NOT_ENABLED",
+            "bundle": approval["bundle"], "approval_sha256": admitted["approval_sha256"],
+            "manifest_sha256": approval["manifest_sha256"],
+            "reference_reason": ("OWNER_PILOT_REFERENCE" if bundle["schema"] == "lab-local-bundle/1"
+                                 else "PROVISIONAL_CANDIDATE_REFERENCE"),
+            "switching_status": "NOT_ENABLED",
             "feature_columns": list(lab.COLUMNS), "flag_counts": counts,
             "feature_sha256": feature_hash.hexdigest(),
             "unknown_rows": int(unknown), "scoreable_rows": len(scores) - int(unknown),
@@ -291,7 +318,7 @@ def analyze_capture_data(capture: dict, *, root: Path = pilot.PROJECT_ROOT, clus
             window_start=datetime.fromtimestamp(capture["analysis_start"], timezone.utc),
             window_end=datetime.fromtimestamp(capture["analysis_end"], timezone.utc),
             clustering_label=clustering["reason"],
-            model_effective=pilot.BUNDLE_NAME, candidate_details=details,
+            model_effective=approval["bundle"], candidate_details=details,
             frozen_advisor_evidence=advisor_evidence)
     except (KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
         raise ValueError("Invalid saved resource capture structure") from exc
