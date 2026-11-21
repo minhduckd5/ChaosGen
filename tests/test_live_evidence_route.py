@@ -1,5 +1,6 @@
 """Live evidence analysis route with the collectors replaced by synthetic captures."""
 import json
+import time
 from threading import Lock
 from types import SimpleNamespace
 
@@ -35,7 +36,7 @@ def _payload(tmp_path, errors=None):
 
 def test_live_route_collects_then_analyzes_without_staging(client, monkeypatch, tmp_path):
     calls = []
-    def collect(minutes, hours):
+    def collect(minutes, hours, start=None):
         calls.append((minutes, hours))
         return _payload(tmp_path, errors={4080: 0.5, 4140: 0.5})
     monkeypatch.setattr(telemetry, "_collect_live_payload", collect)
@@ -53,7 +54,7 @@ def test_live_route_collects_then_analyzes_without_staging(client, monkeypatch, 
 @pytest.mark.parametrize("error,status", [(OSError("down"), 503), (TimeoutError(), 503),
                                           (ValueError("Pod identity changed during the capture."), 409)])
 def test_live_route_maps_collection_failures(client, monkeypatch, error, status):
-    def collect(*_):
+    def collect(*_, **__):
         raise error
     monkeypatch.setattr(telemetry, "_collect_live_payload", collect)
     response = client.post(URL, headers=HEADERS)
@@ -63,13 +64,13 @@ def test_live_route_maps_collection_failures(client, monkeypatch, error, status)
 
 def test_live_route_uses_a_two_hour_baseline_unless_told_otherwise(client, monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda m, h: (calls.append((m, h)), _payload(tmp_path))[1])
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda m, h, s=None: (calls.append((m, h)), _payload(tmp_path))[1])
     assert client.post(URL + "?observation_minutes=60", headers=HEADERS).status_code == 200
     assert calls == [(60, 2)] and telemetry.LIVE_BASELINE_HOURS == 2
 
 
 def test_live_route_bounds_and_concurrency(client, monkeypatch):
-    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *_: pytest.fail("must not collect"))
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *_, **__: pytest.fail("must not collect"))
     assert client.post(URL + "?observation_minutes=4", headers=HEADERS).status_code == 422
     assert client.post(URL + "?baseline_hours=25", headers=HEADERS).status_code == 422
     assert client.post(URL, headers={}).status_code == 401
@@ -78,3 +79,33 @@ def test_live_route_bounds_and_concurrency(client, monkeypatch):
         assert client.post(URL, headers=HEADERS).status_code == 429
     finally:
         telemetry._CAPTURE_UPLOAD_LOCK.release()
+
+
+def test_a_specific_past_window_is_passed_through_and_labeled(client, monkeypatch, tmp_path):
+    seen = []
+    def collect(minutes, hours, start=None):
+        seen.append((minutes, hours, start))
+        payload, window = _payload(tmp_path)
+        return payload, {**window, "window_kind": "specific" if start is not None else "lookback"}
+    monkeypatch.setattr(telemetry, "_collect_live_payload", collect)
+    start = (int(time.time()) - 3 * 86400) // 60 * 60
+    response = client.post(URL + f"?observation_minutes=15&observation_start={start}", headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert seen == [(15, 2, start)] and response.json()["live_window"]["window_kind"] == "specific"
+    assert client.post(URL, headers=HEADERS).json()["live_window"]["window_kind"] == "lookback"
+
+
+def test_specific_window_is_validated_before_any_collection(client, monkeypatch):
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *_, **__: pytest.fail("must not collect"))
+    now = int(time.time())
+    aligned = (now - 86400) // 60 * 60
+    bad = {
+        "unaligned": aligned + 7,
+        "in the future": (now + 3600) // 60 * 60,
+        "ends inside the settle gap": (now - 60) // 60 * 60,
+        "older than retention": (now - 20 * 86400) // 60 * 60,
+    }
+    for label, start in bad.items():
+        response = client.post(URL + f"?observation_minutes=15&observation_start={start}", headers=HEADERS)
+        assert response.status_code == 422, label
+    assert client.post(URL + "?observation_start=-5", headers=HEADERS).status_code == 422

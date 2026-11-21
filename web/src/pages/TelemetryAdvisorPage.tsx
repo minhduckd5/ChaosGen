@@ -28,7 +28,9 @@ import {
   resolvePrimaryInfraId,
 } from '../lib/primaryConnect';
 
-const utcTime = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16);
+const utcTime = (epoch: number) => new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ');
+const LIVE_SETTLE_SECONDS = 120;            // mirrors the server: the newest two minutes are left out
+const LIVE_MAX_AGE_SECONDS = 13 * 86400;    // about the lab telemetry retention
 
 function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptionsState {
   const anomaly = settingsDoc.anomaly || {};
@@ -63,6 +65,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Live analysis with the current evidence pipeline (observation window + earlier baseline).
   const [observationMinutes, setObservationMinutes] = useState(15);
   const [liveInspect, setLiveInspect] = useState(false);
+  // 'lookback' ends now. 'specific' starts at a chosen time in the browser's local zone.
+  const [windowKind, setWindowKind] = useState<'lookback' | 'specific'>('lookback');
+  const [startLocal, setStartLocal] = useState('');
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
@@ -109,6 +114,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const anyAnalysisBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY }) > 0;
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
   const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
+  const startEpoch = startLocal ? Math.floor(new Date(startLocal).getTime() / 60000) * 60 : null;
+  const nowEpoch = Math.floor(Date.now() / 1000);
+  const validWindowStart = windowKind === 'lookback' || (startEpoch !== null && Number.isFinite(startEpoch)
+    && startEpoch + observationMinutes * 60 <= nowEpoch - LIVE_SETTLE_SECONDS
+    && startEpoch >= nowEpoch - LIVE_MAX_AGE_SECONDS);
   const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
@@ -148,10 +158,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
     mutationKey: [...ANALYZE_MUTATION_KEY, 'live-evidence'],
     scope: { id: 'analyze-telemetry' },
     retry: false,
-    mutationFn: () => api.analyzeLiveEvidence(observationMinutes, liveInspect),
+    mutationFn: () => windowKind === 'specific' && startEpoch !== null
+      ? api.analyzeLiveEvidence(observationMinutes, liveInspect, { observationStart: startEpoch })
+      : api.analyzeLiveEvidence(observationMinutes, liveInspect),
     onMutate: () => {
       setLiveResult(null);
-      log(`Collecting the last ${observationMinutes} min and the preceding baseline from the lab (read-only).`, 'info');
+      log(windowKind === 'specific' && startEpoch !== null
+        ? `Collecting ${observationMinutes} min from ${utcTime(startEpoch)} UTC and the preceding baseline from the lab (read-only).`
+        : `Collecting the last ${observationMinutes} min and the preceding baseline from the lab (read-only).`, 'info');
     },
     onSuccess: result => {
       setLiveResult(result);
@@ -267,13 +281,32 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <h2 id="live-analysis-heading" className="font-semibold">Live analysis</h2>
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
+            <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300">
+              <legend className="text-zinc-400">Window</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="live-window-kind" checked={windowKind === 'lookback'} disabled={anyAnalysisBusy}
+                  onChange={() => setWindowKind('lookback')} />
+                Last N minutes (ending now)
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="live-window-kind" checked={windowKind === 'specific'} disabled={anyAnalysisBusy}
+                  onChange={() => setWindowKind('specific')} />
+                Specific window
+              </label>
+            </fieldset>
             <div className="live-analysis-fields">
-              <label>Observation window (minutes)
+              {windowKind === 'specific' && <label>Window start (your local time)
+                <input type="datetime-local" value={startLocal} disabled={anyAnalysisBusy}
+                  onChange={event => setStartLocal(event.target.value)} />
+                {startEpoch !== null && Number.isFinite(startEpoch) &&
+                  <span className="block text-xs text-zinc-500" data-testid="live-start-utc">{utcTime(startEpoch)} UTC</span>}
+              </label>}
+              <label>{windowKind === 'specific' ? 'Window length (minutes)' : 'Observation window (minutes)'}
                 <input type="number" min={5} max={1440} value={observationMinutes}
                   disabled={anyAnalysisBusy} onChange={event => setObservationMinutes(Number(event.target.value))} />
               </label>
               <button type="button" className="ui-button ui-button-primary" data-testid="analyze-live-evidence-btn"
-                onClick={() => liveEvidence.mutate()} disabled={!validObservation || anyAnalysisBusy}>
+                onClick={() => liveEvidence.mutate()} disabled={!validObservation || !validWindowStart || anyAnalysisBusy}>
                 {liveEvidence.isPending ? 'Analyzing...' : 'Analyze Telemetry'}
               </button>
             </div>
@@ -282,11 +315,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
               Also send flagged services to the configured model for review.
             </label>
             {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
+            {windowKind === 'specific' && !validWindowStart && <p role="alert" data-testid="live-window-invalid">
+              {startLocal ? 'The window must start within the last 13 days and end at least two minutes ago.' : 'Choose a start time for the window.'}
+            </p>}
             {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
-              Observation {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end)} UTC,
+              {liveResult.live_window.window_kind === 'specific' ? 'Specific window: ' : 'Latest window: '}
+              {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,
               compared with the {Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.
             </p>}
+            {liveResult && liveResult.live_window.window_kind === 'specific' && (() => {
+              const unknown = liveResult.report.services.filter(service => service.triage?.verdict === 'unknown').length;
+              return unknown > 0 && <p role="status" className="text-xs text-amber-200" data-testid="live-window-no-data">
+                {unknown} of {liveResult.report.services.length} services have no usable data in that window. Collection uses the pods
+                running now, so a service whose pod was replaced after the window cannot be analyzed.
+              </p>;
+            })()}
             {liveResult && <EvidenceResults result={liveResult} />}
           </section>
           <details className="ui-panel" data-testid="frozen-rollback">

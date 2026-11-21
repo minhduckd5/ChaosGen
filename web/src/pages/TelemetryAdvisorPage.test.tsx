@@ -663,3 +663,79 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
   expect(screen.getByTestId('frozen-rollback')).toHaveTextContent('Rollback: frozen detectors (legacy)');
 });
+
+function localInput(msAgo: number) {
+  // the value a datetime-local input holds: local wall time, minute precision
+  const d = new Date(Date.now() - msAgo);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const liveResultFor = (kind: 'lookback' | 'specific', verdict: 'noise' | 'unknown'): Awaited<ReturnType<typeof api.analyzeLiveEvidence>> => ({
+  analysis_mode: 'evidence' as const, inspection_status: 'not_requested' as const, inspection: null,
+  live_window: { observation_start: 1795068000, observation_end: 1795068900, baseline_start: 1795060800, baseline_end: 1795068000,
+    source: 'approved lab Prometheus', mode: 'read-only queries', window_kind: kind },
+  report: { observation_start: 1795068000, observation_end: 1795068900, baseline_capture_sha256: ['b'], unavailable_inputs: ['logs', 'traces'],
+    services: [{ namespace: 'default', service: 'adservice', signals: {}, triage: {
+      verdict, reason: verdict === 'unknown' ? 'incomplete_comparison' : 'comparable_samples_within_range',
+      baseline_pod_binding: 'same_pod', workload_match: 'unverified', impact: 'unknown', experiment_eligible: false, deviations: [] } }] },
+});
+
+it('analyzes a specific window chosen in local time and says which window was used', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { fireEvent } = await import('@testing-library/react');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValue(liveResultFor('specific', 'noise'));
+  renderPage();
+  const button = await screen.findByTestId('analyze-live-evidence-btn');
+  expect(screen.queryByLabelText('Window start (your local time)')).not.toBeInTheDocument();
+  await user.click(screen.getByLabelText('Specific window'));
+  expect(button).toBeDisabled();
+  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('Choose a start time');
+  const value = localInput(3 * 86400000);
+  fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value } });
+  const expected = Math.floor(new Date(value).getTime() / 60000) * 60;
+  expect(screen.getByTestId('live-start-utc')).toHaveTextContent('UTC');
+  expect(button).toBeEnabled();
+  await user.click(button);
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { observationStart: expected });
+  expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/Specific window: 2026-11-\d\d \d\d:\d\d to \d\d:\d\d UTC/);
+});
+
+it('rejects a window that is in the future or older than the retention before calling the server', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { fireEvent } = await import('@testing-library/react');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  renderPage();
+  await user.click(await screen.findByLabelText('Specific window'));
+  const input = screen.getByLabelText('Window start (your local time)');
+  const button = screen.getByTestId('analyze-live-evidence-btn');
+  fireEvent.change(input, { target: { value: localInput(-3600000) } });          // an hour from now
+  expect(button).toBeDisabled();
+  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('within the last 13 days');
+  fireEvent.change(input, { target: { value: localInput(20 * 86400000) } });     // 20 days ago
+  expect(button).toBeDisabled();
+  fireEvent.change(input, { target: { value: localInput(86400000) } });
+  expect(button).toBeEnabled();
+  expect(api.analyzeLiveEvidence).not.toHaveBeenCalled();
+});
+
+it('explains a specific window with no usable data and switching back to the latest window sends no start', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { fireEvent } = await import('@testing-library/react');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('specific', 'unknown'));
+  renderPage();
+  await user.click(await screen.findByLabelText('Specific window'));
+  fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value: localInput(5 * 86400000) } });
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(await screen.findByTestId('live-window-no-data')).toHaveTextContent('1 of 1 services have no usable data in that window');
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  await user.click(screen.getByLabelText('Last N minutes (ending now)'));
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false]);
+});
+

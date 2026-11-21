@@ -305,17 +305,25 @@ LIVE_SETTLE_SECONDS = 120   # leave the newest scrape interval out so every seri
 # 6 h, 26% with 24 h and 2% with 48 h, and the unexplained flags over seven real days were 19 with 2 h and 36
 # with 6 h. Slow ramps are the exception: a short baseline absorbs them, and none up to 24 h detects them.
 LIVE_BASELINE_HOURS = 2
+# A specific past window is allowed back to about the lab Prometheus retention. Collection binds to the pods
+# running now, so a window from before a pod was replaced has no data for that service and triage says unknown.
+LIVE_MAX_AGE_SECONDS = 13 * 86400
 
 
-def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tuple[dict, dict]:
+def _collect_live_payload(observation_minutes: int, baseline_hours: int,
+                          observation_start: int | None = None) -> tuple[dict, dict]:
     from chaosgen.ingestion import live_evidence as live
     from chaosgen.ingestion.frozen_prometheus import SOURCE_APPROVAL_SHA256, load_source
     from chaosgen.ml import frozen_pilot as pilot
 
     source = load_source(pilot.PROJECT_ROOT, SOURCE_APPROVAL_SHA256)
     origin = source["origin"]
-    end = (int(time.time()) - LIVE_SETTLE_SECONDS) // 60 * 60
-    start = end - observation_minutes * 60
+    if observation_start is None:
+        end = (int(time.time()) - LIVE_SETTLE_SECONDS) // 60 * 60
+        start = end - observation_minutes * 60
+    else:
+        start = observation_start
+        end = start + observation_minutes * 60
     base_start = start - baseline_hours * 3600
     prom = live.Prometheus(origin)
     payload = {"observations": [live.collect_resources(prom, start, end)],
@@ -323,7 +331,8 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tupl
                "http": live.collect_http(origin, start, end),
                "http_baseline": [live.collect_http(origin, base_start, start)]}
     window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
-              "baseline_end": start, "source": "approved lab Prometheus", "mode": "read-only queries"}
+              "baseline_end": start, "source": "approved lab Prometheus", "mode": "read-only queries",
+              "window_kind": "lookback" if observation_start is None else "specific"}
     return payload, window
 
 
@@ -331,17 +340,26 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tupl
 async def analyze_live_evidence(
     observation_minutes: int = Query(15, ge=5, le=1440),
     baseline_hours: int = Query(LIVE_BASELINE_HOURS, ge=1, le=24),
+    observation_start: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned. Omit for the latest window."),
     inspect_model: bool = Query(False),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    if observation_start is not None:
+        now = int(time.time())
+        if observation_start % 60:
+            raise HTTPException(422, "The window start must be on a whole minute.")
+        if observation_start + observation_minutes * 60 > now - LIVE_SETTLE_SECONDS:
+            raise HTTPException(422, "The window must end at least two minutes ago. Choose an earlier start or a shorter window.")
+        if observation_start < now - LIVE_MAX_AGE_SECONDS:
+            raise HTTPException(422, "That window is older than the lab telemetry retention (about 13 days).")
     if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
         raise HTTPException(429, "Another analysis is running; try again after it finishes")
     try:
         try:
-            payload, window = await run_in_threadpool(_collect_live_payload, observation_minutes, baseline_hours)
+            payload, window = await run_in_threadpool(_collect_live_payload, observation_minutes, baseline_hours, observation_start)
         except (OSError, TimeoutError) as exc:
             raise HTTPException(503, "Lab Prometheus is unreachable. No analysis was run.") from exc
         except (ValueError, KeyError, TypeError) as exc:

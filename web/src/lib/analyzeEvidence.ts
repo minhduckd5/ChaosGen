@@ -69,4 +69,5 @@ export type LiveWindow = {
   baseline_end: number;
   source: string;
   mode: string;
+  window_kind?: 'lookback' | 'specific';
 };

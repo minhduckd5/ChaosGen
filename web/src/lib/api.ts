@@ -91,10 +91,13 @@ export const api = {
     method: 'POST', body: JSON.stringify({ start, end, clustering_mode, n_clusters }),
   }),
   // Live analysis with the current evidence pipeline: read-only collection from the approved lab Prometheus.
-  analyzeLiveEvidence: (observationMinutes: number, inspectModel: boolean, baselineHours?: number) =>
+  analyzeLiveEvidence: (observationMinutes: number, inspectModel: boolean,
+    options?: { baselineHours?: number; observationStart?: number }) =>
     request<import('./analyzeEvidence').EvidenceResult & { live_window: import('./analyzeEvidence').LiveWindow }>(
       `/v1/telemetry/analyze-live-evidence?observation_minutes=${observationMinutes}&inspect_model=${inspectModel}`
-        + (baselineHours ? `&baseline_hours=${baselineHours}` : ''), { method: 'POST' }),
+        + (options?.baselineHours ? `&baseline_hours=${options.baselineHours}` : '')
+        + (options?.observationStart !== undefined ? `&observation_start=${options.observationStart}` : ''),
+      { method: 'POST' }),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {
       method: 'POST',
