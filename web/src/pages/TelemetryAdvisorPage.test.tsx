@@ -245,9 +245,10 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(live.getByRole('button', { name: 'Check connection' })).toBeVisible();
     expect(live.getByText('Discovery only: does not change the frozen analysis')).toBeVisible();
     expect(live.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
-    await userEvent.click(live.getByLabelText('Show Advanced / Developer Options'));
-    expect(live.getByRole('group', { name: 'Cluster Mode (K)' })).toBeVisible();
-    expect(live.getByLabelText('Z-Score Threshold')).toBeDisabled();
+    // K-means and detector tuning are hidden: the advanced toggle and its controls are not rendered.
+    expect(live.queryByLabelText('Show Advanced / Developer Options')).not.toBeInTheDocument();
+    expect(live.queryByRole('group', { name: 'Cluster Mode (K)' })).not.toBeInTheDocument();
+    expect(live.queryByLabelText('Z-Score Threshold')).not.toBeInTheDocument();
     expect(live.queryByLabelText('Live analysis mode')).not.toBeInTheDocument();
     expect(screen.queryByTestId('telemetry-active-llm')).not.toBeInTheDocument();
     expect(screen.queryByTestId('opt-ml-model')).not.toBeInTheDocument();
@@ -348,22 +349,18 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(screen.queryByText(/Force Replace Queue/)).not.toBeInTheDocument();
   });
 
-  it('keeps saved capture separate and sends only a bounded frozen window', async () => {
+  it('keeps saved capture separate and sends only a bounded frozen window with the default K', async () => {
     renderPage();
     const captures = screen.getAllByRole('heading', { name: 'Analyze a synthetic lab capture', hidden: true });
     expect(captures).toHaveLength(1);
     expect(captures[0].closest('#live-tools')).toBeNull();
     await userEvent.click(screen.getByText('Live tools (advanced)'));
-    await userEvent.click(screen.getByLabelText('Show Advanced / Developer Options'));
-    const count = within(screen.getByRole('group', { name: 'Cluster Mode (K)' })).getByRole('spinbutton');
-    await userEvent.clear(count);
-    await userEvent.type(count, '3');
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('analyze-frozen-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());
     const calls = vi.mocked(api.analyzeFrozenWindow).mock.calls;
     const [start, end, mode, k] = calls[calls.length - 1];
-    expect([mode, k]).toEqual(['fixed', 3]);
+    expect([mode, k]).toEqual(['fixed', 2]);   // default K; the K control is hidden
     expect(end - start).toBe(86400);
     expect(start % 60).toBe(0);
     expect(end % 60).toBe(0);

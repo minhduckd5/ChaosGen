@@ -36,7 +36,7 @@ type Props = {
 export const TelemetryAnalysisOptions: React.FC<Props> = ({
   value,
   frozen = false,
-  clusteringBusy = false,
+  // clusteringBusy = false,   // only read by the hidden advanced panel
   onChange,
   llmProvider,
   llmModel,
@@ -46,12 +46,13 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
 }) => {
   const patch = (partial: Partial<AnalysisOptionsState>) => onChange({ ...value, ...partial });
 
-  const rawSum =
-    value.weightConfidence +
-    value.weightHistorical +
-    value.weightCoverage +
-    value.weightSafety;
-  const pct = (raw: number) => (rawSum > 0 ? Math.round((raw / rawSum) * 100) : 0);
+  // Hidden with the advanced panel below (K-means era tuning). Restore together with it.
+  // const rawSum =
+  //   value.weightConfidence +
+  //   value.weightHistorical +
+  //   value.weightCoverage +
+  //   value.weightSafety;
+  // const pct = (raw: number) => (rawSum > 0 ? Math.round((raw / rawSum) * 100) : 0);
 
   return (
     <div
@@ -105,6 +106,8 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
+        {/* Hidden: the advanced panel only held K-means, detector and ranking tuning, which the
+            current evidence pipeline and the frozen rollback no longer use.
         <label className="flex items-center gap-2 text-zinc-300">
           <input
             type="checkbox"
@@ -114,6 +117,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
           />
           Show Advanced / Developer Options
         </label>
+        */}
         {onTestLlm ? (
           <button
             type="button"
@@ -127,6 +131,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
         {llmTestMsg ? <span className="text-zinc-400">{llmTestMsg}</span> : null}
       </div>
 
+      {/* Hidden with the toggle above. Kept for reference and easy restore.
       {value.showAdvanced ? (
         <div
           className="rounded border border-industrial-800 bg-industrial-950/60 p-3 space-y-3"
@@ -270,6 +275,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
           </label>
         </div>
       ) : null}
+      */}
     </div>
   );
 };
