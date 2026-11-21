@@ -76,9 +76,8 @@ def test_openclaw_requires_full_reservation_and_https():
 
 
 def test_provider_cap_and_usage_receipt(tmp_path):
-    path = write_capture(tmp_path / "source.json", 3960, 4, peak_ticks=[4140], services=("adservice",))
-    baseline = write_capture(tmp_path / "baseline.json", 360, 60, peak_ticks=range(420, 3961, 60),
-                             services=("adservice",))
+    path = write_capture(tmp_path / "source.json", 3960, 4, peak_ticks=[4080, 4140], services=("adservice",))
+    baseline = write_capture(tmp_path / "baseline.json", 360, 60, services=("adservice",))
 
     def handler(request):
         assert str(request.url) == BASE + "/chat/completions"
@@ -87,12 +86,12 @@ def test_provider_cap_and_usage_receipt(tmp_path):
         assert data["model"] == ROUTE and data["max_completion_tokens"] == 512
         assert data["response_format"] == {"type": "json_object"}
         assert "synthetic-key" not in request.content.decode()
-        answer = reply(content='{"action":"assess","assessment":"unusual","citations":["memory_working_set@4020"]}')
+        answer = reply(content='{"action":"assess","assessment":"unusual","citations":["memory_working_set@4080"]}')
         return httpx.Response(200, stream=httpx.ByteStream(json.dumps(answer).encode()))
 
     report, receipts = run_inspection(path, handler, baseline=[baseline])
     assert report["status"] == "complete"
-    assert report["services"][0]["evidence"][0]["value"] == 110
+    assert report["services"][0]["evidence"][0]["value"] == 140
     receipt, = receipts
     assert receipt["status"] == "verified" and receipt["total_tokens"] == 57
     assert report["usage"]["reserved_tokens"] == receipt["reserved_input_tokens"] + 512

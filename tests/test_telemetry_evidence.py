@@ -19,7 +19,7 @@ def write_capture(path, start, minutes, *, peak_ticks=(), missing_ticks=(), sour
                   "node": "test-node", "id": "/" + service}
         ticks = [tick for tick in range(start - 360, start + (minutes + 1) * 60, 60)
                  if service != "adservice" or tick not in missing_ticks]
-        values = [[tick, 122 if service == "adservice" and tick in peak_ticks else 110] for tick in ticks]
+        values = [[tick, 140 if service == "adservice" and tick in peak_ticks else 110] for tick in ticks]
         groups["resources"].append({"metric": labels, "values": values})
         groups["resources_clock"].append({"metric": labels, "values": [[tick, tick] for tick in ticks]})
     capture = {"schema": SCHEMA, "source_provenance": source, "bindings": bindings,
@@ -45,10 +45,10 @@ def test_summary_stitches_contiguous_captures_and_keeps_gap_and_quiet_service(tm
     assert ad["expected_minutes"] == 7 and ad["usable_minutes"] == 5
     assert ad["gaps"] == [{"state": "unusable", "first_minute_end": 4260,
                             "last_minute_end": 4320, "minutes": 2}]
-    assert ad["peak"] == {"value": 122.0, "minute_end": 4080}
+    assert ad["peak"] == {"value": 140.0, "minute_end": 4080}
     comparison = ad["baseline_comparison"]
     assert comparison["constant_reference_range"] is True
-    assert comparison["peak_minus_p95"] == 12
+    assert comparison["peak_minus_p95"] == 30
     assert comparison["outside_episode_count"] == 2
     assert comparison["longest_outside_episode"]["minutes"] == 3
     checkout = report["services"][1]["signals"]["memory_working_set"]
@@ -105,9 +105,9 @@ def test_detail_resolves_summary_series_and_preserves_missing_minutes(tmp_path):
     detail = inspect_detail([second, first], **args)
     assert detail["series_id"] == series_id
     assert detail["points"] == [
-        {"minute_end": 4140, "value": 122, "evidence_id": f"{series_id}:4140"},
+        {"minute_end": 4140, "value": 140, "evidence_id": f"{series_id}:4140"},
         {"minute_end": 4200, "value": None, "evidence_id": None},
-        {"minute_end": 4260, "value": 122, "evidence_id": f"{series_id}:4260"},
+        {"minute_end": 4260, "value": 140, "evidence_id": f"{series_id}:4260"},
     ]
     assert inspect_detail([first, second], **{**args, "start": 4200})["points"] == detail["points"][2:]
     write_capture(second, 4200, 2)
@@ -132,12 +132,12 @@ def test_detail_rejects_requests_outside_contract(tmp_path, overrides, message):
 
 
 def _scale_peak(path, value):
-    """Rewrite the planted 122-byte working-set samples to another value."""
+    """Rewrite the planted 140-byte working-set samples to another value."""
     capture = json.loads(path.read_text(encoding="utf-8"))
     for item in capture["items"]:
         for row in item["response"]["data"]["result"]:
             if row["metric"].get("pod") == "adservice" and item["role"] == "resources":
-                row["values"] = [[t, value if v == 122 else v] for t, v in row["values"]]
+                row["values"] = [[t, value if v == 140 else v] for t, v in row["values"]]
     path.write_text(json.dumps(capture), encoding="utf-8")
     return path
 
@@ -162,13 +162,25 @@ def test_sustained_material_excursion_is_a_deviation(tmp_path):
     assert triage["isolated_excursions"] == [] and triage["deviations"][0]["longest_episode_minutes"] == 2
 
 
-def test_excursion_under_the_five_percent_floor_is_not_outside_the_range(tmp_path):
+def test_excursion_under_the_twenty_percent_floor_is_not_outside_the_range(tmp_path):
     baseline = write_capture(tmp_path / "base.json", 360, 60)
-    observed = _scale_peak(write_capture(tmp_path / "obs.json", 3960, 5, peak_ticks=[4080, 4140]), 114)
+    observed = _scale_peak(write_capture(tmp_path / "obs.json", 3960, 5, peak_ticks=[4080, 4140]), 120)
     report = build_report([observed], [baseline])
     memory = next(r for r in report["services"] if r["service"] == "adservice")["signals"]["memory_working_set"]
     assert memory["baseline_comparison"]["outside_minutes"] == 0
-    assert memory["baseline_comparison"]["reference_high"] == pytest.approx(115.5)
+    assert memory["baseline_comparison"]["reference_high"] == pytest.approx(132)
+    assert _triage(report)["reason"] == "comparable_samples_within_range"
+
+
+def test_a_decrease_is_never_a_deviation(tmp_path):
+    baseline = write_capture(tmp_path / "base.json", 360, 60)
+    observed = _scale_peak(write_capture(tmp_path / "obs.json", 3960, 5, peak_ticks=[4080, 4140]), 40)
+    report = build_report([observed], [baseline])
+    memory = next(r for r in report["services"] if r["service"] == "adservice")["signals"]["memory_working_set"]
+    assert memory["minimum"]["value"] == 40
+    assert memory["baseline_comparison"]["outside_minutes"] == 0
+    assert memory["baseline_comparison"]["reference_low"] is None
+    assert memory["baseline_comparison"]["direction"] == "increase_only"
     assert _triage(report)["reason"] == "comparable_samples_within_range"
 
 
@@ -180,7 +192,7 @@ def test_signal_deviating_on_most_services_is_reported_as_a_shared_cause(tmp_pat
     for item in capture["items"]:                      # the helper plants the spike on adservice only
         for row in item["response"]["data"]["result"]:
             if item["role"] == "resources":
-                row["values"] = [[t, 122 if t in (4080, 4140) else 110] for t, _ in row["values"]]
+                row["values"] = [[t, 140 if t in (4080, 4140) else 110] for t, _ in row["values"]]
     observed.write_text(json.dumps(capture), encoding="utf-8")
     report = build_report([observed], [baseline])
     assert report["correlated_deviations"]["memory_working_set"] == {"services": sorted(names), "of": 5}

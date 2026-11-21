@@ -19,11 +19,16 @@ MAX_CAPTURES = 7
 MIN_BASELINE_SAMPLES = 60
 MAX_GAP_DETAILS = 20
 MAX_DETAIL_MINUTES = 60
-# A reference range is p05-p95 of earlier samples. Used alone it is exceeded about one minute in ten
-# by construction, so a deviation must also be material and persistent (measured on three healthy lab days:
-# 87% of service windows flagged by p05-p95 alone, about 1% with these limits).
-MATERIAL_MARGIN = 1.0      # beyond p05/p95 by at least one p05-p95 spread
-MATERIAL_FLOOR = 0.05      # and at least 5% away from the reference median
+# A reference range is p05-p95 of earlier samples. Used alone it is exceeded about one minute in ten by
+# construction (87% of healthy lab service-windows flagged). The gate is built for precision:
+#   - only increases count. In seven real lab days almost every unexplained flag was a memory drop or a
+#     tiny blip on a flat series, and neither is a resource-stress or kill signature;
+#   - the rise must be at least MATERIAL_MARGIN spreads beyond p95 and MATERIAL_FLOOR above the reference median.
+# Measured over seven real days against 18 labeled faults and objective evidence (restarts, shared events,
+# nearby faults), 2 h baseline: 26 flags, 24 explained, 1 unexplained (96% precision excluding the ambiguous
+# bucket), 14 of 18 faults found. The old up-and-down 5% rule gave 65 flags and 19 unexplained.
+MATERIAL_MARGIN = 2.0
+MATERIAL_FLOOR = 0.20
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
 UNITS = {
@@ -176,16 +181,14 @@ def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series) -> dic
     low, center, high = map(float, history.quantile([.05, .5, .95]))
     spread = high - low
     reference_high = max(high + MATERIAL_MARGIN * spread, center * (1 + MATERIAL_FLOOR) if center > 0 else high)
-    reference_low = min(low - MATERIAL_MARGIN * spread, center * (1 - MATERIAL_FLOOR) if center > 0 else low)
     states = pd.Series("", index=samples.index)
     states.loc[samples > reference_high] = "above"
-    states.loc[samples < reference_low] = "below"
     runs = _runs(states, pod_uids)
     return {
         "status": "historical_reference" if samples.notna().any() else "no_observations",
         "baseline_samples": len(history), "workload_match": "unverified",
         "p05": low, "median": center, "p95": high, "constant_reference_range": low == high,
-        "reference_low": reference_low, "reference_high": reference_high,
+        "reference_low": None, "reference_high": reference_high, "direction": "increase_only",
         "peak_minus_p95": float(samples.max()) - high if samples.notna().any() else None,
         "outside_minutes": sum(run["minutes"] for run in runs),
         "outside_episode_count": len(runs),

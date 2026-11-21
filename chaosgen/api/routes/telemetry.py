@@ -300,10 +300,11 @@ async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool
 # (the same source pin the frozen path verifies), then the same evidence, triage and optional bounded
 # model inspection as the saved-capture upload. The frozen detector route above stays as the rollback.
 LIVE_SETTLE_SECONDS = 120   # leave the newest scrape interval out so every series has its last sample
-# The baseline is the stretch of history just before the observation window. Longer is not better:
-# on three healthy lab days, +10% memory rises were detected 77% of the time with 6 h, 31% with 24 h and
-# 2% with 48 h, because a long baseline absorbs drift and old regime changes and widens "normal".
-LIVE_BASELINE_HOURS = 6
+# The baseline is the stretch of history just before the observation window. Longer is not better.
+# On three healthy lab days a +10% memory step was detected 79% of the time with a 1.5 h baseline, 71% with
+# 6 h, 26% with 24 h and 2% with 48 h, and the unexplained flags over seven real days were 19 with 2 h and 36
+# with 6 h. Slow ramps are the exception: a short baseline absorbs them, and none up to 24 h detects them.
+LIVE_BASELINE_HOURS = 2
 
 
 def _collect_live_payload(observation_minutes: int, baseline_hours: int) -> tuple[dict, dict]:

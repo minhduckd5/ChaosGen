@@ -47,7 +47,7 @@ def test_assessment_resolves_viewed_samples_and_retains_all_services(tmp_path):
     alert, quiet = result["services"]
     assert alert["service"] == "adservice" and alert["assessment"] == "unusual"
     assert alert["first_cited_minute_end"] == alert["last_cited_minute_end"] == 4260
-    assert alert["evidence"][0]["value"] == 122
+    assert alert["evidence"][0]["value"] == 140
     assert alert["evidence"][0]["evidence_id"].endswith(":4260")
     assert alert["impact"] == "unknown"
     assert alert["baseline_by_signal"]["memory_working_set"]["workload_match"] == "unverified"
@@ -80,25 +80,26 @@ def test_rejects_unavailable_evidence_and_out_of_scope_requests(tmp_path, replie
     assert "assessment" not in result["services"][0]
 
 
-@pytest.mark.parametrize(("baseline_level", "expected_status"), [
-    (None, "invalid_output"),
-    (110, "invalid_output"),
-    (122, "assessed"),
+@pytest.mark.parametrize(("baseline_level", "citation", "expected_status"), [
+    (None, "memory_working_set@4020", "invalid_output"),     # no reference to deviate from
+    (110, "memory_working_set@4020", "invalid_output"),      # cited value is inside the range
+    (140, "memory_working_set@4020", "invalid_output"),      # a drop below the baseline is not a deviation
+    (110, "memory_working_set@4080", "assessed"),            # cited value is a material rise above it
 ])
-def test_unusual_requires_cited_historical_deviation(tmp_path, baseline_level, expected_status):
+def test_unusual_requires_cited_historical_deviation(tmp_path, baseline_level, citation, expected_status):
     observed = write_capture(tmp_path / "observed.json", 3960, 5, peak_ticks=[4080, 4140],
                              services=("adservice",))
     baselines = []
     if baseline_level is not None:
-        ticks = range(420, 3961, 60) if baseline_level == 122 else ()
+        ticks = range(420, 3961, 60) if baseline_level == 140 else ()
         baselines = [write_capture(tmp_path / "baseline.json", 360, 60, peak_ticks=ticks,
                                    services=("adservice",))]
-    transport = SyntheticTransport([assess("unusual", ["memory_working_set@4020"])])
+    transport = SyntheticTransport([assess("unusual", [citation])])
     result = asyncio.run(inspection.inspect_saved_captures([observed], transport, baseline=baselines))
     finding, = result["services"]
     assert finding["status"] == expected_status
     if expected_status == "assessed":
-        assert finding["evidence"][0]["value"] < finding["baseline_by_signal"]["memory_working_set"]["p05"]
+        assert finding["evidence"][0]["value"] > finding["baseline_by_signal"]["memory_working_set"]["reference_high"]
     else:
         assert finding["reason"] == "assessment_evidence"
         assert "assessment" not in finding
@@ -109,7 +110,8 @@ def test_unusual_requires_cited_historical_deviation(tmp_path, baseline_level, e
         assert rejected["evidence"][0]["value"] == 110
         expected_position = "unavailable" if baseline_level is None else "inside"
         assert rejected["evidence"][0]["historical_position"] == expected_position
-        assert bool(finding["baseline_deviations"]) == (baseline_level is not None)
+        # Only the 110 baseline sees the observed peak as a rise. A 140 baseline makes 110 a drop, which is ignored.
+        assert bool(finding["baseline_deviations"]) == (baseline_level == 110)
 
 
 @pytest.mark.parametrize(("case", "peak_ticks", "missing_ticks", "model_reply", "deviation_tick", "status"), [
@@ -132,13 +134,13 @@ def test_labeled_review_cases_preserve_deterministic_evidence(tmp_path, case, pe
         assert finding["baseline_deviations"] == []
     else:
         deviation, = finding["baseline_deviations"]
-        assert deviation["value"] == 122 and deviation["baseline_p95"] == 110
+        assert deviation["value"] == 140 and deviation["baseline_p95"] == 110
         assert deviation["minute_end"] == deviation_tick
         assert deviation["evidence_id"].endswith(f":{deviation_tick}")
         assert deviation["workload_match"] == "unverified"
         if case == "planned_limit_change":
             # The labeled rollout doubled each working set to define its synthetic limit.
-            assert deviation["baseline_p95"] / 220 == deviation["value"] / 244
+            assert deviation["baseline_p95"] / 220 == deviation["value"] / 280
             assert finding["rejected_assessment"]["reason"] == "observed_historical_deviation"
 
 
@@ -195,8 +197,8 @@ def test_budget_exhaustion_records_unassessed_services(tmp_path, monkeypatch, li
      "shippingservice"),
 ])
 def test_detail_preserves_coverage_of_labeled_six_service_batch(tmp_path, batch):
-    deviations = {"adservice": (4080, 122), "cartservice": (4140, 89),
-                  "paymentservice": (4200, 130), "recommendationservice": (4080, 80)}
+    deviations = {"adservice": (4080, 140), "cartservice": (4140, 150),
+                  "paymentservice": (4200, 160), "recommendationservice": (4080, 170)}
     missing = {"frontend", "shippingservice"}
     baseline = write_capture(tmp_path / "baseline.json", 360, 60, services=batch)
     observed = write_capture(tmp_path / "observed.json", 3960, 5, services=batch)
@@ -276,8 +278,8 @@ def test_detail_and_summary_use_same_validated_snapshot(tmp_path):
     baseline = write_capture(tmp_path / "baseline.json", 360, 60, services=("adservice",))
     transport = ChangingTransport([detail(), assess("unusual", ["memory_working_set@4200"])])
     result = asyncio.run(inspection.inspect_saved_captures([path], transport, baseline=[baseline]))
-    assert result["services"][0]["evidence"][0]["value"] == 122
-    assert ["memory_working_set@4200", 4200, 122] in transport.requests[1]["detail"]["points"]
+    assert result["services"][0]["evidence"][0]["value"] == 140
+    assert ["memory_working_set@4200", 4200, 140] in transport.requests[1]["detail"]["points"]
 
 
 def test_flagged_services_are_inspected_first_and_results_keep_report_order(tmp_path):

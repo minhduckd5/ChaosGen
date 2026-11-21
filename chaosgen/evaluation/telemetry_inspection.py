@@ -12,7 +12,7 @@ from chaosgen.evaluation.telemetry_evidence import _detail_page, _impact, _load_
 
 
 # MODIFIED: Separate observed historical deviations from uncertainty about their cause or impact.
-PROMPT_VERSION = "chaosgen-telemetry-inspection-prompt/6"
+PROMPT_VERSION = "chaosgen-telemetry-inspection-prompt/7"
 MAX_REQUESTS = 24
 MAX_DETAIL_REQUESTS = 6
 MAX_INPUT_TOKENS = 4096
@@ -24,11 +24,11 @@ TIME_LIMIT_SECONDS = 60
 
 SYSTEM_PROMPT = """Assess one service's numeric pod measurements. Rows are observations only.
 Rows are [reference, UTC minute endpoint, value]. Null means unavailable.
-Start with the observed minimum and peak for each signal with a historical reference.
-If either lies strictly below its baseline reference_low or above reference_high, return unusual and cite that measurement.
-Those limits are already beyond the p05 to p95 range, so a value between p95 and reference_high is expected.
+Start with the observed peak for each signal with a historical reference.
+If a peak lies strictly above its baseline reference_high, return unusual and cite that measurement.
+Only increases count. A value below the range is not a deviation. reference_high already lies beyond the p05 to p95 range, so a value between p95 and reference_high is expected.
 This reports a measured deviation. Workload matching, impact, and cause can remain unknown.
-If the comparable signals stay within their ranges, return expected and cite a measurement.
+If the comparable signals stay at or below their reference_high, return expected and cite a measurement.
 Use insufficient_evidence only if no measured signal has a historical range for comparison.
 Missing unrelated signals do not prevent an assessment. Use a supplied extremum directly when it supports the result.
 Return one JSON object with the exact keys for the allowed action.
@@ -120,7 +120,8 @@ def _summary(service: dict, references: dict, flagged_only: bool = False) -> dic
 def _baseline_position(value: float, baseline: dict) -> str:
     if baseline["status"] != "historical_reference":
         return "unavailable"
-    if value < baseline.get("reference_low", baseline["p05"]):
+    low = baseline.get("reference_low", baseline["p05"])    # None: decreases are not deviations
+    if low is not None and value < low:
         return "below"
     if value > baseline.get("reference_high", baseline["p95"]):
         return "above"

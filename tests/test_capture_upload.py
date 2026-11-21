@@ -107,7 +107,7 @@ def test_evidence_upload_compares_baseline_without_provider_or_legacy_review(cli
     result = response.json()
     assert result["inspection_status"] == "not_requested" and result["inspection"] is None
     memory = result["report"]["services"][0]["signals"]["memory_working_set"]
-    assert memory["peak"] == {"value": 122, "minute_end": 4080}
+    assert memory["peak"] == {"value": 140, "minute_end": 4080}
     assert memory["baseline_comparison"]["outside_minutes"] == 2
     triage = result["report"]["services"][0]["triage"]
     assert triage["verdict"] == "transient" and not triage["experiment_eligible"]
@@ -180,7 +180,7 @@ def test_evidence_upload_with_authenticated_provider_retains_rejected_assessment
     assert result["inspection_status"] == "partial"
     service, = result["inspection"]["services"]
     assert service["rejected_assessment"]["evidence"][0]["value"] == 110
-    assert service["baseline_deviations"][0]["value"] == 122
+    assert service["baseline_deviations"][0]["value"] == 140
 
 
 @pytest.mark.parametrize(("case", "status"), [("provenance", 422), ("overlap", 422), ("count", 422), ("size", 413)])
