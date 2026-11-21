@@ -299,7 +299,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 <input type="datetime-local" value={startLocal} disabled={anyAnalysisBusy}
                   onChange={event => setStartLocal(event.target.value)} />
                 {startEpoch !== null && Number.isFinite(startEpoch) &&
-                  <span className="block text-xs text-zinc-500" data-testid="live-start-utc">{utcTime(startEpoch)} UTC</span>}
+                  <span className="block text-xs text-zinc-500" data-testid="live-start-utc">
+                    {startLocal.replace('T', ' ')} local (24 h) = {utcTime(startEpoch)} UTC</span>}
               </label>}
               <label>{windowKind === 'specific' ? 'Window length (minutes)' : 'Observation window (minutes)'}
                 <input type="number" min={5} max={1440} value={observationMinutes}

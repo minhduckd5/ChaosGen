@@ -696,6 +696,7 @@ it('analyzes a specific window chosen in local time and says which window was us
   const value = localInput(3 * 86400000);
   fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value } });
   const expected = Math.floor(new Date(value).getTime() / 60000) * 60;
+  expect(screen.getByTestId('live-start-utc')).toHaveTextContent(`${value.replace('T', ' ')} local (24 h) =`);
   expect(screen.getByTestId('live-start-utc')).toHaveTextContent('UTC');
   expect(button).toBeEnabled();
   await user.click(button);
