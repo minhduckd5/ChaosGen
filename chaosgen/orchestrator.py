@@ -877,6 +877,18 @@ class ChaosOrchestrator:
         # A2: direct run is an intentional operator hatch (no AI HITL gate).
         self._audit_path = "operator_direct"
         self._audit_emit("hatch_used", path_used="operator_direct")
+        # --- START MODIFICATION ---
+        # A HALT can land between claiming the run slot and starting the state machine. The
+        # machine is then in rollback (or the cancel flag is set) and start_experiment would raise
+        # MachineError, which surfaced as an HTTP 500. Nothing was injected yet, so stop here.
+        if self.cancellation_requested() or self.state != "idle":
+            self.last_outcome = "ABORTED"
+            self._active_run_started_at = None
+            self._audit_emit("inject_finished", path_used="operator_direct", outcome="aborted",
+                             notes="halted before injection started")
+            return {"ran": False, "outcome": "ABORTED", "experiment": experiment.name,
+                    "halted_before_start": True}
+        # --- END MODIFICATION ---
         self.start_experiment()
         return {
             "ran": True,

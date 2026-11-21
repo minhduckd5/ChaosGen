@@ -29,6 +29,7 @@ export const EVENT_TYPE_VALUES = [
   'llm_resolve',
   // MODIFIED: MS-SSH Phase A
   'ssh_host_action',
+  'halt',
 ] as const;
 
 export type AuditEventTypeValue = (typeof EVENT_TYPE_VALUES)[number];

@@ -23,7 +23,6 @@ from starlette.concurrency import run_in_threadpool
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.api.telemetry_progress import clear_progress, get_progress, set_progress
-from chaosgen.api.telemetry_review import build_review_payload
 from chaosgen.config.llm_resolve import (
     LLMProviderUnresolved,
     resolve_llm_model,
@@ -35,14 +34,36 @@ from chaosgen.config.telemetry_endpoints import (
     resolve_loki_url,
     resolve_prometheus_url,
 )
-from chaosgen.gui.analysis_pipeline import (
-    AnalysisRequest,
-    probe_guided_catalog_endpoints,
-    run_gui_analysis_pipeline,
-)
 from chaosgen.ingestion.telemetry_factory import check_live_stack
 from chaosgen.schemas.discovery import ObservabilityTool
 from chaosgen.telemetry.guided_discovery import GuidedCatalog, resolve_scope_namespace
+
+
+# The analysis pipeline and review builder pull in scikit-learn, SciPy, pandas and networkx.
+# They load on first use instead of at API start. The names stay module attributes, so
+# tests can still patch them (for example ``routes.telemetry.run_gui_analysis_pipeline``).
+_HEAVY = {
+    "AnalysisRequest": "chaosgen.gui.analysis_pipeline",
+    "probe_guided_catalog_endpoints": "chaosgen.gui.analysis_pipeline",
+    "run_gui_analysis_pipeline": "chaosgen.gui.analysis_pipeline",
+    "build_review_payload": "chaosgen.api.telemetry_review",
+}
+
+
+def __getattr__(name):
+    module = _HEAVY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+
+    value = getattr(importlib.import_module(module), name)
+    globals()[name] = value
+    return value
+
+
+def _heavy(name):
+    """Return the patched module attribute if one is set, otherwise load it."""
+    return globals()[name] if name in globals() else __getattr__(name)
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +114,7 @@ def generate_frozen_review_scenarios(
         except Exception as exc:
             logger.warning("Frozen Review Advisor failed (%s)", type(exc).__name__)
             raise HTTPException(502, "Scenario generation failed. Check the configured Advisor provider.") from exc
-        review = build_review_payload(replace(entry[2], report=report, candidate_details={}))
+        review = _heavy("build_review_payload")(replace(entry[2], report=report, candidate_details={}))
         with lock:
             _require_empty_idle_queue(orch)
             if reviews.get(review_id) is not entry or entry[1] <= time.monotonic():
@@ -141,7 +162,7 @@ def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: 
                 clustering_mode=payload.clustering_mode, n_clusters=payload.n_clusters)
         except (ValueError, TimeoutError, KeyError, TypeError) as exc:
             raise HTTPException(422, str(exc)) from exc
-        review = build_review_payload(result)
+        review = _heavy("build_review_payload")(result)
         return {"analyzed": True, "analysis_mode": "frozen", "review": review,
                 "review_id": _remember_frozen_review(request, operator, result),
                 "candidate_details": result.candidate_details, "metric_series": 28,
@@ -430,7 +451,7 @@ def telemetry_guided_discover(
     if not prom_url.strip():
         raise HTTPException(status_code=422, detail="Prometheus URL is not configured")
 
-    result = probe_guided_catalog_endpoints(prom_url, loki_url, namespace=ns)
+    result = _heavy("probe_guided_catalog_endpoints")(prom_url, loki_url, namespace=ns)
     if not result.get("ok"):
         raise HTTPException(
             status_code=502,
@@ -512,7 +533,7 @@ def telemetry_analyze(
         prom_url = "" if payload.analysis_mode == "frozen" else resolve_prometheus_url() or ""
         loki_url = "" if payload.analysis_mode == "frozen" else resolve_loki_url() or ""
 
-        req = AnalysisRequest(
+        req = _heavy("AnalysisRequest")(
             source=payload.source,
             prom_url=prom_url,
             loki_url=loki_url,
@@ -546,14 +567,15 @@ def telemetry_analyze(
         try:
             # MODIFIED: Preserve compatibility with injected pipeline doubles
             # and older adapters while using progress events when supported.
-            pipeline_params = inspect.signature(run_gui_analysis_pipeline).parameters
+            run_pipeline = _heavy("run_gui_analysis_pipeline")
+            pipeline_params = inspect.signature(run_pipeline).parameters
             if "progress_cb" in pipeline_params or any(
                 p.kind is inspect.Parameter.VAR_KEYWORD
                 for p in pipeline_params.values()
             ):
-                result = run_gui_analysis_pipeline(req, progress_cb=_on_progress)
+                result = run_pipeline(req, progress_cb=_on_progress)
             else:
-                result = run_gui_analysis_pipeline(req)
+                result = run_pipeline(req)
         except (ValueError, FileNotFoundError) as exc:
             set_progress(f"Analyze failed (422): {exc}", phase="error")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -609,7 +631,7 @@ def telemetry_analyze(
             pass
 
         set_progress("Building Step 3 review payload…", phase="review")
-        review = build_review_payload(result)
+        review = _heavy("build_review_payload")(result)
         set_progress("Analyze complete", phase="done")
 
         review_binding = {}

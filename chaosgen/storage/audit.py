@@ -45,6 +45,8 @@ EventType = Literal[
     "llm_resolve",
     # MODIFIED: MS-SSH Phase A — host SSH action / privilege / halt
     "ssh_host_action",
+    # Operator HALT accepted (orchestrator.halt_active_experiment). Was emitted but rejected by this list.
+    "halt",
 ]
 PathUsed = Literal[
     "ai_hitl",

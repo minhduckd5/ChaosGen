@@ -10,7 +10,6 @@ from pydantic import BaseModel
 from chaosgen.api.deps import GatewaySecretDep, OperatorDep
 from chaosgen.config.secrets import provider_credential_status, read_secrets_file
 from chaosgen.config.settings import load_settings
-from chaosgen.gui.analysis_pipeline import test_llm_provider
 
 router = APIRouter(prefix="/v1/ai", tags=["ai"])
 
@@ -51,6 +50,10 @@ def ai_check(
             base_url=base_url,
             message=cred_msg,
         )
+
+    # Imported here: the GUI pipeline pulls in scikit-learn, SciPy and pandas, which cost
+    # most of the API start time and are only needed when someone runs this check.
+    from chaosgen.gui.analysis_pipeline import test_llm_provider
 
     ok, probe_msg = test_llm_provider(provider, model)
     return AiCheckResponse(
