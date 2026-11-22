@@ -12,8 +12,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { useSearchParams } from 'react-router-dom';
-import { CatalogPage } from './CatalogPage';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
@@ -29,8 +28,8 @@ import {
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const tabs = ['library', 'approvals', 'run', 'history'] as const;
-  const tab = tabs.find(value => value === params.get('tab')) || 'library';
+  const tabs = ['approvals', 'run', 'history'] as const;
+  const tab = tabs.find(value => value === params.get('tab')) || 'approvals';
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown>; pinProfile: boolean } | null>(null);
   const { activeTarget } = useInfraContext();
@@ -183,6 +182,8 @@ export const ExperimentsPage: React.FC = () => {
   const counts = countRunOutcomes(runs);
   const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
 
+  if (params.get('tab') === 'library') return <Navigate to="/catalog" replace />; // old links and bookmarks
+
   return (
     <div className="experiments-workspace analyze-workspace">
       {/* Top Banner & Emergency HALT Button */}
@@ -201,7 +202,7 @@ export const ExperimentsPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Choose a scenario, review its approval, monitor a run and inspect its outcome. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
+            Review approvals for scenarios staged from the Catalog, monitor a run and inspect its outcome. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
           </p>
         </div>
 
@@ -239,9 +240,6 @@ export const ExperimentsPage: React.FC = () => {
           }}>
           {value[0].toUpperCase() + value.slice(1)}</button>)}
       </div>
-      {tab === 'library' && <section role="tabpanel" id="panel-library" aria-labelledby="tab-library">
-        <CatalogPage onQueued={() => setParams({ tab: 'approvals' })} />
-      </section>}
       {tab === 'approvals' && <section role="tabpanel" id="panel-approvals" aria-labelledby="tab-approvals"><PendingApprovals /></section>}
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />

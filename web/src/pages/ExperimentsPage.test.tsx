@@ -2,9 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { InfraProvider } from '../context/InfraContext';
 import { ExperimentsPage } from './ExperimentsPage';
+import { CatalogRoute } from './CatalogPage';
 import { api } from '../lib/api';
 import type { PendingExperiment } from '../types';
 
@@ -35,12 +36,15 @@ beforeEach(() => {
 });
 
 function setup(tab = 'library') {
+  // 'library' is the old link; it must land on the Catalog
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <InfraProvider><MemoryRouter initialEntries={[`/experiments?tab=${tab}`]}><ExperimentsPage /></MemoryRouter></InfraProvider>
+    <InfraProvider><MemoryRouter initialEntries={[`/experiments?tab=${tab}`]}><Routes>
+      <Route path="/experiments" element={<ExperimentsPage />} /><Route path="/catalog" element={<CatalogRoute />} />
+    </Routes></MemoryRouter></InfraProvider>
   </QueryClientProvider>);
 }
 
-it('stages from Library into Approvals and requires ARM before sending the current fingerprint', async () => {
+it('stages from the Catalog tab into Approvals and requires ARM before sending the current fingerprint', async () => {
   setup();
   await userEvent.click(await screen.findByRole('button', { name: 'Stage for HITL Approval' }));
   expect(await screen.findByRole('heading', { name: 'Pending approvals' })).toBeInTheDocument();

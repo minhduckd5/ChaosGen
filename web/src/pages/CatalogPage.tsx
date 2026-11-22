@@ -10,6 +10,7 @@ import {
   RotateCcw,
   RefreshCw,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { TargetSetup } from '../components/TargetSetup';
@@ -21,6 +22,11 @@ const PARAM_LABELS: Record<string, string> = {
   cpu_percent: 'CPU load (%)',
 };
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
+
+export const CatalogRoute: React.FC = () => {
+  const navigate = useNavigate();
+  return <CatalogPage onQueued={() => navigate('/experiments?tab=approvals')} />;
+};
 
 export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) => {
   const queryClient = useQueryClient();
@@ -151,9 +157,9 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
         <div>
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-purple-400" />
-            <h2 className="text-lg font-bold text-zinc-100 tracking-tight">
-              Scenario library
-            </h2>
+            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
+              Scenario catalog
+            </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
             Scenario templates for manual review. A template is not proof of readiness or resilience.
@@ -247,7 +253,7 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
       </div>
 
       {/* Scenario Grid */}
-      <QueryFeedback label="Scenario library" query={catalogQuery} />
+      <QueryFeedback label="Scenario catalog" query={catalogQuery} />
       {isLoading ? (
         <div className="p-12 text-center text-xs text-zinc-500">
           Loading scenario catalog...
