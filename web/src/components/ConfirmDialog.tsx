@@ -41,21 +41,24 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const [armed, setArmed] = useState(false);
   const [scope, setScope] = useState(defaultScope || scopeOptions?.[0]?.value || 'global');
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
 
+  // Reset only on opening: callers pass new arrays and callbacks on every status poll.
   useEffect(() => {
     if (!open) return;
     setArmed(false);
     setScope(defaultScope || scopeOptions?.[0]?.value || 'global');
     const t = window.setTimeout(() => confirmRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') cancelRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, defaultScope, scopeOptions, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 

@@ -100,3 +100,26 @@ it('keeps HALT armed and never calls it when the operator cancels', async () => 
   await userEvent.click(screen.getByRole('button', { name: 'Abort / Cancel' }));
   expect(api.halt).not.toHaveBeenCalled();
 });
+
+it('leaves HALT uncovered while a direct run is still in flight', async () => {
+  vi.mocked(api.runDirect).mockImplementation(() => new Promise(() => {}));
+  setup('run');
+  const submit = within(await screen.findByTestId('experiment-create-form')).getByRole('button', { name: 'Review direct run' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await userEvent.click(submit);
+  await userEvent.click(await screen.findByLabelText(/I reviewed the execution profile/));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm & run' }));
+  await waitFor(() => expect(api.runDirect).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+});
+
+it('leaves HALT uncovered while an armed run is still in flight', async () => {
+  queue = [scenario];
+  vi.mocked(api.armPending).mockImplementation(() => new Promise(() => {}));
+  setup('queue');
+  await userEvent.click(await screen.findByTestId('arm-run-0'));
+  await userEvent.click(await screen.findByLabelText(/I verify the blast radius/));
+  await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+  await waitFor(() => expect(api.armPending).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});

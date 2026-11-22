@@ -92,9 +92,11 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
       const exp = matches[0];
       if (exp.consumed || exp.arm_allowed === false || (exp.readiness_state && exp.readiness_state !== 'ready'))
         throw new Error('This scenario is no longer ready. Cancel and review its readiness.');
+      setArmError(null);
+      setSelectedExperiment(null); // the request lasts the whole run, and an overlay would cover HALT
       return api.armPending(exp.index ?? fresh.pending.indexOf(exp), exp.scenario_id!);
     },
-    onSuccess: (res) => {
+    onSuccess: (res, selected) => {
       // Always refresh readiness from backend after an arm attempt.
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
@@ -103,6 +105,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
       // --- START MODIFICATION ---
       // Capability drift / Arm blocked: keep dialog, surface reason, never fake success.
       if (!res.ran) {
+        setSelectedExperiment(selected);
         setArmConfirmed(false);
         setArmError(res.reason || 'Arm failed: could not execute');
         return;

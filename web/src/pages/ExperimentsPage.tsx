@@ -660,7 +660,12 @@ export const ExperimentsPage: React.FC = () => {
         confirmDisabled={directRunMutation.isPending} onCancel={() => setPendingDirect(null)}
         onConfirm={async () => {
           if (!pendingDirect) return;
-          try { if (pendingDirect.pinProfile) await pinProfileIfNeeded(); directRunMutation.mutate(pendingDirect.experiment); }
+          try {
+            if (pendingDirect.pinProfile) await pinProfileIfNeeded();
+            setHatchError(null);
+            setPendingDirect(null); // the request lasts the whole run, and an overlay would cover HALT
+            directRunMutation.mutate(pendingDirect.experiment);
+          }
           catch (error) { setHatchError((error as Error).message); }
         }} />
     </div>
