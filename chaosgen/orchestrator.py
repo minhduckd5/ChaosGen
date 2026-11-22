@@ -1142,6 +1142,7 @@ class ChaosOrchestrator:
         # a name in _consumed_approvals forever (residual gap closed in Phase 1 plan).
         entered_inject = False
         self._abort_reason = None
+        self._inject_started_at = None
         try:
             self.logger.info("Running steady-state check...")
             success = True
@@ -1316,8 +1317,13 @@ class ChaosOrchestrator:
         # MODIFIED: Stage 2c — idle entry clears Dashboard elapsed clock
         self._active_run_started_at = None
         # --- START MODIFICATION ---
-        if self.pending_experiments and self.state == "idle":
-            remaining = len(self.pending_experiments)
+        waiting = self._awaiting_approval()
+        if self.pending_experiments and not waiting:
+            # cleared only when all have run, so a stale index can never select a different experiment
+            self.pending_experiments = []
+            self._experiment_db_ids = {}
+        if waiting and self.state == "idle":
+            remaining = len(waiting)
             self.logger.info(
                 "Returning to pending_approval (%d experiment(s) still queued).",
                 remaining,
@@ -1328,7 +1334,7 @@ class ChaosOrchestrator:
             self._audit_emit(
                 "queued",
                 path_used=self._audit_path_override or "ai_hitl",
-                experiment_name=self.pending_experiments[0].name,
+                experiment_name=waiting[0].name,
                 notes=(
                     f"requeue after prior run; {remaining} experiment(s) "
                     "still awaiting approval"
@@ -1484,6 +1490,7 @@ class ChaosOrchestrator:
             blast_radius_ref=self._audit_blast_radius_ref(validation_ok=True),
         )
         self._injecting = True
+        self._inject_started_at = time.time()
         finished_emitted = False
         try:
             plans = self.translator.translate(self.current_experiment)
@@ -1675,6 +1682,8 @@ class ChaosOrchestrator:
         meaningful_criteria = bool(criteria) and not weak_default
         self.last_hypothesis_outcome = None
         self.last_recovery_status = None
+        injected_at = getattr(self, "_inject_started_at", None)
+        timing = {"since": injected_at} if injected_at is not None else {}
 
         if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
@@ -1691,9 +1700,14 @@ class ChaosOrchestrator:
                     experiment_name=self.current_experiment.name,
                     poll=True,
                     prometheus_url=prom_url,
+                    **timing,
                 )
                 self.last_verdict_report = report
                 self.last_hypothesis_outcome = report.verdict.value.upper()
+                if report.verdict.value == "partial" and any(
+                    getattr(c, "inconclusive", False) and c.required for c in getattr(report, "checks", None) or []
+                ):
+                    self.last_hypothesis_outcome = "INCONCLUSIVE"
                 self.last_outcome = self.last_hypothesis_outcome
                 if report.verdict.value == "pass":
                     self.logger.info("Verification PASS: %s", report.rationale)
@@ -1732,6 +1746,7 @@ class ChaosOrchestrator:
                         experiment_name=self.current_experiment.name,
                         poll=True,
                         prometheus_url=prom_url,
+                        **timing,
                     )
                     self.last_recovery_status = recovery.verdict.value
                     if recovery.verdict.value != "pass":
@@ -1757,6 +1772,12 @@ class ChaosOrchestrator:
                 experiment_name=self.current_experiment.name,
             )
         aborted = self._run_aborted()
+        effect = None
+        if injected_at is not None and not aborted:
+            effect = self._observed_effect(injected_at)
+            if effect["status"] != "observed" and self.last_outcome == "PASS":
+                # a fault with no visible effect has not tested the claim
+                self.last_outcome = "INCONCLUSIVE"
         if aborted:
             self.last_outcome = "ABORTED"
             report.verdict = ExperimentVerdict.PARTIAL
@@ -1764,6 +1785,8 @@ class ChaosOrchestrator:
         if hasattr(report, "metadata"):
             report.metadata.update(
                 {
+                    "run_id": getattr(self, "_run_id", None),
+                    "effect": effect,
                     "run_outcome": self.last_outcome,
                     "hypothesis_outcome": self.last_hypothesis_outcome,
                     "cleanup_status": self.last_rollback_status,
@@ -1838,7 +1861,7 @@ class ChaosOrchestrator:
             verdict=ExperimentVerdict.PARTIAL,
             rationale=f"Run aborted ({reason}). The resilience claim was not tested.",
             experiment_name=exp.name,
-            metadata={"run_outcome": "ABORTED", "cleanup_status": self.last_rollback_status,
+            metadata={"run_id": self._run_id, "run_outcome": "ABORTED", "cleanup_status": self.last_rollback_status,
                       "recovery_status": self.last_recovery_status},
         )
         self.last_verdict_report = report
@@ -1846,6 +1869,24 @@ class ChaosOrchestrator:
             save_verdict_report(report)
         except Exception as exc:
             self.logger.warning("Could not persist the aborted verdict: %s", exc)
+
+    def _observed_effect(self, since: float) -> Dict[str, Any]:
+        settings = self._cg_settings
+        inject = getattr(settings, "inject", None)
+        if inject is not None and inject.dry_run:
+            return {"status": "not_measured", "detail": "dry run, nothing was injected"}
+        try:
+            from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+            from chaosgen.evaluation.observed_effect import measure_effect
+
+            exp = self.current_experiment
+            return measure_effect(
+                resolve_prometheus_url(settings), exp.target.namespace or "default", exp.target.name,
+                [fault.fault_type.value for fault in exp.faults], since, time.time(),
+            )
+        except Exception as exc:
+            self.logger.warning("Effect measurement failed: %s", exc)
+            return {"status": "not_measured", "detail": "effect measurement failed"}
 
     def _orphan_path(self) -> Path:
         return Path(".chaosgen") / "orphan_resources.json"
@@ -2523,9 +2564,13 @@ class ChaosOrchestrator:
         )
         self.logger.info("Rejected pending experiment [%d]: %s", experiment_index, exp.name)
 
-        if not self.pending_experiments and self.state == "pending_approval":
+        if not self._awaiting_approval() and self.state == "pending_approval":
             self.reject_experiment()
         return True
+
+    def _awaiting_approval(self) -> List[ChaosExperiment]:
+        consumed = self._consumed_approvals
+        return [exp for exp in self.pending_experiments if exp.name not in consumed]
 
     def _clear_pending(self) -> None:
         """Clear the pending experiments queue."""

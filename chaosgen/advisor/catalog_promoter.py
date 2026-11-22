@@ -162,13 +162,17 @@ def evaluate_acceptance_detailed(
     experiment_name: str | None = None,
     poll: bool = True,
     prometheus_url: str | None = None,
+    since: float | None = None,
 ):
-    """Return full ExpectationVerdictReport for CLI / orchestrator."""
+    """Return full ExpectationVerdictReport for CLI / orchestrator.
+
+    With ``since`` (injection time), recovery windows are timed from injection.
+    """
     from chaosgen.evaluation.expectation_verdict import ExpectationVerdictEngine
 
     engine = ExpectationVerdictEngine(default_prometheus_url=prometheus_url)
     return engine.evaluate(
-        criteria or {}, experiment_name=experiment_name, poll=poll
+        criteria or {}, experiment_name=experiment_name, poll=poll, since=since
     )
 
 

@@ -1,0 +1,132 @@
+"""Queue exit, observed effect, recovery timing and run id. Prometheus and executors are fakes."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from chaosgen.advisor import report_store
+from chaosgen.api.routes import verdict as verdict_route
+from chaosgen.api.routes.pending import _pending_summary
+from chaosgen.evaluation import observed_effect
+from chaosgen.evaluation.expectation_verdict import ExpectationVerdictEngine, ExpectationVerdictReport
+from chaosgen.evaluation.recovery_timing import classify, measure
+from chaosgen.orchestrator import ChaosOrchestrator
+from chaosgen.schemas.faults import ChaosExperiment
+from chaosgen.schemas.scenarios import ExperimentVerdict
+
+E5 = [(26, 0.0), (56, 1.0), (86, 1.0)]  # raw readiness samples of run 39317b5d, seconds after injection
+
+
+def _ok(value):
+    return value >= 1
+
+
+@pytest.mark.parametrize("window, status", [(60, "pass"), (56, "pass"), (40, "inconclusive"), (26, "fail"), (20, "fail")])
+def test_recovery_interval_decides_only_what_it_can(window, status):
+    result = classify(E5, _ok, 0, window, fresh_after=60)
+    assert result.status == status
+    assert "between 26s and 56s" in result.detail
+
+
+def test_stale_sample_cannot_pass():
+    assert classify([(10, 1.0)], _ok, 0, 60, fresh_after=45) is None
+
+
+def test_old_verifier_bug_late_recovery_fails():
+    assert classify([(26, 0.0), (86, 0.0), (101, 1.0)], _ok, 0, 60, fresh_after=100).status == "fail"
+
+
+def test_measure_gives_up_without_fresh_samples():
+    now = {"t": 45.0}
+    result = measure(lambda start, end: [], _ok, 0, 60, 5, clock=lambda: now["t"],
+                     sleep=lambda seconds: now.update(t=now["t"] + seconds))
+    assert result.status == "inconclusive"
+
+
+def test_engine_reports_the_measured_interval(monkeypatch):
+    engine = ExpectationVerdictEngine()
+    engine._query_prometheus_samples = lambda *a: E5
+    monkeypatch.setattr(measure, "__defaults__", (lambda: 60.0, lambda seconds: None))
+    report = engine.evaluate({"expectations": [{"type": "prometheus_threshold", "url": "http://prometheus.invalid",
+                                                "query": "ready", "threshold": 1, "window_seconds": 40}]}, since=0.0)
+    assert report.verdict == ExperimentVerdict.PARTIAL
+    assert report.checks[0].inconclusive
+
+
+def _effect(series, faults=("resource_exhaustion",)):
+    wanted = observed_effect.queries("default", "cart")
+    by_query = {query: series.get(signal, []) for signal, query in wanted.items()}
+    return observed_effect.measure_effect("http://prometheus.invalid", "default", "cart", list(faults), 100, 200,
+                                          read=lambda url, query, start, end: by_query[query])
+
+
+@pytest.mark.parametrize("signal, before, after", [
+    ("readiness", 1, 0), ("restart", 2, 3), ("replaced", 10, 150), ("cpu", 0.002, 0.1), ("memory", 96 * 2 ** 20, 300 * 2 ** 20),
+])
+def test_effect_is_observed(signal, before, after):
+    assert _effect({signal: [(40, before), (50, before), (150, after), (165, after)]})["status"] == "observed"
+
+
+def test_small_movement_is_not_an_effect():
+    assert _effect({"cpu": [(40, 0.002), (50, 0.002), (150, 0.0021), (165, 0.0022)], "restart": [(50, 2), (150, 2)]})["status"] == "none"
+
+
+def test_one_sample_spike_is_not_an_effect():
+    assert _effect({"cpu": [(50, 0.002), (150, 0.1), (165, 0.002)]})["status"] == "none"
+
+
+def test_effect_without_data_or_for_network_faults_is_not_measured():
+    assert _effect({})["status"] == "not_measured"
+    assert _effect({"cpu": [(50, 0.002), (150, 0.3)]}, ("network_latency",))["status"] == "not_measured"
+
+
+def _experiment(name="run"):
+    return ChaosExperiment(name=name, target={"type": "service", "name": "cart", "namespace": "default"},
+                           faults=[{"fault_type": "process_kill"}], steady_state_check={"http_health": "http://synthetic.invalid"})
+
+
+@pytest.mark.parametrize("status, outcome", [("observed", "PASS"), ("none", "INCONCLUSIVE"), ("not_measured", "INCONCLUSIVE")])
+def test_pass_needs_an_observed_effect_and_carries_the_run_id(monkeypatch, status, outcome):
+    saved, timed = [], []
+
+    def evaluate(*args, **kwargs):
+        timed.append(kwargs.get("since"))
+        return ExpectationVerdictReport(claim="recovers", verdict=ExperimentVerdict.PASS, rationale="ok")
+
+    monkeypatch.setattr("chaosgen.advisor.catalog_promoter.evaluate_acceptance_detailed", evaluate)
+    monkeypatch.setattr(report_store, "save_verdict_report", lambda report, *a, **k: saved.append(report))
+    orch = ChaosOrchestrator()
+    orch.current_experiment = _experiment()
+    orch._inject_started_at, orch._run_id = 1000.0, "run-123"
+    orch._rollback_manifests = lambda **k: "pass"
+    orch._observed_effect = lambda since: {"status": status, "detail": "synthetic"}
+    orch.verification_complete = lambda: None
+    orch._run_verification()
+    assert orch.last_outcome == outcome
+    assert timed == [1000.0, 1000.0]
+    assert saved[0].metadata["run_id"] == "run-123"
+    if status == "none":
+        monkeypatch.setattr(verdict_route, "load_verdict_report", lambda: saved[0])
+        assert verdict_route.verdict_last()["presentation"]["status_label"] == "NO EFFECT OBSERVED"
+
+
+def test_finished_single_run_leaves_the_queue():
+    orch = ChaosOrchestrator()
+    orch.pending_experiments = [_experiment()]
+    orch._consumed_approvals = {"run"}
+    orch._audit_emit = lambda *a, **k: pytest.fail("a finished run was queued again")
+    orch._requeue_pending_after_run()
+    assert orch.pending_experiments == [] and orch.state == "idle"
+
+
+def test_remaining_items_keep_their_index_and_close_the_queue_when_rejected():
+    orch = ChaosOrchestrator()
+    orch.pending_experiments = [_experiment("first"), _experiment("second")]
+    orch._consumed_approvals = {"first"}
+    orch._audit_emit = lambda *a, **k: None
+    orch._requeue_pending_after_run()
+    rows = _pending_summary(orch)
+    assert [(row["index"], row["name"]) for row in rows] == [(1, "second")]
+    assert orch.state == "pending_approval"
+    assert orch.reject_pending_at(1)
+    assert orch.state == "idle" and orch.pending_experiments == []

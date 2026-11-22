@@ -179,7 +179,8 @@ class TestAntiReapproveGuard:
 
         second = orch.approve_and_run(0)
         assert second.get("ran") is False
-        assert "already approved this queue" in str(second.get("reason") or "")
+        # the only item has left the queue; with others still waiting the token refuses instead
+        assert second.get("reason") in ("no pending experiments", "already approved this queue: ai-exp-0")
 
     def test_blocked_namespace_discards_token_for_rereview(self):
         """Blocked namespace fails at capability (non-ready); token not consumed."""

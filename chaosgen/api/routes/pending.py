@@ -45,6 +45,8 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         hyp = hypotheses[index] if index < len(hypotheses) else None
 
         name = getattr(exp, "name", "") or f"experiment-{index}"
+        if name in consumed_approvals:
+            continue  # already run. The index of the others must not shift.
         is_catalog = (anomalies_found == 0 and not name.startswith("ai-"))
         origin = "catalog" if is_catalog else "ai_advisor"
         from chaosgen.evaluation.target_contract import has_target_verification
@@ -57,7 +59,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 readiness = "requires_setup"
             # listed even when another gate already failed, so the operator fixes both at once
             reasons.append("Target-specific steady-state criteria missing; "
-                           "set a success check in the Library, then stage again")
+                           "set a success check in the Catalog, then stage again")
 
         # --- START MODIFICATION ---
         # MS-Q0: per-item pin from stage — never overwrite with live Active.

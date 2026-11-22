@@ -71,7 +71,9 @@ def get_status(orch: OrchestratorDep) -> dict:
     return {
         "state": orch.state,
         "modules": orch.get_all_status(),
-        "pending_count": len(pending),
+        "pending_count": sum(
+            getattr(exp, "name", None) not in getattr(orch, "_consumed_approvals", ()) for exp in pending
+        ),
         "active_experiment": getattr(orch.current_experiment, "name", None)
         if orch.current_experiment
         else None,

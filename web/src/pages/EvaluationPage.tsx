@@ -4,7 +4,7 @@ import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
 import { QueryFeedback } from '../components/QueryFeedback';
-import { VerdictReport, VerdictTone, verdictDisplay, verdictRunId } from '../lib/verdict';
+import { VerdictReport, VerdictTone, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
 
 const toneClasses: Record<VerdictTone, string> = {
   success: 'border-emerald-800 bg-emerald-950/30 text-emerald-300',
@@ -31,6 +31,7 @@ export const EvaluationPage: React.FC = () => {
   const report = data as VerdictReport | undefined;
   const display = report ? verdictDisplay(report) : null;
   const runId = report ? verdictRunId(report) : null;
+  const effect = report ? verdictEffect(report) : null;
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const passed = checks.filter((check) => check.passed).length;
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
@@ -106,8 +107,8 @@ export const EvaluationPage: React.FC = () => {
                 {checks.map((check, index) => (
                   <li key={`${check.id}-${index}`} className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={check.passed ? 'font-bold text-emerald-400' : 'font-bold text-rose-400'}>
-                        {check.passed ? 'PASS' : 'FAIL'}
+                      <span className={check.passed ? 'font-bold text-emerald-400' : check.inconclusive ? 'font-bold text-amber-400' : 'font-bold text-rose-400'}>
+                        {check.passed ? 'PASS' : check.inconclusive ? 'INCONCLUSIVE' : 'FAIL'}
                       </span>
                       <span className="text-zinc-100">{check.id}</span>
                       <span className="text-zinc-500">{check.required ? 'required' : 'optional'} · {check.check_type}</span>
@@ -126,6 +127,9 @@ export const EvaluationPage: React.FC = () => {
             )}
           </div>
 
+          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300">
+            Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
+          </p>
           <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
             <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
             <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>

@@ -193,7 +193,7 @@ export function PendingApprovals() {
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              Trigger anomaly analysis above or stage scenarios from the Scenario library.
+              Trigger anomaly analysis above or stage scenarios from the Catalog.
             </div>
           </div>
         ) : (
@@ -332,7 +332,7 @@ export function PendingApprovals() {
                       </button>
 
                       <button
-                        onClick={() => rejectMutation.mutate(idx)}
+                        onClick={() => rejectMutation.mutate(exp.index ?? idx)}
                         disabled={rejectMutation.isPending}
                         title="Remove single scenario from queue"
                         className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center"

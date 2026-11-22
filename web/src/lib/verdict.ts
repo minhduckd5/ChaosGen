@@ -7,6 +7,7 @@ export interface VerdictCheck {
   threshold?: number | null;
   op?: string | null;
   message: string;
+  inconclusive?: boolean;
 }
 
 export interface VerdictReport {
@@ -30,7 +31,9 @@ export type VerdictTone = 'success' | 'warning' | 'danger' | 'neutral';
 // MODIFIED: resolve the persisted run outcome before assigning a semantic color.
 export function verdictDisplay(report: VerdictReport): { label: string; tone: VerdictTone } {
   if (report.metadata?.run_outcome === 'INCONCLUSIVE') {
-    return { label: 'INCONCLUSIVE', tone: 'warning' };
+    const effect = verdictEffect(report)?.status;
+    const label = effect === 'none' ? 'NO EFFECT OBSERVED' : effect === 'not_measured' ? 'EFFECT NOT MEASURED' : 'INCONCLUSIVE';
+    return { label, tone: 'warning' };
   }
   const verdict = report.verdict?.toUpperCase();
   if (verdict === 'PASS') {
@@ -46,6 +49,10 @@ export function verdictDisplay(report: VerdictReport): { label: string; tone: Ve
     return { label: report.presentation?.status_label || 'FAILED — IMPROVE', tone: 'danger' };
   }
   return { label: 'UNKNOWN', tone: 'neutral' };
+}
+
+export function verdictEffect(report: VerdictReport): { status: string; detail: string } | null {
+  return (report.metadata?.effect as { status: string; detail: string } | null | undefined) ?? null;
 }
 
 export function verdictRunId(report: VerdictReport): string | null {

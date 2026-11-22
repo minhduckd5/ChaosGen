@@ -40,4 +40,13 @@ def verdict_last() -> dict[str, Any]:
                 "Review cleanup and recovery evidence, then repeat verification before accepting the resilience claim."
             ],
         }
+    effect = report.metadata.get("effect") or {}
+    if report.metadata.get("run_outcome") == "INCONCLUSIVE" and effect.get("status") in ("none", "not_measured"):
+        seen = effect["status"] == "none"
+        presentation = {
+            "status_label": "NO EFFECT OBSERVED" if seen else "EFFECT NOT MEASURED",
+            "headline": ("The fault had no visible effect, so the claim was not tested" if seen
+                         else "The fault's effect could not be measured, so the claim is unproven"),
+            "improvement_notes": [f"{effect.get('detail')}. Establish the effect before accepting the resilience claim."],
+        }
     return {**report.model_dump(mode="json"), "presentation": presentation}

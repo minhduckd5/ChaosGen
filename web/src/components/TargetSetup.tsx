@@ -67,7 +67,7 @@ export function TargetSetup({ profile, namespace, target }: {
           <label>Minimum ready replicas
             <input type="number" min={1} max={50} value={minReady} onChange={(e) => setMinReady(e.target.value)} className={FIELD} />
           </label>
-          <label>Recover within (seconds)
+          <label>Recover within (seconds from injection)
             <input type="number" min={5} max={120} value={within} onChange={(e) => setWithin(e.target.value)} className={FIELD} />
           </label>
           <p className="col-span-2">
