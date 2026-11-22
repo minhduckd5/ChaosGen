@@ -421,7 +421,10 @@ export function PendingApprovals() {
                 className="mt-0.5 rounded border-amber-600 text-amber-500 focus:ring-0 focus:ring-offset-0 bg-industrial-900 w-4 h-4"
               />
               <span>
-                I verify the blast radius boundaries, target namespace, and confirm that automated rollback triggers are active.
+                I verify the blast radius boundaries and target namespace.{' '}
+                {selectedExperiment.exp.automatic_abort
+                  ? 'An automatic abort condition is set, and I will still watch the run.'
+                  : 'There is NO automatic abort: I will watch the run and press HALT myself.'}
               </span>
             </label>
 

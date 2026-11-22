@@ -932,5 +932,11 @@ def annotate_experiments_readiness(
                 ),
             )
         # --- END MODIFICATION ---
+        from chaosgen.schemas.faults import unsupported_dose_reason
+
+        dose_errors = [reason for reason in map(unsupported_dose_reason, exp.faults or []) if reason]
+        if dose_errors:
+            report = CapabilityReport(fault_type=report.fault_type, state="missing_adapter",
+                                      reasons=dose_errors, can_run=False)
         exp.readiness_state = report.state
         exp.readiness_reasons = list(report.reasons)

@@ -27,7 +27,6 @@ class FaultParams(BaseModel):
     jitter: Optional[str] = Field(None, pattern=r"^(0|[1-9][0-9]{0,4})ms$")
     loss_percentage: Optional[float] = Field(None, gt=0, le=100)
     cpu_percent: Optional[int] = Field(None, ge=1, le=100)
-    memory_percent: Optional[int] = Field(None, ge=1, le=100)
 
 
 class QueueTargetOverride(BaseModel):
@@ -51,10 +50,11 @@ def _editable_params(exp) -> dict[str, Any]:
     if fault.fault_type == FaultType.PACKET_LOSS:
         return {"loss_percentage": getattr(fault, "loss_percentage", None) or 10}
     if fault.fault_type == FaultType.RESOURCE_EXHAUSTION:
-        cpu, memory = getattr(fault, "cpu_percent", None), getattr(fault, "memory_percent", None)
-        if cpu is None and memory is None:
-            return {} if getattr(fault, "memory_bytes", None) else {"cpu_percent": 80}
-        return {key: value for key, value in (("cpu_percent", cpu), ("memory_percent", memory)) if value is not None}
+        cpu = getattr(fault, "cpu_percent", None)
+        if cpu is not None:
+            return {"cpu_percent": cpu}
+        has_memory = getattr(fault, "memory_bytes", None) or getattr(fault, "memory_percent", None) is not None
+        return {} if has_memory else {"cpu_percent": 80}
     return {}
 
 

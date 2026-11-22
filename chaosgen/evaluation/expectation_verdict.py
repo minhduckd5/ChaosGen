@@ -76,6 +76,8 @@ class ExpectationVerdictReport(BaseModel):
 
     def stakeholder_headline(self) -> str:
         """One-line outcome for business / non-tech readers."""
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return "Run was aborted, so the claim was not tested"
         mapping = {
             ExperimentVerdict.PASS: "System met the resilience claim",
             ExperimentVerdict.PARTIAL: "System partly met the claim — residual risk remains",
@@ -84,6 +86,8 @@ class ExpectationVerdictReport(BaseModel):
         return mapping.get(self.verdict, f"Outcome: {self.verdict.value}")
 
     def stakeholder_status_label(self) -> str:
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return "ABORTED"
         mapping = {
             ExperimentVerdict.PASS: "PASSED",
             ExperimentVerdict.PARTIAL: "NEEDS ATTENTION",
@@ -94,6 +98,8 @@ class ExpectationVerdictReport(BaseModel):
     def improvement_notes(self) -> list[str]:
         """Actionable, non-PromQL improvement bullets for stakeholders."""
         notes: list[str] = []
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return ["Find out why the run was aborted, confirm recovery, then run it again."]
         if self.verdict == ExperimentVerdict.PASS:
             notes.append(
                 "No blocking gaps from this run. Keep monitoring under peak load "

@@ -22,6 +22,11 @@ def _fault_details(exp) -> list[str]:
     return details
 
 
+def _has_abort(exp) -> bool:
+    check = getattr(exp, "steady_state_check", None)
+    return isinstance(check, dict) and bool(check.get("abort_if"))
+
+
 def _pending_summary(orch) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     report = getattr(orch, "pending_report", None)
@@ -68,6 +73,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "namespace": getattr(target, "namespace", None) if target else None,
                 "fault_types": faults,
                 "fault_details": _fault_details(exp),
+                "automatic_abort": _has_abort(exp),
                 "description": getattr(exp, "description", None),
                 "origin": origin,
                 "confidence": getattr(hyp, "confidence", None) if hyp else None,

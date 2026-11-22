@@ -68,8 +68,8 @@ def test_inventory_hides_blocked_namespaces_and_marks_roles(monkeypatch):
     monkeypatch.setattr(connect, "list_profile_workloads", lambda profile: (rows, "cluster"))
     result = connect.kubernetes_inventory(_orch(), {"profile": "connect-kubernetes:aaaaaaaaaaaa"}, "tester", None)
     assert result["namespaces"] == {"default": [
-        {"name": "cart", "role": None, "blocked": False, "has_check": False},
-        {"name": "loadgen", "role": "traffic_source", "blocked": True, "has_check": False}]}
+        {"name": "cart", "role": None, "blocked": False, "has_check": False, "has_abort": False},
+        {"name": "loadgen", "role": "traffic_source", "blocked": True, "has_check": False, "has_abort": False}]}
 
 
 @pytest.mark.parametrize("body", [{"profile": "connect-kubernetes:unknown"}, {"kubeconfig": "C:/caller/kube"}])

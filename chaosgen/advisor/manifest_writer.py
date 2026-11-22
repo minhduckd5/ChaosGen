@@ -14,6 +14,7 @@ from chaosgen.schemas.faults import (
     ProcessFaultSpec,
     ResourceFaultSpec,
     TargetType,
+    unsupported_dose_reason,
 )
 
 logger = logging.getLogger(__name__)
@@ -201,14 +202,13 @@ class ManifestWriter:
         # --- START MODIFICATION ---
         # PR5: map ResourceFaultSpec → StressChaos stressors.
         elif isinstance(fault, ResourceFaultSpec):
+            if unsupported_dose_reason(fault):
+                raise ValueError(unsupported_dose_reason(fault))
             cpu = fault.cpu_percent
             if cpu is not None:
                 ctx["stress_cpu_workers"] = 1
                 ctx["stress_cpu_load"] = int(cpu)
             mem_size = (fault.memory_bytes or "").strip() or None
-            if mem_size is None and fault.memory_percent is not None:
-                # Chaos Mesh reads this as a percentage of total available memory, not of the pod limit.
-                mem_size = f"{int(fault.memory_percent)}%"
             if mem_size:
                 ctx["stress_memory_workers"] = 1
                 ctx["stress_memory_size"] = mem_size

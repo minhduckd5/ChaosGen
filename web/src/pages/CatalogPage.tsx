@@ -18,7 +18,7 @@ import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } fr
 
 const PARAM_LABELS: Record<string, string> = {
   latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)',
-  cpu_percent: 'CPU load (%)', memory_percent: 'Memory (%)',
+  cpu_percent: 'CPU load (%)',
 };
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
 
@@ -343,11 +343,6 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                   </div>
                   {selected && !otherProfile && (
                     <TargetSetup key={`${profile}|${namespace}/${selected.name}`} profile={profile} namespace={namespace} target={selected} />
-                  )}
-                  {sc.defaults?.params.memory_percent !== undefined && (
-                    <p className="text-[10px] text-amber-300">
-                      Memory % is a share of total available memory, not of the pod limit. High values can OOM-kill the pod or pressure the node.
-                    </p>
                   )}
 
                   {sc.defaults && (

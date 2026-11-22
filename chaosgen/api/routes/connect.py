@@ -366,9 +366,10 @@ def kubernetes_inventory(
             or is_non_injectable_service(name)
             or role not in (None, "application", "experiment_subject")
         )
-        has_check = has_target_verification(settings.evaluation.criteria_for(namespace=namespace, name=name))
+        criteria = settings.evaluation.criteria_for(namespace=namespace, name=name)
         namespaces.setdefault(namespace, []).append(
-            {"name": name, "role": role, "blocked": blocked, "has_check": has_check}
+            {"name": name, "role": role, "blocked": blocked, "has_check": has_target_verification(criteria),
+             "has_abort": bool((criteria or {}).get("abort_if"))}
         )
     return {
         "profile": infra_id,

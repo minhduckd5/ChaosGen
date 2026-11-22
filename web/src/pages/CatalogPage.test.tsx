@@ -73,9 +73,9 @@ describe('CatalogPage configuration', () => {
     vi.mocked(api.getTargetInventory).mockReset().mockResolvedValue({
       profile: 'connect-kubernetes:aaaa', default_namespace: 'default', scope: 'cluster',
       namespaces: {
-        default: [{ name: 'cartservice', role: 'application', blocked: false, has_check: true },
-          { name: 'loadgenerator', role: 'traffic_source', blocked: true, has_check: false }],
-        shop: [{ name: 'orders', role: null, blocked: false, has_check: false }],
+        default: [{ name: 'cartservice', role: 'application', blocked: false, has_check: true, has_abort: true },
+          { name: 'loadgenerator', role: 'traffic_source', blocked: true, has_check: false, has_abort: false }],
+        shop: [{ name: 'orders', role: null, blocked: false, has_check: false, has_abort: false }],
       },
     });
     vi.mocked(api.getSettings).mockResolvedValue({ settings: { hints: { environment: 'kubernetes' }, connect: {
@@ -111,7 +111,7 @@ describe('CatalogPage configuration', () => {
   });
 
   it('sets the role and success check without an extra cluster read', async () => {
-    vi.mocked(api.setUpTarget).mockResolvedValue({ saved: true, role: 'application', has_check: true });
+    vi.mocked(api.setUpTarget).mockResolvedValue({ saved: true, role: 'application', has_check: true, has_abort: true });
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('option', { name: /aaaa/ });
@@ -124,7 +124,7 @@ describe('CatalogPage configuration', () => {
     expect(save).toBeDisabled();
     await user.selectOptions(screen.getByLabelText(/^Role/), 'application');
     await user.click(save);
-    expect(await screen.findByText('Role and success check set')).toBeInTheDocument();
+    expect(await screen.findByText('Role, success check and automatic abort set')).toBeInTheDocument();
     expect(api.setUpTarget).toHaveBeenCalledWith({
       profile: 'connect-kubernetes:aaaa', namespace: 'shop', name: 'orders', role: 'application', min_ready: 1, within_seconds: 60,
     });

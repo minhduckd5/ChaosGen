@@ -159,6 +159,10 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.RESOURCE_EXHAUSTION,
         tags=["oom", "memory", "restart-policy"],
+        unavailable_reason=(
+            "Disabled until the dose is tied to the pod limit: percent memory stress is sized from "
+            "total available memory."
+        ),
         experiment_factory=lambda: ChaosExperiment(
             name="oom-kill",
             description="Memory exhaustion to trigger OOM kill",

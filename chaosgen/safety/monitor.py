@@ -1,5 +1,4 @@
 import threading
-import time
 import logging
 from typing import Callable, Optional
 
@@ -50,19 +49,23 @@ class DeadMansSwitch:
         while not self.stop_event.is_set():
             try:
                 is_healthy = self.check_fn()
+                if self.stop_event.is_set():
+                    return  # the run ended during the check; never roll back the next one
                 if not is_healthy:
                     self.logger.critical("Health check failed! Triggering emergency rollback.")
                     self.trigger_fn()
                     self.stop_event.set() # Stop monitoring after triggering
                     return
             except Exception as e:
+                if self.stop_event.is_set():
+                    return
                 self.logger.error(f"Error in Dead Man's Switch check: {e}")
                 # Optional: Decide if exception counts as failure. For safety, usually yes.
                 self.trigger_fn()
                 self.stop_event.set()
                 return
 
-            time.sleep(self.interval)
+            self.stop_event.wait(self.interval)
 
 
 

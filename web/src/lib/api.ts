@@ -163,7 +163,7 @@ export const api = {
       body: JSON.stringify({ profile }),
     }),
   setUpTarget: (body: { profile: string; namespace: string; name: string; role?: string; min_ready: number; within_seconds: number }) =>
-    request<{ saved: boolean; role: string; has_check: boolean }>('/v1/settings/target-setup', {
+    request<{ saved: boolean; role: string; has_check: boolean; has_abort: boolean }>('/v1/settings/target-setup', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

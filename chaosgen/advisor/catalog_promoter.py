@@ -108,7 +108,12 @@ def validate_acceptance_criteria(criteria: Optional[Dict[str, Any]]) -> List[str
                         if item.get("op") not in (None, ">=", "<=", ">", "<", "==", "!="):
                             errors.append(f"expectations[{i}].op invalid")
 
-    known = {"http_health", "prometheus", "expectations", "claim"}
+    if criteria.get("abort_if") is not None:
+        from chaosgen.safety.abort_guard import abort_if_errors
+
+        errors.extend(abort_if_errors(criteria["abort_if"]))
+
+    known = {"http_health", "prometheus", "expectations", "claim", "abort_if"}
     for key in criteria:
         if key not in known:
             logger.warning("Unknown acceptance_criteria key %r — kept but unvalidated", key)

@@ -51,6 +51,14 @@ class ResourceFaultSpec(FaultSpec):
             raise ValueError("Absolute CPU dose and CPU percentage are mutually exclusive")
         return self
 
+def unsupported_dose_reason(fault: Any) -> Optional[str]:
+    percent = getattr(fault, "memory_percent", None) is not None
+    if percent or str(getattr(fault, "memory_bytes", None) or "").strip().endswith("%"):
+        return ("Percent-based memory stress is disabled: Chaos Mesh sizes it from total available memory, "
+                "not the pod limit.")
+    return None
+
+
 class ProcessFaultSpec(FaultSpec):
     """Specification for process-level faults."""
     signal: str = Field("SIGKILL", description="Signal to send to the process")

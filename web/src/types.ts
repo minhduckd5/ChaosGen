@@ -17,6 +17,7 @@ export interface PendingExperiment {
   namespace?: string;
   fault_types: string[];
   fault_details?: string[];
+  automatic_abort?: boolean;
   origin: 'ai_advisor' | 'catalog';
   confidence?: number | null;
   hypothesis?: string | null;
@@ -64,7 +65,7 @@ export interface TargetInventory {
   profile: string;
   default_namespace: string;
   scope: 'cluster' | 'namespace';
-  namespaces: Record<string, { name: string; role: string | null; blocked: boolean; has_check: boolean }[]>;
+  namespaces: Record<string, { name: string; role: string | null; blocked: boolean; has_check: boolean; has_abort: boolean }[]>;
 }
 
 export interface ExperimentRun {

@@ -31,7 +31,7 @@ export function TargetSetup({ profile, namespace, target }: {
         namespaces: {
           ...old.namespaces,
           [namespace]: old.namespaces[namespace].map((s) => s.name !== target.name ? s : {
-            ...s, role: saved.role, has_check: saved.has_check, blocked: !INJECTABLE.includes(saved.role),
+            ...s, role: saved.role, has_check: saved.has_check, has_abort: saved.has_abort, blocked: !INJECTABLE.includes(saved.role),
           }),
         },
       }));
@@ -39,13 +39,16 @@ export function TargetSetup({ profile, namespace, target }: {
     },
   });
 
-  const ready = !!target.role && target.has_check;
+  const unlocked = !!target.role && target.has_check;
+  const ready = unlocked && target.has_abort;
   return (
     <details className="text-[10px] text-zinc-500">
       <summary className={`cursor-pointer ${ready ? 'text-emerald-400' : 'text-amber-300'}`}>
         {ready
-          ? 'Role and success check set'
-          : `Set up target (needs ${[!target.role && 'role', !target.has_check && 'success check'].filter(Boolean).join(' and ')}). Approval stays locked until then.`}
+          ? 'Role, success check and automatic abort set'
+          : unlocked
+            ? 'No automatic abort. Save again to add it.'
+            : `Set up target (needs ${[!target.role && 'role', !target.has_check && 'success check'].filter(Boolean).join(' and ')}). Approval stays locked until then.`}
       </summary>
       <div className="grid grid-cols-2 gap-2 pt-2">
         {!target.role && (
@@ -68,7 +71,7 @@ export function TargetSetup({ profile, namespace, target }: {
             <input type="number" min={5} max={120} value={within} onChange={(e) => setWithin(e.target.value)} className={FIELD} />
           </label>
           <p className="col-span-2">
-            Checked before injection and after the fault. It does not stop a running fault: use HALT.
+            Checked before injection and after the fault. While it runs, the fault is aborted if another deployment in {namespace} loses readiness for 15s or that signal has no data.
             {target.has_check && ' Saving replaces the current check.'}
           </p>
         </>}

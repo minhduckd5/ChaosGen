@@ -1141,6 +1141,7 @@ class ChaosOrchestrator:
         # entered_inject: unexpected exceptions before check_passed must not stick
         # a name in _consumed_approvals forever (residual gap closed in Phase 1 plan).
         entered_inject = False
+        self._abort_reason = None
         try:
             self.logger.info("Running steady-state check...")
             success = True
@@ -1192,6 +1193,15 @@ class ChaosOrchestrator:
                 # validator.validate only knows http_health and prometheus, and passes anything else
                 if success and check.get("expectations"):
                     success = self._baseline_expectations_hold(check)
+                if success and check.get("abort_if") is not None:
+                    success = self._abort_condition_is_clear(check["abort_if"])
+
+            if self._run_aborted():
+                # HALT landed during the baseline. Nothing was injected.
+                self.last_outcome = "ABORTED"
+                if self.state == "steady_state_check":
+                    self._abort_steady_state()
+                return
 
             # G3: always arm Dead Man's Switch before inject when steady-state path succeeds
             if success:
@@ -1208,6 +1218,27 @@ class ChaosOrchestrator:
                 self._consumed_approvals.discard(self.current_experiment.name)
             raise
         # --- END MODIFICATION ---
+
+    def _abort_condition_is_clear(self, spec: Any) -> bool:
+        from chaosgen.safety.abort_guard import AbortGuard, abort_if_errors
+
+        errors = abort_if_errors(spec)
+        if errors:
+            self.logger.error("Invalid abort_if, nothing injected: %s", "; ".join(errors))
+            return False
+        guard = AbortGuard(spec)
+        if guard.breached():
+            self.logger.error("Abort condition already met, nothing injected: %s", guard.reason)
+            return False
+        return True
+
+    def _automatic_abort(self, reason: str) -> None:
+        if self.state not in ("steady_state_check", "injecting", "verifying"):
+            return
+        self._abort_reason = reason
+        self.last_outcome = "ABORTED"
+        self._audit_emit("halt", outcome="aborted", notes=f"automatic abort: {reason}")
+        self.trigger_rollback()
 
     def _baseline_expectations_hold(self, check: Dict[str, Any]) -> bool:
         from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
@@ -1236,11 +1267,24 @@ class ChaosOrchestrator:
                 "Dead man's switch not started: no steady-state check available"
             )
             return
+        guard = None
+        if check.get("abort_if") is not None:
+            from chaosgen.safety.abort_guard import AbortGuard
+
+            guard = AbortGuard(check["abort_if"])
+        reason = ["safety check failed"]
+
+        def healthy() -> bool:
+            if not self.validator.validate(check):
+                return False
+            if guard is not None and guard.tripped():
+                reason[0] = guard.reason
+                return False
+            return True
+
         self.dead_mans_switch = DeadMansSwitch(
-            check_fn=lambda: self.validator.validate(
-                self.current_experiment.steady_state_check
-            ),
-            trigger_fn=self.trigger_rollback,
+            check_fn=healthy,
+            trigger_fn=lambda: self._automatic_abort(reason[0]),
             interval=5,
         )
         self.dead_mans_switch.start()
@@ -1447,6 +1491,9 @@ class ChaosOrchestrator:
             writer = None
 
             for plan in plans:
+                if self._run_aborted():
+                    self._finish_aborted(context)
+                    return
                 params = dict(plan.params)
                 if plan.tool_name == "kubectl-chaos" and plan.action == "apply_manifest":
                     from chaosgen.advisor.manifest_writer import ManifestWriter
@@ -1526,6 +1573,9 @@ class ChaosOrchestrator:
                             "error": "Chaos Mesh CR ownership or UID could not be verified",
                         }
                 # --- END MODIFICATION ---
+                if self._run_aborted():
+                    self._finish_aborted(context)
+                    return
                 if not result.get("success", False):
                     self.logger.error("Injection failed: %s", result)
                     # --- START MODIFICATION ---
@@ -1570,7 +1620,15 @@ class ChaosOrchestrator:
             wait_s = min(max_wait, 120)
             if wait_s > 0 and not (inject and inject.dry_run):
                 self.logger.info("Waiting %ss for chaos window...", wait_s)
-                time.sleep(wait_s)
+                deadline = time.monotonic() + wait_s
+                while not self._run_aborted():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(0.2, remaining))
+            if self._run_aborted():
+                self._finish_aborted(context)
+                return
 
             self._injecting = False
             self._audit_emit(
@@ -1698,6 +1756,11 @@ class ChaosOrchestrator:
                 rationale="Target-specific verification unavailable or inconclusive",
                 experiment_name=self.current_experiment.name,
             )
+        aborted = self._run_aborted()
+        if aborted:
+            self.last_outcome = "ABORTED"
+            report.verdict = ExperimentVerdict.PARTIAL
+            report.rationale = "Run aborted during verification. This is not a resilience result."
         if hasattr(report, "metadata"):
             report.metadata.update(
                 {
@@ -1735,7 +1798,54 @@ class ChaosOrchestrator:
                 self.logger.warning("History update_verdict failed: %s", exc)
         # --- END MODIFICATION ---
 
+        if aborted and self.state != "verifying":
+            return  # the rollback already closed the run
         self.verification_complete()
+
+    def _run_aborted(self) -> bool:
+        return bool(getattr(self, "_abort_reason", None)) or self.cancellation_requested()
+
+    def _finish_aborted(self, context: Any) -> None:
+        """An aborted injection is recorded as aborted, and replaces the previous run's verdict."""
+        self._injecting = False
+        reason = getattr(self, "_abort_reason", None) or f"HALT by {self._halt_actor or 'operator'}"
+        # whoever aborted owns the rollback; only take over if that transition never happens
+        deadline = time.monotonic() + 2
+        while self.state == "injecting" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self._audit_emit("inject_finished", target_cluster_context=context, outcome="aborted",
+                         notes=f"aborted during injection: {reason}")
+        if self.state == "injecting":
+            self.last_outcome = "ABORTED"
+            self.trigger_rollback()
+        deadline = time.monotonic() + 150
+        while self.state == "rollback" and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if self.active_manifests and self.state != "rollback":
+            self._rollback_manifests(best_effort=True)  # applied while the rollback was already sweeping
+        if self.last_outcome != "FAIL":
+            self.last_outcome = "ABORTED"
+
+        from chaosgen.advisor.report_store import save_verdict_report
+        from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+        from chaosgen.schemas.scenarios import ExperimentVerdict
+
+        exp = self.current_experiment
+        if exp is None:
+            return
+        report = ExpectationVerdictReport(
+            claim=(exp.steady_state_check or {}).get("claim") or exp.description or exp.name,
+            verdict=ExperimentVerdict.PARTIAL,
+            rationale=f"Run aborted ({reason}). The resilience claim was not tested.",
+            experiment_name=exp.name,
+            metadata={"run_outcome": "ABORTED", "cleanup_status": self.last_rollback_status,
+                      "recovery_status": self.last_recovery_status},
+        )
+        self.last_verdict_report = report
+        try:
+            save_verdict_report(report)
+        except Exception as exc:
+            self.logger.warning("Could not persist the aborted verdict: %s", exc)
 
     def _orphan_path(self) -> Path:
         return Path(".chaosgen") / "orphan_resources.json"

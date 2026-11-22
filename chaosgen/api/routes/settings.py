@@ -96,6 +96,14 @@ def _restore_masked_placeholders(incoming: Any, current: Any) -> Any:
     return incoming
 
 
+def _others_unready_query(namespace: str, target: str) -> str:
+    """Missing replicas in the namespace, leaving out the target, which is expected to dip."""
+    labels = f'{{namespace="{namespace}",deployment!="{target}"}}'
+    by = "max by(namespace,deployment)"
+    return (f"sum(clamp_min({by}(kube_deployment_spec_replicas{labels}) - on(namespace,deployment) "
+            f"{by}(kube_deployment_status_replicas_ready{labels}),0))")
+
+
 class TargetSetup(BaseModel):
     model_config = {"extra": "forbid"}
     profile: str
@@ -150,11 +158,18 @@ def set_up_target(
                     "window_seconds": body.within_seconds,
                     "sample_interval_seconds": 5,
                 }],
+                "abort_if": {
+                    "url": resolve_prometheus_url(settings),
+                    "query": _others_unready_query(body.namespace, body.name),
+                    "op": ">",
+                    "threshold": 0,
+                    "for_seconds": 15,
+                },
             }
         orch.set_audit_context(actor=operator, path_used="api_config")
         save_settings(settings)
         orch.reload_cg_settings()
-    return {"saved": True, "role": role, "has_check": has_check}
+    return {"saved": True, "role": role, "has_check": has_check, "has_abort": has_check}
 
 
 @router.get(
