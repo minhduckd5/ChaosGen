@@ -47,9 +47,12 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         has_criteria = has_target_verification(getattr(exp, "steady_state_check", None))
         readiness = getattr(exp, "readiness_state", None)
         reasons = list(getattr(exp, "readiness_reasons", None) or [])
-        if not has_criteria and readiness == "ready":
-            readiness = "requires_setup"
-            reasons.append("Target-specific steady-state criteria missing; configure evaluation.target_criteria")
+        if not has_criteria:
+            if readiness == "ready":
+                readiness = "requires_setup"
+            # listed even when another gate already failed, so the operator fixes both at once
+            reasons.append("Target-specific steady-state criteria missing; "
+                           "set a success check in the Library, then stage again")
 
         # --- START MODIFICATION ---
         # MS-Q0: per-item pin from stage — never overwrite with live Active.

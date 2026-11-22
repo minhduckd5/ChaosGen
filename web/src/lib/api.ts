@@ -162,6 +162,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ profile }),
     }),
+  setUpTarget: (body: { profile: string; namespace: string; name: string; role?: string; min_ready: number; within_seconds: number }) =>
+    request<{ saved: boolean; role: string; has_check: boolean }>('/v1/settings/target-setup', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   queueCatalog: (name: string, force = false, override?: import('../types').CatalogOverride) =>
     request<{ queued: boolean; name: string; target?: string; namespace?: string; replaced_unapproved_count: number }>(
       `/v1/catalog/${encodeURIComponent(name)}/queue?force=${force}`,

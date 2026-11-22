@@ -10,6 +10,7 @@ vi.mock('../lib/api', () => ({
     queueCatalog: vi.fn(),
     getSettings: vi.fn(),
     getTargetInventory: vi.fn(),
+    setUpTarget: vi.fn(),
   },
 }));
 
@@ -72,9 +73,9 @@ describe('CatalogPage configuration', () => {
     vi.mocked(api.getTargetInventory).mockReset().mockResolvedValue({
       profile: 'connect-kubernetes:aaaa', default_namespace: 'default', scope: 'cluster',
       namespaces: {
-        default: [{ name: 'cartservice', role: 'application', blocked: false },
-          { name: 'loadgenerator', role: 'traffic_source', blocked: true }],
-        shop: [{ name: 'orders', role: null, blocked: false }],
+        default: [{ name: 'cartservice', role: 'application', blocked: false, has_check: true },
+          { name: 'loadgenerator', role: 'traffic_source', blocked: true, has_check: false }],
+        shop: [{ name: 'orders', role: null, blocked: false, has_check: false }],
       },
     });
     vi.mocked(api.getSettings).mockResolvedValue({ settings: { hints: { environment: 'kubernetes' }, connect: {
@@ -107,6 +108,27 @@ describe('CatalogPage configuration', () => {
     expect(api.queueCatalog).toHaveBeenCalledWith('latency', false, {
       target: 'orders', namespace: 'shop', profile: 'connect-kubernetes:aaaa', params: { latency: '250ms' },
     });
+  });
+
+  it('sets the role and success check without an extra cluster read', async () => {
+    vi.mocked(api.setUpTarget).mockResolvedValue({ saved: true, role: 'application', has_check: true });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('option', { name: /aaaa/ });
+    await user.click(screen.getByRole('button', { name: /Refresh namespaces/ }));
+    await screen.findByRole('option', { name: /loadgenerator/ });
+    await user.selectOptions(screen.getByLabelText(/^Namespace/), 'shop');
+    await user.selectOptions(screen.getByLabelText(/^Target Service/), 'orders');
+    await user.click(screen.getByText(/Set up target/));
+    const save = screen.getByRole('button', { name: 'Save target setup' });
+    expect(save).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/^Role/), 'application');
+    await user.click(save);
+    expect(await screen.findByText('Role and success check set')).toBeInTheDocument();
+    expect(api.setUpTarget).toHaveBeenCalledWith({
+      profile: 'connect-kubernetes:aaaa', namespace: 'shop', name: 'orders', role: 'application', min_ready: 1, within_seconds: 60,
+    });
+    expect(api.getTargetInventory).toHaveBeenCalledTimes(1);
   });
 
   it('does not stage on a profile that is not the execution profile', async () => {

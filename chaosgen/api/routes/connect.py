@@ -16,6 +16,7 @@ from chaosgen.advisor.chaos_eligibility import is_non_injectable_service, target
 from chaosgen.api.deps import GatewaySecretDep, OperatorDep, OrchestratorDep
 from chaosgen.config.infra_id import profile_infra_id, resolve_infra_id_from_settings
 from chaosgen.config.settings import ChaosGenSettings, load_settings
+from chaosgen.evaluation.target_contract import has_target_verification
 
 router = APIRouter(prefix="/v1/connect", tags=["connect"])
 
@@ -365,7 +366,10 @@ def kubernetes_inventory(
             or is_non_injectable_service(name)
             or role not in (None, "application", "experiment_subject")
         )
-        namespaces.setdefault(namespace, []).append({"name": name, "role": role, "blocked": blocked})
+        has_check = has_target_verification(settings.evaluation.criteria_for(namespace=namespace, name=name))
+        namespaces.setdefault(namespace, []).append(
+            {"name": name, "role": role, "blocked": blocked, "has_check": has_check}
+        )
     return {
         "profile": infra_id,
         "default_namespace": profile.default_namespace or "default",

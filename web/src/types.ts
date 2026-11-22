@@ -64,7 +64,7 @@ export interface TargetInventory {
   profile: string;
   default_namespace: string;
   scope: 'cluster' | 'namespace';
-  namespaces: Record<string, { name: string; role: string | null; blocked: boolean }[]>;
+  namespaces: Record<string, { name: string; role: string | null; blocked: boolean; has_check: boolean }[]>;
 }
 
 export interface ExperimentRun {

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
+import { TargetSetup } from '../components/TargetSetup';
 import type { CatalogOverride } from '../types';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 
@@ -340,8 +341,13 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                       </label>
                     </div>
                   </div>
-                  {selected && !selected.role && (
-                    <p className="text-[10px] text-amber-300">No role yet. Approval stays locked until one is set in Settings.</p>
+                  {selected && !otherProfile && (
+                    <TargetSetup key={`${profile}|${namespace}/${selected.name}`} profile={profile} namespace={namespace} target={selected} />
+                  )}
+                  {sc.defaults?.params.memory_percent !== undefined && (
+                    <p className="text-[10px] text-amber-300">
+                      Memory % is a share of total available memory, not of the pod limit. High values can OOM-kill the pod or pressure the node.
+                    </p>
                   )}
 
                   {sc.defaults && (

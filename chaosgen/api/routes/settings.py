@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import copy
 import re
-from typing import Any
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
+from chaosgen.advisor.chaos_eligibility import is_non_injectable_service, target_role
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.api.routes.catalog import K8S_NAME
 from chaosgen.config.connect_routing import (
     is_unsupported_execution_environment,
     sync_inject_from_connect,
     UNSUPPORTED_EXECUTION_ENVIRONMENT,
 )
+from chaosgen.config.infra_id import resolve_infra_id_from_settings
 from chaosgen.config.settings import ChaosGenSettings, load_settings, save_settings
+from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
 router = APIRouter(prefix="/v1", tags=["settings"])
 
@@ -89,6 +94,67 @@ def _restore_masked_placeholders(incoming: Any, current: Any) -> Any:
             for iv, cv in zip(incoming, current)
         ] + incoming[len(current) :]
     return incoming
+
+
+class TargetSetup(BaseModel):
+    model_config = {"extra": "forbid"}
+    profile: str
+    namespace: str = Field(pattern=K8S_NAME)
+    name: str = Field(pattern=K8S_NAME)
+    role: Optional[Literal["application", "experiment_subject", "traffic_source", "observability", "infrastructure"]] = None
+    min_ready: int = Field(1, ge=1, le=50)
+    within_seconds: int = Field(60, ge=5, le=120)
+
+
+@router.post("/settings/target-setup", summary="Classify one target and set its success check (mutating)")
+def set_up_target(
+    body: TargetSetup,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        if orch.state in ACTIVE_EXPERIMENT_STATES:
+            raise HTTPException(409, f"Cannot change a target while the orchestrator is '{orch.state}'.")
+        settings = load_settings()
+        if body.profile != resolve_infra_id_from_settings(settings):
+            raise HTTPException(422, "The selected profile is not the execution profile.")
+        safety = settings.safety
+        if (body.namespace in safety.blocked_namespaces or body.name in safety.blocked_services
+                or is_non_injectable_service(body.name)):
+            raise HTTPException(422, "This target is protected and cannot be set up.")
+
+        existing = target_role(body.name, body.namespace, safety.target_roles, body.profile)
+        role = existing or body.role
+        if role is None:
+            raise HTTPException(422, "Choose a role for this target.")
+        if existing and body.role and body.role != existing:
+            raise HTTPException(422, f"The role is already {existing}. Change it in Settings.")
+
+        key = f"{body.namespace}/{body.name}"
+        safety.target_roles[f"{body.profile}|{key}"] = role
+        has_check = role in ("application", "experiment_subject")
+        if has_check:
+            labels = f'namespace="{body.namespace}"'
+            settings.evaluation.target_criteria[key] = {
+                "claim": f"{body.name} has at least {body.min_ready} ready replica(s) within {body.within_seconds}s",
+                "expectations": [{
+                    "id": f"{body.name}_ready",
+                    "type": "prometheus_threshold",
+                    "url": resolve_prometheus_url(settings),
+                    "query": (f'max(kube_deployment_status_replicas_ready{{{labels},deployment="{body.name}"}} or '
+                              f'kube_statefulset_status_replicas_ready{{{labels},statefulset="{body.name}"}})'),
+                    "op": ">=",
+                    "threshold": body.min_ready,
+                    "window_seconds": body.within_seconds,
+                    "sample_interval_seconds": 5,
+                }],
+            }
+        orch.set_audit_context(actor=operator, path_used="api_config")
+        save_settings(settings)
+        orch.reload_cg_settings()
+    return {"saved": True, "role": role, "has_check": has_check}
 
 
 @router.get(
