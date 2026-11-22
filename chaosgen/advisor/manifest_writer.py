@@ -207,7 +207,7 @@ class ManifestWriter:
                 ctx["stress_cpu_load"] = int(cpu)
             mem_size = (fault.memory_bytes or "").strip() or None
             if mem_size is None and fault.memory_percent is not None:
-                # Chaos Mesh accepts percentage-of-container for memory.size.
+                # Chaos Mesh reads this as a percentage of total available memory, not of the pod limit.
                 mem_size = f"{int(fault.memory_percent)}%"
             if mem_size:
                 ctx["stress_memory_workers"] = 1

@@ -384,6 +384,16 @@ class ChaosOrchestrator:
         from chaosgen.ucal.ctk_builder import build_experiment_from_intent
 
         inj = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
+        live = not (inj.dry_run if dry_run is None and inj else bool(dry_run))
+        if live and (faults or targets):
+            # This path has no role, readiness or success-check gate. Dry-run (chaos validate) still works.
+            reason = "live Chaos Toolkit runs are disabled; use Experiments in the web UI, or tick Dry-run"
+            self._run_id = str(uuid.uuid4())
+            self._audit_path = "operator_direct"
+            self._audit_emit("inject_finished", path_used="operator_direct", experiment_name=title,
+                             outcome="blocked", notes=f"blocked before injection: {reason}")
+            self.last_outcome = "BLOCKED"
+            return {"ran": False, "success": False, "outcome": "BLOCKED", "reason": reason}
         max_n = 3
         blocked = ["kube-system", "monitoring"]
         if self._cg_settings and self._cg_settings.safety:
@@ -1179,6 +1189,9 @@ class ChaosOrchestrator:
 
             if check:
                 success = self.validator.validate(check)
+                # validator.validate only knows http_health and prometheus, and passes anything else
+                if success and check.get("expectations"):
+                    success = self._baseline_expectations_hold(check)
 
             # G3: always arm Dead Man's Switch before inject when steady-state path succeeds
             if success:
@@ -1195,6 +1208,18 @@ class ChaosOrchestrator:
                 self._consumed_approvals.discard(self.current_experiment.name)
             raise
         # --- END MODIFICATION ---
+
+    def _baseline_expectations_hold(self, check: Dict[str, Any]) -> bool:
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        report = evaluate_acceptance_detailed(
+            check, poll=False, prometheus_url=resolve_prometheus_url(self._cg_settings)
+        )
+        if report.verdict.value == "fail":
+            self.logger.error("Baseline does not hold, nothing injected: %s", report.rationale)
+            return False
+        return True
 
     def _start_dead_mans_switch(self):
         # --- START MODIFICATION ---

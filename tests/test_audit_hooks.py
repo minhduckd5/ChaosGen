@@ -354,19 +354,27 @@ class TestCtkOperatorPath:
         names = {e.experiment_name for e in orch.audit_store.read_events()}
         assert names == {"ctk-lab-run"}
 
-    def test_aborted_ctk_run_records_aborted_outcome(
-        self, orch: ChaosOrchestrator, tmp_path: Path, monkeypatch
+    @pytest.mark.parametrize("dry_run", [False, None])
+    def test_live_ctk_run_is_refused_before_execution(
+        self, orch: ChaosOrchestrator, tmp_path: Path, monkeypatch, dry_run
     ):
         monkeypatch.chdir(tmp_path)
-        self._stub_ctk(orch, {"success": False, "aborted": True})
+        if orch._cg_settings is not None:
+            monkeypatch.setattr(orch._cg_settings.inject, "dry_run", False)
+        orch.get_module("chaos-toolkit").execute = lambda action, params: pytest.fail("chaos run was reached")
 
-        orch.run_ctk_experiment(
-            title="ctk-halted",
+        result = orch.run_ctk_experiment(
+            title="ctk-live",
             targets=[{"service": "checkout", "namespace": "lab"}],
-            dry_run=False,
+            dry_run=dry_run,
         )
 
-        assert _sequence(orch)[-1] == ("inject_finished", "operator_direct", "aborted")
+        assert (result["ran"], result["outcome"]) == (False, "BLOCKED")
+        assert _sequence(orch) == [("inject_finished", "operator_direct", "blocked")]
+        assert not (tmp_path / "scratch").exists()
+
+    def test_aborted_ctk_result_maps_to_aborted(self, orch: ChaosOrchestrator):
+        assert orch._outcome_from_result({"success": False, "aborted": True}) == "aborted"
 
     def test_ctk_requires_targets_or_faults(self, orch: ChaosOrchestrator):
         with pytest.raises(ValueError):
