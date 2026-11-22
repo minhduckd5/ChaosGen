@@ -16,6 +16,7 @@ export interface PendingExperiment {
   target: string;
   namespace?: string;
   fault_types: string[];
+  fault_details?: string[];
   origin: 'ai_advisor' | 'catalog';
   confidence?: number | null;
   hypothesis?: string | null;
@@ -46,6 +47,24 @@ export interface CatalogScenario {
   tags: string[];
   source: string;
   acceptance_criteria?: Record<string, unknown> | null;
+  defaults?: { name: string; description: string; duration: string | null; params: Record<string, string | number> } | null;
+}
+
+export interface CatalogOverride {
+  target?: string;
+  namespace?: string;
+  profile?: string;
+  name?: string;
+  description?: string;
+  duration?: string;
+  params?: Record<string, string | number>;
+}
+
+export interface TargetInventory {
+  profile: string;
+  default_namespace: string;
+  scope: 'cluster' | 'namespace';
+  namespaces: Record<string, { name: string; role: string | null; blocked: boolean }[]>;
 }
 
 export interface ExperimentRun {

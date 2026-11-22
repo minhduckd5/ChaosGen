@@ -8,9 +8,18 @@ import {
   Filter,
   Tag,
   RotateCcw,
+  RefreshCw,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
+import type { CatalogOverride } from '../types';
+import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
+
+const PARAM_LABELS: Record<string, string> = {
+  latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)',
+  cpu_percent: 'CPU load (%)', memory_percent: 'Memory (%)',
+};
+const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
 
 export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) => {
   const queryClient = useQueryClient();
@@ -20,14 +29,12 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
   const [searchQuery, setSearchQuery] = useState('');
 
   // Target customization state
-  const [targetOverrides, setTargetOverrides] = useState<
-    Record<string, { target?: string; namespace?: string }>
-  >({});
+  const [targetOverrides, setTargetOverrides] = useState<Record<string, CatalogOverride>>({});
 
   // 409 Conflict replacement modal
   const [pendingReplace, setPendingReplace] = useState<{
     name: string;
-    override?: { target?: string; namespace?: string };
+    override?: CatalogOverride;
     message: string;
   } | null>(null);
 
@@ -39,6 +46,23 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
   });
 
   const { data: catalogData, isLoading } = catalogQuery;
+
+  const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  const settingsDoc = settingsData?.settings as SettingsDoc | undefined;
+  const profiles = listPrimaryConnectOptions(settingsDoc).filter((p) => p.type === 'kubernetes');
+  const activeProfile = resolvePrimaryInfraId(settingsDoc);
+  const [chosenProfile, setChosenProfile] = useState('');
+  const profile = chosenProfile || profiles.find((p) => p.id === activeProfile)?.id || profiles[0]?.id || '';
+  const otherProfile = !!profile && profile !== activeProfile;
+
+  // Cluster reads happen only when Refresh is clicked: no polling, no read on page load.
+  const inventoryQuery = useQuery({
+    queryKey: ['target-inventory', profile],
+    queryFn: () => api.getTargetInventory(profile),
+    enabled: false,
+    retry: false,
+  });
+  const inventory = inventoryQuery.isError ? undefined : inventoryQuery.data;
   const scenarios = catalogData?.scenarios || [];
 
   const queueMutation = useMutation({
@@ -49,7 +73,7 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
     }: {
       name: string;
       force: boolean;
-      override?: { target?: string; namespace?: string };
+      override?: CatalogOverride;
     }) => api.queueCatalog(name, force, override),
     onSuccess: (res) => {
       setPendingReplace(null);
@@ -98,14 +122,25 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
       return av.localeCompare(bv);
     });
 
-  const handleTargetChange = (name: string, field: 'target' | 'namespace', value: string) => {
-    setTargetOverrides((prev) => ({
-      ...prev,
-      [name]: {
-        ...prev[name],
-        [field]: value,
-      },
-    }));
+  const patchOverride = (name: string, change: CatalogOverride) =>
+    setTargetOverrides((prev) => ({ ...prev, [name]: { ...prev[name], ...change } }));
+
+  const changeProfile = (id: string) => {
+    setChosenProfile(id);
+    setTargetOverrides((prev) => Object.fromEntries(Object.entries(prev).map(
+      ([name, value]) => [name, { ...value, target: undefined, namespace: undefined }])));
+  };
+
+  const buildOverride = (value: CatalogOverride): CatalogOverride | undefined => {
+    const body = Object.fromEntries(Object.entries(value).filter(([, v]) => v !== '' && v !== undefined)) as CatalogOverride;
+    if (value.params) {
+      body.params = Object.fromEntries(Object.entries(value.params).filter(([, v]) => v !== ''));
+    }
+    if (inventory && value.target) {
+      body.namespace = value.namespace || inventory.default_namespace;
+      body.profile = profile;
+    }
+    return Object.keys(body).length ? body : undefined;
   };
 
   return (
@@ -182,6 +217,34 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
         </div>
       )}
 
+      <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-3 flex flex-wrap items-end gap-3 text-xs">
+        <label className="text-zinc-500">Target profile
+          <select value={profile} onChange={(e) => changeProfile(e.target.value)} className={FIELD}>
+            {profiles.length === 0 && <option value="">No Kubernetes profile in Settings</option>}
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.profileName || p.label}{p.id === activeProfile ? ' (execution profile)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={!profile || inventoryQuery.isFetching} onClick={() => void inventoryQuery.refetch()}
+          className="flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-200 disabled:opacity-40">
+          <RefreshCw className="w-3.5 h-3.5" />
+          {inventoryQuery.isFetching ? 'Loading targets...' : 'Refresh namespaces and services'}
+        </button>
+        <p role="status" className="text-zinc-400">
+          {inventoryQuery.isError
+            ? `Could not load targets: ${inventoryQuery.error.message}. Typed targets are not verified.`
+            : inventory
+              ? `${Object.values(inventory.namespaces).flat().length} services in ${Object.keys(inventory.namespaces).length} namespaces, updated ${new Date(inventoryQuery.dataUpdatedAt).toLocaleTimeString([], { hour12: false })}.${inventory.scope === 'namespace' ? ' This profile can only list its default namespace.' : ''}`
+              : 'Click Refresh to choose targets from the cluster.'}
+        </p>
+        {otherProfile && <p role="alert" className="w-full text-amber-300">
+          You can browse this profile, but staging needs the execution profile. Switch it in Analyze, Execution profile.
+        </p>}
+      </div>
+
       {/* Scenario Grid */}
       <QueryFeedback label="Scenario library" query={catalogQuery} />
       {isLoading ? (
@@ -196,6 +259,9 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredScenarios.map((sc) => {
             const override = targetOverrides[sc.name] || {};
+            const namespace = override.namespace || inventory?.default_namespace || '';
+            const services = inventory?.namespaces[namespace] || [];
+            const selected = services.find((s) => s.name === override.target && !s.blocked);
             return (
               <div
                 key={sc.name}
@@ -242,37 +308,73 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                 <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-zinc-500">Target Service</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. checkoutservice"
-                        value={override.target || ''}
-                        onChange={(e) => handleTargetChange(sc.name, 'target', e.target.value)}
-                        className="w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5"
-                      />
+                      <label className="text-[10px] text-zinc-500">Namespace
+                        {inventory ? (
+                          <select value={inventory.namespaces[namespace] ? namespace : ''} className={FIELD}
+                            onChange={(e) => patchOverride(sc.name, { namespace: e.target.value, target: '' })}>
+                            <option value="" disabled>Choose a namespace</option>
+                            {Object.keys(inventory.namespaces).map((ns) => <option key={ns} value={ns}>{ns}</option>)}
+                          </select>
+                        ) : (
+                          <input type="text" placeholder="default" value={override.namespace || ''} className={FIELD}
+                            onChange={(e) => patchOverride(sc.name, { namespace: e.target.value })} />
+                        )}
+                      </label>
                     </div>
                     <div>
-                      <label className="text-[10px] text-zinc-500">Namespace</label>
-                      <input
-                        type="text"
-                        placeholder="default"
-                        value={override.namespace || ''}
-                        onChange={(e) => handleTargetChange(sc.name, 'namespace', e.target.value)}
-                        className="w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5"
-                      />
+                      <label className="text-[10px] text-zinc-500">Target Service
+                        {inventory ? (
+                          <select value={selected?.name || ''} className={FIELD}
+                            onChange={(e) => patchOverride(sc.name, { namespace, target: e.target.value })}>
+                            <option value="" disabled>Choose a service</option>
+                            {services.map((s) => (
+                              <option key={s.name} value={s.name} disabled={s.blocked}>
+                                {s.name} ({s.blocked ? `${s.role || 'protected'}, not allowed` : s.role || 'no role yet'})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input type="text" placeholder="e.g. checkoutservice" value={override.target || ''} className={FIELD}
+                            onChange={(e) => patchOverride(sc.name, { target: e.target.value })} />
+                        )}
+                      </label>
                     </div>
                   </div>
+                  {selected && !selected.role && (
+                    <p className="text-[10px] text-amber-300">No role yet. Approval stays locked until one is set in Settings.</p>
+                  )}
+
+                  {sc.defaults && (
+                    <details>
+                      <summary className="cursor-pointer text-zinc-400">Configure script</summary>
+                      <div className="grid grid-cols-2 gap-2 pt-2">
+                        {(['name', 'description', 'duration'] as const).map((key) => sc.defaults?.[key] != null && (
+                          <label key={key} className={`text-[10px] text-zinc-500 ${key === 'description' ? 'col-span-2' : ''}`}>
+                            {{ name: 'Experiment name', description: 'Description', duration: 'Duration (up to 120s)' }[key]}
+                            <input value={override[key] ?? sc.defaults[key] ?? ''} className={FIELD}
+                              onChange={(e) => patchOverride(sc.name, { [key]: e.target.value })} />
+                          </label>
+                        ))}
+                        {Object.entries(sc.defaults.params).map(([key, initial]) => (
+                          <label key={key} className="text-[10px] text-zinc-500">{PARAM_LABELS[key] || key}
+                            <input type={typeof initial === 'number' ? 'number' : 'text'} value={override.params?.[key] ?? initial} className={FIELD}
+                              onChange={(e) => patchOverride(sc.name, { params: { ...override.params, [key]: e.target.value } })} />
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  )}
 
                   <button
                     onClick={() =>
                       queueMutation.mutate({
                         name: sc.name,
                         force: false,
-                        override: override.target || override.namespace ? override : undefined,
+                        override: buildOverride(override),
                       })
                     }
-                    disabled={queueMutation.isPending || Boolean(sc.unavailable_reason)}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
+                    disabled={queueMutation.isPending || Boolean(sc.unavailable_reason) || otherProfile || (!!inventory && !selected)}
+                    className="disabled:opacity-40 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
                     <span>Stage for HITL Approval</span>

@@ -157,7 +157,12 @@ export const api = {
   // Scenario Catalog
   getCatalog: () =>
     request<{ count: number; scenarios: CatalogScenario[] }>('/v1/catalog'),
-  queueCatalog: (name: string, force = false, override?: { target?: string; namespace?: string }) =>
+  getTargetInventory: (profile: string) =>
+    request<import('../types').TargetInventory>('/v1/connect/kubernetes/inventory', {
+      method: 'POST',
+      body: JSON.stringify({ profile }),
+    }),
+  queueCatalog: (name: string, force = false, override?: import('../types').CatalogOverride) =>
     request<{ queued: boolean; name: string; target?: string; namespace?: string; replaced_unapproved_count: number }>(
       `/v1/catalog/${encodeURIComponent(name)}/queue?force=${force}`,
       {

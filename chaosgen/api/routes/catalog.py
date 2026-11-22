@@ -2,22 +2,106 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from chaosgen.advisor.scenario_catalog import ScenarioCatalog
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
-from chaosgen.schemas.faults import TargetSpec, TargetType
+from chaosgen.schemas.faults import FaultType, TargetSpec, TargetType
 from chaosgen.schemas.scenarios import AdvisorReport
 
 router = APIRouter(prefix="/v1", tags=["catalog"])
+logger = logging.getLogger(__name__)
+
+# These values are rendered into Kubernetes YAML, so only plain DNS-style names are accepted.
+K8S_NAME = r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+MAX_DURATION_SECONDS = 120  # the orchestrator waits at most this long, then verifies and cleans up
+
+
+class FaultParams(BaseModel):
+    model_config = {"extra": "forbid"}
+    latency: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,4}ms$")
+    jitter: Optional[str] = Field(None, pattern=r"^(0|[1-9][0-9]{0,4})ms$")
+    loss_percentage: Optional[float] = Field(None, gt=0, le=100)
+    cpu_percent: Optional[int] = Field(None, ge=1, le=100)
+    memory_percent: Optional[int] = Field(None, ge=1, le=100)
 
 
 class QueueTargetOverride(BaseModel):
-    target: Optional[str] = None
-    namespace: Optional[str] = None
+    target: Optional[str] = Field(None, pattern=K8S_NAME)
+    namespace: Optional[str] = Field(None, pattern=K8S_NAME)
+    profile: Optional[str] = None
+    name: Optional[str] = Field(None, pattern=K8S_NAME, max_length=40)
+    description: Optional[str] = Field(None, max_length=300)
+    duration: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,2}[sm]$")
+    params: Optional[FaultParams] = None
+
+
+def _editable_params(exp) -> dict[str, Any]:
+    """Only the parameters the Chaos Mesh templates use, with the value they would render."""
+    if len(exp.faults) != 1:
+        return {}
+    fault = exp.faults[0]
+    if fault.fault_type == FaultType.NETWORK_LATENCY:
+        return {"latency": getattr(fault, "latency", None) or "100ms",
+                "jitter": getattr(fault, "jitter", None) or "0ms"}
+    if fault.fault_type == FaultType.PACKET_LOSS:
+        return {"loss_percentage": getattr(fault, "loss_percentage", None) or 10}
+    if fault.fault_type == FaultType.RESOURCE_EXHAUSTION:
+        cpu, memory = getattr(fault, "cpu_percent", None), getattr(fault, "memory_percent", None)
+        if cpu is None and memory is None:
+            return {} if getattr(fault, "memory_bytes", None) else {"cpu_percent": 80}
+        return {key: value for key, value in (("cpu_percent", cpu), ("memory_percent", memory)) if value is not None}
+    return {}
+
+
+def _form_defaults(entry) -> dict[str, Any] | None:
+    if entry.unavailable_reason:
+        return None
+    try:
+        exp = entry.build()
+    except Exception as exc:
+        logger.warning("Catalog entry %r cannot be built: %s", entry.name, exc)
+        return None
+    return {"name": exp.name, "description": exp.description or "",
+            "duration": exp.faults[0].duration if len(exp.faults) == 1 else None,
+            "params": _editable_params(exp)}
+
+
+def _apply_override(exp, override: QueueTargetOverride, active_profile: str | None) -> None:
+    if override.profile and override.profile != active_profile:
+        raise HTTPException(422, "The selected profile is not the execution profile. Switch it before staging.")
+    previous = (exp.target.name, exp.target.namespace or "default")
+    if override.target:
+        # A workload name is a label selector. Keeping a template's POD type would pin it as a pod name.
+        exp.target = TargetSpec(type=TargetType.SERVICE, name=override.target,
+                                namespace=override.namespace or previous[1])
+    elif override.namespace:
+        exp.target.namespace = override.namespace
+    if (exp.target.name, exp.target.namespace or "default") != previous:
+        exp.steady_state_check = None  # the template's success check describes the old target
+    if override.name:
+        exp.name = override.name
+    if override.description is not None:
+        exp.description = override.description
+
+    changes = override.params.model_dump(exclude_none=True) if override.params else {}
+    unknown = set(changes) - set(_editable_params(exp))
+    if unknown:
+        raise HTTPException(422, f"Not configurable for this scenario: {', '.join(sorted(unknown))}")
+    if override.duration:
+        seconds = int(override.duration[:-1]) * (60 if override.duration.endswith("m") else 1)
+        if seconds > MAX_DURATION_SECONDS:
+            raise HTTPException(422, f"Duration must be at most {MAX_DURATION_SECONDS}s.")
+        changes["duration"] = override.duration
+    if changes:
+        if len(exp.faults) != 1:
+            raise HTTPException(422, "Parameters of a multi-fault scenario cannot be edited here.")
+        fault = exp.faults[0]
+        exp.faults = [type(fault).model_validate({**fault.model_dump(), **changes})]
 
 
 @router.get(
@@ -40,6 +124,7 @@ def list_catalog() -> dict[str, Any]:
                 "source": getattr(e, "source", "builtin"),
                 "unavailable_reason": e.unavailable_reason,
                 "acceptance_criteria": getattr(e, "acceptance_criteria", None),
+                "defaults": _form_defaults(e),
             }
         )
     return {
@@ -102,13 +187,9 @@ def queue_catalog_scenario(
 
         exp = entry.build()
         if override:
-            if override.target:
-                current_target = getattr(exp, "target", None)
-                ttype = getattr(current_target, "type", TargetType.SERVICE) if current_target else TargetType.SERVICE
-                ns = override.namespace or (getattr(current_target, "namespace", "default") if current_target else "default")
-                exp.target = TargetSpec(type=ttype, name=override.target, namespace=ns)
-            elif override.namespace and getattr(exp, "target", None):
-                exp.target.namespace = override.namespace
+            from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+            _apply_override(exp, override, resolve_infra_id_from_settings(orch._cg_settings))
 
         report = AdvisorReport(
             anomalies_found=0,

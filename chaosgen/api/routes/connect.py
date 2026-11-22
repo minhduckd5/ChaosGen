@@ -12,7 +12,9 @@ from urllib.parse import urlparse
 import yaml
 from fastapi import APIRouter, HTTPException, Request
 
-from chaosgen.api.deps import GatewaySecretDep, OperatorDep
+from chaosgen.advisor.chaos_eligibility import is_non_injectable_service, target_role
+from chaosgen.api.deps import GatewaySecretDep, OperatorDep, OrchestratorDep
+from chaosgen.config.infra_id import profile_infra_id, resolve_infra_id_from_settings
 from chaosgen.config.settings import ChaosGenSettings, load_settings
 
 router = APIRouter(prefix="/v1/connect", tags=["connect"])
@@ -296,3 +298,77 @@ async def test_host(
 
     ok, message = _bounded(run)
     return _result(ok, label, message)
+
+
+def list_profile_workloads(profile: Any) -> tuple[list[tuple[str, str]], str]:
+    """Read-only (namespace, name) list of Deployments and StatefulSets. Tests replace this."""
+    from kubernetes import client, config
+    from kubernetes.client.rest import ApiException
+
+    # A private client: load_kube_config would replace the process-wide cluster used for injection.
+    configuration = client.Configuration()
+    configuration.retries = 0  # must be set before the connection pool is built
+    api = config.new_client_from_config(
+        config_file=str(Path(profile.kubeconfig).expanduser()), context=profile.context or None,
+        client_configuration=configuration,
+    )
+    apps = client.AppsV1Api(api)
+    options = {"_request_timeout": PROBE_TIMEOUT_SECONDS / 2}
+    try:
+        items = (apps.list_deployment_for_all_namespaces(**options).items
+                 + apps.list_stateful_set_for_all_namespaces(**options).items)
+        scope = "cluster"
+    except ApiException as exc:
+        if exc.status != 403:
+            raise
+        namespace = profile.default_namespace or "default"
+        items = (apps.list_namespaced_deployment(namespace, **options).items
+                 + apps.list_namespaced_stateful_set(namespace, **options).items)
+        scope = "namespace"
+    return [(item.metadata.namespace, item.metadata.name) for item in items], scope
+
+
+@router.post("/kubernetes/inventory", summary="List namespaces and workloads of a saved profile (read-only)")
+def kubernetes_inventory(
+    orch: OrchestratorDep,
+    body: Optional[dict[str, Any]] = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    payload = _reject_overrides(body, allowed=frozenset({"profile"}))
+    settings = orch._cg_settings
+    profiles = {profile_infra_id("kubernetes", p.profile_id): p for p in settings.connect.kubernetes_profiles}
+    infra_id = str(payload.get("profile") or resolve_infra_id_from_settings(settings) or "")
+    profile = profiles.get(infra_id)
+    if profile is None:
+        raise HTTPException(status_code=422, detail="profile is not a saved Kubernetes profile")
+    if not profile.kubeconfig:
+        raise HTTPException(status_code=422, detail="saved kubernetes kubeconfig is missing")
+
+    found: dict[str, Any] = {}
+
+    def run() -> tuple[bool, str]:
+        found["rows"], found["scope"] = list_profile_workloads(profile)
+        return True, "connected"
+
+    ok, message = _bounded(run)
+    if not ok:
+        raise HTTPException(status_code=502, detail=f"Cluster inventory {message}. Check the profile in Settings.")
+
+    namespaces: dict[str, list[dict[str, Any]]] = {}
+    for namespace, name in sorted(set(found["rows"])):
+        if namespace in settings.safety.blocked_namespaces:
+            continue
+        role = target_role(name, namespace, settings.safety.target_roles, infra_id)
+        blocked = (
+            name in settings.safety.blocked_services
+            or is_non_injectable_service(name)
+            or role not in (None, "application", "experiment_subject")
+        )
+        namespaces.setdefault(namespace, []).append({"name": name, "role": role, "blocked": blocked})
+    return {
+        "profile": infra_id,
+        "default_namespace": profile.default_namespace or "default",
+        "scope": found["scope"],
+        "namespaces": namespaces,
+    }

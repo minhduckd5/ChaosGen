@@ -310,11 +310,9 @@ export function PendingApprovals() {
                     {/* Column 5: Action Gate */}
                     <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
                       {exp.readiness_state && exp.readiness_state !== 'ready' ? (
-                        <div
-                          className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto"
-                          title={(exp.readiness_reasons || []).join('; ')}
-                        >
-                          {exp.readiness_state}
+                        <div className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto whitespace-normal break-words">
+                          <span className="block font-semibold">{exp.readiness_state}</span>
+                          {exp.readiness_reasons?.map((reason, i) => <span className="block" key={i}>{reason}</span>)}
                         </div>
                       ) : null}
                       <button
@@ -383,6 +381,9 @@ export function PendingApprovals() {
                 <span className="text-rose-300">
                   {selectedExperiment.exp.fault_types.join(', ')}
                 </span>
+                {selectedExperiment.exp.fault_details?.map((detail, i) => (
+                  <div key={i} className="text-zinc-400 break-words">{detail}</div>
+                ))}
               </div>
               <div>
                 <span className="text-zinc-400">Execution profile:</span>{' '}

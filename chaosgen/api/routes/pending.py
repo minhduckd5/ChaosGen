@@ -12,6 +12,16 @@ from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, Or
 router = APIRouter(prefix="/v1", tags=["pending"])
 
 
+def _fault_details(exp) -> list[str]:
+    details = []
+    for fault in getattr(exp, "faults", None) or []:
+        dump = getattr(fault, "model_dump", None)
+        if callable(dump):
+            values = dump(mode="json", exclude_none=True, exclude={"fault_type", "interface"})
+            details.append(", ".join(f"{key}={value}" for key, value in values.items()))
+    return details
+
+
 def _pending_summary(orch) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     report = getattr(orch, "pending_report", None)
@@ -54,6 +64,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "target": getattr(target, "name", None) if target else None,
                 "namespace": getattr(target, "namespace", None) if target else None,
                 "fault_types": faults,
+                "fault_details": _fault_details(exp),
                 "description": getattr(exp, "description", None),
                 "origin": origin,
                 "confidence": getattr(hyp, "confidence", None) if hyp else None,
