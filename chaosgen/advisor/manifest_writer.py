@@ -19,6 +19,8 @@ from chaosgen.schemas.faults import (
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
+# The templates paste values as text, so these characters could add or replace YAML keys such as selector.
+_YAML_BREAKOUT = re.compile(r'["\\\x00-\x1f\x7f\x85\u2028\u2029]')
 
 LITMUS_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.PROCESS_KILL: "litmus_pod_delete.yaml.j2",
@@ -242,6 +244,9 @@ class ManifestWriter:
         self, template_name: str, context: Dict[str, Any], prefix: str
     ) -> Path:
         """Render template and write to output directory."""
+        for key, value in context.items():
+            if isinstance(value, str) and _YAML_BREAKOUT.search(value):
+                raise ValueError(f"Unsafe characters in manifest value {key!r}")
         try:
             template = self.jinja_env.get_template(template_name)
         except TemplateNotFound:

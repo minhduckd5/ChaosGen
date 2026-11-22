@@ -38,6 +38,8 @@ def _experiment(name: str = "checkout-latency", namespace: str = "lab", with_bas
 def orch(tmp_path: Path, monkeypatch) -> ChaosOrchestrator:
     """Orchestrator wired to a temp audit log with inject stubbed out."""
     orchestrator = ChaosOrchestrator()
+    orchestrator._direct_run_block_reason = lambda experiment: None  # see test_direct_run_gate.py
+    orchestrator._claim_mesh_run = lambda: (False, None)
     store = AuditStore(tmp_path / "audit_events.jsonl")
     orchestrator.set_audit_context(actor=ACTOR, audit_store=store)
 
@@ -375,6 +377,8 @@ class TestCtkOperatorPath:
 class TestActorMissingIsNonFatal:
     def test_flow_continues_without_operator_name(self, tmp_path: Path, caplog):
         orchestrator = ChaosOrchestrator()
+        orchestrator._direct_run_block_reason = lambda experiment: None  # see test_direct_run_gate.py
+        orchestrator._claim_mesh_run = lambda: (False, None)
         orchestrator.audit_store = AuditStore(tmp_path / "audit_events.jsonl")
         orchestrator._audit_actor = None
         if orchestrator._cg_settings is not None:

@@ -37,7 +37,8 @@ def get_experiment_history(
     "/experiments/run",
     summary="Execute experiment via direct operator hatch (mutating)",
     description=(
-        "Executes a single experiment directly. Pre-validates blast radius policies, "
+        "Executes a single experiment without the queue. Applies the approval role, readiness, "
+        "success-check and selector gates (422 if blocked), pre-validates blast radius policies, "
         "enforces idle state (409 if active), and emits an audit event marking operator_direct path."
     ),
 )
@@ -82,6 +83,8 @@ def run_direct_experiment(
             )
     try:
         result = orch.run_experiment(experiment)
+        if result.get("outcome") == "BLOCKED":
+            raise HTTPException(status_code=422, detail=f"Direct run blocked: {result.get('reason')}")
         return {
             "status": "started",
             "run_id": getattr(orch, "_run_id", None),

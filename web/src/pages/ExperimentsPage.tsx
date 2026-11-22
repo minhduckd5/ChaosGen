@@ -425,7 +425,7 @@ export const ExperimentsPage: React.FC = () => {
           <div className="flex justify-between items-center">
             <div className="text-xs font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-2">
               <Terminal className="w-4 h-4" />
-              <span>Advanced JSON (bypasses scenario approvals)</span>
+              <span>Advanced JSON (no queue, same safety gates)</span>
             </div>
             <button
               type="button"
@@ -438,7 +438,7 @@ export const ExperimentsPage: React.FC = () => {
 
           <p className="text-[11px] text-zinc-400">
             Executes a validated experiment payload directly. Emits an audit event tagged as{' '}
-            <code className="text-amber-400 font-mono">path_used="operator_direct"</code> and verifies blast radius policy.
+            <code className="text-amber-400 font-mono">path_used="operator_direct"</code> and applies the approval safety gates and blast radius policy.
           </p>
 
           <textarea
@@ -657,7 +657,7 @@ export const ExperimentsPage: React.FC = () => {
 
       <ConfirmDialog open={pendingDirect !== null} mode="danger" title="Confirm direct execution" confirmLabel="Confirm & run" requireArm
         armLabel="I reviewed the execution profile, target, blast radius and rollback settings."
-        description={hatchError || 'Direct execution bypasses scenario approvals. Confirm only after checking this payload and the selected execution profile. Web execution is not qualified for the real lab.'}
+        description={hatchError || 'Direct execution skips the approval queue. The server still checks role, readiness, success check and selector. Confirm only after checking this payload and the selected execution profile. Web execution is not qualified for the real lab.'}
         confirmDisabled={directRunMutation.isPending} onCancel={() => setPendingDirect(null)}
         onConfirm={async () => {
           if (!pendingDirect) return;

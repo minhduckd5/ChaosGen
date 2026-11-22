@@ -881,6 +881,10 @@ class ChaosOrchestrator:
         # A HALT can land between claiming the run slot and starting the state machine. The
         # machine is then in rollback (or the cancel flag is set) and start_experiment would raise
         # MachineError, which surfaced as an HTTP 500. Nothing was injected yet, so stop here.
+        blocked = None
+        if not self.cancellation_requested() and self.state == "idle":
+            blocked = self._direct_run_block_reason(experiment)
+        # checked after the gate: its cluster probes take seconds, and a HALT can land meanwhile
         if self.cancellation_requested() or self.state != "idle":
             self.last_outcome = "ABORTED"
             self._active_run_started_at = None
@@ -889,12 +893,81 @@ class ChaosOrchestrator:
             return {"ran": False, "outcome": "ABORTED", "experiment": experiment.name,
                     "halted_before_start": True}
         # --- END MODIFICATION ---
-        self.start_experiment()
+        claimed = False
+        if blocked is None:
+            claimed, blocked = self._claim_mesh_run()
+        if blocked:
+            self.last_outcome = "BLOCKED"
+            self._active_run_started_at = None
+            self.logger.warning("Direct run blocked: %s", blocked)
+            self._audit_emit("inject_finished", path_used="operator_direct", outcome="blocked",
+                             notes=f"blocked before injection: {blocked}")
+            return {"ran": False, "outcome": "BLOCKED", "experiment": experiment.name, "reason": blocked}
+        try:
+            self.start_experiment()
+        finally:
+            if claimed:
+                self._mesh_lab_session.release_run_claim()
         return {
             "ran": True,
             "outcome": self.last_outcome,
             "experiment": experiment.name,
         }
+
+    def _direct_run_block_reason(self, experiment: ChaosExperiment) -> Optional[str]:
+        """The approval gates, plus a selector check because a direct caller writes the whole payload."""
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+        from chaosgen.evaluation.target_contract import has_target_verification
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        settings = self._cg_settings
+        inject = getattr(settings, "inject", None)
+        target = experiment.target
+        # An empty namespace resolves differently in the gate, translator and manifest. Fix it before checking.
+        target.namespace = target.namespace or getattr(inject, "default_namespace", None) or "default"
+
+        label_key = getattr(inject, "label_key", None) or "app"
+        if target.selector and target.selector != {label_key: target.name}:
+            return f"selector must be empty or exactly {label_key}={target.name}"
+
+        if experiment.pinned_infra_id:
+            active = resolve_infra_id_from_settings(settings)
+            if experiment.pinned_infra_id != active:
+                return f"infra_id pin mismatch: pinned to {experiment.pinned_infra_id!r}, active is {active!r}"
+
+        if not experiment.steady_state_check and settings is not None:
+            experiment.steady_state_check = settings.evaluation.criteria_for(
+                namespace=target.namespace, name=target.name
+            )
+        annotate_experiments_readiness([experiment], settings=settings)
+        if experiment.readiness_state != "ready":
+            reasons = "; ".join(experiment.readiness_reasons) or "readiness not verified"
+            return f"readiness_state={experiment.readiness_state!r}. {reasons}"
+        if not has_target_verification(experiment.steady_state_check):
+            return "target-specific steady-state criteria missing; configure evaluation.target_criteria"
+        return None
+
+    def _claim_mesh_run(self) -> tuple[bool, Optional[str]]:
+        """Run claim against Prepare/End-lab, shared by approval and direct run: (claimed, block reason)."""
+        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        try:
+            from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
+
+            if mesh_gate is None and default_ledger_path().is_file():
+                rec = MeshSessionStore(default_ledger_path()).load()
+                if rec is not None and rec.state in ("preparing", "tearing_down"):
+                    return False, (
+                        f"lab Mesh session state={rec.state!r}; wait for Prepare/End-lab to finish"
+                    )
+            elif mesh_gate is not None:
+                if not mesh_gate.try_claim_run():
+                    return False, (
+                        "lab Mesh session refused run claim (preparing/tearing_down or active claim)"
+                    )
+                return True, None
+        except Exception as exc:
+            self.logger.debug("mesh session gate skipped: %s", exc)
+        return False, None
 
     def run_experiment_suite(
         self,
@@ -971,7 +1044,7 @@ class ChaosOrchestrator:
                             "outcome": self.last_outcome or "PASS",
                         }
                     )
-                    if self.last_outcome in ("INCONCLUSIVE", "ABANDONED"):
+                    if self.last_outcome in ("INCONCLUSIVE", "ABANDONED", "BLOCKED"):
                         self._suite_abort = True
                         break
                     if self.state not in ("idle",):
@@ -2222,30 +2295,11 @@ class ChaosOrchestrator:
             return {"ran": False, "outcome": None, "reason": reason}
         # Lab Mesh PR3: atomic run-claim vs tearing_down (shared session mutex).
         mesh_gate = getattr(self, "_mesh_lab_session", None)
-        claimed = False
-        try:
-            from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
-
-            if mesh_gate is None and default_ledger_path().is_file():
-                rec = MeshSessionStore(default_ledger_path()).load()
-                if rec is not None and rec.state in ("preparing", "tearing_down"):
-                    reason = (
-                        f"Arm blocked: lab Mesh session state={rec.state!r}; "
-                        "wait for Prepare/End-lab to finish"
-                    )
-                    self.logger.warning(reason)
-                    return {"ran": False, "outcome": None, "reason": reason}
-            elif mesh_gate is not None:
-                if not mesh_gate.try_claim_run():
-                    reason = (
-                        "Arm blocked: lab Mesh session refused run claim "
-                        "(preparing/tearing_down or active claim)"
-                    )
-                    self.logger.warning(reason)
-                    return {"ran": False, "outcome": None, "reason": reason}
-                claimed = True
-        except Exception as exc:
-            self.logger.debug("mesh session gate skipped: %s", exc)
+        claimed, mesh_block = self._claim_mesh_run()
+        if mesh_block:
+            reason = f"Arm blocked: {mesh_block}"
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
 
         try:
             # Clear stale PASS from a previous run before this approve cycle.

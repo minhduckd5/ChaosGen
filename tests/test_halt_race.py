@@ -12,6 +12,8 @@ EXPERIMENT = ChaosExperiment.model_validate({
 
 def _orchestrator():
     orch = ChaosOrchestrator()
+    orch._direct_run_block_reason = lambda experiment: None  # the gate has its own tests
+    orch._claim_mesh_run = lambda: (False, None)
     started = []
     orch.start_experiment = lambda: started.append(True)   # nothing may be injected
     return orch, started

@@ -625,7 +625,28 @@ class TestApiExperimentsRoutes:
         assert resp.status_code == 422
         assert "Blast radius validation failed" in resp.json()["detail"]
 
+    def test_experiments_run_blocked_by_gate(self, client: TestClient, orch: ChaosOrchestrator):
+        orch._cg_settings.inject.enabled = True
+        orch._cg_settings.safety.target_roles = {}
+        orch.start_experiment = lambda: pytest.fail("injection was reached")
+        resp = client.post(
+            "/v1/experiments/run",
+            json=_make_experiment("unclassified").model_dump(mode="json"),
+            headers={"X-Operator-Name": "api-tester"},
+        )
+        assert resp.status_code == 422
+        assert "no verified workload role" in resp.json()["detail"]
+        assert orch.state == "idle"
+
     def test_experiments_run_success(self, client: TestClient, orch: ChaosOrchestrator):
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+        infra_id = resolve_infra_id_from_settings(orch._cg_settings)
+        orch._cg_settings.safety.target_roles[f"{infra_id}|default/test-svc" if infra_id else "default/test-svc"] = "application"
+        orch._cg_settings.evaluation.target_criteria["default/test-svc"] = {
+            "http_health": {"url": "http://test-svc.default.svc.cluster.local/health"}
+        }
+        orch._claim_mesh_run = lambda: (False, None)
         _stub_fast_inject(orch)
         exp = _make_experiment("safe-direct-exp")
         payload = exp.model_dump(mode="json")

@@ -35,6 +35,8 @@ def _exp(name: str, service: str) -> ChaosExperiment:
 
 def _orch_with_cap(max_n: int = 3) -> ChaosOrchestrator:
     orch = ChaosOrchestrator()
+    orch._direct_run_block_reason = lambda experiment: None  # see test_direct_run_gate.py
+    orch._claim_mesh_run = lambda: (False, None)
     orch._cg_settings = SimpleNamespace(
         safety=SimpleNamespace(max_services_per_suite=max_n),
     )
