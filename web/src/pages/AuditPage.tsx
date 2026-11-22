@@ -171,6 +171,8 @@ export const AuditPage: React.FC = () => {
     switch (type) {
       case 'queued':
         return 'text-cyan-400 bg-cyan-950/70 border-cyan-800';
+      case 'script_approved':
+        return 'text-cyan-300 bg-cyan-950/70 border-cyan-800';
       case 'approved':
         return 'text-emerald-400 bg-emerald-950/70 border-emerald-800';
       case 'rejected':

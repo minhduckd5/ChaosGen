@@ -117,7 +117,7 @@ export const ActionCard: React.FC<ActionCardProps> = ({ card }) => {
 
       {queueMutation.isSuccess && (
         <p className="mt-1.5 text-[11px] text-emerald-400">
-          Staged to pending queue (injected=false). Approve from Telemetry HITL gate.
+          Staged to pending queue (injected=false). Approve it in Analyze, Pending approvals.
         </p>
       )}
       {queueMutation.isError && (
@@ -130,10 +130,10 @@ export const ActionCard: React.FC<ActionCardProps> = ({ card }) => {
         open={confirmOpen}
         mode="primary"
         title="Queue Action Card to HITL"
-        description={`Stage "${card.title}" into the pending approval queue. This does not inject.`}
+        description={`Stage "${card.title}" into Pending approvals. This does not inject.`}
         confirmLabel="QUEUE TO HITL"
         requireArm
-        armLabel="I understand this only stages a pending scenario; injection still requires Arm & Approve."
+        armLabel="I understand this only stages a pending scenario; injection still requires Approve, then Arm & run."
         confirmDisabled={queueMutation.isPending}
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => queueMutation.mutate()}

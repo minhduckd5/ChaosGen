@@ -103,12 +103,12 @@ describe('Capture Analyze flow', () => {
     expect(api.analyzeCapture).toHaveBeenNthCalledWith(2, file, 'frozen');
   });
 
-  it('explains a pending queue conflict without offering force replacement', async () => {
+  it('shows a server conflict without offering force replacement', async () => {
     vi.mocked(api.analyzeCapture).mockRejectedValue(new Error('Queue contains 1 unapproved scenario(s)'));
     setup();
     const { user } = await chooseCapture();
     await user.click(screen.getByRole('button', { name: 'Analyze capture' }));
-    expect(await screen.findByText(/pending approval queue blocks capture analysis \(409\)/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Queue contains 1 unapproved scenario/)).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /force/i })).not.toBeInTheDocument();
   });
 

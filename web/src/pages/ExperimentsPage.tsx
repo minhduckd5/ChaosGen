@@ -16,6 +16,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
+import { inStage } from '../lib/queueStage';
 import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -28,8 +29,8 @@ import {
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const tabs = ['approvals', 'run', 'history'] as const;
-  const tab = tabs.find(value => value === params.get('tab')) || 'approvals';
+  const tabs = ['queue', 'run', 'history'] as const;
+  const tab = tabs.find(value => value === params.get('tab')) || 'queue'; // also old ?tab=approvals links
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown>; pinProfile: boolean } | null>(null);
   const { activeTarget } = useInfraContext();
@@ -202,11 +203,11 @@ export const ExperimentsPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Review approvals for scenarios staged from the Catalog, monitor a run and inspect its outcome. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
+            Arm scripts from the pending queue, monitor a run and inspect its outcome. Web arming and HALT are not qualified for the real lab; use the command-line workflow.
           </p>
         </div>
 
-        <button className="approval-shortcut" onClick={() => setParams({ tab: 'approvals' })}>Pending approvals <strong>{pendingQuery.data?.count ?? '—'}</strong></button>
+        <button className="approval-shortcut" onClick={() => setParams({ tab: 'queue' })}>Pending queue <strong>{pendingQuery.data ? inStage(pendingQuery.data.pending, 'queued').length : '—'}</strong></button>
         {/* Emergency HALT & Operator Direct Hatch */}
         <div className="flex items-center gap-3">
           <button
@@ -238,9 +239,9 @@ export const ExperimentsPage: React.FC = () => {
               : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : null;
             if (next) { event.preventDefault(); setParams({ tab: next }); document.getElementById(`tab-${next}`)?.focus(); }
           }}>
-          {value[0].toUpperCase() + value.slice(1)}</button>)}
+          {value === 'queue' ? 'Pending queue' : value[0].toUpperCase() + value.slice(1)}</button>)}
       </div>
-      {tab === 'approvals' && <section role="tabpanel" id="panel-approvals" aria-labelledby="tab-approvals"><PendingApprovals /></section>}
+      {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /></section>}
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />
       {/* --- START MODIFICATION --- */}

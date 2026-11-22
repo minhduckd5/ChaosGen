@@ -66,7 +66,7 @@ def test_api_model_failure_never_stages_or_fits(monkeypatch, error):
                            run_ai_experiment=forbidden)
     with pytest.raises(HTTPException) as caught:
         telemetry.telemetry_analyze(telemetry.TelemetryAnalyzeRequest(model_path="selected.joblib"),
-                                    force=False, orch=orch, lock=Lock(), operator="synthetic", _=None)
+                                    orch=orch, lock=Lock(), operator="synthetic", _=None)
     assert caught.value.status_code == 422
 
 

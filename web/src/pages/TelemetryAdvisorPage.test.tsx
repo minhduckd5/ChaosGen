@@ -13,7 +13,8 @@ vi.mock('../lib/api', () => ({
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     getPending: vi.fn(),
-    approvePending: vi.fn(),
+    approveScript: vi.fn(),
+    armPending: vi.fn(),
     rejectPending: vi.fn(),
     rejectAllPending: vi.fn(),
     analyzeTelemetry: vi.fn(),
@@ -36,8 +37,8 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
   return render(
     <QueryClientProvider client={client}>
       <InfraProvider>
-        <MemoryRouter initialEntries={[queue ? '/experiments?tab=approvals' : '/telemetry']}>
-          <Routes><Route path="/telemetry" element={<TelemetryAdvisorPage />} /><Route path="/experiments" element={<PendingApprovals />} /></Routes>
+        <MemoryRouter initialEntries={[queue ? '/experiments?tab=queue' : '/telemetry']}>
+          <Routes><Route path="/telemetry" element={<TelemetryAdvisorPage />} /><Route path="/experiments" element={<PendingApprovals stage="queued" />} /></Routes>
         </MemoryRouter>
       </InfraProvider>
     </QueryClientProvider>
@@ -154,6 +155,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       active_infra_id: 'connect-kubernetes:hotelbbbbbbbb',
       pending: [
         {
+          queue: 'queued',
           name: 'ai-pin-boutique',
           target: 'frontend',
           namespace: 'default',
@@ -166,6 +168,7 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
           infra_id: 'connect-kubernetes:boutiqueaaaa',
         },
         {
+          queue: 'queued',
           name: 'ai-pin-hotel',
           target: 'cart',
           namespace: 'default',
@@ -189,7 +192,9 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     expect(screen.getByText(/Pinned profile/i)).toBeInTheDocument();
   });
 
-  it.each([false, true])('review approval opens ARM without executing; changed queue=%s', async (changed) => {
+  it.each([false, true])('review approval never arms or injects; changed queue=%s', async (changed) => {
+    vi.mocked(api.approveScript).mockReset().mockResolvedValue({ approved: true });
+    vi.mocked(api.armPending).mockReset();
     const id = 'a'.repeat(64);
     const exp = { scenario_id: id, name: 'synthetic-review', target: 'synthetic', namespace: 'synthetic',
       fault_types: ['network_latency'], origin: 'ai_advisor' as const, consumed: false,
@@ -202,31 +207,36 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
       descriptions: [], scenarios: [{ ...exp, index: 0, sci: null, confidence: null }] });
     renderPage(client);
     await userEvent.click(await screen.findByRole('button', { name: 'Scenarios' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(/ARM INJECTION/)).toBeInTheDocument();
-    expect(api.approvePending).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(api.approveScript).not.toHaveBeenCalled();
     if (changed) {
       vi.mocked(api.getPending).mockResolvedValue({ state: 'pending_approval', count: 1,
         pending: [{ ...exp, scenario_id: 'b'.repeat(64) }] });
-      await userEvent.click(screen.getByLabelText(/I verify the blast radius/));
-      await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
-      expect(await screen.findByText(/Cancel and review the current scenario/)).toBeInTheDocument();
-      expect(api.approvePending).not.toHaveBeenCalled();
     }
+    await userEvent.click(await screen.findByTestId('approve-script-0'));
+    if (changed) {
+      expect(await screen.findByText(/The queue changed/)).toBeInTheDocument();
+      expect(api.approveScript).not.toHaveBeenCalled();
+    } else {
+      expect(await screen.findByText(/moved to the pending queue. Nothing was injected/)).toBeInTheDocument();
+      expect(api.approveScript).toHaveBeenCalledWith(0, id);
+    }
+    expect(api.armPending).not.toHaveBeenCalled();
+    expect(screen.queryByText(/ARM INJECTION/)).not.toBeInTheDocument();
   });
 
   it('does not call a failed queue empty or idle', async () => {
     vi.mocked(api.getPending).mockRejectedValue(new Error('Synthetic queue unavailable'));
     renderPage(undefined, true);
     expect(await screen.findByText('Synthetic queue unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pending approvals' })).toBeInTheDocument();
-    expect(screen.queryByText(/Approval queue is empty/)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pending queue' })).toBeInTheDocument();
+    expect(screen.queryByText(/Pending queue is empty/)).not.toBeInTheDocument();
   });
 
   it('uses backend state when an empty queue belongs to an active run', async () => {
     vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'injecting' });
     renderPage(undefined, true);
-    expect(await screen.findByText(/Approval queue is empty. Orchestrator status: injecting/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pending queue is empty. Orchestrator status: injecting/)).toBeInTheDocument();
     expect(screen.queryByText(/Orchestrator is IDLE/)).not.toBeInTheDocument();
   });
 
@@ -485,6 +495,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
       active_infra_id: 'connect-kubernetes:hotelbbbbbbbb',
       pending: [
         {
+          queue: 'queued',
           name: 'ai-ready-cart',
           target: 'cartservice',
           namespace: 'default',
@@ -499,6 +510,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           arm_allowed: true,
         },
         {
+          queue: 'queued',
           name: 'ai-needs-mesh',
           target: 'frontend',
           namespace: 'default',
@@ -514,6 +526,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           arm_allowed: false,
         },
         {
+          queue: 'queued',
           name: 'frozen-review-draft',
           target: 'frontend',
           fault_types: ['resource_exhaustion'],
@@ -527,11 +540,11 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
       ],
     });
     renderPage(undefined, true);
-    const readyBtn = await screen.findByTestId('arm-approve-0');
-    const blockedBtn = await screen.findByTestId('arm-approve-1');
+    const readyBtn = await screen.findByTestId('arm-run-0');
+    const blockedBtn = await screen.findByTestId('arm-run-1');
     expect(readyBtn).not.toBeDisabled();
     expect(blockedBtn).toBeDisabled();
-    expect(screen.getByTestId('arm-approve-2')).toBeDisabled();
+    expect(screen.getByTestId('arm-run-2')).toBeDisabled();
     expect(screen.getByText('80%')).toBeInTheDocument();
     expect(screen.getByText('unvalidated draft')).toBeInTheDocument();
     expect(screen.queryByText('50%')).not.toBeInTheDocument();
@@ -551,6 +564,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
           active_infra_id: 'connect-kubernetes:hotelbbbbbbbb',
           pending: [
             {
+              queue: 'queued',
               name: 'ai-ready-cart',
               scenario_id: 'a'.repeat(64),
               target: 'cartservice',
@@ -574,6 +588,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         active_infra_id: 'connect-kubernetes:hotelbbbbbbbb',
         pending: [
           {
+            queue: 'queued',
             name: 'ai-ready-cart',
             scenario_id: 'a'.repeat(64),
             target: 'cartservice',
@@ -592,14 +607,14 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
         ],
       };
     });
-    vi.mocked(api.approvePending).mockResolvedValue({
+    vi.mocked(api.armPending).mockReset().mockResolvedValue({
       ran: false,
       reason: driftReason,
       outcome: 'BLOCKED',
     });
 
     renderPage(undefined, true);
-    const armBtn = await screen.findByTestId('arm-approve-0');
+    const armBtn = await screen.findByTestId('arm-run-0');
     expect(armBtn).not.toBeDisabled();
     await user.click(armBtn);
     expect(await screen.findByText(/ARM INJECTION/i)).toBeInTheDocument();
@@ -614,7 +629,7 @@ describe('TelemetryAdvisorPage Arm readiness gate', () => {
     await waitFor(() => {
       expect(screen.getByText('requires_setup')).toBeInTheDocument();
     });
-    expect(api.approvePending).toHaveBeenCalledTimes(1);
+    expect(api.armPending).toHaveBeenCalledTimes(1);
   });
 });
 

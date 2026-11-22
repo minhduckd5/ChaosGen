@@ -20,7 +20,6 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
   let value: unknown;
   const live = route === '/v1/telemetry/analyze';
   if ((live || route === '/v1/telemetry/analyze-capture') && method === 'POST') {
-    if (pending.length) fail('The pending approval queue blocks capture analysis (409). Run capture first, then stage a Library scenario.', 409);
     if (!live) {
       const body = options.body as File;
       if (!body || body.size > 16 * 1024 * 1024) fail('Choose a synthetic JSON example under 16 MiB.', 422);
@@ -52,11 +51,10 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
   } else if (route === '/v1/pending' && method === 'GET') {
     value = { state: pending.length ? 'pending_approval' : 'idle', count: pending.length, pending };
   } else if (route.startsWith('/v1/catalog/') && route.endsWith('/queue') && method === 'POST') {
-    if (pending.length) fail('A synthetic scenario is already staged. Reload the demo to clear it.', 409);
     pending = [{ index: 0, scenario_id: 'd'.repeat(64), name: 'Synthetic blocked scenario', target: 'synthetic-service',
-      namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog', consumed: false,
+      namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog', queue: 'queued', consumed: false,
       readiness_state: 'requires_setup', readiness_reasons: ['Synthetic demo: execution is disabled; no target is connected.'], arm_allowed: false }];
-    value = { queued: true, name: pending[0].name, replaced_unapproved_count: 0 };
+    value = { queued: true, name: pending[0].name };
   } else if (method === 'GET' && route === '/v1/catalog') {
     value = { scenarios: [{ name: 'Synthetic blocked scenario', description: 'Synthetic staging demonstration; never runs a fault.',
       architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic-ui' }] };

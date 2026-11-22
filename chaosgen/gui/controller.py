@@ -297,7 +297,7 @@ class AppController(QObject):
         if pending_before:
             dropped = [getattr(e, "name", str(e)) for e in pending_before]
             self.logger.warning(
-                "Replacing %d unapproved scenario(s) (%s) with catalog item '%s' — Phase 1 does not merge queues.",
+                "Replacing %d unapproved scenario(s) (%s) with catalog item '%s' — the desktop GUI shows one report at a time.",
                 len(dropped),
                 ", ".join(dropped),
                 getattr(experiment, "name", str(experiment)),
@@ -307,7 +307,7 @@ class AppController(QObject):
             anomalies_found=0,
             generated_experiments=[experiment],
         )
-        self.orchestrator.run_ai_experiment(report)
+        self.orchestrator.run_ai_experiment(report, approved=True, origin="catalog", replace=True)
         self.state_changed.emit(self.state)
         self.advisor_finished.emit(report)
 
@@ -406,13 +406,13 @@ class AppController(QObject):
 
     @Slot(object)
     def _on_advisor_done(self, report):
-        self.orchestrator.run_ai_experiment(report)
+        self.orchestrator.run_ai_experiment(report, replace=True)
         self.advisor_finished.emit(report)
 
     @Slot(object)
     def _on_telemetry_analysis_done(self, result):
         if result.report.generated_experiments:
-            self.orchestrator.run_ai_experiment(result.report)
+            self.orchestrator.run_ai_experiment(result.report, replace=True)
         self.advisor_finished.emit(result)
 
 

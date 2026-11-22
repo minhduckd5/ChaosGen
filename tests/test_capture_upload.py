@@ -39,7 +39,7 @@ def test_upload_reuses_adaptive_analyze_and_always_removes_capture(client, monke
         path = Path(payload.export_path); paths.append(path)
         assert path.read_text() == BODY
         assert payload.analysis_mode == "adaptive" and payload.source == "export"
-        assert not payload.generate_scenarios and kwargs["force"] is False
+        assert not payload.generate_scenarios and "force" not in kwargs
         if refuse:
             raise HTTPException(422, "UNSUPPORTED_PROFILE: NO_REGISTERED_BUNDLES")
         return {"analyzed": True, "candidate_details": {"selection": {"reason": "KEEP_CURRENT"}}}
@@ -220,7 +220,7 @@ def test_selected_upload_pins_the_configured_manifest_and_preserves_the_capture(
         assert payload.model_path == str(model)
         assert payload.candidate_manifest_sha256 == hashlib.sha256(model.read_bytes()).hexdigest()
         assert Path(payload.export_path).read_text() == BODY
-        assert payload.generate_scenarios is False and kwargs["force"] is False
+        assert payload.generate_scenarios is False and "force" not in kwargs
         return {"analyzed": True, "analysis_mode": "selected"}
     monkeypatch.setattr(telemetry, "telemetry_analyze", analyze)
     result = client.post("/v1/telemetry/analyze-capture?analysis_mode=selected", content=BODY, headers=HEADERS)

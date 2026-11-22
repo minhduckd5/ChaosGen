@@ -86,9 +86,9 @@ def _remember_frozen_review(request, operator, result):
     return str(review_id)
 
 
-def _require_empty_idle_queue(orch):
-    if orch.pending_experiments or orch.state != "idle":
-        raise HTTPException(409, "Finish the current run or resolve pending approvals before generating scenarios.")
+def _require_no_active_run(orch):
+    if orch.state not in ("idle", "pending_approval"):
+        raise HTTPException(409, "Finish the current run before generating scenarios.")
 
 
 @router.post("/telemetry/frozen-review/{review_id}/generate")
@@ -102,7 +102,7 @@ def generate_frozen_review_scenarios(
         raise HTTPException(409, "Scenario generation is already running.")
     try:
         with lock:
-            _require_empty_idle_queue(orch)
+            _require_no_active_run(orch)
             reviews = getattr(request.app.state, "frozen_reviews", {})
             entry = reviews.get(review_id)
             if entry is None or entry[0] != operator or entry[1] <= time.monotonic():
@@ -116,7 +116,7 @@ def generate_frozen_review_scenarios(
             raise HTTPException(502, "Scenario generation failed. Check the configured Advisor provider.") from exc
         review = _heavy("build_review_payload")(replace(entry[2], report=report, candidate_details={}))
         with lock:
-            _require_empty_idle_queue(orch)
+            _require_no_active_run(orch)
             if reviews.get(review_id) is not entry or entry[1] <= time.monotonic():
                 raise HTTPException(404, "This Review expired during generation. Run Analyze again.")
             if report.generated_experiments:
@@ -150,8 +150,6 @@ def analyze_frozen_window(payload: FrozenWindowRequest, request: Request, orch: 
                           lock: MutatingLockDep, operator: OperatorDep, _: GatewaySecretDep):
     from chaosgen.ingestion.frozen_live import analyze_live_window
     with lock:
-        if orch.pending_experiments:
-            raise HTTPException(409, "Pending approval queue blocks capture analysis.")
         try:
             source = getattr(request.app.state, "frozen_query_source", None)
             if source is None:
@@ -425,7 +423,7 @@ async def analyze_capture_upload(
             payload = TelemetryAnalyzeRequest(source="export", export_path=str(path),
                                               generate_scenarios=False, analysis_mode=analysis_mode,
                                               model_path=selected_model, candidate_manifest_sha256=selected_hash)
-            return await run_in_threadpool(telemetry_analyze, payload, force=False, orch=orch,
+            return await run_in_threadpool(telemetry_analyze, payload, orch=orch,
                                           lock=lock, operator=operator, _=_, request=request)
     finally:
         _CAPTURE_UPLOAD_LOCK.release()
@@ -560,12 +558,11 @@ def telemetry_analyze_progress() -> dict[str, Any]:
     description=(
         "Collects telemetry, runs anomaly detection/clustering, and passes findings "
         "to the AI advisor. Stages generated experiments in pending HITL queue. "
-        "Returns 409 Conflict if unapproved scenarios exist unless force=true is passed."
+        "Generated scripts are appended to Pending approvals."
     ),
 )
 def telemetry_analyze(
     payload: TelemetryAnalyzeRequest,
-    force: bool = Query(False, description="Force replacement of unapproved pending scenarios"),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -573,18 +570,6 @@ def telemetry_analyze(
     request: Request = None,
 ) -> dict[str, Any]:
     with lock:
-        # Symmetrical 409 Guard: Do not silently overwrite unapproved pending queue
-        if orch.pending_experiments and not force:
-            dropped = [getattr(e, "name", str(e)) for e in orch.pending_experiments]
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"Queue contains {len(dropped)} unapproved scenario(s): {', '.join(dropped)}. "
-                    "Pass ?force=true to replace."
-                ),
-            )
-
-        dropped_count = len(orch.pending_experiments) if orch.pending_experiments else 0
         orch.set_audit_context(actor=operator, path_used="api_hitl")
 
         # MODIFIED: saved frozen captures need no endpoint or provider configuration.
@@ -730,7 +715,7 @@ def telemetry_analyze(
                 if getattr(result, "telemetry_quality", None) is not None
                 else {}
             ),
-            "replaced_unapproved_count": dropped_count,
+            "replaced_unapproved_count": 0,
             "llm_provider": llm_provider,
             "llm_provider_source": llm_provider_source,
             "review": review,

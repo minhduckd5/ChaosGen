@@ -18,6 +18,7 @@ export type PathUsedValue = (typeof PATH_USED_VALUES)[number];
 
 export const EVENT_TYPE_VALUES = [
   'queued',
+  'script_approved',
   'approved',
   'rejected',
   'inject_started',

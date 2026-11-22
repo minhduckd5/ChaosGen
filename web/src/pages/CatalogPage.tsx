@@ -3,11 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Layers,
   PlusCircle,
-  AlertTriangle,
   CheckCircle2,
   Filter,
   Tag,
-  RotateCcw,
   RefreshCw,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -25,7 +23,7 @@ const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 r
 
 export const CatalogRoute: React.FC = () => {
   const navigate = useNavigate();
-  return <CatalogPage onQueued={() => navigate('/experiments?tab=approvals')} />;
+  return <CatalogPage onQueued={() => navigate('/experiments?tab=queue')} />;
 };
 
 export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) => {
@@ -37,13 +35,6 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
 
   // Target customization state
   const [targetOverrides, setTargetOverrides] = useState<Record<string, CatalogOverride>>({});
-
-  // 409 Conflict replacement modal
-  const [pendingReplace, setPendingReplace] = useState<{
-    name: string;
-    override?: CatalogOverride;
-    message: string;
-  } | null>(null);
 
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -75,31 +66,20 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
   const queueMutation = useMutation({
     mutationFn: ({
       name,
-      force,
       override,
     }: {
       name: string;
-      force: boolean;
       override?: CatalogOverride;
-    }) => api.queueCatalog(name, force, override),
+    }) => api.queueCatalog(name, override),
     onSuccess: (res) => {
-      setPendingReplace(null);
-      setFeedback(`Successfully staged '${res.name}' in HITL approval queue.`);
+      setFeedback(`Added '${res.name}' to the pending queue. Nothing was injected.`);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       setTimeout(() => setFeedback(null), 4000);
       onQueued?.();
     },
-    onError: (err: any, variables) => {
-      if (err.status === 409) {
-        setPendingReplace({
-          name: variables.name,
-          override: variables.override,
-          message: err.message || 'Queue contains unapproved scenarios.',
-        });
-      } else {
-        alert(`Failed to queue scenario: ${err.message}`);
-      }
+    onError: (err: any) => {
+      alert(`Failed to queue scenario: ${err.message}`);
     },
   });
 
@@ -376,7 +356,6 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                     onClick={() =>
                       queueMutation.mutate({
                         name: sc.name,
-                        force: false,
                         override: buildOverride(override),
                       })
                     }
@@ -384,7 +363,7 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                     className="disabled:opacity-40 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Stage for HITL Approval</span>
+                    <span>Add to pending queue</span>
                   </button>
                 </div>
               </div>
@@ -393,55 +372,6 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
         </div>
       )}
 
-      {/* 409 Conflict Replacement Modal */}
-      {pendingReplace && (
-        <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-amber-400">
-              <AlertTriangle className="w-6 h-6 shrink-0" />
-              <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-100">
-                  Unapproved Queue Conflict (409)
-                </h3>
-                <p className="text-xs text-amber-300">
-                  Existing scenario(s) awaiting operator review
-                </p>
-              </div>
-            </div>
-
-            <div className="p-3 bg-industrial-950 border border-industrial-800 rounded text-xs text-zinc-300">
-              {pendingReplace.message}
-            </div>
-
-            <p className="text-xs text-zinc-400">
-              Do you want to discard the unapproved scenarios and stage{' '}
-              <span className="text-purple-300 font-bold">{pendingReplace.name}</span>?
-            </p>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                onClick={() => setPendingReplace(null)}
-                className="px-3 py-1.5 bg-industrial-800 hover:bg-industrial-700 text-zinc-300 rounded text-xs transition"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() =>
-                  queueMutation.mutate({
-                    name: pendingReplace.name,
-                    force: true,
-                    override: pendingReplace.override,
-                  })
-                }
-                className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 text-ink font-bold rounded text-xs transition flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Replace Queue (?force=true)</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

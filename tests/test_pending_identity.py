@@ -39,13 +39,15 @@ def test_api_preserves_expected_identity_and_returns_conflict_without_execution(
     orch = SimpleNamespace(pending_experiments=[example("2ms")], state="pending_approval",
                            set_audit_context=lambda **kwargs: None, claim_api_run=lambda: True,
                            release_api_run=lambda: None)
-    orch.approve_and_run = lambda index, **kwargs: ChaosOrchestrator.approve_and_run(orch, index, **kwargs)
+    orch._consumed_approvals = set()
+    orch._waiting_item = lambda *args: ChaosOrchestrator._waiting_item(orch, *args)
+    orch.arm_and_run = lambda index, **kwargs: ChaosOrchestrator.arm_and_run(orch, index, **kwargs)
     app = FastAPI()
     app.include_router(router)
     app.state.orchestrator = orch
     app.state.mutating_lock = Lock()
     with TestClient(app) as client:
-        response = client.post('/v1/pending/0/approve', params={'expected_scenario_id': scenario_content_id(example())},
+        response = client.post('/v1/pending/0/arm', params={'expected_scenario_id': scenario_content_id(example())},
                                headers={'X-Operator-Name': 'synthetic'})
     assert response.status_code == 409
     assert 'identity mismatch' in response.json()['detail']

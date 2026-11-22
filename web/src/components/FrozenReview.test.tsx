@@ -82,7 +82,7 @@ it('renders the frozen decision, skip and overlap table and exports the same dat
     await userEvent.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('Resolve pending approvals');
     await userEvent.click(button);
-    expect(await screen.findByRole('link', { name: 'Approvals' })).toHaveAttribute('href', '/experiments?tab=approvals');
+    expect(await screen.findByRole('link', { name: 'Pending approvals' })).toHaveAttribute('href', '/telemetry#approvals');
     const evaluated = screen.getByRole('region', { name: 'Gatekeeper' });
     expect(evaluated).toHaveTextContent(gatekeeperLine);
     const decision = within(evaluated).getByRole('row', { name: /frontend/ });
@@ -91,7 +91,7 @@ it('renders the frozen decision, skip and overlap table and exports the same dat
     ]);
     expect(generate.mock.calls.map(([id]) => id)).toEqual(['synthetic-review-id', 'synthetic-review-id']);
     await userEvent.click(screen.getByTestId('review-tab-scenarios'));
-    expect(screen.getByText('Blocked draft · see Approvals')).toBeInTheDocument();
+    expect(screen.getByText('Blocked draft · see Pending approvals')).toBeInTheDocument();
     expect(screen.getByText('unvalidated draft')).toBeInTheDocument();
     expect(screen.queryByText('0.50')).not.toBeInTheDocument();
     await userEvent.click(screen.getByText('synthetic draft'));

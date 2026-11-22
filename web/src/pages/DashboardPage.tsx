@@ -11,6 +11,7 @@ import {
   Waypoints,
   ExternalLink,
 } from 'lucide-react';
+import { inStage } from '../lib/queueStage';
 import { api } from '../lib/api';
 import { EvaluationPage } from './EvaluationPage';
 import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
@@ -204,7 +205,7 @@ export const DashboardPage: React.FC = () => {
           Connected environments
         </div>
         <p className="text-[11px] text-zinc-500">
-          View filter scopes Overview counts, recent runs and pending approvals (infra_id filter, including
+          View filter scopes Overview counts, recent runs and waiting scripts (infra_id filter, including
           pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
           inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
           not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
@@ -288,7 +289,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-zinc-500">Pending HITL</div>
+            <div className="text-[10px] text-zinc-500">Approvals + queue</div>
             <div className="text-xl font-bold text-amber-300" data-testid="kpi-pending">
               {pendingData ? pendingCount : '—'}
             </div>
@@ -441,7 +442,7 @@ export const DashboardPage: React.FC = () => {
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
             <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-            Pending HITL
+            Waiting on you
           </div>
           <div className="text-2xl font-bold text-amber-300">{pendingData ? pendingCount : '—'}</div>
           <ul className="space-y-1 text-[11px] text-zinc-400">
@@ -454,11 +455,11 @@ export const DashboardPage: React.FC = () => {
               <li className="italic text-zinc-600">Queue empty in this scope</li>
             )}
           </ul>
-          <Link
-            to="/experiments?tab=approvals"
-            className="inline-block text-[11px] text-cyan-400 hover:text-cyan-300"
-          >
-            Open approvals →
+          <Link to="/telemetry#approvals" className="block text-[11px] text-cyan-400 hover:text-cyan-300">
+            Pending approvals ({pendingData ? inStage(pending, 'approval').length : '—'}) →
+          </Link>
+          <Link to="/experiments?tab=queue" className="block text-[11px] text-cyan-400 hover:text-cyan-300">
+            Pending queue ({pendingData ? inStage(pending, 'queued').length : '—'}) →
           </Link>
         </div>
       </section>

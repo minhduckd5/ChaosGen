@@ -8,6 +8,8 @@ import type { EvidenceResult, LiveWindow } from '../lib/analyzeEvidence';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
 import { TelemetryOutputLog } from '../components/TelemetryOutputLog';
+import { PendingApprovals } from '../components/PendingApprovals';
+import { inStage } from '../lib/queueStage';
 import { LabMeshPanel } from '../components/LabMeshPanel';
 import { ANALYZE_MUTATION_KEY, ANALYZE_UI_IDLE, ANALYZE_UI_KEY, useAnalysisState,
   reviewWithModelDecision, type AnalyzeUiState } from '../lib/analyzeTelemetryJob';
@@ -270,7 +272,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   return (
     <div className="analyze-workspace">
       <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry or saved evidence. Frozen detectors remain available as a rollback.</p></div>
-        <Link className="approval-shortcut" to="/experiments?tab=approvals">Pending approvals <strong>{pending.data ? pending.data.pending.length : '—'}</strong></Link>
+        <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{pending.data ? inStage(pending.data.pending, 'approval').length : '—'}</strong></Link>
       </header>
       <CaptureAnalyzePanel />
       {!SYNTHETIC_DEMO && <EvidenceCapturePanel />}
@@ -455,11 +457,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
           {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="review-outcome">{ui.outcome}</div>}
           {reviewApprovalError && <p role="alert">{reviewApprovalError}</p>}
           {review && <TelemetryReviewPanel key={review.review_id} review={review} onApproveScenario={scenario => {
-            if (!scenario.scenario_id) { setReviewApprovalError('This saved review has no scenario identity. Review the current queue in Experiments before approving.'); return; }
-            navigate('/experiments?tab=approvals&scenario=' + encodeURIComponent(scenario.scenario_id));
+            if (!scenario.scenario_id) { setReviewApprovalError('This saved review has no scenario identity. Review Pending approvals before approving.'); return; }
+            navigate('/telemetry?scenario=' + encodeURIComponent(scenario.scenario_id) + '#approvals');
           }} />}
         </div>
       </details>
+      <PendingApprovals stage="approval" />
       <div className="analysis-output"><TelemetryOutputLog collapsed={outputCollapsed} onToggle={() => setOutputCollapsed(value => !value)} /></div>
     </div>
   );

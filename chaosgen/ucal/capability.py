@@ -938,5 +938,10 @@ def annotate_experiments_readiness(
         if dose_errors:
             report = CapabilityReport(fault_type=report.fault_type, state="missing_adapter",
                                       reasons=dose_errors, can_run=False)
+        if len(exp.faults or []) > 1:
+            report = CapabilityReport(
+                fault_type=report.fault_type, state="missing_adapter", can_run=False,
+                reasons=["Several faults on one service are not supported yet. Queue them as separate scripts."],
+            )
         exp.readiness_state = report.state
         exp.readiness_reasons = list(report.reasons)

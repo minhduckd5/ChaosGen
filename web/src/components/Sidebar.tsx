@@ -2,6 +2,7 @@ import { FlaskConical, Layers, LayoutDashboard, Scale, ScrollText, Settings, Spa
 import { NavLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { inStage } from '../lib/queueStage';
 
 export function Sidebar() {
   const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
@@ -16,6 +17,7 @@ export function Sidebar() {
       {group.links.map(link => <NavLink key={link.to} to={link.to} end={link.to === '/'}
         className={({ isActive }) => isActive ? 'nav-link nav-current' : 'nav-link'}><link.icon aria-hidden="true" size={16} className={link.color} /><span>{link.label}</span></NavLink>)}
     </div>)}
-    <NavLink to="/experiments?tab=approvals" className="nav-approvals">Pending approvals <strong>{pending.data?.count ?? '—'}</strong></NavLink>
+    <NavLink to="/telemetry#approvals" className="nav-approvals">Pending approvals <strong>{pending.data ? inStage(pending.data.pending, 'approval').length : '—'}</strong></NavLink>
+    <NavLink to="/experiments?tab=queue" className="nav-approvals">Pending queue <strong>{pending.data ? inStage(pending.data.pending, 'queued').length : '—'}</strong></NavLink>
   </nav><p className="nav-footnote">Capstone prototype<br />Review before execution.</p></aside>;
 }

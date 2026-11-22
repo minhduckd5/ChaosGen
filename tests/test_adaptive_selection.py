@@ -196,7 +196,7 @@ def test_api_adaptive_failure_is_422_without_llm_or_staging(monkeypatch, tmp_pat
     with pytest.raises(HTTPException) as caught:
         telemetry.telemetry_analyze(telemetry.TelemetryAnalyzeRequest(source="export",
             export_path="unread-synthetic.json", generate_scenarios=False, analysis_mode="adaptive"),
-            force=False, orch=orch, lock=Lock(), operator="synthetic", _=None)
+            orch=orch, lock=Lock(), operator="synthetic", _=None)
     assert caught.value.status_code == 422
     assert "UNSUPPORTED_PROFILE" in caught.value.detail
 
@@ -234,7 +234,7 @@ def test_api_returns_selection_and_does_not_resolve_or_audit_an_llm(monkeypatch)
                            run_ai_experiment=forbidden, _audit_emit=lambda event, **k: seen.append(event))
     result = telemetry.telemetry_analyze(telemetry.TelemetryAnalyzeRequest(source="export",
         export_path="synthetic.json", generate_scenarios=False, analysis_mode="adaptive"),
-        force=False, orch=orch, lock=Lock(), operator="synthetic", _=None)
+        orch=orch, lock=Lock(), operator="synthetic", _=None)
     assert result["analysis_mode"] == "adaptive"
     assert result["candidate_details"]["selection"] == decision
     assert seen == ["model_selection"]

@@ -40,7 +40,10 @@ from chaosgen.orchestrator import ChaosOrchestrator
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     orch = getattr(app.state, "orchestrator", None)
     if orch is None:
+        from chaosgen.storage.run_queue import default_queue_path
+
         app.state.orchestrator = ChaosOrchestrator()
+        app.state.orchestrator.enable_queue_persistence(default_queue_path())
     if getattr(app.state, "mutating_lock", None) is None:
         app.state.mutating_lock = threading.Lock()
     yield

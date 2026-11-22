@@ -69,7 +69,7 @@ describe('CatalogPage filter/sort', () => {
 describe('CatalogPage configuration', () => {
   const profile = (id: string) => ({ profile_id: id, profile_name: id, kubeconfig: '/fake', context: id });
   beforeEach(() => {
-    vi.mocked(api.queueCatalog).mockReset().mockResolvedValue({ queued: true, name: 'x', replaced_unapproved_count: 0 });
+    vi.mocked(api.queueCatalog).mockReset().mockResolvedValue({ queued: true, name: 'x' });
     vi.mocked(api.getTargetInventory).mockReset().mockResolvedValue({
       profile: 'connect-kubernetes:aaaa', default_namespace: 'default', scope: 'cluster',
       namespaces: {
@@ -95,7 +95,7 @@ describe('CatalogPage configuration', () => {
     await user.click(screen.getByRole('button', { name: /Refresh namespaces and services/ }));
     expect(await screen.findByRole('option', { name: /loadgenerator/ })).toBeDisabled();
     expect(api.getTargetInventory).toHaveBeenCalledWith('connect-kubernetes:aaaa');
-    const stage = screen.getByRole('button', { name: /Stage for HITL/ });
+    const stage = screen.getByRole('button', { name: /Add to pending queue/ });
     expect(stage).toBeDisabled();
     await user.selectOptions(screen.getByLabelText(/^Namespace/), 'shop');
     await user.selectOptions(screen.getByLabelText(/^Target Service/), 'orders');
@@ -105,7 +105,7 @@ describe('CatalogPage configuration', () => {
     await user.clear(latency);
     await user.type(latency, '250ms');
     await user.click(stage);
-    expect(api.queueCatalog).toHaveBeenCalledWith('latency', false, {
+    expect(api.queueCatalog).toHaveBeenCalledWith('latency', {
       target: 'orders', namespace: 'shop', profile: 'connect-kubernetes:aaaa', params: { latency: '250ms' },
     });
   });
@@ -136,7 +136,7 @@ describe('CatalogPage configuration', () => {
     renderPage();
     await screen.findByRole('option', { name: /bbbb/ });
     await user.selectOptions(screen.getByLabelText(/Target profile/), 'connect-kubernetes:bbbb');
-    expect(screen.getByRole('button', { name: /Stage for HITL/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Add to pending queue/ })).toBeDisabled();
   });
 
   it('keeps typed targets when the inventory fails', async () => {

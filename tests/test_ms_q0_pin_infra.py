@@ -131,16 +131,20 @@ class TestApproveMismatchBlock:
         assert orch.state == "pending_approval"
         assert orch.current_experiment is None or orch.current_experiment.name != "ai-pin-0" or not result["ran"]
 
-    def test_approve_api_returns_409_on_mismatch(self) -> None:
+    def test_arm_api_returns_409_on_mismatch(self) -> None:
+        from chaosgen.schemas.faults import scenario_content_id
+
         orch = ChaosOrchestrator()
         orch._cg_settings = _two_profile_settings(active_profile_id=BOUTIQUE_ID)
-        orch.run_ai_experiment(_make_report(1))
+        orch.run_ai_experiment(_make_report(1), approved=True)
+        identity = scenario_content_id(orch.pending_experiments[0])
         orch._cg_settings = _two_profile_settings(active_profile_id=HOTEL_ID)
 
         app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
         with TestClient(app) as client:
             resp = client.post(
-                "/v1/pending/0/approve",
+                "/v1/pending/0/arm",
+                params={"expected_scenario_id": identity},
                 headers={"X-Operator-Name": "ms-q0-tester"},
             )
             assert resp.status_code == 409

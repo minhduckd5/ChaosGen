@@ -1,6 +1,6 @@
 """In-memory Advisor and queue tests. No model service, inventory or execution."""
 from functools import partial
-from threading import Lock
+from threading import Lock, RLock
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -38,7 +38,9 @@ def review_client(monkeypatch):
         approve_experiment=forbidden)
     orch.submit_for_approval = lambda: setattr(orch, "state", "pending_approval")
     orch.get_pending_experiments = lambda: orch.pending_experiments
-    orch.run_ai_experiment = partial(ChaosOrchestrator.run_ai_experiment, orch)
+    orch._queue_lock, orch._consumed_approvals, orch._experiment_db_ids = RLock(), set(), {}
+    for method in ("run_ai_experiment", "_enqueue", "_save_queue", "_awaiting_approval"):
+        setattr(orch, method, partial(getattr(ChaosOrchestrator, method), orch))
     app = FastAPI()
     for router in (catalog.router, pending.router, telemetry.router):
         app.include_router(router)
@@ -79,18 +81,20 @@ def test_refuses_unknown_foreign_and_unscored_reviews(review_client, monkeypatch
 
 
 @pytest.mark.parametrize("when", ["before", "during"])
-def test_queue_conflict_never_replaces_other_work(review_client, monkeypatch, when):
+def test_active_run_refuses_and_keeps_other_work(review_client, monkeypatch, when):
     client, request, orch = review_client
     review_id = remember(request)
     existing = object()
     def advisor(_):
         if when == "before":
-            pytest.fail("Conflicting queue reached Advisor")
+            pytest.fail("Active run reached Advisor")
         orch.pending_experiments.append(existing)
+        orch.state = "injecting"
         return AdvisorReport(anomalies_found=0)
     monkeypatch.setattr(frozen_review, "generate_review_drafts", advisor)
     if when == "before":
         orch.pending_experiments.append(existing)
+        orch.state = "injecting"
     assert generate(client, review_id).status_code == 409
     assert orch.pending_experiments == [existing]
 
@@ -128,7 +132,8 @@ def test_generate_uses_real_advisor_and_stages_blocked_draft(review_client, monk
     assert draft.steady_state_check is None
     assert draft.target_snapshot is None
     assert not ChaosOrchestrator.approve_and_run(orch, expected_scenario_id=scenario_content_id(draft))["ran"]
-    assert generate(client, review_id).status_code == 409
+    assert generate(client, review_id).status_code == 404  # one review generates once
+    assert len(orch.pending_experiments) == 1
     orch.pending_experiments.clear()
     orch.state = "idle"
     assert generate(client, review_id).status_code == 404

@@ -208,7 +208,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
       {generation.isError && <p role="alert" className="text-rose-300">{generation.error.message}</p>}
       {generation.data && <p role="status" className="review-note">
         {generation.data.queued > 0 ? <>
-          {generation.data.queued} draft(s) staged. Review them in <Link className="underline" to="/experiments?tab=approvals">Approvals</Link>.
+          {generation.data.queued} draft(s) staged. Review them in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.
         </> : 'No scenario draft passed the Advisor checks. See Triage for details.'}
       </p>}
       <div>
@@ -747,10 +747,10 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                             onApproveScenario(sc);
                           }}
                         >
-                          Approve
+                          Review
                         </button>
                       ) : (
-                        <span className="text-zinc-600">{advisor ? 'Blocked draft · see Approvals' : 'use HITL queue'}</span>
+                        <span className="text-zinc-600">{advisor ? 'Blocked draft · see Pending approvals' : 'use HITL queue'}</span>
                       )}
                     </td>
                   </tr>

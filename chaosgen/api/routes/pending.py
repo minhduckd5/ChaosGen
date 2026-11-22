@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query
 from chaosgen.schemas.faults import scenario_content_id
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
 
 router = APIRouter(prefix="/v1", tags=["pending"])
 
@@ -48,7 +49,9 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         if name in consumed_approvals:
             continue  # already run. The index of the others must not shift.
         is_catalog = (anomalies_found == 0 and not name.startswith("ai-"))
-        origin = "catalog" if is_catalog else "ai_advisor"
+        info = queue_info(exp)
+        stage = queue_stage(exp)
+        origin = info.get("origin") or ("catalog" if is_catalog else "ai_advisor")
         from chaosgen.evaluation.target_contract import has_target_verification
 
         has_criteria = has_target_verification(getattr(exp, "steady_state_check", None))
@@ -59,7 +62,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 readiness = "requires_setup"
             # listed even when another gate already failed, so the operator fixes both at once
             reasons.append("Target-specific steady-state criteria missing; "
-                           "set a success check in the Catalog, then stage again")
+                           "set a success check in the Catalog, then stage again or approve")
 
         # --- START MODIFICATION ---
         # MS-Q0: per-item pin from stage — never overwrite with live Active.
@@ -78,14 +81,16 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "automatic_abort": _has_abort(exp),
                 "description": getattr(exp, "description", None),
                 "origin": origin,
-                "confidence": getattr(hyp, "confidence", None) if hyp else None,
-                "hypothesis": getattr(hyp, "rationale", None) if hyp else getattr(exp, "description", None),
-                "sci_score": getattr(sci, "weighted_score", None) if sci else None,
+                "queue": stage,
+                "confidence": info["confidence"] if "confidence" in info else getattr(hyp, "confidence", None),
+                "hypothesis": info.get("hypothesis") or (
+                    getattr(hyp, "rationale", None) if hyp else getattr(exp, "description", None)),
+                "sci_score": info["sci_score"] if "sci_score" in info else getattr(sci, "weighted_score", None),
                 "consumed": name in consumed_approvals,
                 "infra_id": infra_id,
                 "readiness_state": readiness,
                 "readiness_reasons": reasons,
-                "arm_allowed": readiness == "ready" and has_criteria,
+                "arm_allowed": readiness == "ready" and has_criteria and stage == QUEUED,
             }
         )
     return rows
@@ -107,18 +112,41 @@ def list_pending(orch: OrchestratorDep) -> dict[str, Any]:
     return {
         "state": orch.state,
         "count": len(rows),
+        "approval_count": sum(row["queue"] != QUEUED for row in rows),
+        "queued_count": sum(row["queue"] == QUEUED for row in rows),
         "pending": rows,
         "active_infra_id": active_infra_id,
     }
 
 
+_SCENARIO_ID = {"min_length": 64, "max_length": 64, "pattern": "^[a-f0-9]+$"}
+
+
+# Deliberately not named /approve: that route used to inject, and a new UI on an old server must fail closed.
+@router.post("/pending/{index}/approve-script", summary="Approve a script into the pending queue (never injects)")
+def approve_script(
+    orch: OrchestratorDep,
+    lock: MutatingLockDep,
+    operator: OperatorDep,
+    _: GatewaySecretDep,
+    index: int = Path(..., ge=0),
+    expected_scenario_id: str = Query(..., **_SCENARIO_ID),
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        result = orch.approve_script(index, expected_scenario_id=expected_scenario_id)
+    if not result.get("approved") and "mismatch" in (result.get("reason") or ""):
+        raise HTTPException(status_code=409, detail=result["reason"])
+    return result
+
+
 @router.post(
-    "/pending/{index}/approve",
-    summary="Approve pending experiment (HIGH risk — may inject)",
+    "/pending/{index}/arm",
+    summary="Arm an approved script (HIGH risk: injects)",
     description=(
-        "Requires X-Operator-Name. Serialized by process mutating lock. "
-        "Returns honesty dict (ran/outcome/reason). Dual-inject with GUI is an "
-        "operational limit.\n\n"
+        "Requires X-Operator-Name and the script's fingerprint. Refuses anything not approved. "
+        "Serialized by process mutating lock. Returns honesty dict (ran/outcome/reason). "
+        "Dual-inject with GUI is an operational limit.\n\n"
         "Outcome semantics:\n"
         "- outcome='PARTIAL' indicates that injection aborted midway (e.g. missing "
         "cluster CRD, unsupported fault type, or runner error) or that post-fault "
@@ -126,13 +154,13 @@ def list_pending(orch: OrchestratorDep) -> dict[str, Any]:
         "should query GET /v1/audit/recent to inspect 'notes' on the inject_finished event."
     ),
 )
-def approve_pending(
+def arm_pending(
     orch: OrchestratorDep,
     lock: MutatingLockDep,
     operator: OperatorDep,
     _: GatewaySecretDep,
     index: int = Path(..., ge=0),
-    expected_scenario_id: str | None = Query(None, min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
+    expected_scenario_id: str = Query(..., **_SCENARIO_ID),
 ) -> dict[str, Any]:
     # --- START MODIFICATION ---
     # G2: claim under lock, run outside so HALT can accept cancel concurrently.
@@ -141,11 +169,10 @@ def approve_pending(
         if not orch.claim_api_run():
             raise HTTPException(
                 status_code=409,
-                detail="Cannot approve: another execution is already in progress",
+                detail="Cannot arm: another execution is already in progress",
             )
     try:
-        result = (orch.approve_and_run(index, expected_scenario_id=expected_scenario_id)
-                  if isinstance(expected_scenario_id, str) else orch.approve_and_run(index))
+        result = orch.arm_and_run(index, expected_scenario_id=expected_scenario_id)
         reason = (result.get("reason") or "") if isinstance(result, dict) else ""
         if (
             isinstance(result, dict)
@@ -169,10 +196,14 @@ def reject_all_pending(
     lock: MutatingLockDep,
     operator: OperatorDep,
     _: GatewaySecretDep,
+    stage: Literal["approval", "queued"] | None = Query(None, description="Clear only this list"),
 ) -> dict[str, Any]:
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
-        orch.reject_all()
+        if stage:
+            orch.reject_stage(stage)
+        else:
+            orch.reject_all()
         return {"ok": True, "state": orch.state}
 
 
@@ -190,8 +221,12 @@ def reject_single_pending(
     operator: OperatorDep,
     _: GatewaySecretDep,
     index: int = Path(..., ge=0),
+    expected_scenario_id: str | None = Query(None, **_SCENARIO_ID),
 ) -> dict[str, Any]:
     with lock:
+        items = orch.get_pending_experiments()
+        if expected_scenario_id and (index >= len(items) or scenario_content_id(items[index]) != expected_scenario_id):
+            raise HTTPException(status_code=409, detail="The queue changed. Review it before removing.")
         orch.set_audit_context(actor=operator, path_used="api_hitl")
         ok = orch.reject_pending_at(index)
         if not ok:

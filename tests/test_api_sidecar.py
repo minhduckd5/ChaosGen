@@ -17,6 +17,7 @@ from chaosgen.schemas.faults import (
     ProcessFaultSpec,
     TargetSpec,
     TargetType,
+    scenario_content_id,
 )
 from chaosgen.schemas.scenarios import AdvisorReport
 from chaosgen.storage.atomic_io import append_jsonl_line
@@ -56,6 +57,13 @@ def _stub_target_selector_ready(monkeypatch):
                         lambda _settings: (lambda: True))
     monkeypatch.setattr(cap, "default_run_rbac_probe_from_settings",
                         lambda _settings, **_kwargs: (lambda: True))
+
+
+def _arm(client: TestClient, orch: ChaosOrchestrator, index: int = 0):
+    items = orch.pending_experiments
+    identity = scenario_content_id(items[index]) if index < len(items) else "0" * 64
+    return client.post(f"/v1/pending/{index}/arm", params={"expected_scenario_id": identity},
+                       headers={"X-Operator-Name": "api-tester"})
 
 
 def _make_experiment(name: str = "api-exp-0", namespace: str = "default") -> ChaosExperiment:
@@ -188,7 +196,8 @@ class TestApiHealthAndAuth:
 
     def test_mutating_requires_operator_header(self, client: TestClient):
         for path in (
-            "/v1/pending/0/approve",
+            "/v1/pending/0/approve-script?expected_scenario_id=0000000000000000000000000000000000000000000000000000000000000000",
+            "/v1/pending/0/arm?expected_scenario_id=0000000000000000000000000000000000000000000000000000000000000000",
             "/v1/pending/reject-all",
             "/v1/halt",
             "/v1/catalog/dns-resolution-failure/queue",
@@ -204,10 +213,7 @@ class TestApiHealthAndAuth:
 
 class TestApiApproveHonesty:
     def test_approve_empty_pending(self, client: TestClient, orch: ChaosOrchestrator):
-        resp = client.post(
-            "/v1/pending/0/approve",
-            headers={"X-Operator-Name": "api-tester"},
-        )
+        resp = _arm(client, orch)
         assert resp.status_code == 200
         body = resp.json()
         assert body.get("ran") is False
@@ -220,10 +226,7 @@ class TestApiApproveHonesty:
                 generated_experiments=[_make_experiment()],
             )
         )
-        resp = client.post(
-            "/v1/pending/99/approve",
-            headers={"X-Operator-Name": "api-tester"},
-        )
+        resp = _arm(client, orch, 99)
         assert resp.status_code == 200
         body = resp.json()
         assert body.get("ran") is False
@@ -242,13 +245,11 @@ class TestApiApproveHonesty:
             AdvisorReport(
                 anomalies_found=1,
                 generated_experiments=[_make_experiment("hitl-ok")],
-            )
+            ),
+            approved=True,
         )
         _stub_fast_inject(orch)
-        resp = client.post(
-            "/v1/pending/0/approve",
-            headers={"X-Operator-Name": "api-tester"},
-        )
+        resp = _arm(client, orch)
         assert resp.status_code == 200
         body = resp.json()
         assert body.get("ran") is True
@@ -268,8 +269,10 @@ class TestApiApproveHonesty:
             AdvisorReport(
                 anomalies_found=1,
                 generated_experiments=[_make_experiment("once-only")],
-            )
+            ),
+            approved=True,
         )
+        identity = scenario_content_id(orch.pending_experiments[0])
         _stub_fast_inject(orch)
         app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
         barrier = threading.Barrier(2)
@@ -278,7 +281,8 @@ class TestApiApproveHonesty:
             with TestClient(app) as c:
                 barrier.wait(timeout=5)
                 r = c.post(
-                    "/v1/pending/0/approve",
+                    "/v1/pending/0/arm",
+                    params={"expected_scenario_id": identity},
                     headers={"X-Operator-Name": "api-tester"},
                 )
                 if r.status_code == 409:
@@ -306,14 +310,16 @@ class TestApiApproveHonesty:
             or "already in progress" in loser_reason
             or "run claim" in loser_reason
             or "arm blocked" in loser_reason
+            or "no pending" in loser_reason  # the winner finished and the queue emptied
         )
 
     def test_direct_approve_rejects_missing_target_baseline(self, client: TestClient, orch: ChaosOrchestrator):
         # MODIFIED: direct API approval must enforce the UI's steady-state gate.
         orch.run_ai_experiment(
-            AdvisorReport(anomalies_found=1, generated_experiments=[_make_experiment("no-baseline")])
+            AdvisorReport(anomalies_found=1, generated_experiments=[_make_experiment("no-baseline")]),
+            approved=True,
         )
-        response = client.post("/v1/pending/0/approve", headers={"X-Operator-Name": "api-tester"})
+        response = _arm(client, orch)
         assert response.status_code == 200
         assert response.json()["ran"] is False
         assert "steady-state criteria missing" in response.json()["reason"]
@@ -557,7 +563,7 @@ class TestApiCatalogRoutes:
         )
         assert resp.status_code == 404
 
-    def test_catalog_queue_success_and_409_guard(self, client: TestClient, orch: ChaosOrchestrator):
+    def test_catalog_queue_appends_without_overwriting(self, client: TestClient, orch: ChaosOrchestrator):
         # 1. Queue first scenario
         resp1 = client.post(
             "/v1/catalog/dns-resolution-failure/queue",
@@ -567,21 +573,21 @@ class TestApiCatalogRoutes:
         assert resp1.json()["queued"] is True
         assert len(orch.pending_experiments) == 1
 
-        # 2. Attempt queue second without force -> 409 Conflict
+        # 2. The same script again refreshes its entry
         resp2 = client.post(
             "/v1/catalog/dns-resolution-failure/queue",
             headers={"X-Operator-Name": "api-tester"},
         )
-        assert resp2.status_code == 409
-        assert "unapproved scenario(s)" in resp2.json()["detail"]
+        assert resp2.status_code == 200
+        assert len(orch.pending_experiments) == 1
 
-        # 3. Queue with ?force=true -> replaces queue
-        resp3 = client.post(
-            "/v1/catalog/dns-resolution-failure/queue?force=true",
-            headers={"X-Operator-Name": "api-tester"},
-        )
-        assert resp3.status_code == 200
-        assert resp3.json()["replaced_unapproved_count"] == 1
+        # 3. A different script appends; nothing waiting is lost
+        first = orch.pending_experiments[0]
+        orch.run_ai_experiment(AdvisorReport(anomalies_found=1, generated_experiments=[_make_experiment("other")]))
+        assert orch.pending_experiments[0] is first
+        rows = client.get("/v1/pending").json()
+        assert [row["queue"] for row in rows["pending"]] == ["queued", "approval"]
+        assert (rows["approval_count"], rows["queued_count"]) == (1, 1)
 
 
 class TestApiExperimentsRoutes:
@@ -723,15 +729,21 @@ class TestApiTelemetryRoutes:
         assert "prometheus" in resp.json()
         assert "loki" in resp.json()
 
-    def test_telemetry_analyze_409_guard(self, client: TestClient, orch: ChaosOrchestrator):
-        orch.pending_experiments = [_make_experiment("unapproved-1")]
+    def test_waiting_queue_does_not_block_analysis(self, client: TestClient, orch: ChaosOrchestrator, monkeypatch):
+        from chaosgen.api.routes import telemetry
+        from chaosgen.config.settings import ChaosGenSettings
+
+        monkeypatch.setattr(telemetry, "load_settings", lambda: ChaosGenSettings())
+        waiting = _make_experiment("unapproved-1")
+        orch.pending_experiments = [waiting]
         resp = client.post(
             "/v1/telemetry/analyze",
-            json={"lookback_hours": 1},
+            json={"lookback_hours": 1, "live_model_mode": "configured"},
             headers={"X-Operator-Name": "api-tester"},
         )
-        assert resp.status_code == 409
-        assert "unapproved scenario(s)" in resp.json()["detail"]
+        # it reaches validation (no telemetry is read) instead of the old queue conflict
+        assert resp.status_code == 422
+        assert orch.pending_experiments == [waiting]
 
     def test_telemetry_guided_discover_serializes_catalog(self, client: TestClient, monkeypatch):
         from chaosgen.telemetry.guided_discovery import DiscoveredQuery, GuidedCatalog

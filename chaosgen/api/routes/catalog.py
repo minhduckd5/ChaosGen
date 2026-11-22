@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from chaosgen.advisor.scenario_catalog import ScenarioCatalog
@@ -137,13 +137,12 @@ def list_catalog() -> dict[str, Any]:
     "/catalog/{name}/queue",
     summary="Queue a catalog scenario for approval (mutating)",
     description=(
-        "Stages a catalog scenario into the HITL pending queue. "
-        "Returns 409 Conflict if unapproved scenarios exist unless force=true is passed."
+        "Appends an operator-authored scenario to the pending queue. It skips approval, "
+        "because the operator wrote it, and still has to be armed."
     ),
 )
 def queue_catalog_scenario(
     name: str = Path(..., description="Catalog scenario name"),
-    force: bool = Query(False, description="Force replacement of unapproved pending scenarios"),
     override: Optional[QueueTargetOverride] = None,
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
@@ -171,18 +170,6 @@ def queue_catalog_scenario(
         raise HTTPException(422, entry.unavailable_reason)
 
     with lock:
-        # 409 Guard against silent overwrite of unapproved queue
-        if orch.pending_experiments and not force:
-            dropped = [getattr(e, "name", str(e)) for e in orch.pending_experiments]
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"Queue contains {len(dropped)} unapproved scenario(s): {', '.join(dropped)}. "
-                    "Pass ?force=true to replace."
-                ),
-            )
-
-        dropped_count = len(orch.pending_experiments) if orch.pending_experiments else 0
         orch.set_audit_context(actor=operator, path_used="api_hitl")
 
         exp = entry.build()
@@ -195,12 +182,11 @@ def queue_catalog_scenario(
             anomalies_found=0,
             generated_experiments=[exp],
         )
-        orch.run_ai_experiment(report)
+        names = orch.run_ai_experiment(report, approved=True, origin="catalog")
 
         return {
             "queued": True,
-            "name": exp.name,
+            "name": names[0] if names else exp.name,
             "target": getattr(getattr(exp, "target", None), "name", None),
             "namespace": getattr(getattr(exp, "target", None), "namespace", None),
-            "replaced_unapproved_count": dropped_count,
         }

@@ -35,6 +35,8 @@ EventType = Literal[
     "approval_identity_unchecked",
     "queued",
     "approved",
+    # gate 1: the script joins the pending queue. "approved" remains the permission to inject.
+    "script_approved",
     "rejected",
     "inject_started",
     "inject_finished",

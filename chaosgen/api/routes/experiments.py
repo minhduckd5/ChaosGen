@@ -53,7 +53,8 @@ def run_direct_experiment(
     if orch.state != "idle":
         raise HTTPException(
             status_code=409,
-            detail=f"Cannot run experiment: orchestrator is not idle (current state: '{orch.state}')",
+            detail=(f"Cannot run experiment: orchestrator is not idle (current state: '{orch.state}')"
+                    + (". Arm or clear the pending queue and approvals first." if orch.state == "pending_approval" else "")),
         )
 
     # Pre-validate blast radius (422 if violation)

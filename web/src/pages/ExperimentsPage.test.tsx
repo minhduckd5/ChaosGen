@@ -11,13 +11,13 @@ import type { PendingExperiment } from '../types';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
-  getCatalog: vi.fn(), queueCatalog: vi.fn(), approvePending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
+  getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
 } }));
 
 let queue: PendingExperiment[] = [];
 const scenario = { name: 'Synthetic example', scenario_id: 'a'.repeat(64), index: 0, target: 'synthetic-service',
-  namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog' as const, consumed: false,
+  namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog' as const, queue: 'queued' as const, consumed: false,
   arm_allowed: true, readiness_state: 'ready' };
 
 beforeEach(() => {
@@ -29,8 +29,8 @@ beforeEach(() => {
   vi.mocked(api.getHistory).mockResolvedValue({ count: 0, runs: [] });
   vi.mocked(api.getActiveRunLog).mockResolvedValue({ state: 'idle', active: false, lines: [], sources: [] });
   vi.mocked(api.getCatalog).mockResolvedValue({ scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture', architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic' }], count: 1 });
-  vi.mocked(api.queueCatalog).mockImplementation(async () => { queue = [scenario]; return { queued: true, name: scenario.name, replaced_unapproved_count: 0 }; });
-  vi.mocked(api.approvePending).mockResolvedValue({ ran: false, reason: 'Synthetic execution deliberately blocked' });
+  vi.mocked(api.queueCatalog).mockImplementation(async () => { queue = [scenario]; return { queued: true, name: scenario.name }; });
+  vi.mocked(api.armPending).mockResolvedValue({ ran: false, reason: 'Synthetic execution deliberately blocked' });
   vi.mocked(api.runDirect).mockResolvedValue({ status: 'synthetic', run_id: 'synthetic-run', result: {} });
   vi.spyOn(window, 'alert').mockImplementation(() => {});
 });
@@ -44,19 +44,27 @@ function setup(tab = 'library') {
   </QueryClientProvider>);
 }
 
-it('stages from the Catalog tab into Approvals and requires ARM before sending the current fingerprint', async () => {
+it('stages from the Catalog tab into the pending queue and requires ARM before sending the current fingerprint', async () => {
   setup();
-  await userEvent.click(await screen.findByRole('button', { name: 'Stage for HITL Approval' }));
-  expect(await screen.findByRole('heading', { name: 'Pending approvals' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Approvals' })).toHaveAttribute('aria-selected', 'true');
-  await userEvent.click(await screen.findByTestId('arm-approve-0'));
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to pending queue' }));
+  expect(await screen.findByRole('heading', { name: 'Pending queue' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Pending queue' })).toHaveAttribute('aria-selected', 'true');
+  await userEvent.click(await screen.findByTestId('arm-run-0'));
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /CONFIRM & INJECT/ })).toBeDisabled();
-  expect(api.approvePending).not.toHaveBeenCalled();
+  expect(api.armPending).not.toHaveBeenCalled();
   await userEvent.click(screen.getByLabelText(/I verify the blast radius/));
   await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
   expect(await screen.findByText('Synthetic execution deliberately blocked')).toBeInTheDocument();
-  expect(api.approvePending).toHaveBeenCalledWith(0, scenario.scenario_id);
+  expect(api.armPending).toHaveBeenCalledWith(0, scenario.scenario_id);
+});
+
+it('never offers Arm for an unapproved row or a row from an older backend', async () => {
+  queue = [{ ...scenario, queue: 'approval' }, { ...scenario, scenario_id: 'b'.repeat(64), queue: undefined }];
+  setup('approvals'); // an old link lands on the pending queue
+  expect(await screen.findByText(/Pending queue is empty/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Arm & run' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Several faults on one service', hidden: true })).toBeDisabled();
 });
 
 it('supports keyboard tabs and distinguishes failed history from empty history', async () => {

@@ -22,7 +22,7 @@ import uuid
 from typing import Any, AsyncGenerator
 
 import yaml
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from starlette.responses import StreamingResponse
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
@@ -368,32 +368,21 @@ def queue_action_card(
     lock: MutatingLockDep,
     operator: OperatorDep,
     _: GatewaySecretDep,
-    force: bool = Query(False, description="Replace existing unapproved pending queue"),
 ) -> dict[str, Any]:
     experiment = _card_to_experiment(card)
     with lock:
-        if orch.pending_experiments and not force:
-            dropped = [getattr(e, "name", str(e)) for e in orch.pending_experiments]
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"Queue contains {len(dropped)} unapproved scenario(s): "
-                    f"{', '.join(dropped)}. Pass ?force=true to replace."
-                ),
-            )
-        replaced = len(orch.pending_experiments) if orch.pending_experiments else 0
         orch.set_audit_context(actor=operator, path_used="api_hitl")
         orch.run_ai_experiment(
             AdvisorReport(
                 anomalies_found=1,
                 generated_experiments=[experiment],
-            )
+            ),
+            origin="ai_advisor",
         )
         return {
             "queued": True,
             "injected": False,
             "name": experiment.name,
             "state": orch.state,
-            "replaced_unapproved_count": replaced,
             "path_used": "api_hitl",
         }

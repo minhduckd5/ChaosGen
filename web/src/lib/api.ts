@@ -125,9 +125,16 @@ export const api = {
 
   // Pending HITL Gate
   getPending: () => request<PendingResponse>('/v1/pending'),
-  approvePending: (index: number, scenarioId: string) => {
+  // Gate 1 never injects. Gate 2 runs only what gate 1 (or the Catalog) put in the pending queue.
+  approveScript: (index: number, scenarioId: string) => {
     if (!/^[a-f0-9]{64}$/.test(scenarioId || '')) return Promise.reject(new Error('Approval requires the current scenario fingerprint. Refresh the approval queue.'));
-    return request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/approve?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
+    return request<{ approved: boolean; reason?: string }>(`/v1/pending/${index}/approve-script?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
+      method: 'POST',
+    });
+  },
+  armPending: (index: number, scenarioId: string) => {
+    if (!/^[a-f0-9]{64}$/.test(scenarioId || '')) return Promise.reject(new Error('Arm requires the current scenario fingerprint. Refresh the pending queue.'));
+    return request<{ ran: boolean; outcome?: string; reason?: string }>(`/v1/pending/${index}/arm?expected_scenario_id=${encodeURIComponent(scenarioId)}`, {
       method: 'POST',
     });
   },
@@ -145,12 +152,12 @@ export const api = {
       lines: string[];
     }>('/v1/runs/active/log'),
   // --- END MODIFICATION ---
-  rejectPending: (index: number) =>
-    request<{ ok: boolean; remaining: number; state: string }>(`/v1/pending/${index}/reject`, {
+  rejectPending: (index: number, scenarioId?: string) =>
+    request<{ ok: boolean; remaining: number; state: string }>(`/v1/pending/${index}/reject${scenarioId ? `?expected_scenario_id=${encodeURIComponent(scenarioId)}` : ''}`, {
       method: 'POST',
     }),
-  rejectAllPending: () =>
-    request<{ ok: boolean; state: string }>('/v1/pending/reject-all', {
+  rejectAllPending: (stage: import('../types').QueueStage) =>
+    request<{ ok: boolean; state: string }>(`/v1/pending/reject-all?stage=${stage}`, {
       method: 'POST',
     }),
 
@@ -167,9 +174,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  queueCatalog: (name: string, force = false, override?: import('../types').CatalogOverride) =>
-    request<{ queued: boolean; name: string; target?: string; namespace?: string; replaced_unapproved_count: number }>(
-      `/v1/catalog/${encodeURIComponent(name)}/queue?force=${force}`,
+  queueCatalog: (name: string, override?: import('../types').CatalogOverride) =>
+    request<{ queued: boolean; name: string; target?: string; namespace?: string }>(
+      `/v1/catalog/${encodeURIComponent(name)}/queue`,
       {
         method: 'POST',
         body: override ? JSON.stringify(override) : undefined,
@@ -230,7 +237,6 @@ export const api = {
   // --- END MODIFICATION ---
   analyzeTelemetry: (payload: {
     lookback_hours: number;
-    force?: boolean;
     source?: 'live' | 'export';
     llm_provider?: string;
     ingest_mode?: 'default' | 'custom';
@@ -243,10 +249,9 @@ export const api = {
     clustering_mode?: string;
     n_clusters?: number;
   }) => {
-    const { force = false, ...body } = payload;
-    return request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze?force=${force}`, {
+    return request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>('/v1/telemetry/analyze', {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     });
   },
 
@@ -347,15 +352,13 @@ export const api = {
       raw_ucal_yaml: string;
       namespace?: string | null;
     },
-    force = false
   ) =>
     request<{
       queued: boolean;
       injected: boolean;
       name: string;
       state: string;
-      replaced_unapproved_count: number;
-    }>(`/v1/chat/queue-action?force=${force}`, {
+    }>('/v1/chat/queue-action', {
       method: 'POST',
       body: JSON.stringify(card),
     }),

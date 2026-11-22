@@ -6,7 +6,8 @@ afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.cl
 it.each(['', 'stale', undefined])('refuses approval without a valid content fingerprint before any network request: %s', async id => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
-  await expect(api.approvePending(0, id as string)).rejects.toThrow('Approval requires the current scenario fingerprint');
+  await expect(api.approveScript(0, id as string)).rejects.toThrow('Approval requires the current scenario fingerprint');
+  await expect(api.armPending(0, id as string)).rejects.toThrow('Arm requires the current scenario fingerprint');
   expect(fetch).not.toHaveBeenCalled();
 });
 

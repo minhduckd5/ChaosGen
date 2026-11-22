@@ -24,7 +24,7 @@ vi.mock('../lib/api', () => ({
     testConnectBroker: vi.fn(),
     testConnectToxiproxy: vi.fn(),
     getPending: vi.fn(),
-    approvePending: vi.fn(),
+    approveScript: vi.fn(),
     rejectPending: vi.fn(),
     rejectAllPending: vi.fn(),
     analyzeTelemetry: vi.fn(),

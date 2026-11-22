@@ -36,7 +36,7 @@ def test_short_window_is_forwarded_to_analysis(monkeypatch, tmp_path):
     monkeypatch.setattr(report_store, "LAST_REPORT_FILE", tmp_path / "report.json")
     result = route.telemetry_analyze(
         route.TelemetryAnalyzeRequest(lookback_hours=1 / 6, generate_scenarios=False),
-        force=False, orch=NoFault(), lock=threading.Lock(), operator="fixture", _=None)
+        orch=NoFault(), lock=threading.Lock(), operator="fixture", _=None)
     assert result["analyzed"] is True
     assert seen[0].lookback_hours == pytest.approx(1 / 6)
     assert seen[0].generate_scenarios is False

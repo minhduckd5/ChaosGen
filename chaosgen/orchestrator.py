@@ -113,6 +113,8 @@ class ChaosOrchestrator:
 
         self.pending_experiments: List[ChaosExperiment] = []
         self.pending_report: Optional[AdvisorReport] = None
+        self._queue_lock = threading.RLock()
+        self._queue_path: Optional[Path] = None  # only the API process saves its queue
 
         # --- START MODIFICATION ---
         # P1 audit trail: emit-only hooks. Audit failures must never change
@@ -626,12 +628,15 @@ class ChaosOrchestrator:
         if self._run_in_progress:
             return False
         self._run_in_progress = True
+        # the queue can be edited during a run, so the run keeps the operator who armed it
+        self._run_audit = (self._audit_actor, self._audit_path_override)
         self._cancel_requested.clear()
         self._halt_actor = None
         return True
 
     def release_api_run(self) -> None:
         """Under mutating_lock: release exclusive execution slot."""
+        self._run_audit = None
         self._run_in_progress = False
 
     def request_cancellation(self, actor: Optional[str] = None) -> Dict[str, Any]:
@@ -746,7 +751,10 @@ class ChaosOrchestrator:
 
     def _audit_emit(self, event_type: str, **fields: Any) -> None:
         """Best-effort audit emit; a broken audit path never blocks chaos flow."""
-        actor = self._resolve_audit_actor()
+        run_audit = None
+        if event_type in ("approved", "inject_started", "inject_finished", "rollback"):
+            run_audit = getattr(self, "_run_audit", None)
+        actor = (run_audit and run_audit[0]) or self._resolve_audit_actor()
         if not actor:
             if not self._audit_warned:
                 self._audit_warned = True
@@ -757,7 +765,7 @@ class ChaosOrchestrator:
                 )
             return
 
-        fields.setdefault("path_used", self._audit_path_override or self._audit_path)
+        fields.setdefault("path_used", (run_audit and run_audit[1]) or self._audit_path_override or self._audit_path)
         fields.setdefault("run_id", self._run_id)
         if "experiment_name" not in fields and self.current_experiment is not None:
             fields["experiment_name"] = self.current_experiment.name
@@ -1217,6 +1225,7 @@ class ChaosOrchestrator:
         except Exception:
             if not entered_inject and self.current_experiment is not None:
                 self._consumed_approvals.discard(self.current_experiment.name)
+                self._save_queue()
             raise
         # --- END MODIFICATION ---
 
@@ -1317,11 +1326,13 @@ class ChaosOrchestrator:
         # MODIFIED: Stage 2c — idle entry clears Dashboard elapsed clock
         self._active_run_started_at = None
         # --- START MODIFICATION ---
-        waiting = self._awaiting_approval()
-        if self.pending_experiments and not waiting:
-            # cleared only when all have run, so a stale index can never select a different experiment
-            self.pending_experiments = []
-            self._experiment_db_ids = {}
+        with self._queue_lock:
+            waiting = self._awaiting_approval()
+            if self.pending_experiments and not waiting:
+                # cleared only when all have run, so a stale index can never select a different experiment
+                self.pending_experiments = []
+                self._experiment_db_ids = {}
+            self._save_queue()
         if waiting and self.state == "idle":
             remaining = len(waiting)
             self.logger.info(
@@ -2310,15 +2321,23 @@ class ChaosOrchestrator:
 
     # --- HITL Approval Gate ---
 
-    def run_ai_experiment(self, report: AdvisorReport, *, review_drafts: bool = False) -> None:
+    def run_ai_experiment(
+        self,
+        report: AdvisorReport,
+        *,
+        review_drafts: bool = False,
+        approved: bool = False,
+        origin: Optional[str] = None,
+        replace: bool = False,
+    ) -> List[str]:
         """
-        Submit AI-generated experiments for human approval.
-        Experiments enter pending_approval state and require explicit
-        approve_experiment() or reject_experiment() to proceed.
+        Append scripts. AI scripts wait for approval; operator-authored ones
+        (``approved=True``) go to the pending queue. Neither is injected here.
+        ``replace`` is for the desktop GUI, which selects by the row of its latest report.
         """
         if not report.generated_experiments:
             self.logger.warning("AdvisorReport contains no generated experiments.")
-            return
+            return []
 
         self.pending_report = report
         # --- START MODIFICATION ---
@@ -2353,27 +2372,183 @@ class ChaosOrchestrator:
                 draft.readiness_reasons = ["Frozen Review draft; target and readiness require separate verification."]
         else:
             annotate_experiments_readiness(stamped, settings=self._cg_settings)
-        self.pending_experiments = stamped
         # --- END MODIFICATION ---
-        self._experiment_db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
-        # MODIFIED: new AI queue resets anti-reapprove tokens
-        self._consumed_approvals = set()
-        self.logger.info(
-            "Submitted %d AI-generated experiments for approval.",
-            len(self.pending_experiments),
-        )
+        db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
+        names = self._enqueue(stamped, report, approved=approved and not review_drafts, origin=origin,
+                              replace=replace, db_ids=db_ids)
+        for submitted, name in zip(report.generated_experiments, names):
+            submitted.name = name  # a review links to the script by its identity in the queue
+        self.logger.info("Submitted %d experiment(s); approved=%s.", len(names), approved)
         # A1: AI-generated experiments only ever enter the queue here.
         self._audit_path = "ai_hitl"
         self._audit_emit(
             "queued",
             path_used=self._audit_path_override or "ai_hitl",
-            experiment_name=self.pending_experiments[0].name,
-            notes=f"{len(self.pending_experiments)} experiment(s) awaiting approval",
+            experiment_name=names[0],
+            run_id=None,
+            notes=(f"{len(names)} experiment(s) in the pending queue, operator-authored" if approved
+                   else f"{len(names)} experiment(s) awaiting approval"),
         )
-        # Only transition idle -> pending_approval; if already in pending_approval,
-        # replacing the pending queue preserves the state without MachineError.
+        # Only transition idle -> pending_approval; appending preserves the state without MachineError.
         if self.state == "idle":
             self.submit_for_approval()
+        return names
+
+    def _enqueue(self, stamped: List[ChaosExperiment], report: AdvisorReport, *, approved: bool,
+                 origin: Optional[str], db_ids: Dict[str, Any], replace: bool = False) -> List[str]:
+        """Append. The same script staged again refreshes its entry instead of duplicating it."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, merge_key, queue_info, queue_stage, unique_name
+
+        scores = getattr(report, "sci_scores", None) or []
+        hypotheses = getattr(report, "hypotheses", None) or []
+        found = getattr(report, "anomalies_found", 0)
+        names = []
+        with self._queue_lock:
+            items = [] if replace else list(self.pending_experiments)
+            self._consumed_approvals &= {item.name for item in items}
+
+            def may_refresh(item, incoming) -> bool:
+                # a generated script can never edit or displace a script that was approved
+                return approved or queue_stage(item) != QUEUED or scenario_content_id(item) == scenario_content_id(
+                    incoming.model_copy(update={"name": item.name}))
+
+            for position, incoming in enumerate(stamped):
+                base = incoming.name
+                key = merge_key(incoming, base)
+                slot = None if replace else next((
+                    i for i, item in enumerate(items)
+                    if item.name not in self._consumed_approvals
+                    and merge_key(item, queue_info(item).get("base_name") or item.name) == key
+                    and may_refresh(item, incoming)
+                ), None)
+                name = items[slot].name if slot is not None else unique_name(base, {item.name for item in items})
+                exp = incoming if name == base else incoming.model_copy(update={"name": name})
+                hypothesis = hypotheses[position] if position < len(hypotheses) else None
+                score = scores[position] if position < len(scores) else None
+                info = {
+                    "base_name": base,
+                    "origin": origin or ("catalog" if found == 0 and not base.startswith("ai-") else "ai_advisor"),
+                    "confidence": getattr(hypothesis, "confidence", None),
+                    "hypothesis": getattr(hypothesis, "rationale", None) or exp.description,
+                    "sci_score": getattr(score, "weighted_score", None),
+                    "db_id": db_ids.get(base),
+                }
+                content_id = scenario_content_id(exp)
+                if approved or (slot is not None and queue_info(items[slot]).get("approved_id") == content_id):
+                    info["approved_id"] = content_id
+                exp._queue = info
+                if base in db_ids:
+                    self._experiment_db_ids[name] = db_ids[base]
+                if slot is None:
+                    items.append(exp)
+                else:
+                    items[slot] = exp
+                names.append(name)
+            self.pending_experiments = items
+            self._save_queue()
+        return names
+
+    def enable_queue_persistence(self, path: Path) -> None:
+        """Restore what was waiting. Nothing runs or resumes: Arm checks everything again."""
+        from chaosgen.storage.run_queue import load_queue, queue_info
+
+        with self._queue_lock:
+            self.pending_experiments = load_queue(Path(path))
+            self._queue_path = Path(path)
+            for exp in self.pending_experiments:
+                if queue_info(exp).get("db_id") is not None:
+                    self._experiment_db_ids[exp.name] = queue_info(exp)["db_id"]
+        if self.pending_experiments and self.state == "idle":
+            self.submit_for_approval()
+
+    def _save_queue(self) -> bool:
+        path = getattr(self, "_queue_path", None)
+        if path is None:
+            return True
+        from chaosgen.storage.run_queue import save_queue
+
+        with self._queue_lock:
+            try:
+                save_queue(path, self._awaiting_approval())
+                return True
+            except Exception as exc:
+                self.logger.error("Could not save the pending queue: %s", exc)
+                return False
+
+    def _waiting_item(self, index: int, expected_scenario_id: str) -> tuple[Optional[ChaosExperiment], Optional[str]]:
+        from chaosgen.schemas.faults import scenario_content_id
+
+        items = self.pending_experiments
+        if not items:
+            return None, "no pending experiments"
+        if not 0 <= index < len(items):
+            return None, f"invalid experiment index {index}"
+        exp = items[index]
+        if exp.name in self._consumed_approvals:
+            return None, f"already approved this queue: {exp.name}"
+        if scenario_content_id(exp) != expected_scenario_id:
+            return None, "Scenario identity mismatch: the queue changed. Review the current scenario before confirming."
+        return exp, None
+
+    def approve_script(self, index: int, *, expected_scenario_id: str) -> Dict[str, Any]:
+        """Gate 1: the script makes sense. Never injects. On a queued item it only rechecks readiness."""
+        from chaosgen.evaluation.target_contract import has_target_verification
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        exp, error = self._waiting_item(index, expected_scenario_id)
+        if error:
+            return {"approved": False, "reason": error}
+        if any(reason.startswith("Frozen Review draft") for reason in exp.readiness_reasons):
+            return {"approved": False, "reason": "A Frozen Review draft is unvalidated and cannot be approved."}
+        settings = self._cg_settings
+        recheck = queue_stage(exp) == QUEUED
+        check = exp.steady_state_check
+        if not recheck and not check and settings is not None:
+            check = settings.evaluation.criteria_for(
+                namespace=exp.target.namespace or settings.inject.default_namespace, name=exp.target.name,
+            )
+        if not has_target_verification(check):
+            return {"approved": False,
+                    "reason": "Set up this target's success check in the Catalog, then approve again."}
+        exp.steady_state_check = check
+        annotate_experiments_readiness([exp], settings=settings)
+        if not recheck:
+            exp._queue = {**queue_info(exp), "approved_id": scenario_content_id(exp)}
+            self._audit_emit("script_approved", run_id=None, experiment_name=exp.name,
+                             notes="script approved into the pending queue; nothing injected")
+        self._save_queue()
+        return {"approved": True, "injected": False, "scenario_id": scenario_content_id(exp)}
+
+    def arm_and_run(self, index: int, *, expected_scenario_id: str) -> Dict[str, Any]:
+        """Gate 2: run it now. Only content that was approved can be armed."""
+        from chaosgen.storage.run_queue import QUEUED, queue_stage
+
+        exp, error = self._waiting_item(index, expected_scenario_id)
+        if error:
+            return {"ran": False, "outcome": None, "reason": error}
+        if queue_stage(exp) != QUEUED:
+            return {"ran": False, "outcome": None,
+                    "reason": "Arm blocked: this script is not approved. Approve it in Analyze first."}
+        return self.approve_and_run(index, expected_scenario_id=expected_scenario_id)
+
+    def reject_stage(self, stage: str) -> int:
+        """Clear one gate's list and leave the other intact."""
+        from chaosgen.storage.run_queue import queue_stage
+
+        with self._queue_lock:
+            removed = [exp for exp in self._awaiting_approval() if queue_stage(exp) == stage]
+            self.pending_experiments = [
+                exp for exp in self.pending_experiments if all(exp is not gone for gone in removed)
+            ]
+            self._save_queue()
+        for exp in removed:
+            self._audit_emit("rejected", run_id=None, experiment_name=exp.name, notes=f"removed from {stage}")
+        if self.state == "pending_approval" and not self._awaiting_approval():
+            self.reject_experiment()
+        return len(removed)
 
     def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None) -> Dict[str, Any]:
         """Approve a specific pending experiment and execute it.
@@ -2487,14 +2662,23 @@ class ChaosOrchestrator:
             # --- START MODIFICATION ---
             # Anti-reapprove: consume experiment name before FSM inject path.
             name = self.current_experiment.name
-            if name in self._consumed_approvals:
-                self.logger.warning("Already approved this queue: %s", name)
-                return {
-                    "ran": False,
-                    "outcome": None,
-                    "reason": f"already approved this queue: {name}",
-                }
-            self._consumed_approvals.add(name)
+            with self._queue_lock:
+                if name in self._consumed_approvals:
+                    self.logger.warning("Already approved this queue: %s", name)
+                    return {
+                        "ran": False,
+                        "outcome": None,
+                        "reason": f"already approved this queue: {name}",
+                    }
+                if all(item is not candidate for item in self.pending_experiments):
+                    # removed or refreshed while the readiness probes ran
+                    return {"ran": False, "outcome": None,
+                            "reason": "Scenario identity mismatch: the queue changed while it was being checked."}
+                self._consumed_approvals.add(name)
+                if not self._save_queue():
+                    # without this save a restart could offer an already injected run again
+                    self._consumed_approvals.discard(name)
+                    return {"ran": False, "outcome": None, "reason": "Arm blocked: the pending queue could not be saved"}
             # --- END MODIFICATION ---
             self.logger.info("Approved experiment: %s", self.current_experiment.name)
             # A1/A4: the approval decision is its own audit row; inject events that
@@ -2508,6 +2692,7 @@ class ChaosOrchestrator:
             else:
                 self._run_id = str(uuid.uuid4())
             self._active_run_started_at = time.time()
+            # "approved" stays the permission to inject: attestation and lab admission read it.
             self._audit_emit("approved")
             self.approve_experiment()
             return {
@@ -2529,6 +2714,7 @@ class ChaosOrchestrator:
             self._audit_emit(
                 "rejected",
                 path_used=self._audit_path_override or "ai_hitl",
+                run_id=None,
                 experiment_name=(
                     self.pending_experiments[0].name
                     if self.pending_experiments
@@ -2552,13 +2738,16 @@ class ChaosOrchestrator:
             self.logger.error("Invalid experiment index to reject: %d", experiment_index)
             return False
 
-        exp = self.pending_experiments.pop(experiment_index)
-        self._consumed_approvals.discard(exp.name)
-        self._experiment_db_ids.pop(exp.name, None)
+        with self._queue_lock:
+            exp = self.pending_experiments.pop(experiment_index)
+            self._consumed_approvals.discard(exp.name)
+            self._experiment_db_ids.pop(exp.name, None)
+            self._save_queue()
 
         self._audit_emit(
             "rejected",
             path_used=self._audit_path_override or "ai_hitl",
+            run_id=None,
             experiment_name=exp.name,
             notes=f"experiment '{exp.name}' rejected by operator",
         )
@@ -2575,6 +2764,7 @@ class ChaosOrchestrator:
     def _clear_pending(self) -> None:
         """Clear the pending experiments queue."""
         self.pending_experiments = []
+        self._save_queue()
         self.pending_report = None
         self._current_experiment_db_id = None
         self._experiment_db_ids = {}
@@ -2676,7 +2866,12 @@ class ChaosOrchestrator:
                 refined = refined.model_copy(update={"pinned_infra_id": pin})
             # --- END MODIFICATION ---
 
+            from chaosgen.storage.run_queue import queue_info
+
+            # an edit always needs approval again
+            refined._queue = {**queue_info(original), "approved_id": None, "base_name": refined.name}
             self.pending_experiments[experiment_index] = refined
+            self._save_queue()
             self.logger.info("Refinement complete: '%s'", refined.name)
             return refined
 

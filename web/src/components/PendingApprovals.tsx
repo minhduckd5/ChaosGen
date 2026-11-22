@@ -1,26 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert, Trash2, Play, RotateCcw, CheckCircle2, Cpu, Sparkles, Layers } from 'lucide-react';
 import { api } from '../lib/api';
-import { PendingExperiment } from '../types';
+import { PendingExperiment, QueueStage } from '../types';
+import { inStage, stageOf } from '../lib/queueStage';
 import { ConfirmDialog } from './ConfirmDialog';
 import { QueryFeedback } from './QueryFeedback';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 
-export function PendingApprovals() {
+const DRAFT = 'Frozen Review draft; target and readiness require separate verification.';
+const PLANNED: Array<[string, string]> = [
+  ['Batch of chained stages', 'Not built yet. Arm one script at a time.'],
+  ['Several services in parallel', 'Needs batches and a proven live HALT first.'],
+  ['Several faults on one service', 'Refused by the server, because the cause of an effect could not be told apart.'],
+  ['Disk I/O fault', 'No disk actuator exists.'],
+  ['Memory percent dose', 'Refused by the server, because percent means percent of all available memory.'],
+  ['Scheduled batch', 'Not built yet. Every run is armed by a person watching it.'],
+];
+
+/** One table for both gates: Approve in Analyze never injects, Arm in Experiments does. */
+export function PendingApprovals({ stage }: { stage: QueueStage }) {
+  const approval = stage === 'approval';
+  const { hash } = useLocation();
   const queryClient = useQueryClient();
   const { connectedTargets } = useInfraContext();
   const [params] = useSearchParams();
   const requested = params.get('scenario');
   const handled = useRef<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [approvedName, setApprovedName] = useState<string | null>(null);
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const primaryInfraId = resolvePrimaryInfraId(settingsData?.settings || {});
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const { data: pendingData } = pendingQuery;
-  const experiments = pendingData?.pending || [];
+  const experiments = inStage(pendingData?.pending || [], stage);
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
   const mismatched = experiments.filter(e => e.infra_id && activeInfraId && e.infra_id !== activeInfraId);
   // HITL Queue State
@@ -49,37 +65,37 @@ export function PendingApprovals() {
   }, [selectedExperiment]);
   const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
-  // Approve mutation
-  async function openApproval(scenario: { scenario_id?: string }) {
+  // Gate 2: arm
+  async function openArm(scenario: { scenario_id?: string }) {
     setArmConfirmed(false);
     setArmError(null);
     setArmChecking(true);
     try {
       const fresh = await api.getPending();
       queryClient.setQueryData(['pending'], fresh);
-      const matches = fresh.pending.filter(exp => scenario.scenario_id && exp.scenario_id === scenario.scenario_id);
-      if (matches.length !== 1) throw new Error('The approval queue changed. Review the current scenario before confirming.');
+      const matches = inStage(fresh.pending, 'queued').filter(exp => scenario.scenario_id && exp.scenario_id === scenario.scenario_id);
+      if (matches.length !== 1) throw new Error('The pending queue changed. Review the current scenario before confirming.');
       const exp = matches[0];
       if (exp.consumed || exp.arm_allowed === false || (exp.readiness_state && exp.readiness_state !== 'ready'))
-        throw new Error('This scenario is not ready to run. Review its readiness in the approval queue.');
+        throw new Error('This scenario is not ready to run. Review its readiness in the pending queue.');
       setSelectedExperiment({ index: exp.index ?? fresh.pending.indexOf(exp), exp });
     } catch (err) { setArmError((err as Error).message); }
     finally { setArmChecking(false); }
   }
-  const approveMutation = useMutation({
+  const armMutation = useMutation({
     mutationFn: async (selected: { index: number; exp: PendingExperiment }) => {
       const fresh = await api.getPending();
       queryClient.setQueryData(['pending'], fresh);
-      const matches = fresh.pending.filter(exp => selected.exp.scenario_id && exp.scenario_id === selected.exp.scenario_id);
+      const matches = inStage(fresh.pending, 'queued').filter(exp => selected.exp.scenario_id && exp.scenario_id === selected.exp.scenario_id);
       if (matches.length !== 1 || matches[0].infra_id !== selected.exp.infra_id)
-        throw new Error('The approval queue changed. Cancel and review the current scenario before confirming.');
+        throw new Error('The pending queue changed. Cancel and review the current scenario before confirming.');
       const exp = matches[0];
       if (exp.consumed || exp.arm_allowed === false || (exp.readiness_state && exp.readiness_state !== 'ready'))
         throw new Error('This scenario is no longer ready. Cancel and review its readiness.');
-      return api.approvePending(exp.index ?? fresh.pending.indexOf(exp), exp.scenario_id!);
+      return api.armPending(exp.index ?? fresh.pending.indexOf(exp), exp.scenario_id!);
     },
     onSuccess: (res) => {
-      // Always refresh readiness from backend after approve attempt.
+      // Always refresh readiness from backend after an arm attempt.
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       queryClient.invalidateQueries({ queryKey: ['history'] });
@@ -88,7 +104,7 @@ export function PendingApprovals() {
       // Capability drift / Arm blocked: keep dialog, surface reason, never fake success.
       if (!res.ran) {
         setArmConfirmed(false);
-        setArmError(res.reason || 'Approve failed: could not execute');
+        setArmError(res.reason || 'Arm failed: could not execute');
         return;
       }
       setSelectedExperiment(null);
@@ -98,13 +114,36 @@ export function PendingApprovals() {
     },
     onError: (err: any) => {
       // MODIFIED: MS-Q1 — surface 409 pin mismatch in the arm dialog
-      setArmError(err.message || 'Approval failed');
+      setArmError(err.message || 'Arm failed');
     },
+  });
+
+  // Gate 1, and "Recheck" on a blocked queue row. The server never injects on this route.
+  const approveMutation = useMutation({
+    mutationFn: async (selected: PendingExperiment) => {
+      setArmError(null);
+      setApprovedName(null);
+      const fresh = await api.getPending();
+      queryClient.setQueryData(['pending'], fresh);
+      const matches = fresh.pending.filter(exp => selected.scenario_id && exp.scenario_id === selected.scenario_id && stageOf(exp) === stage);
+      if (matches.length !== 1) throw new Error('The queue changed. Review the current scenario and try again.');
+      const exp = matches[0];
+      return api.approveScript(exp.index ?? fresh.pending.indexOf(exp), exp.scenario_id!);
+    },
+    onSuccess: (res, selected) => {
+      if (!res.approved) setArmError(res.reason || 'The script was not approved.');
+      else if (approval) setApprovedName(selected.name);
+      queryClient.invalidateQueries({ queryKey: ['pending'] });
+      queryClient.invalidateQueries({ queryKey: ['status'] });
+    },
+    onError: (err: Error) => setArmError(err.message === 'Not Found'
+      ? 'This backend does not have the approval gate. Restart the backend.'
+      : err.message || 'Approval failed'),
   });
 
   // Reject single mutation
   const rejectMutation = useMutation({
-    mutationFn: (index: number) => api.rejectPending(index),
+    mutationFn: ({ index, id }: { index: number; id?: string }) => api.rejectPending(index, id),
     onError: (error: Error) => setArmError(error.message || 'Reject failed'),
     onSuccess: () => {
       setArmError(null);
@@ -115,7 +154,7 @@ export function PendingApprovals() {
 
   // Reject all mutation
   const rejectAllMutation = useMutation({
-    mutationFn: () => api.rejectAllPending(),
+    mutationFn: () => api.rejectAllPending(stage),
     onError: (error: Error) => setArmError(error.message || 'Reject all failed'),
     onSuccess: () => {
       setArmError(null);
@@ -125,23 +164,29 @@ export function PendingApprovals() {
     },
   });
 
+  // A link can point at a script. It never approves or arms it.
   useEffect(() => {
-    if (requested && handled.current !== requested) {
-      handled.current = requested;
-      void openApproval({ scenario_id: requested });
-    }
-  }, [requested]);
+    const key = approval ? requested ?? (hash === '#approvals' ? hash : null) : null;
+    if (!key || !pendingData || handled.current === key) return;
+    handled.current = key;
+    panel.current?.scrollIntoView?.({ block: 'start' });
+  }, [approval, requested, hash, pendingData]);
+  const title = approval ? 'Pending approvals' : 'Pending queue';
   return <div className="approval-workspace">
-    {armChecking && <p role="status">Checking the current approval queue…</p>}
+    {armChecking && <p role="status">Checking the current pending queue…</p>}
+    {approvedName && <p role="status">{approvedName} moved to the pending queue. Nothing was injected. <Link className="underline" to="/experiments?tab=queue">Open pending queue</Link></p>}
       {/* HITL Table Section */}
-      <div id="approvals" className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
+      <div id={approval ? 'approvals' : 'pending-queue'} ref={panel} className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
         {/* Table Header Controls */}
         <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-semibold font-mono text-zinc-200 uppercase tracking-wider">
-              Pending approvals
+              {title}
             </h2>
+            <span className="text-[11px] text-zinc-500">
+              {approval ? 'Approve moves a script to the pending queue. It never injects.' : 'Arm & run injects the fault.'}
+            </span>
           </div>
 
           {experiments.length > 0 && (
@@ -167,7 +212,7 @@ export function PendingApprovals() {
             <span className="text-zinc-200">
               {labelForInfraId(connectedTargets, activeInfraId)}
             </span>
-            ). Approve will return 409 until you restore the matching execution profile in Settings — no silent
+            ). Arm will return 409 until you restore the matching execution profile in Settings — no silent
             retarget (MS-Q0/Q1).
           </div>
         )}
@@ -175,25 +220,25 @@ export function PendingApprovals() {
         <ConfirmDialog
           open={rejectAllOpen}
           mode="danger"
-          title="Reject All Pending"
-          description={`Clear ${experiments.length} unapproved scenario(s) from the HITL queue.`}
+          title={approval ? 'Reject All Pending Approvals' : 'Clear Pending Queue'}
+          description={`Remove ${experiments.length} script(s) from ${title}. The other list is not changed.`}
           confirmLabel="REJECT ALL"
           requireArm
-          armLabel="I confirm clearing the entire pending approval queue."
+          armLabel={`I confirm clearing ${title}.`}
           confirmDisabled={rejectAllMutation.isPending}
           onCancel={() => setRejectAllOpen(false)}
           onConfirm={() => rejectAllMutation.mutate()}
         />
 
-        <QueryFeedback label="Approval queue" query={pendingQuery} />
+        <QueryFeedback label={approval ? 'Approval queue' : 'Pending queue'} query={pendingQuery} />
         {armError && !selectedExperiment && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
         {/* Table Content */}
         {!pendingData ? null : experiments.length === 0 ? (
           <div className="p-12 text-center font-mono space-y-2">
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
-            <div className="text-xs text-zinc-400">Approval queue is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
+            <div className="text-xs text-zinc-400">{approval ? 'Approval queue' : 'Pending queue'} is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              Trigger anomaly analysis above or stage scenarios from the Catalog.
+              {approval ? 'Generated scripts appear here.' : 'Approve a script in Analyze or add one from the Catalog.'}
             </div>
           </div>
         ) : (
@@ -212,8 +257,9 @@ export function PendingApprovals() {
               <tbody className="divide-y divide-industrial-800">
                 {experiments.map((exp, idx) => (
                   <tr
-                    key={idx}
-                    className="hover:bg-industrial-850/50 transition-colors"
+                    key={exp.scenario_id ?? idx}
+                    aria-current={requested && exp.scenario_id === requested ? 'true' : undefined}
+                    className={`hover:bg-industrial-850/50 transition-colors${requested && exp.scenario_id === requested ? ' bg-amber-950/40' : ''}`}
                   >
                     {/* Column 1: Name & Hypothesis */}
                     <td className="py-3.5 px-4 align-top max-w-sm">
@@ -274,6 +320,9 @@ export function PendingApprovals() {
                           </span>
                         ))}
                       </div>
+                      {approval && exp.fault_details?.map((detail, i) => (
+                        <div key={i} className="text-[10px] text-zinc-400 mt-1 break-words">{detail}</div>
+                      ))}
                     </td>
 
                     {/* Column 4: Origin & Assessment */}
@@ -291,7 +340,7 @@ export function PendingApprovals() {
                           </span>
                         )}
 
-                        {exp.readiness_reasons?.includes('Frozen Review draft; target and readiness require separate verification.') ? (
+                        {exp.readiness_reasons?.includes(DRAFT) ? (
                           <span className="text-[11px] text-zinc-400">unvalidated draft</span>
                         ) : exp.confidence !== null && exp.confidence !== undefined && (
                           <span className="text-[11px] font-semibold text-emerald-400">
@@ -315,24 +364,49 @@ export function PendingApprovals() {
                           {exp.readiness_reasons?.map((reason, i) => <span className="block" key={i}>{reason}</span>)}
                         </div>
                       ) : null}
-                      <button
-                        data-testid={`arm-approve-${idx}`}
-                        onClick={() => {
-                          void openApproval(exp);
-                        }}
-                        disabled={
-                          armChecking || approveMutation.isPending ||
-                          exp.arm_allowed === false ||
-                          (exp.readiness_state != null && exp.readiness_state !== 'ready')
-                        }
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>Arm & Approve</span>
-                      </button>
+                      {approval ? (
+                        <button
+                          data-testid={`approve-script-${idx}`}
+                          onClick={() => approveMutation.mutate(exp)}
+                          disabled={approveMutation.isPending || exp.readiness_reasons?.includes(DRAFT)}
+                          className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Approve</span>
+                        </button>
+                      ) : (
+                        <>
+                          {exp.readiness_state != null && exp.readiness_state !== 'ready' && (
+                            <button
+                              onClick={() => approveMutation.mutate(exp)}
+                              disabled={approveMutation.isPending}
+                              title="Check readiness again. Nothing is injected."
+                              className="px-3 py-1.5 bg-industrial-800 hover:bg-industrial-700 disabled:opacity-40 text-zinc-200 rounded text-xs transition inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Recheck</span>
+                            </button>
+                          )}
+                          <button
+                            data-testid={`arm-run-${idx}`}
+                            onClick={() => {
+                              void openArm(exp);
+                            }}
+                            disabled={
+                              armChecking || armMutation.isPending ||
+                              exp.arm_allowed === false ||
+                              (exp.readiness_state != null && exp.readiness_state !== 'ready')
+                            }
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Arm & run</span>
+                          </button>
+                        </>
+                      )}
 
                       <button
-                        onClick={() => rejectMutation.mutate(exp.index ?? idx)}
+                        onClick={() => rejectMutation.mutate({ index: exp.index ?? pendingData.pending.indexOf(exp), id: exp.scenario_id })}
                         disabled={rejectMutation.isPending}
                         title="Remove single scenario from queue"
                         className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center"
@@ -347,6 +421,17 @@ export function PendingApprovals() {
           </div>
         )}
       </div>
+
+      {!approval && (
+        <details className="ui-panel" data-testid="queue-placeholders">
+          <summary>Planned, not available yet</summary>
+          <ul className="space-y-1 text-[11px] text-zinc-400">
+            {PLANNED.map(([feature, reason]) => (
+              <li key={feature}><button type="button" disabled className="opacity-50 mr-2">{feature}</button>{reason}</li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {/* Arm Injection Confirmation Modal */}
       {selectedExperiment && (
@@ -399,7 +484,7 @@ export function PendingApprovals() {
                 selectedExperiment.exp.infra_id !== activeInfraId && (
                   <div className="text-amber-300 text-[11px]">
                     Saved execution profile is {labelForInfraId(connectedTargets, activeInfraId)} —
-                    approve will be blocked (409) until the execution profile matches the pin.
+                    Arm will be blocked (409) until the execution profile matches the pin.
                   </div>
                 )}
               {selectedExperiment.exp.hypothesis && (
@@ -449,11 +534,11 @@ export function PendingApprovals() {
               </button>
               <button
                 type="button"
-                disabled={!armConfirmed || approveMutation.isPending}
-                onClick={() => approveMutation.mutate(selectedExperiment)}
+                disabled={!armConfirmed || armMutation.isPending}
+                onClick={() => armMutation.mutate(selectedExperiment)}
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
               >
-                {approveMutation.isPending ? (
+                {armMutation.isPending ? (
                   <RotateCcw className="w-4 h-4 animate-spin" />
                 ) : (
                   <Play className="w-4 h-4 fill-current" />

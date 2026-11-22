@@ -88,7 +88,7 @@ class TestHaltLockContention:
         release_injection = threading.Event()
         cancel_seen = threading.Event()
 
-        def _blocking_approve(_index: int = 0):
+        def _blocking_approve(_index: int = 0, **_kwargs):
             injection_started.set()
             # Poll cancel the way real injection should
             deadline = time.time() + 10.0
@@ -101,7 +101,7 @@ class TestHaltLockContention:
                     break
             return {"ran": True, "outcome": "PASS", "reason": None}
 
-        orch.approve_and_run = _blocking_approve  # type: ignore[method-assign]
+        orch.arm_and_run = _blocking_approve  # type: ignore[method-assign]
         orch.halt_active_experiment = lambda: {  # type: ignore[method-assign]
             "ctk_aborted": False,
             "cancel_requested": True,
@@ -111,12 +111,13 @@ class TestHaltLockContention:
         halt_waited: dict[str, float] = {}
 
         def _approve_route():
-            return pending_routes.approve_pending(
+            return pending_routes.arm_pending(
                 orch=orch,
                 lock=lock,
                 operator="approver",
                 _=None,
                 index=0,
+                expected_scenario_id="0" * 64,
             )
 
         def _halt_route():
@@ -158,16 +159,16 @@ class TestHaltLockContention:
         secrets_done = threading.Event()
         secrets_waited: dict[str, float] = {}
 
-        def _blocking_approve(_index: int = 0):
+        def _blocking_approve(_index: int = 0, **_kwargs):
             run_started.set()
             assert release_run.wait(timeout=10.0)
             return {"ran": True, "outcome": "PASS", "reason": None}
 
-        orch.approve_and_run = _blocking_approve  # type: ignore[method-assign]
+        orch.arm_and_run = _blocking_approve  # type: ignore[method-assign]
 
         def _approve():
-            return pending_routes.approve_pending(
-                orch=orch, lock=lock, operator="approver", _=None, index=0
+            return pending_routes.arm_pending(
+                orch=orch, lock=lock, operator="approver", _=None, index=0, expected_scenario_id="0" * 64
             )
 
         def _secrets():

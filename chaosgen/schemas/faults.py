@@ -1,6 +1,6 @@
 from enum import Enum
 from typing import Dict, Any, Optional, List
-from pydantic import BaseModel, Field, validator, model_validator, field_validator, SerializeAsAny
+from pydantic import BaseModel, Field, PrivateAttr, validator, model_validator, field_validator, SerializeAsAny
 
 class FaultType(str, Enum):
     NETWORK_LATENCY = "network_latency"
@@ -85,6 +85,8 @@ class ChaosExperiment(BaseModel):
     faults: List[SerializeAsAny[FaultSpec]]
     steady_state_check: Optional[Dict[str, Any]] = Field(None, description="Steady state hypothesis definition")
     rollback: bool = Field(True, description="Whether to rollback automatically")
+    # Server-owned queue state (origin, approved content id). Never read from or written to payloads.
+    _queue: Dict[str, Any] = PrivateAttr(default_factory=dict)
 
     @field_validator("faults", mode="before")
     @classmethod

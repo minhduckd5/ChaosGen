@@ -74,9 +74,7 @@ export function CaptureAnalyzePanel() {
       {fileError && <p role="alert" className="text-sm text-amber-300">{fileError}</p>}
       {pending && <StateBlock title="Analyzing capture…"><p>Please wait. You can leave this page; the job stays in this session.</p></StateBlock>}
       {error && <StateBlock failed title={frozenRefusal ? 'No eligible detector' : 'Capture analysis failed'}>
-        <p>{error.includes('Queue contains') || error.includes('(409)')
-          ? 'The pending approval queue blocks capture analysis (409). Run capture first, then stage a Library scenario. Review the existing queue; capture cannot replace it.'
-          : error.replace(/^No eligible detector:\s*/, '')}</p>
+        <p>{error.replace(/^No eligible detector:\s*/, '')}</p>
         <details><summary>Technical details</summary><code>{error}</code></details>
         <Button disabled={!file || !confirmed || pending || analysisBusy}
           onClick={() => file && analysis.mutate(file)}>Retry</Button>

@@ -9,7 +9,10 @@ export type FsmState =
 
 export type Outcome = 'PASS' | 'FAIL' | 'PARTIAL' | 'NO_TARGET' | 'INCONCLUSIVE';
 
+export type QueueStage = 'approval' | 'queued';
+
 export interface PendingExperiment {
+  queue?: QueueStage;
   scenario_id?: string;
   index?: number;
   name: string;
