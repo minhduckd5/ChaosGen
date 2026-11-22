@@ -1,3 +1,4 @@
+import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ScrollText, Download, ChevronRight } from 'lucide-react';
@@ -139,7 +140,7 @@ export const AuditPage: React.FC = () => {
     const run = (historyData?.runs || []).find((r) => r.run_id === rid);
     if (run) {
       return {
-        verdict: (run.outcome || run.status || '').toString(),
+        verdict: outcomeLabel(runOutcome(run)).toUpperCase(),
         duration_actual:
           run.duration_seconds != null ? `${run.duration_seconds}s` : null,
         steady_state_recovered: undefined,

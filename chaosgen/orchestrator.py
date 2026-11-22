@@ -752,7 +752,7 @@ class ChaosOrchestrator:
     def _audit_emit(self, event_type: str, **fields: Any) -> None:
         """Best-effort audit emit; a broken audit path never blocks chaos flow."""
         run_audit = None
-        if event_type in ("approved", "inject_started", "inject_finished", "rollback"):
+        if event_type in ("approved", "inject_started", "inject_finished", "rollback", "verdict"):
             run_audit = getattr(self, "_run_audit", None)
         actor = (run_audit and run_audit[0]) or self._resolve_audit_actor()
         if not actor:
@@ -1695,6 +1695,7 @@ class ChaosOrchestrator:
         self.last_recovery_status = None
         injected_at = getattr(self, "_inject_started_at", None)
         timing = {"since": injected_at} if injected_at is not None else {}
+        timing["should_stop"] = self._run_aborted  # rollback's own recovery check is never stopped
 
         if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
@@ -1713,6 +1714,9 @@ class ChaosOrchestrator:
                     prometheus_url=prom_url,
                     **timing,
                 )
+                if self._run_aborted():
+                    self._finish_aborted(self._audit_target_context(), during="verification")
+                    return
                 self.last_verdict_report = report
                 self.last_hypothesis_outcome = report.verdict.value.upper()
                 if report.verdict.value == "partial" and any(
@@ -1738,6 +1742,9 @@ class ChaosOrchestrator:
             self.last_outcome = "INCONCLUSIVE"
             self.logger.warning("Target-specific verification criteria unavailable; outcome INCONCLUSIVE")
 
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
         # Cleanup is part of the run result. A successful measurement cannot
         # override an unverified or failed cleanup.
         if self._suite_mode:
@@ -1782,17 +1789,15 @@ class ChaosOrchestrator:
                 rationale="Target-specific verification unavailable or inconclusive",
                 experiment_name=self.current_experiment.name,
             )
-        aborted = self._run_aborted()
         effect = None
-        if injected_at is not None and not aborted:
+        if injected_at is not None and not self._run_aborted():
             effect = self._observed_effect(injected_at)
             if effect["status"] != "observed" and self.last_outcome == "PASS":
                 # a fault with no visible effect has not tested the claim
                 self.last_outcome = "INCONCLUSIVE"
-        if aborted:
-            self.last_outcome = "ABORTED"
-            report.verdict = ExperimentVerdict.PARTIAL
-            report.rationale = "Run aborted during verification. This is not a resilience result."
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
         if hasattr(report, "metadata"):
             report.metadata.update(
                 {
@@ -1809,6 +1814,12 @@ class ChaosOrchestrator:
             report.rationale = f"{report.rationale}; run inconclusive after cleanup/recovery"
         elif self.last_outcome == "FAIL":
             report.verdict = ExperimentVerdict.FAIL
+        judged = str(self.last_outcome or "").lower()
+        if judged not in ("pass", "fail", "partial") or (judged == "pass" and not getattr(report, "checks", None)):
+            judged = "inconclusive"  # History may say PASS only for checks that were measured
+        inject = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
+        if not getattr(inject, "dry_run", False):  # a dry run injected nothing, so it judges nothing
+            self._audit_emit("verdict", outcome=judged, notes=f"run verdict: {judged}")
         self.last_verdict_report = report
         try:
             from chaosgen.advisor.report_store import save_verdict_report
@@ -1832,24 +1843,27 @@ class ChaosOrchestrator:
                 self.logger.warning("History update_verdict failed: %s", exc)
         # --- END MODIFICATION ---
 
-        if aborted and self.state != "verifying":
+        if self._run_aborted() and self.state != "verifying":
             return  # the rollback already closed the run
         self.verification_complete()
 
     def _run_aborted(self) -> bool:
         return bool(getattr(self, "_abort_reason", None)) or self.cancellation_requested()
 
-    def _finish_aborted(self, context: Any) -> None:
-        """An aborted injection is recorded as aborted, and replaces the previous run's verdict."""
+    def _finish_aborted(self, context: Any, during: str = "injection") -> None:
+        """An aborted run is recorded as aborted, and replaces the previous run's verdict."""
+        phase = "injecting" if during == "injection" else "verifying"
         self._injecting = False
         reason = getattr(self, "_abort_reason", None) or f"HALT by {self._halt_actor or 'operator'}"
         # whoever aborted owns the rollback; only take over if that transition never happens
         deadline = time.monotonic() + 2
-        while self.state == "injecting" and time.monotonic() < deadline:
+        while self.state == phase and time.monotonic() < deadline:
             time.sleep(0.05)
-        self._audit_emit("inject_finished", target_cluster_context=context, outcome="aborted",
-                         notes=f"aborted during injection: {reason}")
-        if self.state == "injecting":
+        # injection already wrote its own finish when the abort lands during verification
+        event = "inject_finished" if during == "injection" else "verdict"
+        self._audit_emit(event, target_cluster_context=context, outcome="aborted",
+                         notes=f"aborted during {during}: {reason}")
+        if self.state == phase:
             self.last_outcome = "ABORTED"
             self.trigger_rollback()
         deadline = time.monotonic() + 150
@@ -2106,6 +2120,13 @@ class ChaosOrchestrator:
         path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
         self.logger.critical("Orphan resources recorded at %s", path)
 
+    def _close_intent(self, item: Dict[str, Any]) -> None:
+        """The object is confirmed absent. Keep its identity, stop counting it as outstanding."""
+        key = ("kind", "name", "namespace", "run_id")
+        for intent in self.manifest_intents:
+            if all(intent.get(k) == item.get(k) for k in key):
+                intent["ownership"] = "cleaned"
+
     def _rollback_manifests(self, *, best_effort: bool = False) -> str:
         """Delete tracked manifests; return pass|partial|fail|inconclusive."""
         # --- START MODIFICATION ---
@@ -2124,6 +2145,7 @@ class ChaosOrchestrator:
         ]
         # Terminal non-owned outcomes may leave the ledger but do not block pass.
         clean_unowned = {
+            "cleaned",
             "api_resource_missing",
             "nothing_created",
             "ownership_mismatch",
@@ -2178,6 +2200,7 @@ class ChaosOrchestrator:
                     continue
                 if obj is None:
                     # Already gone — treat as cleaned for this item.
+                    self._close_intent(item)
                     continue
                 if not native.ownership_matches(obj, run_id=item.get("run_id")):
                     failures.append({**item, "error": "pre-delete ownership mismatch"})
@@ -2219,6 +2242,8 @@ class ChaosOrchestrator:
                     continue
                 if gone is not None:
                     failures.append({**item, "error": "post-delete object still present"})
+                else:
+                    self._close_intent(item)
 
         if failures or pending_intents:
             self._persist_orphans(

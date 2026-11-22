@@ -17,7 +17,7 @@ import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
 import { inStage } from '../lib/queueStage';
-import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
+import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import {
@@ -492,6 +492,8 @@ export const ExperimentsPage: React.FC = () => {
             { id: 'fail', label: 'FAIL', count: counts.fail },
             { id: 'partial', label: 'PARTIAL', count: counts.partial },
             { id: 'halted', label: 'HALTED', count: counts.halted },
+            { id: 'unjudged', label: 'NOT JUDGED', count: counts.unjudged },
+            { id: 'error', label: 'ERROR', count: counts.error },
             { id: 'running', label: 'RUNNING', count: counts.running },
             { id: 'unknown', label: 'UNKNOWN', count: counts.unknown },
           ].map((tab) => (
@@ -539,7 +541,7 @@ export const ExperimentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-industrial-800">
                 {filteredRuns.map((run) => {
-                  const outcome = runOutcome(run).toUpperCase();
+                  const outcome = outcomeLabel(runOutcome(run)).toUpperCase();
                   return (
                     <tr key={run.run_id} className="hover:bg-industrial-850/50 transition-colors">
                       {/* Run ID & Name */}

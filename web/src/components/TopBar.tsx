@@ -1,3 +1,4 @@
+import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, Radio, MessageSquare, UserCheck } from 'lucide-react';
@@ -31,7 +32,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
         <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
           Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
         </span>
-        <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(history.runs[0].outcome) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
+        <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(outcomeLabel(runOutcome(history.runs[0]))) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
       </div>
     </div>
     <div className="topbar-actions">

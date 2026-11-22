@@ -605,7 +605,7 @@ class TestApiExperimentsRoutes:
         data = resp.json()
         assert data["count"] == 1
         assert data["runs"][0]["run_id"] == "run-123"
-        assert data["runs"][0]["outcome"] == "PASS"
+        assert data["runs"][0]["outcome"] == "NOT_JUDGED"  # injection finished, nothing judged it
         assert data["runs"][0]["target_namespace"] == "default"
 
     def test_experiments_run_409_when_not_idle(self, client: TestClient, orch: ChaosOrchestrator):

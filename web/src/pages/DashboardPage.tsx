@@ -14,7 +14,7 @@ import {
 import { inStage } from '../lib/queueStage';
 import { api } from '../lib/api';
 import { EvaluationPage } from './EvaluationPage';
-import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
+import { countRunOutcomes, runOutcome, outcomeLabel } from '../lib/runOutcome';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -498,7 +498,7 @@ export const DashboardPage: React.FC = () => {
               {recent.map((r) => (
                 <tr key={r.run_id} className="hover:bg-industrial-850/40">
                   <td className="px-4 py-2 text-zinc-200">{r.name}</td>
-                  <td className="px-4 py-2 text-zinc-300">{runOutcome(r).toUpperCase()}</td>
+                  <td className="px-4 py-2 text-zinc-300">{outcomeLabel(runOutcome(r)).toUpperCase()}</td>
                   <td className="px-4 py-2 text-zinc-400">
                     {r.actor}{' '}
                     <span className="text-cyan-500">{r.path_used}</span>

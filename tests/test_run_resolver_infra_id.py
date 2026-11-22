@@ -55,7 +55,7 @@ def test_resolve_run_history_tags_infra_id_and_halt(tmp_path: Path):
     runs = {r["run_id"]: r for r in resolve_run_history(audit_store=store, limit=50)}
     assert runs["run-k8s-1"]["infra_id"] == "connect-kubernetes"
     assert runs["run-k8s-1"]["halted"] is True
-    assert runs["run-k8s-1"]["status"] == "ROLLBACK"
+    assert runs["run-k8s-1"]["status"] == "ABORTED"
     assert runs["run-docker-1"]["infra_id"] == "connect-docker"
-    assert runs["run-docker-1"]["outcome"] == "PASS"
+    assert runs["run-docker-1"]["outcome"] == "NOT_JUDGED"  # injection finished, nothing judged it
     assert runs["run-docker-1"]["halted"] is False

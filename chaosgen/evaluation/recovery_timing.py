@@ -43,16 +43,30 @@ def classify(samples: list[tuple[float, float]], holds: Callable[[float], bool],
     return Recovery("inconclusive", f"{measured}; the scrape interval cannot decide it", last_v)
 
 
+def pause(seconds: float, stop: Optional[Callable[[], bool]], sleep: Callable[[float], None] = time.sleep) -> None:
+    """Sleep, but return within 0.2 s of a stop request."""
+    if stop is None:
+        sleep(seconds)
+        return
+    remaining = seconds
+    while remaining > 0 and not stop():
+        sleep(min(remaining, 0.2))
+        remaining -= 0.2
+
+
 def measure(read: Callable[[float, float], list[tuple[float, float]]], holds: Callable[[float], bool],
             since: float, window: float, interval: float,
-            clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> Recovery:
+            clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
+            *, stop: Optional[Callable[[], bool]] = None) -> Recovery:
     fresh_after = clock()
     deadline = max(since + window, fresh_after) + SCRAPE_GRACE_SECONDS
     while True:
+        if stop is not None and stop():
+            return Recovery("inconclusive", "verification stopped by an abort")
         now = clock()
         result = classify(read(since, now), holds, since, window, fresh_after)
         if result is not None:
             return result
         if now >= deadline:
             return Recovery("inconclusive", "no Prometheus sample was fresh enough to time recovery")
-        sleep(max(interval, 1.0))
+        pause(max(interval, 1.0), stop, sleep)

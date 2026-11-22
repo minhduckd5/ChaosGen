@@ -196,8 +196,10 @@ class ExpectationVerdictEngine:
         experiment_name: str | None = None,
         poll: bool = True,
         since: float | None = None,
+        should_stop: Any = None,
     ) -> ExpectationVerdictReport:
         self._since = since
+        self._should_stop = should_stop
         criteria = criteria or {}
         claim = str(criteria.get("claim") or "").strip() or (
             "System meets stated steady-state / acceptance criteria after chaos"
@@ -396,14 +398,15 @@ class ExpectationVerdictEngine:
                 message=f"unsupported op {op_s!r}",
             )
 
+        from chaosgen.evaluation.recovery_timing import measure, pause
+
+        stop = getattr(self, "_should_stop", None)
         since = getattr(self, "_since", None)
         if since is not None and poll and window > 0:
-            from chaosgen.evaluation.recovery_timing import measure
-
             result = measure(
                 lambda start, end: self._query_prometheus_samples(str(url), str(query), start, end),
                 lambda value: _OPS[op_s](value, threshold),
-                since, window, interval,
+                since, window, interval, stop=stop,
             )
             return ExpectationCheckResult(
                 id=check_id,
@@ -426,9 +429,9 @@ class ExpectationVerdictEngine:
             if last_val is not None and _OPS[op_s](last_val, threshold):
                 passed = True
                 break
-            if not poll or window <= 0 or time.monotonic() >= deadline:
+            if not poll or window <= 0 or time.monotonic() >= deadline or (stop is not None and stop()):
                 break
-            time.sleep(max(interval, 0.5))
+            pause(max(interval, 0.5), stop)
 
         if passed:
             msg = (

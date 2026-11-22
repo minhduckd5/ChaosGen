@@ -49,6 +49,8 @@ EventType = Literal[
     "ssh_host_action",
     # Operator HALT accepted (orchestrator.halt_active_experiment). Was emitted but rejected by this list.
     "halt",
+    # the judged result of a run. inject_finished only says that the injection ended.
+    "verdict",
 ]
 PathUsed = Literal[
     "ai_hitl",
@@ -60,7 +62,7 @@ PathUsed = Literal[
     "cli_approve_all_force",
     "module_direct",
 ]
-Outcome = Literal["success", "failure", "aborted", "dry_run", "blocked"]
+Outcome = Literal["success", "failure", "aborted", "dry_run", "blocked", "pass", "fail", "partial", "inconclusive"]
 
 
 class AuditActorRequired(RuntimeError):

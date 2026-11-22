@@ -11,6 +11,10 @@ from chaosgen.storage.audit import AuditEvent, AuditStore
 logger = logging.getLogger(__name__)
 
 
+# a suite records several verdicts under one run: the worst one is the run's
+_VERDICT_RANK = {"PASS": 1, "PARTIAL": 2, "INCONCLUSIVE": 3, "FAIL": 4}
+
+
 def _infra_id_from_event(ev: AuditEvent) -> str | None:
     from chaosgen.config.infra_id import infer_infra_id_from_cluster_context
 
@@ -28,18 +32,22 @@ def resolve_run_history(
     Solves the PySide6 orphan `[STARTED]` bug by tracking lifecycle transitions
     by `run_id`, associating start, execution, and terminal events (PASS/FAIL/PARTIAL/HALT)
     into single unified records.
+
+    PASS and FAIL come only from a ``verdict`` event. A finished injection is NOT_JUDGED,
+    a failed one is ERROR, and a stopped one is ABORTED.
     """
     store = audit_store or AuditStore()
     events = store.read_events()
 
     runs_by_id: Dict[str, Dict[str, Any]] = {}
     ordered_ids: List[str] = []
+    judged: Dict[str, str] = {}
 
     for ev in events:
-        if ev.event_type == "approval_identity_unchecked":
-            continue
+        if ev.event_type == "approval_identity_unchecked" or ev.path_used == "module_direct":
+            continue  # a tool call (list_contexts, test_connection) is in Audit, it is not a run
         # Ignore standalone queue proposals, maintenance sweeps, or unstarted rejections
-        if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected", "script_approved"):
+        if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected", "script_approved", "llm_resolve"):
             continue
 
         run_id = ev.run_id or (f"legacy-{ev.notes}-{str(ev.timestamp)[:16]}" if ev.notes else ev.event_id)
@@ -88,8 +96,13 @@ def resolve_run_history(
 
         # Process terminal / lifecycle events
         ev_type = ev.event_type
-        if ev.path_used == "api_halt":
-            rec["halted"] = True
+        if (ev.path_used == "api_halt" or ev_type == "halt"
+                or (ev_type == "verdict" and ev.outcome == "aborted")) and run_id not in judged:
+            rec["halted"] = True  # a HALT after the verdict stopped nothing
+        if ev_type == "verdict" and not rec["halted"] and rec["status"] != "DRY_RUN":
+            result = (ev.outcome or "").upper()
+            if _VERDICT_RANK.get(result, 0) > _VERDICT_RANK.get(judged.get(run_id, ""), 0):
+                judged[run_id] = result
         if ev_type in ("inject_started", "hatch_used", "started"):
             if not rec.get("started_at") or ev_type in ("inject_started", "hatch_used"):
                 rec["started_at"] = ev.timestamp
@@ -98,14 +111,15 @@ def resolve_run_history(
             rec["finished_at"] = ev.timestamp
             outcome = (ev.outcome or "").upper()
             if outcome == "SUCCESS":
-                rec["status"] = "PASSED"
-                rec["outcome"] = "PASS"
-            elif outcome == "FAILURE":
-                rec["status"] = "FAILED"
-                rec["outcome"] = "FAIL"
-            elif outcome in ("ABORTED", "PARTIAL") or "partial" in str(ev.notes or "").lower():
-                rec["status"] = "PARTIAL"
-                rec["outcome"] = "PARTIAL"
+                rec["status"] = "COMPLETED"
+                rec["outcome"] = "NOT_JUDGED"
+            elif outcome == "FAILURE" or (outcome == "ABORTED" and " failed" in str(ev.notes or "")):
+                # an injection timeout is logged as "aborted", and nobody stopped it
+                rec["status"] = "INJECTION_FAILED"
+                rec["outcome"] = "ERROR"
+            elif outcome == "ABORTED":
+                rec["status"] = "ABORTED"
+                rec["outcome"] = "ABORTED"
             elif outcome == "DRY_RUN":
                 rec["status"] = "DRY_RUN"
                 rec["outcome"] = "DRY_RUN"
@@ -119,8 +133,9 @@ def resolve_run_history(
             if rec["status"] in ("RUNNING", "INTERRUPTED"):
                 rec["finished_at"] = ev.timestamp
                 rec["status"] = "ROLLBACK"
-                rec["outcome"] = "FAIL"
-            rec["halted"] = True
+                rec["outcome"] = "ERROR"
+            if ev.outcome == "failure" and judged.get(run_id) in ("PASS", "PARTIAL"):
+                judged[run_id] = "INCONCLUSIVE"
 
         elif ev_type == "rejected":
             rec["finished_at"] = ev.timestamp
@@ -133,7 +148,10 @@ def resolve_run_history(
     for rec in runs_by_id.values():
         if rec.get("finished_at") is None and rec.get("status") == "RUNNING":
             rec["status"] = "INTERRUPTED"
-            rec["outcome"] = "PARTIAL"
+        if rec["halted"]:
+            rec["status"] = rec["outcome"] = "ABORTED"
+        elif rec["run_id"] in judged:
+            rec["status"], rec["outcome"] = "COMPLETED", judged[rec["run_id"]]
 
         if rec.get("started_at") and rec.get("finished_at"):
             try:

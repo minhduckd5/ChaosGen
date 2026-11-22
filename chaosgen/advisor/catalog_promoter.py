@@ -163,6 +163,7 @@ def evaluate_acceptance_detailed(
     poll: bool = True,
     prometheus_url: str | None = None,
     since: float | None = None,
+    should_stop: Any = None,
 ):
     """Return full ExpectationVerdictReport for CLI / orchestrator.
 
@@ -172,7 +173,7 @@ def evaluate_acceptance_detailed(
 
     engine = ExpectationVerdictEngine(default_prometheus_url=prometheus_url)
     return engine.evaluate(
-        criteria or {}, experiment_name=experiment_name, poll=poll, since=since
+        criteria or {}, experiment_name=experiment_name, poll=poll, since=since, should_stop=should_stop
     )
 
 
