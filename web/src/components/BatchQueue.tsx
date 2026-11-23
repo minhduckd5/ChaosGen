@@ -59,7 +59,8 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
         <div role="status" className={result.outcome === 'PASS' ? 'text-emerald-300' : 'text-amber-300'}>
           Batch {result.batch}: {result.outcome}{result.stopped ? ` (${result.stopped})` : ''}
           <ul className="mt-1 text-zinc-400">
-            {(result.stages || []).map(s => <li key={`${s.stage}-${s.step}`}>stage {s.stage}: {s.outcome} · {s.name}</li>)}
+            {(result.stages || []).map(s => <li key={`${s.stage}-${s.step}`}>stage {s.stage}: {s.outcome} · {s.name}
+              {s.effect ? ` · ${s.effect}` : ''}{s.reason ? ` · ${s.reason}` : ''}{s.cleanup && s.cleanup !== 'pass' ? ` · cleanup ${s.cleanup}` : ''}</li>)}
           </ul>
           {result.not_run && result.not_run.length > 0 && <div className="text-zinc-500">Not run, removed from the queue: {result.not_run.join(', ')}</div>}
         </div>

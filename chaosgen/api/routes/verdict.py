@@ -17,6 +17,23 @@ def verdict_last() -> dict[str, Any]:
         report = load_verdict_report()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _presented(report)
+
+
+@router.get("/verdict/run/{run_id}", summary="The verdict of one run, for example one batch stage")
+def verdict_for_run(run_id: str) -> dict[str, Any]:
+    from chaosgen.advisor.report_store import run_verdict_path
+
+    try:
+        report = load_verdict_report(run_verdict_path(run_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"No verdict saved for run {run_id}") from exc
+    return _presented(report)
+
+
+def _presented(report) -> dict[str, Any]:
     # MODIFIED: expose the legacy GUI's stakeholder summary from the same report.
     # An inconclusive run must not inherit the PARTIAL label's residual-risk claim.
     presentation = {

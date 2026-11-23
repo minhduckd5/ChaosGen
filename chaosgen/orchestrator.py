@@ -2577,9 +2577,14 @@ class ChaosOrchestrator:
                 break
             result = self.approve_and_run(index, expected_scenario_id=scenario_content_id(exp), batch_runner=True)
             outcome = result.get("outcome") if result.get("ran") else "BLOCKED"
+            meta = getattr(getattr(self, "last_verdict_report", None), "metadata", None) or {}
+            if not result.get("ran") or meta.get("run_id") != self._run_id:
+                meta = {}  # never show the evidence of an earlier stage
             results.append({"stage": where["stage"], "step": where["step"], "name": exp.name,
                             "run_id": self._run_id if result.get("ran") else None,
-                            "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason")})
+                            "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason"),
+                            "effect": (meta.get("effect") or {}).get("detail"),
+                            "recovery": meta.get("recovery_status"), "cleanup": meta.get("cleanup_status")})
             if self.cancellation_requested():
                 stopped = f"HALT during stage {where['stage']}"
                 break

@@ -194,7 +194,8 @@ export interface BatchArmResult {
   outcome: string | null;
   reason?: string;
   batch?: string;
-  stages?: { stage: number; step: number; name: string; run_id: string | null; outcome: string; reason?: string | null }[];
+  stages?: { stage: number; step: number; name: string; run_id: string | null; outcome: string; reason?: string | null;
+    effect?: string | null; recovery?: string | null; cleanup?: string | null }[];
   stopped?: string | null;
   not_run?: string[];
 }

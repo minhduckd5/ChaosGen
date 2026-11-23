@@ -161,3 +161,26 @@ def test_a_checked_batch_saves_as_a_reusable_template_and_a_changed_one_does_not
     assert client.get("/v1/batch/templates").json()["count"] == 1  # same name replaces
     assert client.delete("/v1/batch/templates/chain").json()["deleted"] is True
     assert client.delete("/v1/batch/templates/chain").status_code == 404
+
+
+def test_each_stage_keeps_its_own_verdict_and_evidence(orch, client, monkeypatch):
+    from types import SimpleNamespace
+
+    from chaosgen.advisor import report_store
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    original = orch.approve_experiment
+
+    def inject_and_judge():
+        original()
+        report = ExpectationVerdictReport(claim="c", verdict="pass", rationale="r", checks=[],
+                                          metadata={"run_id": orch._run_id, "effect": {"detail": f"effect of {orch.current_experiment.name}"},
+                                                    "recovery_status": "pass", "cleanup_status": "pass"})
+        report_store.save_verdict_report(report)
+        orch.last_verdict_report = report
+    monkeypatch.setattr(orch, "approve_experiment", inject_and_judge)
+    result = _arm(client, _queue(client))
+    assert [s["effect"] for s in result["stages"]] == ["effect of a", "effect of b", "effect of c"]
+    first = result["stages"][0]["run_id"]
+    assert client.get(f"/v1/verdict/run/{first}").json()["metadata"]["effect"]["detail"] == "effect of a"
+    assert client.get("/v1/verdict/run/not-a-uuid").status_code == 422
