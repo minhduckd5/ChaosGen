@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { resolvePrimaryInfraId } from '../lib/primaryConnect';
-import type { BatchCheckReport } from '../types';
+import type { BatchCheckItem, BatchCheckReport } from '../types';
+import { TargetSetup } from './TargetSetup';
 
 type Fault = 'process_kill' | 'network_latency' | 'packet_loss' | 'resource_exhaustion';
 interface Step {
@@ -14,8 +15,10 @@ interface Step {
 interface Stage { id: number; steps: Step[] }
 type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; step: number };
 
-const FAULTS: Fault[] = ['process_kill', 'network_latency', 'packet_loss', 'resource_exhaustion'];
+const FAULTS: [Fault, string][] = [['process_kill', 'Pod kill'], ['network_latency', 'Network latency'],
+  ['packet_loss', 'Packet loss'], ['resource_exhaustion', 'CPU stress']];
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
+const SETUP_FIXES = ['no verified workload role', 'no abort condition', 'success check cannot verify the target'];
 let nextId = 1;
 const newStep = (target = '', namespace = 'default'): Step => ({
   id: nextId++, target, namespace, fault: 'process_kill', duration: '30s',
@@ -69,7 +72,11 @@ export function BatchBuilder() {
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const profile = resolvePrimaryInfraId(settingsData?.settings || {}) || '';
-  const inventory = useMutation({ mutationFn: () => api.getTargetInventory(profile) });
+  // read-only cluster call, made only when the operator asks; TargetSetup updates this cache
+  const [wantTargets, setWantTargets] = useState(false);
+  const inventory = useQuery({ queryKey: ['target-inventory', profile], queryFn: () => api.getTargetInventory(profile),
+    enabled: wantTargets && !!profile });
+  const [setup, setSetup] = useState<string | null>(null);
   const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
@@ -117,6 +124,16 @@ export function BatchBuilder() {
   });
 
   const failures = (report?.checks || []).filter(c => c.status !== 'pass');
+  function fixable(c: BatchCheckItem): string | null {
+    const where = /^stage (\d+) step (\d+)$/.exec(c.where);
+    if (!where || !SETUP_FIXES.some(text => c.detail.includes(text))) return null;
+    return report?.plan[Number(where[1]) - 1]?.steps[Number(where[2]) - 1]?.target ?? null;
+  }
+  const setupRow = setup && (() => {
+    const [namespace, name] = setup.split('/');
+    const row = inventory.data?.namespaces[namespace]?.find(t => t.name === name);
+    return { namespace, name, row };
+  })();
   return (
     <section className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-4 text-xs" data-testid="batch-builder">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -141,8 +158,8 @@ export function BatchBuilder() {
 
       <div className="flex items-center gap-2">
         <button type="button" className="px-2 py-1 rounded border border-industrial-700 text-zinc-300"
-          disabled={!profile || inventory.isPending} onClick={() => inventory.mutate()}>
-          {inventory.isPending ? 'Loading targets…' : 'Load targets'}
+          disabled={!profile || inventory.isFetching} onClick={() => wantTargets ? inventory.refetch() : setWantTargets(true)}>
+          {inventory.isFetching ? 'Loading targets…' : 'Load targets'}
         </button>
         {inventory.error && <span className="text-rose-400">{(inventory.error as Error).message}</span>}
         {inventory.data && <span className="text-zinc-500">{targets.length} target(s) available</span>}
@@ -167,41 +184,41 @@ export function BatchBuilder() {
               </span>
             </div>
             {stage.steps.map((step, i) => (
-              <div key={step.id} className="mt-2 grid grid-cols-2 md:grid-cols-7 gap-2 items-end"
+              <div key={step.id} className="mt-2 flex flex-wrap gap-2 items-end"
                 onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(s, i); }}>
                 <span draggable onDragStart={e => { e.stopPropagation(); setDrag({ kind: 'step', stage: s, step: i }); }}
-                  onDragEnd={() => setDrag(null)} className="cursor-grab text-zinc-500" title="Drag to another stage">
+                  onDragEnd={() => setDrag(null)} className="cursor-grab text-zinc-500 pb-1.5" title="Drag to another stage">
                   <GripVertical className="w-3.5 h-3.5" />
                 </span>
-                <label className="text-zinc-500">Target
+                <label className="text-zinc-500 w-44">Target
                   <input aria-label={`Stage ${s + 1} step ${i + 1} target`} list="batch-targets" className={field}
                     value={step.target} onChange={e => {
                       const match = targets.find(t => t.name === e.target.value);
                       setStep(s, i, { target: e.target.value, ...(match ? { namespace: match.namespace } : {}) });
                     }} />
                 </label>
-                <label className="text-zinc-500">Namespace
+                <label className="text-zinc-500 w-28">Namespace
                   <input className={field} value={step.namespace} onChange={e => setStep(s, i, { namespace: e.target.value })} />
                 </label>
-                <label className="text-zinc-500">Fault
+                <label className="text-zinc-500 w-40">Fault
                   <select aria-label={`Stage ${s + 1} step ${i + 1} fault`} className={field} value={step.fault}
                     onChange={e => setStep(s, i, { fault: e.target.value as Fault })}>
-                    {FAULTS.map(f => <option key={f} value={f}>{f}</option>)}
+                    {FAULTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </label>
-                <label className="text-zinc-500">Duration
+                <label className="text-zinc-500 w-20">Duration
                   <input aria-label={`Stage ${s + 1} step ${i + 1} duration`} className={field} value={step.duration}
                     onChange={e => setStep(s, i, { duration: e.target.value })} />
                 </label>
                 {step.fault === 'network_latency' && <>
-                  <label className="text-zinc-500">Latency<input className={field} value={step.latency} onChange={e => setStep(s, i, { latency: e.target.value })} /></label>
-                  <label className="text-zinc-500">Jitter<input className={field} value={step.jitter} onChange={e => setStep(s, i, { jitter: e.target.value })} /></label>
+                  <label className="text-zinc-500 w-24">Latency<input className={field} value={step.latency} onChange={e => setStep(s, i, { latency: e.target.value })} /></label>
+                  <label className="text-zinc-500 w-20">Jitter<input className={field} value={step.jitter} onChange={e => setStep(s, i, { jitter: e.target.value })} /></label>
                 </>}
-                {step.fault === 'packet_loss' && <label className="text-zinc-500">Loss %
+                {step.fault === 'packet_loss' && <label className="text-zinc-500 w-20">Loss %
                   <input type="number" className={field} value={step.loss} onChange={e => setStep(s, i, { loss: e.target.value })} /></label>}
-                {step.fault === 'resource_exhaustion' && <label className="text-zinc-500">CPU %
+                {step.fault === 'resource_exhaustion' && <label className="text-zinc-500 w-20">CPU %
                   <input type="number" className={field} value={step.cpu} onChange={e => setStep(s, i, { cpu: e.target.value })} /></label>}
-                <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="justify-self-end text-zinc-500 hover:text-rose-300"
+                <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="ml-auto pb-1.5 text-zinc-500 hover:text-rose-300"
                   onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
               </div>
             ))}
@@ -240,12 +257,28 @@ export function BatchBuilder() {
 
       {report && failures.length > 0 && (
         <ul aria-label="Check results" className="space-y-1">
-          {failures.map((c, i) => (
-            <li key={i} className={c.status === 'fail' ? 'text-rose-300' : 'text-amber-300'}>
-              <span className="font-semibold">{c.status === 'fail' ? 'FAIL' : 'WARN'}</span> {c.where} · {c.check}: {c.detail}
-            </li>
-          ))}
+          {failures.map((c, i) => {
+            const target = fixable(c);
+            return (
+              <li key={i} className={c.status === 'fail' ? 'text-rose-300' : 'text-amber-300'}>
+                <span className="font-semibold">{c.status === 'fail' ? 'FAIL' : 'WARN'}</span> {c.where} · {c.check}: {c.detail}
+                {target && <button type="button" className="ml-2 underline text-cyan-300"
+                  onClick={() => { setWantTargets(true); setSetup(target); }}>Set up {target}</button>}
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {setupRow && (
+        <div className="rounded border border-cyan-900 p-3 space-y-2" data-testid="builder-target-setup">
+          <div className="flex items-center gap-2 text-zinc-300">
+            Set up {setupRow.namespace}/{setupRow.name}, then Check again.
+            <button type="button" aria-label="Close setup" className="ml-auto text-zinc-500" onClick={() => setSetup(null)}><X className="w-3.5 h-3.5" /></button>
+          </div>
+          {inventory.isFetching ? <p className="text-zinc-500">Loading targets…</p>
+            : setupRow.row ? <TargetSetup key={setup} profile={profile} namespace={setupRow.namespace} target={setupRow.row} />
+            : <p className="text-amber-300">This target is not in the profile's inventory. Check the name and namespace.</p>}
+        </div>
       )}
       {report && report.plan.length > 0 && (
         <table className="w-full font-mono text-[11px]" aria-label="Plan">

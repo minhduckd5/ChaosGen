@@ -59,7 +59,8 @@ def target_role_block_reason(
         return None
     if role is None:
         scope = f"{infra_id}|" if infra_id else ""
-        return f"Target {scope}{namespace}/{name or 'unknown'} has no verified workload role; configure safety.target_roles"
+        return (f"Target {scope}{namespace}/{name or 'unknown'} has no verified workload role yet. "
+                "Set it up in the Catalog (role and success check)")
     return f"Target {namespace}/{name} is a {role} workload; retain anomaly in triage"
 # --- END MODIFICATION ---
 

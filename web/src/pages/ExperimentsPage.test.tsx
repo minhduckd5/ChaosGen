@@ -193,3 +193,15 @@ it('does not offer Arm for a parallel or incomplete batch', async () => {
   expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
   expect(within(card).getByText(/two-target HALT test/)).toBeInTheDocument();
 });
+
+it('offers to set up a target that failed the gate, in place', async () => {
+  vi.mocked(api.checkBatch).mockResolvedValue({ ...CHECKED, valid: false, content_id: null, checks: [
+    { where: 'stage 1 step 1', check: 'gate', status: 'fail', detail: "readiness_state='requires_setup'. Target default/cart has no verified workload role yet." }] });
+  vi.mocked(api.getTargetInventory).mockResolvedValue({ profile: 'synthetic', default_namespace: 'default', scope: 'cluster',
+    namespaces: { default: [{ name: 'cart', role: null, blocked: false, has_check: false, has_abort: false }] } });
+  setup('run');
+  await userEvent.click(await screen.findByRole('button', { name: /^Check$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Set up default/cart' }));
+  expect(await screen.findByTestId('builder-target-setup')).toHaveTextContent('Set up default/cart, then Check again.');
+  await waitFor(() => expect(api.getTargetInventory).toHaveBeenCalledOnce());
+});

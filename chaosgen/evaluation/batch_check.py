@@ -104,7 +104,7 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     abort = (copy.steady_state_check or {}).get("abort_if") if blocked is None else None
     if blocked is None:
         add(where, "abort_if", bool(abort),
-            "abort condition set" if abort else "no abort_if: set up the target in the Catalog again")
+            "abort condition set" if abort else "no abort condition: save this target's setup in the Catalog again to add one")
     return seconds, planned
 
 
