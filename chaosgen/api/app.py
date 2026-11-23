@@ -32,6 +32,7 @@ from chaosgen.api.routes import (
     settings,
     status,
     telemetry,
+    tools,
     verdict,
 )
 from chaosgen.orchestrator import ChaosOrchestrator
@@ -111,6 +112,7 @@ def create_app(
     app.include_router(modules.router)
     app.include_router(catalog.router)
     app.include_router(batch.router)
+    app.include_router(tools.router)
     app.include_router(experiments.router)
     app.include_router(runs.router)
     app.include_router(settings.router)

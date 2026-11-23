@@ -1,4 +1,4 @@
-import { FlaskConical, Layers, LayoutDashboard, Scale, ScrollText, Settings, Sparkles } from 'lucide-react';
+import { FlaskConical, Layers, LayoutDashboard, Scale, ScrollText, Settings, Sparkles, Wrench } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
@@ -9,7 +9,7 @@ export function Sidebar() {
   const groups = [
     { purpose: 'Analyze', links: [{ to: '/telemetry', label: 'Analyze', icon: Sparkles, color: 'text-cyan-400' }] },
     { purpose: 'Review', links: [{ to: '/', label: 'Overview', icon: LayoutDashboard, color: 'text-cyan-400' }, { to: '/evaluation', label: 'Verdict', icon: Scale, color: 'text-amber-400' }, { to: '/audit', label: 'Audit', icon: ScrollText, color: 'text-emerald-400' }] },
-    { purpose: 'Run', links: [{ to: '/catalog', label: 'Catalog', icon: Layers, color: 'text-purple-400' }, { to: '/experiments', label: 'Experiments', icon: FlaskConical, color: 'text-rose-400' }] },
+    { purpose: 'Run', links: [{ to: '/catalog', label: 'Catalog', icon: Layers, color: 'text-purple-400' }, { to: '/experiments', label: 'Experiments', icon: FlaskConical, color: 'text-rose-400' }, { to: '/tools', label: 'Tools', icon: Wrench, color: 'text-violet-400' }] },
     { purpose: 'Settings', links: [{ to: '/settings', label: 'Settings', icon: Settings, color: 'text-zinc-400' }] },
   ];
   return <aside className="app-nav" aria-label="Main navigation"><nav>

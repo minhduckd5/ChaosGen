@@ -1,4 +1,5 @@
 import {
+  ToolsDetect,
   BatchArmResult,
   BatchTemplate,
   BatchCheckReport,
@@ -220,6 +221,8 @@ export const api = {
       method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId }),
     }),
 
+  // read-only: lists CRDs and probes the Chaos Mesh controller on the execution profile
+  detectTools: () => request<ToolsDetect>('/v1/tools/detect', { method: 'POST' }),
   listBatchTemplates: () => request<{ count: number; templates: BatchTemplate[] }>('/v1/batch/templates'),
   // Requires the content_id of a passing Check. Never queues or injects.
   saveBatchTemplate: (batch: unknown, expectedContentId: string) =>

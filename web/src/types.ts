@@ -207,3 +207,13 @@ export interface BatchTemplate {
   batch: { name: string; description?: string | null; gap_seconds?: number;
     stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
 }
+
+export interface ToolsDetect {
+  profile: string | null;
+  reachable: boolean;
+  error: string | null;
+  chaos_mesh: { installed: boolean; controller_healthy: boolean | null; faults: string[];
+    kinds: { kind: string; crd: string; faults: string[]; also: string }[] } | null;
+  litmus: { installed: boolean; crds: string[] } | null;
+  modules: { name: string; actions: string[]; status: Record<string, unknown> }[];
+}

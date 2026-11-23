@@ -9,7 +9,7 @@ import { CatalogRoute } from './pages/CatalogPage';
 import { AuditPage } from './pages/AuditPage';
 import { EvaluationPage } from './pages/EvaluationPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { ModulesPage } from './pages/ModulesPage';
+import { ToolsPage } from './pages/ToolsPage';
 
 export const App: React.FC = () => {
   return (
@@ -22,7 +22,8 @@ export const App: React.FC = () => {
             <Route path="telemetry" element={<TelemetryAdvisorPage />} />
             <Route path="catalog" element={<CatalogRoute />} />
             <Route path="experiments" element={<ExperimentsPage />} />
-            <Route path="modules" element={<ModulesPage />} />
+            <Route path="tools" element={<ToolsPage />} />
+            <Route path="modules" element={<Navigate to="/tools" replace />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="evaluation" element={<EvaluationPage />} />
             <Route path="settings" element={<SettingsPage />} />
