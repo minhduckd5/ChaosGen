@@ -59,62 +59,57 @@ class TestResolveActorCli:
             raise AssertionError("expected ClickException when actor is declined")
 
 
+def _fake_orchestrator(captured):
+    from chaosgen.schemas.faults import ChaosExperiment
+    from chaosgen.storage.run_queue import queue_info
+
+    class FakeOrchestrator:
+        def __init__(self, config_path=None):
+            self.pending_experiments = [ChaosExperiment(
+                name="checkout-latency", target={"type": "service", "name": "checkout", "namespace": "default"},
+                faults=[{"fault_type": "process_kill"}])]
+
+        def set_audit_context(self, **kwargs):
+            captured.update(kwargs)
+
+        def approve_script(self, index, *, expected_scenario_id):
+            captured["approved_index"] = index
+            exp = self.pending_experiments[index]
+            exp._queue = {**queue_info(exp), "approved_id": expected_scenario_id}
+            return {"approved": True, "injected": False}
+
+        def arm_and_run(self, index, *, expected_scenario_id):
+            captured["armed_index"] = index
+            return {"ran": True}
+
+    return FakeOrchestrator
+
+
 class TestRunCommandAuditContext:
-    def test_approve_all_force_sets_path_override(self, monkeypatch):
+    def _invoke(self, monkeypatch, args, user_input=None):
         captured = {}
-
-        class FakeExperiment:
-            name = "checkout-latency"
-
-        class FakeOrchestrator:
-            def __init__(self, config_path=None):
-                self.pending_experiments = [FakeExperiment()]
-
-            def set_audit_context(self, **kwargs):
-                captured.update(kwargs)
-
-            def approve_and_run(self, index):
-                captured["approved_index"] = index
-
-        monkeypatch.setattr(
-            "chaosgen.orchestrator.ChaosOrchestrator", FakeOrchestrator
-        )
-        monkeypatch.setattr(
-            "chaosgen.cli._resolve_audit_actor_cli", lambda config=None: "sre-anh"
-        )
-
-        result = CliRunner().invoke(main, ["run", "--approve-all", "--force"])
-
+        monkeypatch.setattr("chaosgen.orchestrator.ChaosOrchestrator", _fake_orchestrator(captured))
+        monkeypatch.setattr("chaosgen.cli._resolve_audit_actor_cli", lambda config=None: "sre-anh")
+        result = CliRunner().invoke(main, args, input=user_input)
         assert result.exit_code == 0, result.output
+        return captured, result.output
+
+    def test_approve_all_force_sets_path_override(self, monkeypatch):
+        captured, _ = self._invoke(monkeypatch, ["run", "--approve-all", "--force"])
         assert captured["actor"] == "sre-anh"
         assert captured["path_used"] == "cli_approve_all_force"
-        assert captured["approved_index"] == 0
+        assert (captured["approved_index"], captured["armed_index"]) == (0, 0)
 
     def test_interactive_approval_keeps_default_path(self, monkeypatch):
-        captured = {}
-
-        class FakeExperiment:
-            name = "checkout-latency"
-
-        class FakeOrchestrator:
-            def __init__(self, config_path=None):
-                self.pending_experiments = [FakeExperiment()]
-
-            def set_audit_context(self, **kwargs):
-                captured.update(kwargs)
-
-            def approve_and_run(self, index):
-                captured["approved_index"] = index
-
-        monkeypatch.setattr(
-            "chaosgen.orchestrator.ChaosOrchestrator", FakeOrchestrator
-        )
-        monkeypatch.setattr(
-            "chaosgen.cli._resolve_audit_actor_cli", lambda config=None: "sre-anh"
-        )
-
-        result = CliRunner().invoke(main, ["run"], input="n\n")
-
-        assert result.exit_code == 0, result.output
+        captured, _ = self._invoke(monkeypatch, ["run"], "n\n")
         assert captured["path_used"] is None
-        assert "approved_index" not in captured
+        assert "approved_index" not in captured and "armed_index" not in captured
+
+    def test_approving_a_script_does_not_arm_it(self, monkeypatch):
+        captured, output = self._invoke(monkeypatch, ["run"], "y\nn\n")
+        assert captured["approved_index"] == 0 and "armed_index" not in captured
+        assert "nothing is injected" in output and "Approved, not armed" in output
+
+    def test_arming_needs_its_own_confirmation(self, monkeypatch):
+        captured, _ = self._invoke(monkeypatch, ["run"], "y\ny\n")
+        assert (captured["approved_index"], captured["armed_index"]) == (0, 0)

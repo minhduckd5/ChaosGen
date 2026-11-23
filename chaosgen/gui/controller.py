@@ -339,16 +339,44 @@ class AppController(QObject):
         self.orchestrator.set_audit_context(actor=actor)
         return True
 
-    def approve_and_run(self, index: int) -> bool:
+    def _shown_item(self, index: int, name: str) -> tuple[Any, str | None]:
+        from chaosgen.schemas.faults import scenario_content_id
+
+        pending = list(getattr(self.orchestrator, "pending_experiments", []))
+        if not 0 <= index < len(pending) or pending[index].name != name:
+            return None, "The queue changed. Run the analysis again before approving."
+        return scenario_content_id(pending[index]), None
+
+    def is_script_approved(self, index: int) -> bool:
+        from chaosgen.storage.run_queue import QUEUED, queue_stage
+
+        pending = list(getattr(self.orchestrator, "pending_experiments", []))
+        return 0 <= index < len(pending) and queue_stage(pending[index]) == QUEUED
+
+    def approve_script(self, index: int, name: str) -> tuple[bool, str]:
+        """Gate 1, the same as the web: the script makes sense. Never injects."""
         if not self.ensure_audit_actor():
-            return False
-        worker = AsyncWorker(self.orchestrator.approve_and_run, index)
+            return False, "No operator name for the audit trail."
+        scenario_id, error = self._shown_item(index, name)
+        if error:
+            return False, error
+        result = self.orchestrator.approve_script(index, expected_scenario_id=scenario_id)
+        return bool(result.get("approved")), str(result.get("reason") or "")
+
+    def arm_and_run(self, index: int, name: str) -> tuple[bool, str]:
+        """Gate 2: inject an approved script. The view confirms with the operator first."""
+        if not self.ensure_audit_actor():
+            return False, "No operator name for the audit trail."
+        scenario_id, error = self._shown_item(index, name)
+        if error:
+            return False, error
+        worker = AsyncWorker(self.orchestrator.arm_and_run, index, expected_scenario_id=scenario_id)
         # --- START MODIFICATION ---
         # Never hardcode success: steady-state abort sets last_outcome=FAIL
         # without raising, so the finished signal still fires.
         worker.signals.finished.connect(
             lambda result: self._emit_experiment_finished(
-                result, label="Approved experiment"
+                result, label="Armed experiment"
             )
         )
         # --- END MODIFICATION ---
@@ -356,7 +384,7 @@ class AppController(QObject):
             lambda err: self.experiment_finished.emit(False, err)
         )
         self._spawn(worker)
-        return True
+        return True, ""
 
     def _emit_experiment_finished(self, result: Any, *, label: str) -> None:
         """Map orchestrator outcome to experiment_finished(ok, message)."""

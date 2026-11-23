@@ -1344,7 +1344,7 @@ class AdvisorView(QWidget):
             self._results_table.setItem(i, 2, QTableWidgetItem(
                 f"{hyp.confidence:.2f}" if hyp else "—"
             ))
-            approve_btn = QPushButton("Approve")
+            approve_btn = QPushButton("Arm && run" if self._controller.is_script_approved(i) else "Approve")
             approve_btn.setObjectName("btnSuccess")
             approve_btn.clicked.connect(lambda _, idx=i: self._on_approve(idx))
             self._results_table.setCellWidget(i, 3, approve_btn)
@@ -1758,21 +1758,43 @@ class AdvisorView(QWidget):
         self._controller.log_message.emit(f"Removed scenario index={index}")
 
     def _on_approve(self, index: int):
+        """Two gates, as on the web: Approve never injects; Arm & run injects after a confirmation."""
         self._refresh_execution_context()
         # MODIFIED: clear prior outcome so demo does not show stale PASS/FAIL
         self._approve_outcome_label.setVisible(False)
         self._approve_outcome_label.setText("")
+        item = self._results_table.item(index, 0)
+        name = item.text() if item is not None else ""
+        btn = self._results_table.cellWidget(index, 3)
+        if not self._controller.is_script_approved(index):
+            ok, reason = self._controller.approve_script(index, name)
+            if not ok:
+                QMessageBox.warning(self, "Not approved", reason or "The script was not approved.")
+                return
+            if btn is not None:
+                btn.setText("Arm && run")
+            self._controller.log_message.emit(f"Script approved, nothing injected: {name}")
+            return
+        answer = QMessageBox.question(
+            self, "Arm and run",
+            f"Inject '{name}' on the live target now? HALT stays available during the run.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         self._set_approve_buttons_enabled(False)
         self._last_approved_index = index
-        btn = self._results_table.cellWidget(index, 3)
         if btn is not None:
             btn.setText("Running...")
-        if not self._controller.approve_and_run(index):
+        ok, reason = self._controller.arm_and_run(index, name)
+        if not ok:
             self._set_approve_buttons_enabled(True)
             if btn is not None:
-                btn.setText("Approve")
+                btn.setText("Arm && run")
+            if reason:
+                QMessageBox.warning(self, "Not armed", reason)
             return
-        self._controller.log_message.emit(f"Approved scenario index={index}")
+        self._controller.log_message.emit(f"Armed scenario: {name}")
 
     def _on_approve_experiment_finished(self, ok: bool, message: str) -> None:
         """Surface Approve PASS/FAIL on Step 3 (toast + bottom log alone are easy to miss)."""

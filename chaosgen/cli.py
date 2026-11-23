@@ -1299,17 +1299,31 @@ def run(dry_run, approve_all, force, config):
         path_used="cli_approve_all_force" if (approve_all and force) else None,
     )
 
-    for i, exp in enumerate(orchestrator.pending_experiments):
-        if approve_all and force:
-            do_run = True
-        else:
-            do_run = click.confirm(f"Approve and run '{exp.name}'?", default=False)
+    from chaosgen.schemas.faults import scenario_content_id
+    from chaosgen.storage.run_queue import QUEUED, queue_stage
 
-        if do_run:
-            click.echo(f"Running: {exp.name}")
-            orchestrator.approve_and_run(i)
-        else:
-            click.echo(f"Skipped: {exp.name}")
+    unattended = approve_all and force
+    # Two gates, as on the web: approving a script never injects; arming it does.
+    for exp in list(orchestrator.pending_experiments):
+        if not any(item is exp for item in orchestrator.pending_experiments):
+            continue  # removed by an earlier run
+        index = next(i for i, item in enumerate(orchestrator.pending_experiments) if item is exp)
+        if queue_stage(exp) != QUEUED:
+            if not (unattended or click.confirm(f"Approve script '{exp.name}'? (nothing is injected)", default=False)):
+                click.echo(f"Skipped: {exp.name}")
+                continue
+            approved = orchestrator.approve_script(index, expected_scenario_id=scenario_content_id(exp))
+            if not approved.get("approved"):
+                click.secho(f"Not approved: {exp.name}: {approved.get('reason')}", fg="yellow")
+                continue
+            click.echo(f"Approved, nothing injected: {exp.name}")
+        if not (unattended or click.confirm(f"Arm and run '{exp.name}' on the live target now?", default=False)):
+            click.echo(f"Approved, not armed: {exp.name}")
+            continue
+        click.echo(f"Running: {exp.name}")
+        result = orchestrator.arm_and_run(index, expected_scenario_id=scenario_content_id(exp))
+        if not result.get("ran"):
+            click.secho(f"Not run: {exp.name}: {result.get('reason')}", fg="yellow")
 
 
 # ---------------------------------------------------------------------------
