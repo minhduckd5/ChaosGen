@@ -127,7 +127,8 @@ export const ExperimentsPage: React.FC = () => {
     }
   };
 
-  const isActive = status?.state && status.state !== 'idle' && status.state !== 'pending_approval';
+  // a batch holds the run between stages, so HALT must stay available in its gaps too
+  const isActive = !!status?.run_in_progress || (status?.state && status.state !== 'idle' && status.state !== 'pending_approval');
 
   const counts = countRunOutcomes(runs);
   const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);

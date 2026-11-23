@@ -130,6 +130,14 @@ class TestApiHealthAndAuth:
         assert data.get("active_run") is None
         assert data.get("pending_count") == 0
 
+    def test_status_reports_a_held_run_claim_between_batch_stages(self, client: TestClient, orch: ChaosOrchestrator):
+        assert client.get("/v1/status").json()["run_in_progress"] is False
+        orch.claim_api_run()
+        try:
+            assert client.get("/v1/status").json()["run_in_progress"] is True
+        finally:
+            orch.release_api_run()
+
     def test_status_active_run_cleared_when_returning_to_idle(
         self, client: TestClient, orch: ChaosOrchestrator
     ):

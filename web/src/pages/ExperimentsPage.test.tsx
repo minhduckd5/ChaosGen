@@ -240,3 +240,9 @@ it('picks the batch profile from connected profiles and switches the active one 
   await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make active' }));
   await waitFor(() => expect(api.updateSettings).toHaveBeenCalledOnce());
 });
+
+it('keeps HALT enabled in the gap between batch stages', async () => {
+  vi.mocked(api.getStatus).mockResolvedValue({ state: 'pending_approval', pending_count: 1, run_in_progress: true });
+  setup('run');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'EMERGENCY HALT' })).toBeEnabled());
+});

@@ -160,6 +160,7 @@ export interface StatusResponse {
   active_experiment?: string | null;
   current_phase?: string | null;
   pending_count?: number;
+  run_in_progress?: boolean;
   active_run?: ActiveRunInfo | null;
   modules?: Record<string, unknown>;
 }

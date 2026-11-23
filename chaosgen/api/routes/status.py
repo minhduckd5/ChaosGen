@@ -79,6 +79,8 @@ def get_status(orch: OrchestratorDep) -> dict:
         else None,
         "current_phase": orch.state,
         "active_run": _active_run_payload(orch),
+        # true for a whole batch, gaps included, when the state alone reads pending_approval or idle
+        "run_in_progress": bool(getattr(orch, "_run_in_progress", False)),
         # MODIFIED: expose independent evidence states to avoid a misleading PASS.
         "last_outcome": getattr(orch, "last_outcome", None),
         "last_hypothesis_outcome": getattr(orch, "last_hypothesis_outcome", None),
