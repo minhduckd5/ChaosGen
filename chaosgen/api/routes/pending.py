@@ -54,7 +54,7 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
         origin = info.get("origin") or ("catalog" if is_catalog else "ai_advisor")
         from chaosgen.evaluation.target_contract import has_target_verification
 
-        has_criteria = has_target_verification(getattr(exp, "steady_state_check", None))
+        has_criteria = has_target_verification(getattr(exp, "steady_state_check", None), exp.target.name)
         readiness = getattr(exp, "readiness_state", None)
         reasons = list(getattr(exp, "readiness_reasons", None) or [])
         if not has_criteria:

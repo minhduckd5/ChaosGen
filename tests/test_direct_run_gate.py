@@ -97,7 +97,36 @@ def test_disabled_inject_fails_closed(gate, monkeypatch):
 def test_missing_success_check_is_blocked(gate):
     orch, _, started = gate
     orch._cg_settings.evaluation.target_criteria = {}
-    _assert_blocked(orch, started, _experiment(), "criteria missing")
+    _assert_blocked(orch, started, _experiment(), "no success check is set")
+
+
+def _threshold(query, op=">=", threshold=1):
+    return {"expectations": [{"type": "prometheus_threshold", "query": query, "op": op, "threshold": threshold}]}
+
+
+READY = 'kube_deployment_status_replicas_ready{namespace="default",deployment="cart"}'
+
+
+@pytest.mark.parametrize("check, reason", [
+    (_threshold("vector(1)"), "no label selector"),
+    (_threshold('up{job=~".+"}'), "global heartbeat"),
+    (_threshold('kube_deployment_status_replicas_ready{deployment="checkout"}'), "does not select the target"),
+    (_threshold(READY, ">=", 0), "always true"),
+    (_threshold(READY, ">", -1), "always true"),
+    ({"expectations": [{"type": "prometheus_exists", "query": READY}]}, "existence check"),
+])
+def test_payload_success_check_that_cannot_fail_is_blocked(gate, check, reason):
+    orch, _, started = gate
+    experiment = _experiment()
+    experiment.steady_state_check = check
+    _assert_blocked(orch, started, experiment, reason)
+
+
+def test_payload_success_check_on_the_target_runs(gate):
+    orch, _, started = gate
+    experiment = _experiment()
+    experiment.steady_state_check = _threshold(READY)
+    assert orch.run_experiment(experiment)["ran"] is True
 
 
 def test_caller_cannot_declare_itself_ready(gate):

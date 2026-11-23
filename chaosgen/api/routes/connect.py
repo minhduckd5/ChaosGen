@@ -368,7 +368,7 @@ def kubernetes_inventory(
         )
         criteria = settings.evaluation.criteria_for(namespace=namespace, name=name)
         namespaces.setdefault(namespace, []).append(
-            {"name": name, "role": role, "blocked": blocked, "has_check": has_target_verification(criteria),
+            {"name": name, "role": role, "blocked": blocked, "has_check": has_target_verification(criteria, name),
              "has_abort": bool((criteria or {}).get("abort_if"))}
         )
     return {

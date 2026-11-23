@@ -83,7 +83,7 @@ class RunnableScenarioCompiler:
             namespace=target.namespace or self.settings.inject.default_namespace,
             name=target.name,
         )
-        if not has_target_verification(experiment.steady_state_check):
+        if not has_target_verification(experiment.steady_state_check, target.name):
             return self._result(
                 hypothesis,
                 CompileStatus.OPERATOR_ACTION_REQUIRED,

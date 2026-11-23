@@ -935,7 +935,7 @@ class ChaosOrchestrator:
     def _direct_run_block_reason(self, experiment: ChaosExperiment) -> Optional[str]:
         """The approval gates, plus a selector check because a direct caller writes the whole payload."""
         from chaosgen.config.infra_id import resolve_infra_id_from_settings
-        from chaosgen.evaluation.target_contract import has_target_verification
+        from chaosgen.evaluation.target_contract import target_verification_problem
         from chaosgen.ucal.capability import annotate_experiments_readiness
 
         settings = self._cg_settings
@@ -961,8 +961,9 @@ class ChaosOrchestrator:
         if experiment.readiness_state != "ready":
             reasons = "; ".join(experiment.readiness_reasons) or "readiness not verified"
             return f"readiness_state={experiment.readiness_state!r}. {reasons}"
-        if not has_target_verification(experiment.steady_state_check):
-            return "target-specific steady-state criteria missing; configure evaluation.target_criteria"
+        problem = target_verification_problem(experiment.steady_state_check, target.name)
+        if problem:
+            return f"success check cannot verify the target: {problem}"
         return None
 
     def _claim_mesh_run(self) -> tuple[bool, Optional[str]]:
@@ -2535,7 +2536,7 @@ class ChaosOrchestrator:
             check = settings.evaluation.criteria_for(
                 namespace=exp.target.namespace or settings.inject.default_namespace, name=exp.target.name,
             )
-        if not has_target_verification(check):
+        if not has_target_verification(check, exp.target.name):
             return {"approved": False,
                     "reason": "Set up this target's success check in the Catalog, then approve again."}
         exp.steady_state_check = check
@@ -2647,7 +2648,7 @@ class ChaosOrchestrator:
         # execution path as in GET /pending; direct callers cannot bypass UI.
         from chaosgen.evaluation.target_contract import has_target_verification
 
-        if not has_target_verification(getattr(candidate, "steady_state_check", None)):
+        if not has_target_verification(getattr(candidate, "steady_state_check", None), candidate.target.name):
             reason = "Arm blocked: target-specific steady-state criteria missing"
             self.logger.warning(reason)
             return {"ran": False, "outcome": None, "reason": reason}
