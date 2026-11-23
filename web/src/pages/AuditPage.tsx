@@ -114,6 +114,10 @@ export const AuditPage: React.FC = () => {
     partial: 0,
     no_target: 0,
     inconclusive: 0,
+    success: 0,
+    failure: 0,
+    aborted: 0,
+    blocked: 0,
   };
 
   const filteredEvents = useMemo(() => {
@@ -229,9 +233,15 @@ export const AuditPage: React.FC = () => {
       </div>
 
       {/* Summary chips (outcome — orthogonal to path filters) */}
-      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-        Summary — total {summary.total || summary.all || events.length} · pass {summary.pass} · fail{' '}
-        {summary.fail} · partial {summary.partial}
+      <div className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
+        <div>
+          Run verdicts — pass {summary.pass} · fail {summary.fail} · partial {summary.partial} ·
+          inconclusive {summary.inconclusive}
+        </div>
+        <div>
+          Events — total {summary.total || summary.all || events.length} · succeeded {summary.success}{' '}
+          · failed {summary.failure} · aborted {summary.aborted} · blocked {summary.blocked}
+        </div>
       </div>
 
       {/* 3-axis filters */}

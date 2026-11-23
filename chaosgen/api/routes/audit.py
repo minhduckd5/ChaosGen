@@ -27,39 +27,26 @@ def audit_recent(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
 @router.get(
     "/audit/summary",
     summary="Counted audit summary for filter tabs",
-    description="Aggregates audit events by outcome for Versus-style counted filter tabs.",
+    description=(
+        "pass/fail/partial/inconclusive count run verdicts (event_type 'verdict') only; "
+        "success/failure/aborted/blocked count the outcome of every other event."
+    ),
 )
 def audit_summary() -> dict[str, int]:
-    store = AuditStore()
-    events = store.read_events()
-
-    pass_count = 0
-    fail_count = 0
-    partial_count = 0
-    no_target_count = 0
-    inconclusive_count = 0
+    events = AuditStore().read_events()
+    verdicts = ("pass", "fail", "partial", "inconclusive")
+    operations = ("success", "failure", "aborted", "blocked")
+    counts = dict.fromkeys(verdicts + operations, 0)
+    no_target = 0
 
     for ev in events:
         outcome = (ev.outcome or "").lower()
-        notes = (ev.notes or "").lower()
+        if ev.event_type == "verdict":
+            if outcome in verdicts:
+                counts[outcome] += 1
+        elif outcome in operations:
+            counts[outcome] += 1
+        if "no_target" in (ev.notes or "").lower():
+            no_target += 1
 
-        if "no_target" in notes:
-            no_target_count += 1
-        elif "inconclusive" in notes:
-            inconclusive_count += 1
-        elif outcome == "success" or "pass" in notes:
-            pass_count += 1
-        elif outcome == "failure" or "fail" in notes:
-            fail_count += 1
-        elif outcome in ("aborted", "partial") or "partial" in notes:
-            partial_count += 1
-
-    return {
-        "all": len(events),
-        "total": len(events),
-        "pass": pass_count,
-        "fail": fail_count,
-        "partial": partial_count,
-        "no_target": no_target_count,
-        "inconclusive": inconclusive_count,
-    }
+    return {"all": len(events), "total": len(events), **counts, "no_target": no_target}

@@ -515,14 +515,18 @@ class TestApiAuditVerdict:
         store.emit(event_type="inject_finished", actor="tester", path_used="ai_hitl", outcome="success")
         store.emit(event_type="rollback", actor="tester", path_used="ai_hitl", outcome="failure")
         store.emit(event_type="inject_finished", actor="tester", path_used="ai_hitl", outcome="aborted")
+        store.emit(event_type="approved", actor="tester", path_used="ai_hitl", outcome="success",
+                   notes="bypass failover")
+        store.emit(event_type="verdict", actor="tester", path_used="ai_hitl", outcome="pass")
+        store.emit(event_type="verdict", actor="tester", path_used="ai_hitl", outcome="inconclusive")
 
         monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(path))
         resp = client.get("/v1/audit/summary")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["total"] == 4
-        assert data["pass"] == 1
-        assert data["fail"] == 1
+        assert data["total"] == 7
+        assert (data["pass"], data["fail"], data["partial"], data["inconclusive"]) == (1, 0, 0, 1)
+        assert (data["success"], data["failure"], data["aborted"], data["blocked"]) == (2, 1, 1, 0)
 
 
 class TestApiPendingEnrichment:

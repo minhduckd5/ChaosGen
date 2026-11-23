@@ -124,6 +124,10 @@ export interface AuditSummary {
   partial: number;
   no_target: number;
   inconclusive: number;
+  success: number;
+  failure: number;
+  aborted: number;
+  blocked: number;
 }
 
 export interface TelemetryCheckResponse {
