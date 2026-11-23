@@ -46,6 +46,23 @@ it('sends memory stress as a resource fault with an absolute size, and each new 
   await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'pod_failure', duration: '30s' }));
 });
 
+it('sends a partition with its other side and direction, and a container kill with its container names', async () => {
+  renderBuilder();
+  const fault = await screen.findByLabelText('Stage 1 step 1 fault');
+  await userEvent.selectOptions(fault, 'network_partition');
+  await userEvent.type(screen.getByLabelText('Stage 1 step 1 partition target'), 'checkout');
+  await userEvent.selectOptions(screen.getByLabelText('Stage 1 step 1 direction'), 'to');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'network_partition', duration: '30s',
+    partition_target: 'checkout', direction: 'to' }));
+
+  await userEvent.selectOptions(fault, 'container_kill');
+  await userEvent.type(screen.getByLabelText('Stage 1 step 1 containers'), 'server, proxy ,');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'container_kill', duration: '30s',
+    container_names: ['server', 'proxy'] }));
+});
+
 it('disables faults whose Chaos Mesh kind the Tools page did not find', async () => {
   const client = new QueryClient();
   client.setQueryData(['tools-detect'], { profile: 'p', reachable: true, error: null, modules: [], litmus: null,

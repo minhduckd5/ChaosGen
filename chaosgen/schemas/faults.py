@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Dict, Any, Optional, List
+from typing import Annotated, Dict, Any, Literal, Optional, List
 from pydantic import BaseModel, Field, PrivateAttr, validator, model_validator, field_validator, SerializeAsAny
 
 class FaultType(str, Enum):
@@ -13,6 +13,8 @@ class FaultType(str, Enum):
     PACKET_CORRUPT = "packet_corrupt"
     PACKET_DUPLICATE = "packet_duplicate"
     BANDWIDTH_LIMIT = "bandwidth_limit"
+    NETWORK_PARTITION = "network_partition"
+    CONTAINER_KILL = "container_kill"
 
 class TargetType(str, Enum):
     CONTAINER = "container"
@@ -43,6 +45,9 @@ class NetworkFaultSpec(FaultSpec):
     duplicate_percentage: Optional[float] = Field(None, gt=0, le=100, description="Share of packets duplicated")
     rate: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(kbps|mbps|gbps)$",
                                 description="Bandwidth limit, for example 1mbps")
+    partition_target: Optional[str] = Field(None, pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+                                            description="The service cut off from the target (same namespace)")
+    direction: Optional[Literal["to", "from", "both"]] = Field(None, description="Partition direction")
     interface: str = Field("eth0", description="Network interface to target")
 
 class ResourceFaultSpec(FaultSpec):
@@ -71,6 +76,8 @@ class ProcessFaultSpec(FaultSpec):
     """Specification for process-level faults."""
     signal: str = Field("SIGKILL", description="Signal to send to the process")
     grace_period: int = Field(0, description="Grace period before force kill")
+    container_names: Optional[List[Annotated[str, Field(pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")]]] = Field(
+        None, min_length=1, max_length=5, description="Containers to kill (container kill only)")
 
 def scenario_content_id(experiment) -> str:
     """Bind approval to fault parameters and target, independent of readiness probes."""
@@ -114,9 +121,11 @@ class ChaosExperiment(BaseModel):
                     FaultType.PACKET_CORRUPT: NetworkFaultSpec,
                     FaultType.PACKET_DUPLICATE: NetworkFaultSpec,
                     FaultType.BANDWIDTH_LIMIT: NetworkFaultSpec,
+                    FaultType.NETWORK_PARTITION: NetworkFaultSpec,
                     FaultType.PROCESS_KILL: ProcessFaultSpec,
                     FaultType.SERVICE_FAILURE: ProcessFaultSpec,
                     FaultType.POD_FAILURE: ProcessFaultSpec,
+                    FaultType.CONTAINER_KILL: ProcessFaultSpec,
                 }.get(kind, FaultSpec)
                 fault = fault_class.model_validate(fault)
             restored.append(fault)

@@ -1,8 +1,9 @@
 /** The Run builder's draft, kept for this browser tab so the Catalog can add to it. */
 
 export type Fault = 'process_kill' | 'pod_failure' | 'network_latency' | 'packet_loss' | 'packet_corrupt'
-  | 'packet_duplicate' | 'bandwidth_limit' | 'resource_exhaustion' | 'memory_stress';
+  | 'packet_duplicate' | 'bandwidth_limit' | 'network_partition' | 'container_kill' | 'resource_exhaustion' | 'memory_stress';
 export const FAULTS: [Fault, string][] = [['process_kill', 'Pod kill'], ['pod_failure', 'Pod failure'],
+  ['container_kill', 'Container kill'], ['network_partition', 'Network partition'],
   ['network_latency', 'Network latency'], ['packet_loss', 'Packet loss'], ['packet_corrupt', 'Packet corrupt'],
   ['packet_duplicate', 'Packet duplicate'], ['bandwidth_limit', 'Bandwidth limit'],
   ['resource_exhaustion', 'CPU stress'], ['memory_stress', 'Memory stress']];
@@ -14,6 +15,10 @@ export interface Step {
   id: number; target: string; namespace: string; fault: Fault; duration: string;
   latency: string; jitter: string; loss: string; cpu: string;
   corrupt?: string; duplicate?: string; rate?: string; memory?: string;
+  /** network partition: the service cut off from the target, and which way */
+  partner?: string; direction?: 'to' | 'from' | 'both';
+  /** container kill: comma-separated container names */
+  containers?: string;
 }
 export interface Stage { id: number; steps: Step[] }
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean }
@@ -25,7 +30,7 @@ export const newId = () => nextId++;
 export function newStep(patch: Partial<Step> = {}): Step {
   return { id: newId(), target: '', namespace: 'default', fault: 'process_kill', duration: '30s',
     latency: '100ms', jitter: '0ms', loss: '10', cpu: '20', corrupt: '10', duplicate: '10', rate: '1mbps',
-    memory: '256Mi', ...patch };
+    memory: '256Mi', partner: '', direction: 'both', containers: '', ...patch };
 }
 
 export const emptyDraft = (): Draft => ({ name: 'my-batch', description: '', gap: 30, profile: '', pristine: true,
@@ -75,6 +80,9 @@ export function draftFromBatch(batch: { name: string; description?: string | nul
         ...(fault.duplicate_percentage != null ? { duplicate: String(fault.duplicate_percentage) } : {}),
         ...(fault.rate != null ? { rate: String(fault.rate) } : {}),
         ...(fault.memory_bytes != null ? { memory: String(fault.memory_bytes) } : {}),
+        ...(fault.partition_target != null ? { partner: String(fault.partition_target) } : {}),
+        ...(fault.direction === 'to' || fault.direction === 'from' || fault.direction === 'both' ? { direction: fault.direction } : {}),
+        ...(Array.isArray(fault.container_names) ? { containers: fault.container_names.join(', ') } : {}),
       });
     }) })),
   };

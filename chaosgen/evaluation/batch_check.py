@@ -24,18 +24,23 @@ _DURATION = re.compile(r"^([1-9][0-9]{0,2})([sm])$")
 _KIND = {FaultType.PROCESS_KILL: "PodChaos", FaultType.SERVICE_FAILURE: "PodChaos", FaultType.POD_FAILURE: "PodChaos",
          FaultType.NETWORK_LATENCY: "NetworkChaos", FaultType.PACKET_LOSS: "NetworkChaos",
          FaultType.PACKET_CORRUPT: "NetworkChaos", FaultType.PACKET_DUPLICATE: "NetworkChaos",
-         FaultType.BANDWIDTH_LIMIT: "NetworkChaos", FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
+         FaultType.BANDWIDTH_LIMIT: "NetworkChaos", FaultType.NETWORK_PARTITION: "NetworkChaos",
+         FaultType.CONTAINER_KILL: "PodChaos", FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
 _MEMORY = re.compile(r"^([1-9][0-9]{0,4})(Mi|Gi)$")
 # the parameter each fault cannot run without
 _REQUIRED = {FaultType.NETWORK_LATENCY: ("latency", "latency is required (for example 100ms)"),
              FaultType.PACKET_LOSS: ("loss_percentage", "loss_percentage is required"),
              FaultType.PACKET_CORRUPT: ("corrupt_percentage", "corrupt_percentage is required"),
              FaultType.PACKET_DUPLICATE: ("duplicate_percentage", "duplicate_percentage is required"),
-             FaultType.BANDWIDTH_LIMIT: ("rate", "rate is required (for example 1mbps)")}
+             FaultType.BANDWIDTH_LIMIT: ("rate", "rate is required (for example 1mbps)"),
+             FaultType.NETWORK_PARTITION: ("partition_target", "partition_target is required: the service to cut off"),
+             FaultType.CONTAINER_KILL: ("container_names", "container_names is required")}
 _NO_ACTUATOR = {FaultType.NODE_FAILURE: "node failure has no node actuator; it would only kill pods"}
 
 Gate = Callable[[ChaosExperiment], Optional[str]]
 Blast = Callable[[ChaosExperiment], Any]
+# (namespace, workload) -> its container names, or None when they cannot be read
+Containers = Callable[[str, str], Optional[list[str]]]
 
 
 def _seconds(duration: str) -> Optional[int]:
@@ -45,7 +50,7 @@ def _seconds(duration: str) -> Optional[int]:
 
 def _params(fault: Any) -> dict[str, Any]:
     keys = ("latency", "jitter", "loss_percentage", "corrupt_percentage", "duplicate_percentage", "rate",
-            "cpu_percent", "cpu_cores", "memory_bytes", "signal")
+            "cpu_percent", "cpu_cores", "memory_bytes", "signal", "partition_target", "direction", "container_names")
     return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
 
 
@@ -61,7 +66,7 @@ def _param_problem(fault: Any, max_memory_mib: int) -> Optional[str]:
     except ValidationError as exc:
         return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
     kind = fault.fault_type
-    if kind in _REQUIRED and getattr(fault, _REQUIRED[kind][0], None) in (None, ""):
+    if kind in _REQUIRED and getattr(fault, _REQUIRED[kind][0], None) in (None, "", []):
         return _REQUIRED[kind][1]
     memory = getattr(fault, "memory_bytes", None)
     if memory:
@@ -77,8 +82,40 @@ def _param_problem(fault: Any, max_memory_mib: int) -> Optional[str]:
     return None
 
 
+def _check_partition(step: ChaosExperiment, fault: Any, where: str, gate: Gate, blast: Blast, add) -> None:
+    """The far side of a partition loses traffic too, so it must be a target that could be faulted itself."""
+    other = fault.partition_target
+    if other == step.target.name:
+        add(where, "partition_target", False, "a service cannot be partitioned from itself")
+        return
+    peer = step.model_copy(deep=True)
+    peer.target.name, peer.target.selector = other, None
+    try:
+        blast(peer)
+        blocked = gate(peer)
+    except ValueError as exc:
+        blocked = str(exc)
+    except Exception as exc:
+        blocked = f"gate could not run: {type(exc).__name__}: {exc}"
+    add(where, "partition_target", blocked is None,
+        f"{other} is ready and not protected" if blocked is None else f"{other}: {blocked}")
+
+
+def _check_containers(step: ChaosExperiment, fault: Any, where: str, containers: Optional[Containers], add) -> None:
+    namespace = step.target.namespace or "default"
+    known = containers(namespace, step.target.name) if containers else None
+    if known is None:
+        add(where, "containers", False, f"the containers of {namespace}/{step.target.name} could not be read")
+        return
+    missing = [name for name in fault.container_names if name not in known]
+    add(where, "containers", not missing,
+        f"{', '.join(missing)} not in {step.target.name} (it has {', '.join(known) or 'none'})" if missing
+        else ", ".join(fault.container_names))
+
+
 def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
-                gated: Optional[list], limits: BatchSettings) -> tuple[Optional[int], dict]:
+                gated: Optional[list], limits: BatchSettings,
+                containers: Optional[Containers] = None) -> tuple[Optional[int], dict]:
     planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
     if len(step.faults) != 1:
         add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
@@ -102,6 +139,10 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         add(where, "actuator", True, f"Chaos Mesh {_KIND[kind]}")
     problem = _param_problem(fault, limits.max_memory_mib)
     add(where, "params", problem is None, problem or "within bounds")
+    if problem is None and kind == FaultType.NETWORK_PARTITION:
+        _check_partition(step, fault, where, gate, blast, add)
+    if problem is None and kind == FaultType.CONTAINER_KILL:
+        _check_containers(step, fault, where, containers, add)
 
     try:
         blast(step)
@@ -125,7 +166,7 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
 
 
 def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None,
-                limits: Optional[BatchSettings] = None) -> dict[str, Any]:
+                limits: Optional[BatchSettings] = None, containers: Optional[Containers] = None) -> dict[str, Any]:
     """``gated`` receives each step as the gate left it (effective success check), in plan order.
     ``limits`` are the operator's settings.batch; the defaults apply when there are none."""
     limits = limits or BatchSettings()
@@ -147,7 +188,8 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
         mode = "parallel" if len(stage.steps) > 1 else "chain"
         steps, longest = [], 0
         for position, step in enumerate(stage.steps, 1):
-            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated, limits)
+            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated, limits,
+                                         containers)
             steps.append(planned)
             complete = complete and seconds is not None
             longest = max(longest, seconds or 0)
@@ -155,9 +197,11 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
             add(f"stage {number}", "parallel_limit", len(stage.steps) <= limits.max_parallel_faults,
                 f"{len(stage.steps)} faults at once" if len(stage.steps) <= limits.max_parallel_faults
                 else f"{len(stage.steps)} faults at once is over the limit of {limits.max_parallel_faults} (Settings, Batches)")
-            targets = {(s.target.namespace or "default", s.target.name) for s in stage.steps}
-            add(f"stage {number}", "distinct_services", len(targets) == len(stage.steps),
-                f"{len(targets)} different services" if len(targets) == len(stage.steps)
+            touched = [(s.target.namespace or "default", name) for s in stage.steps
+                       for name in [s.target.name, *[getattr(f, "partition_target", None) for f in s.faults]] if name]
+            targets = set(touched)
+            add(f"stage {number}", "distinct_services", len(targets) == len(touched),
+                f"{len(targets)} different services" if len(targets) == len(touched)
                 else "two steps hit the same service, so their effects cannot be told apart")
         plan.append({"stage": number, "mode": mode, "starts_at_seconds": clock, "steps": steps})
         clock += longest + (batch.gap_seconds if number < len(batch.stages) else 0)

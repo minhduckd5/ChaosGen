@@ -19,6 +19,12 @@ spec:
       - {{ namespace | default("default") }}
     labelSelectors:
       "{{ label_key | default("app") }}": "{{ target_name }}"
+{% if container_names %}
+  containerNames:
+{% for container in container_names %}
+    - {{ container }}
+{% endfor %}
+{% endif %}
 {% if pod_action | default("pod-kill") == "pod-kill" %}
   gracePeriod: {{ grace_period | default(0) }}
 {% endif %}

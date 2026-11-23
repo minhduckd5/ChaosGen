@@ -301,8 +301,13 @@ async def test_host(
     return _result(ok, label, message)
 
 
-def list_profile_workloads(profile: Any) -> tuple[list[tuple[str, str]], str]:
-    """Read-only (namespace, name) list of Deployments and StatefulSets. Tests replace this."""
+def _container_names(item: Any) -> tuple[str, ...]:
+    spec = getattr(getattr(getattr(item, "spec", None), "template", None), "spec", None)
+    return tuple(sorted(c.name for c in (getattr(spec, "containers", None) or []) if getattr(c, "name", None)))
+
+
+def list_profile_workloads(profile: Any) -> tuple[list[tuple[str, str, tuple[str, ...]]], str]:
+    """Read-only (namespace, name, container names) of Deployments and StatefulSets. Tests replace this."""
     from kubernetes import client, config
     from kubernetes.client.rest import ApiException
 
@@ -326,7 +331,30 @@ def list_profile_workloads(profile: Any) -> tuple[list[tuple[str, str]], str]:
         items = (apps.list_namespaced_deployment(namespace, **options).items
                  + apps.list_namespaced_stateful_set(namespace, **options).items)
         scope = "namespace"
-    return [(item.metadata.namespace, item.metadata.name) for item in items], scope
+    return [(item.metadata.namespace, item.metadata.name, _container_names(item)) for item in items], scope
+
+
+def active_profile_containers(settings: Any) -> Callable[[str, str], Optional[list[str]]]:
+    """Container names per workload on the active profile, read once on first use (read-only, bounded)."""
+    cache: dict[str, Any] = {}
+
+    def lookup(namespace: str, name: str) -> Optional[list[str]]:
+        if "rows" not in cache:
+            infra_id = resolve_infra_id_from_settings(settings)
+            profile = next((p for p in settings.connect.kubernetes_profiles
+                            if profile_infra_id("kubernetes", p.profile_id) == infra_id), None)
+            cache["rows"] = None
+            if profile is not None and profile.kubeconfig:
+                def run() -> tuple[bool, str]:
+                    cache["rows"] = list_profile_workloads(profile)[0]
+                    return True, "connected"
+                if not _bounded(run)[0]:
+                    cache["rows"] = None
+        for row in cache["rows"] or []:
+            if (row[0], row[1]) == (namespace, name) and len(row) > 2:
+                return list(row[2])
+        return None
+    return lookup
 
 
 @router.post("/kubernetes/inventory", summary="List namespaces and workloads of a saved profile (read-only)")
@@ -357,7 +385,7 @@ def kubernetes_inventory(
         raise HTTPException(status_code=502, detail=f"Cluster inventory {message}. Check the profile in Settings.")
 
     namespaces: dict[str, list[dict[str, Any]]] = {}
-    for namespace, name in sorted(set(found["rows"])):
+    for namespace, name, *rest in sorted(set(found["rows"])):
         if namespace in settings.safety.blocked_namespaces:
             continue
         role = target_role(name, namespace, settings.safety.target_roles, infra_id)
@@ -369,6 +397,7 @@ def kubernetes_inventory(
         criteria = settings.evaluation.criteria_for(namespace=namespace, name=name)
         namespaces.setdefault(namespace, []).append(
             {"name": name, "role": role, "blocked": blocked, "has_check": has_target_verification(criteria, name),
+             "containers": list(rest[0]) if rest else [],
              "has_abort": bool((criteria or {}).get("abort_if"))}
         )
     return {

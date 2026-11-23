@@ -68,8 +68,9 @@ def test_inventory_hides_blocked_namespaces_and_marks_roles(monkeypatch):
     monkeypatch.setattr(connect, "list_profile_workloads", lambda profile: (rows, "cluster"))
     result = connect.kubernetes_inventory(_orch(), {"profile": "connect-kubernetes:aaaaaaaaaaaa"}, "tester", None)
     assert result["namespaces"] == {"default": [
-        {"name": "cart", "role": None, "blocked": False, "has_check": False, "has_abort": False},
-        {"name": "loadgen", "role": "traffic_source", "blocked": True, "has_check": False, "has_abort": False}]}
+        {"name": "cart", "role": None, "blocked": False, "has_check": False, "containers": [], "has_abort": False},
+        {"name": "loadgen", "role": "traffic_source", "blocked": True, "has_check": False, "containers": [],
+         "has_abort": False}]}
 
 
 @pytest.mark.parametrize("body", [{"profile": "connect-kubernetes:unknown"}, {"kubeconfig": "C:/caller/kube"}])
@@ -112,4 +113,4 @@ def test_inventory_falls_back_to_default_namespace_when_rbac_denies(monkeypatch)
     monkeypatch.setattr(config, "new_client_from_config", lambda **kwargs: NS(configuration=NS()))
     monkeypatch.setattr(client, "AppsV1Api", Apps)
     profile = NS(kubeconfig="unused", context="fake", default_namespace="default")
-    assert connect.list_profile_workloads(profile) == ([("default", "cart")], "namespace")
+    assert connect.list_profile_workloads(profile) == ([("default", "cart", ())], "namespace")

@@ -57,6 +57,14 @@ spec:
   duplicate:
     duplicate: "{{ duplicate_percent }}"
     correlation: "{{ correlation | default('0') }}"
+  {% elif action == "partition" %}
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - {{ namespace | default("default") }}
+      labelSelectors:
+        "{{ label_key | default("app") }}": "{{ partition_target }}"
   {% elif action == "bandwidth" %}
   bandwidth:
     rate: "{{ rate }}"

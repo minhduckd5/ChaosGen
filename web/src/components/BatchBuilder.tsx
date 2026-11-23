@@ -24,6 +24,8 @@ function faultBody(step: Step): Record<string, unknown> {
   if (step.fault === 'packet_duplicate') body.duplicate_percentage = Number(step.duplicate);
   if (step.fault === 'bandwidth_limit') body.rate = (step.rate || '').trim();
   if (step.fault === 'memory_stress') body.memory_bytes = (step.memory || '').trim();
+  if (step.fault === 'network_partition') Object.assign(body, { partition_target: (step.partner || '').trim(), direction: step.direction || 'both' });
+  if (step.fault === 'container_kill') body.container_names = (step.containers || '').split(',').map(n => n.trim()).filter(Boolean);
   return body;
 }
 
@@ -270,6 +272,25 @@ export function BatchBuilder() {
                 {step.fault === 'memory_stress' && <label className="text-zinc-500 w-24">Memory
                   <input aria-label={`Stage ${s + 1} step ${i + 1} memory`} className={field} value={step.memory} placeholder="256Mi"
                     onChange={e => setStep(s, i, { memory: e.target.value })} /></label>}
+                {step.fault === 'network_partition' && <>
+                  <label className="text-zinc-500 w-44">Cut off from
+                    <input aria-label={`Stage ${s + 1} step ${i + 1} partition target`} list="batch-targets" className={field}
+                      value={step.partner} placeholder="another service" onChange={e => setStep(s, i, { partner: e.target.value })} /></label>
+                  <label className="text-zinc-500 w-28">Direction
+                    <select aria-label={`Stage ${s + 1} step ${i + 1} direction`} className={field} value={step.direction || 'both'}
+                      onChange={e => setStep(s, i, { direction: e.target.value as Step['direction'] })}>
+                      <option value="both">both ways</option><option value="to">to it</option><option value="from">from it</option>
+                    </select></label>
+                </>}
+                {step.fault === 'container_kill' && (() => {
+                  const known = targets.find(t => t.name === step.target.trim() && t.namespace === step.namespace.trim())?.containers;
+                  return <label className="text-zinc-500 w-48">Containers
+                    <input aria-label={`Stage ${s + 1} step ${i + 1} containers`} className={field} value={step.containers}
+                      placeholder={known?.length ? known.join(', ') : 'server, sidecar'}
+                      onChange={e => setStep(s, i, { containers: e.target.value })} />
+                    {known && <span className="block text-[10px] text-zinc-600">has: {known.join(', ') || 'none listed'}</span>}
+                  </label>;
+                })()}
                 <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="ml-auto pb-1.5 text-zinc-500 hover:text-rose-300"
                   onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
               </div>

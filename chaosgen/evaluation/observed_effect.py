@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 import requests
 
-NETWORK_FAULTS = {"network_latency", "packet_loss", "packet_corrupt", "packet_duplicate", "bandwidth_limit"}
+NETWORK_FAULTS = {"network_latency", "packet_loss", "packet_corrupt", "packet_duplicate", "bandwidth_limit", "network_partition"}
 # duplicated packets add traffic; every other network fault throttles it
 TRAFFIC_RISES = {"packet_duplicate"}
 BEFORE_SECONDS = 2 * 3600  # the same baseline as triage

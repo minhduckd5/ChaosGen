@@ -30,17 +30,26 @@ def check(
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     return check_batch(payload, gate=orch._direct_run_block_reason,
-                       blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch))
+                       blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
+                       containers=_containers(orch))
 
 
 def _limits(orch):
     return getattr(getattr(orch, "_cg_settings", None), "batch", None)
 
 
+def _containers(orch):
+    from chaosgen.api.routes.connect import active_profile_containers
+
+    settings = getattr(orch, "_cg_settings", None)
+    return active_profile_containers(settings) if settings is not None else None
+
+
 def _checked_again(body: "BatchQueueRequest", orch, gated: list | None = None) -> dict[str, Any]:
     """The server never trusts a client's Check: run it again and require the id the operator saw."""
     report = check_batch(body.batch, gate=orch._direct_run_block_reason,
-                         blast=orch.blast_radius_controller.validate_experiment, gated=gated, limits=_limits(orch))
+                         blast=orch.blast_radius_controller.validate_experiment, gated=gated, limits=_limits(orch),
+                         containers=_containers(orch))
     if not report["valid"]:
         raise HTTPException(422, {"message": "The batch no longer passes Check.", "report": report})
     if report["content_id"] != body.expected_content_id:

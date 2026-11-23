@@ -180,10 +180,10 @@ class ChaosTranslator:
             FaultType.NODE_FAILURE,
         }
         net_types = {FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS, FaultType.PACKET_CORRUPT,
-                     FaultType.PACKET_DUPLICATE, FaultType.BANDWIDTH_LIMIT}
-        if fault.fault_type == FaultType.POD_FAILURE:
+                     FaultType.PACKET_DUPLICATE, FaultType.BANDWIDTH_LIMIT, FaultType.NETWORK_PARTITION}
+        if fault.fault_type in (FaultType.POD_FAILURE, FaultType.CONTAINER_KILL):
             if backend == "delete_pod":
-                raise ValueError("pod_failure needs Chaos Mesh; deleting the pod would not keep it failed")
+                raise ValueError(f"{fault.fault_type.value} needs Chaos Mesh; deleting the pod is a different fault")
             return ActionPlan(
                 tool_name="kubectl-chaos",
                 action="apply_manifest",

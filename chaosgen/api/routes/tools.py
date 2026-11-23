@@ -12,9 +12,9 @@ router = APIRouter(prefix="/v1", tags=["tools"])
 
 # Chaos Mesh kinds: the ChaosGen faults that use each one today, and what else the kind can do.
 MESH_KINDS: dict[str, dict[str, Any]] = {
-    "podchaos": {"faults": ["process_kill", "pod_failure"], "also": "container kill"},
+    "podchaos": {"faults": ["process_kill", "pod_failure", "container_kill"], "also": "nothing more"},
     "networkchaos": {"faults": ["network_latency", "packet_loss", "packet_corrupt", "packet_duplicate",
-                                "bandwidth_limit"], "also": "partition between two services"},
+                                "bandwidth_limit", "network_partition"], "also": "nothing more"},
     "stresschaos": {"faults": ["resource_exhaustion"], "also": "nothing more (CPU and absolute memory are in)"},
     "iochaos": {"faults": [], "also": "disk latency and errors on a volume"},
     "timechaos": {"faults": [], "also": "clock skew (changes the target's clock)"},

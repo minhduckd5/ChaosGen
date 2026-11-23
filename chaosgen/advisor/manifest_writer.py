@@ -40,7 +40,9 @@ CHAOSMESH_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.PACKET_CORRUPT: "chaosmesh_network.yaml.j2",
     FaultType.PACKET_DUPLICATE: "chaosmesh_network.yaml.j2",
     FaultType.BANDWIDTH_LIMIT: "chaosmesh_network.yaml.j2",
+    FaultType.NETWORK_PARTITION: "chaosmesh_network.yaml.j2",
     FaultType.POD_FAILURE: "chaosmesh_pod_kill.yaml.j2",
+    FaultType.CONTAINER_KILL: "chaosmesh_pod_kill.yaml.j2",
     # --- START MODIFICATION ---
     # PR5: RESOURCE_EXHAUSTION → StressChaos
     FaultType.RESOURCE_EXHAUSTION: "chaosmesh_stress.yaml.j2",
@@ -50,6 +52,7 @@ CHAOSMESH_TEMPLATE_MAP: Dict[FaultType, str] = {
 NETWORK_ACTION: Dict[FaultType, str] = {
     FaultType.NETWORK_LATENCY: "delay", FaultType.PACKET_LOSS: "loss", FaultType.PACKET_CORRUPT: "corrupt",
     FaultType.PACKET_DUPLICATE: "duplicate", FaultType.BANDWIDTH_LIMIT: "bandwidth",
+    FaultType.NETWORK_PARTITION: "partition",
 }
 
 CHAOSMESH_KIND: Dict[FaultType, str] = {
@@ -61,7 +64,9 @@ CHAOSMESH_KIND: Dict[FaultType, str] = {
     FaultType.PACKET_CORRUPT: "networkchaos",
     FaultType.PACKET_DUPLICATE: "networkchaos",
     FaultType.BANDWIDTH_LIMIT: "networkchaos",
+    FaultType.NETWORK_PARTITION: "networkchaos",
     FaultType.POD_FAILURE: "podchaos",
+    FaultType.CONTAINER_KILL: "podchaos",
     # --- START MODIFICATION ---
     FaultType.RESOURCE_EXHAUSTION: "stresschaos",
     # --- END MODIFICATION ---
@@ -210,12 +215,21 @@ class ManifestWriter:
                 "duplicate_percent": fault.duplicate_percentage or 10,
                 "rate": fault.rate or "1mbps",
             })
+            if fault.fault_type == FaultType.NETWORK_PARTITION:
+                if not fault.partition_target or fault.partition_target == target_name:
+                    raise ValueError("network_partition needs another service as partition_target")
+                ctx.update({"partition_target": fault.partition_target, "direction": fault.direction or "both"})
         elif isinstance(fault, ProcessFaultSpec):
             ctx.update({
                 "force": "true" if fault.signal == "SIGKILL" else "false",
                 "grace_period": fault.grace_period,
-                "pod_action": "pod-failure" if fault.fault_type == FaultType.POD_FAILURE else "pod-kill",
+                "pod_action": {FaultType.POD_FAILURE: "pod-failure",
+                               FaultType.CONTAINER_KILL: "container-kill"}.get(fault.fault_type, "pod-kill"),
             })
+            if fault.fault_type == FaultType.CONTAINER_KILL:
+                if not fault.container_names:
+                    raise ValueError("container_kill needs container_names")
+                ctx["container_names"] = list(fault.container_names)
         # --- START MODIFICATION ---
         # PR5: map ResourceFaultSpec → StressChaos stressors.
         elif isinstance(fault, ResourceFaultSpec):
@@ -252,7 +266,7 @@ class ManifestWriter:
             ctx["pinned_pod_ip"] = sel.get("pod_ip") or sel.get("ip")
             ctx["mode"] = "all"
             if isinstance(fault, NetworkFaultSpec):
-                ctx["direction"] = "to"
+                ctx.setdefault("direction", "to")
         # --- END MODIFICATION ---
 
         return ctx
