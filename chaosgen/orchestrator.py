@@ -1313,10 +1313,12 @@ class ChaosOrchestrator:
                 "Dead man's switch not started: no steady-state check available"
             )
             return
-        from chaosgen.safety.abort_guard import AbortGuard
+        from chaosgen.safety.abort_guard import AbortGuard, excluding_stage_targets
 
         watched = [(None, check)] + [(peer.name, peer.steady_state_check or {}) for peer in self._parallel_peers]
-        guards = [(name, spec, AbortGuard(spec["abort_if"]) if spec.get("abort_if") is not None else None)
+        stage = [step.target.name for step in [self.current_experiment, *self._parallel_peers]]
+        guards = [(name, spec, AbortGuard(excluding_stage_targets(spec["abort_if"], stage))
+                   if spec.get("abort_if") is not None else None)
                   for name, spec in watched]
         reason = ["safety check failed"]
 

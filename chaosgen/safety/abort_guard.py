@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import operator
+import re
 import time
 from typing import Any, Callable, Optional
 
@@ -27,6 +28,19 @@ def abort_if_errors(spec: Any) -> list[str]:
     if type(seconds) is not int or not 5 <= seconds <= 120:
         errors.append("abort_if.for_seconds must be 5..120")
     return errors
+
+
+_OWN_TARGET = re.compile(r'deployment!="([a-z0-9.-]+)"')
+
+
+def excluding_stage_targets(spec: dict[str, Any], targets: list[str]) -> dict[str, Any]:
+    """In a parallel stage every target is expected to dip, so none of them counts as "another deployment"."""
+    match = _OWN_TARGET.search(str(spec.get("query") or ""))
+    if not match:
+        return spec  # a hand-written query: left exactly as the operator wrote it
+    names = list(dict.fromkeys([match.group(1), *targets]))
+    pattern = "|".join(name.replace(".", "\\\\.") for name in names)
+    return {**spec, "query": _OWN_TARGET.sub(lambda _: f'deployment!~"{pattern}"', spec["query"])}
 
 
 def _prometheus_value(url: str, query: str) -> Optional[float]:

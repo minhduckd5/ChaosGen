@@ -123,3 +123,33 @@ def test_worst_outcome_order():
     assert _worst(["PASS", "FAIL", "INCONCLUSIVE"]) == "FAIL"
     assert _worst(["ABORTED", "FAIL"]) == "ABORTED"
     assert _worst([None, "PASS"]) == "PASS"
+
+
+def test_stage_targets_are_not_another_deployment_for_each_other():
+    from chaosgen.api.routes.settings import _others_unready_query
+    from chaosgen.safety.abort_guard import excluding_stage_targets
+
+    spec = {"query": _others_unready_query("default", "cart"), "op": ">", "threshold": 0}
+    query = excluding_stage_targets(spec, ["cart", "check.out"])["query"]
+    assert query.count(r'deployment!~"cart|check\\.out"') == 2 and 'deployment!="' not in query
+    assert excluding_stage_targets(spec, ["cart"])["query"].count('deployment!~"cart"') == 2
+    custom = {"query": 'up{job="x"}'}
+    assert excluding_stage_targets(custom, ["cart", "ads"]) is custom
+
+
+def test_the_abort_guard_of_a_parallel_stage_ignores_its_own_targets(monkeypatch):
+    from chaosgen.api.routes.settings import _others_unready_query
+
+    orch = ChaosOrchestrator()
+    orch.current_experiment, orch._parallel_peers = _step("primary", "cart"), [_step("peer-a", "checkout")]
+    for step in (orch.current_experiment, *orch._parallel_peers):
+        step.steady_state_check["abort_if"] = {"url": "http://p", "query": _others_unready_query("default", step.target.name),
+                                               "op": ">", "threshold": 0, "for_seconds": 5}
+    queries = []
+    monkeypatch.setattr("chaosgen.orchestrator.DeadMansSwitch", lambda **kw: SimpleNamespace(start=lambda: None, **kw))
+    monkeypatch.setattr("chaosgen.safety.abort_guard.AbortGuard.tripped", lambda self: queries.append(self.spec["query"]))
+    orch.validator.validate = lambda check: True
+    orch._start_dead_mans_switch()
+    assert orch.dead_mans_switch.check_fn() is True
+    assert len(queries) == 2 and all('deployment!~"cart|checkout"' in q or 'deployment!~"checkout|cart"' in q
+                                     for q in queries)
