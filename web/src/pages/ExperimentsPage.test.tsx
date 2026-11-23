@@ -205,3 +205,21 @@ it('offers to set up a target that failed the gate, in place', async () => {
   expect(await screen.findByTestId('builder-target-setup')).toHaveTextContent('Set up default/cart, then Check again.');
   await waitFor(() => expect(api.getTargetInventory).toHaveBeenCalledOnce());
 });
+
+it('picks the batch profile from connected profiles and switches the active one only after confirmation', async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { primary_driver: 'kubernetes', active_kubernetes_profile_id: 'synthetic',
+    kubernetes_profiles: [{ profile_id: 'synthetic', name: 'Synthetic profile', kubeconfig: 'a', context: 'a' },
+      { profile_id: 'other', name: 'Other profile', kubeconfig: 'b', context: 'b' }] } } });
+  vi.mocked(api.updateSettings).mockResolvedValue({ saved: true } as never);
+  setup('run');
+  const select = await screen.findByLabelText('Execution profile');
+  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+  const other = within(select).getAllByRole('option').find(o => !o.textContent?.includes('(active)'))!;
+  await userEvent.selectOptions(select, other);
+  expect(screen.getByText(/not the active profile/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Make active' }));
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByLabelText(/changes the execution profile/));
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make active' }));
+  await waitFor(() => expect(api.updateSettings).toHaveBeenCalledOnce());
+});

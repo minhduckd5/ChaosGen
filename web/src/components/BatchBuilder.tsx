@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
 import { api } from '../lib/api';
-import { resolvePrimaryInfraId } from '../lib/primaryConnect';
+import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
 
@@ -71,7 +72,18 @@ export function BatchBuilder() {
   const [error, setError] = useState<string | null>(null);
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
-  const profile = resolvePrimaryInfraId(settingsData?.settings || {}) || '';
+  const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
+  const activeProfile = resolvePrimaryInfraId(settingsDoc) || '';
+  const profileOptions = useMemo(() => listPrimaryConnectOptions(settingsDoc), [settingsData]);
+  const [chosenProfile, setChosenProfile] = useState('');
+  const profile = chosenProfile || activeProfile;
+  const notActive = !!profile && profile !== activeProfile;
+  const [confirmActive, setConfirmActive] = useState(false);
+  const makeActive = useMutation({
+    mutationFn: () => api.updateSettings(applyPrimaryConnect(settingsDoc, profile)),
+    onSuccess: () => { setConfirmActive(false); queryClient.invalidateQueries({ queryKey: ['settings'] }); },
+    onError: (err: Error) => { setConfirmActive(false); setError(err.message); },
+  });
   // read-only cluster call, made only when the operator asks; TargetSetup updates this cache
   const [wantTargets, setWantTargets] = useState(false);
   const inventory = useQuery({ queryKey: ['target-inventory', profile], queryFn: () => api.getTargetInventory(profile),
@@ -138,11 +150,27 @@ export function BatchBuilder() {
     <section className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-4 text-xs" data-testid="batch-builder">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold uppercase tracking-wider text-zinc-200">Create experiment batch</h2>
-        <span className="text-[11px] text-zinc-500">
-          Profile: <span className="text-cyan-300">{profile || 'none'}</span> · change it in{' '}
-          <Link className="underline" to="/settings">Settings</Link>
-        </span>
+        <label className="text-[11px] text-zinc-500 flex items-center gap-2">
+          Execution profile
+          <select aria-label="Execution profile" className="rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200"
+            value={profile} onChange={e => { setChosenProfile(e.target.value); setMessage(null); }}>
+            {profileOptions.length === 0 && <option value="">No Connect profile</option>}
+            {profileOptions.map(o => <option key={o.id} value={o.id}>{o.type} · {o.profileName || o.label}{o.id === activeProfile ? ' (active)' : ''}</option>)}
+          </select>
+          {profileOptions.length === 0 && <Link className="underline" to="/settings">Add one in Settings</Link>}
+        </label>
       </div>
+      {notActive && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-amber-800 bg-amber-950/40 p-2 text-amber-200">
+          This is not the active profile. Check and Arm refuse a batch pinned to another profile.
+          <button type="button" className="ml-auto px-2 py-1 rounded border border-amber-700" disabled={makeActive.isPending}
+            onClick={() => setConfirmActive(true)}>Make active</button>
+        </div>
+      )}
+      <ConfirmDialog open={confirmActive} title="Change the active execution profile"
+        description={`Every run, Check and HALT will use ${profile} after this. Runs already queued for another profile will be refused until you switch back.`}
+        confirmLabel="Make active" requireArm armLabel="I understand this changes the execution profile for every run."
+        confirmDisabled={makeActive.isPending} onCancel={() => setConfirmActive(false)} onConfirm={() => makeActive.mutate()} />
 
       <div className="grid md:grid-cols-3 gap-3">
         <label className="text-zinc-500">Name
