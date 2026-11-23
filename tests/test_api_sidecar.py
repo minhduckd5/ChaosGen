@@ -567,10 +567,16 @@ class TestApiCatalogRoutes:
         )
         assert resp.status_code == 404
 
+    def test_dns_template_is_refused_not_run_as_latency(self, client: TestClient, orch: ChaosOrchestrator):
+        resp = client.post("/v1/catalog/dns-resolution-failure/queue", headers={"X-Operator-Name": "api-tester"})
+        assert resp.status_code == 422
+        assert "DNS" in resp.json()["detail"]
+        assert orch.pending_experiments == []
+
     def test_catalog_queue_appends_without_overwriting(self, client: TestClient, orch: ChaosOrchestrator):
         # 1. Queue first scenario
         resp1 = client.post(
-            "/v1/catalog/dns-resolution-failure/queue",
+            "/v1/catalog/upstream-timeout-cascade/queue",
             headers={"X-Operator-Name": "api-tester"},
         )
         assert resp1.status_code == 200
@@ -579,7 +585,7 @@ class TestApiCatalogRoutes:
 
         # 2. The same script again refreshes its entry
         resp2 = client.post(
-            "/v1/catalog/dns-resolution-failure/queue",
+            "/v1/catalog/upstream-timeout-cascade/queue",
             headers={"X-Operator-Name": "api-tester"},
         )
         assert resp2.status_code == 200

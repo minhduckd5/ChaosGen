@@ -65,7 +65,7 @@ _ARCH_PROMPT_SUFFIXES: dict[ArchitectureType, str] = {
     ArchitectureType.MICROSERVICES: (
         "This is a MICROSERVICES architecture. Prioritize: cascading failure scenarios, "
         "upstream dependency timeouts, circuit breaker validation, retry storm amplification, "
-        "partial network partitions between services, and DNS resolution failures."
+        "and partial network partitions between services."
     ),
     ArchitectureType.MONOLITH: (
         "This is a MONOLITH architecture. Prioritize: resource exhaustion (CPU, memory, disk), "

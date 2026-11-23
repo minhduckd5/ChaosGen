@@ -95,6 +95,10 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.NETWORK_LATENCY,
         tags=["dns", "service-discovery"],
+        unavailable_reason=(
+            "DNS failure is unavailable: the fault schema has no DNS actuator, and this template "
+            "would have injected network latency instead."
+        ),
         experiment_factory=lambda: ChaosExperiment(
             name="dns-resolution-failure",
             description="DNS outage for internal service endpoint",
