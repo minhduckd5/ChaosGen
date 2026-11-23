@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
@@ -69,5 +69,33 @@ def queue(
             name=body.batch["name"], content_id=report["content_id"],
             steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
                    for exp, (stage, step, mode) in zip(gated, positions)],
+            gap_seconds=int(body.batch.get("gap_seconds", 30)),
         )
     return {"queued": True, "injected": False, "content_id": report["content_id"], "names": names}
+
+
+@router.post(
+    "/batch/arm",
+    summary="Arm a queued batch (HIGH risk: injects, stage by stage)",
+    description=(
+        "Runs the batch with this content_id: stages in order, each through the Arm gate, with the "
+        "batch gap between them. Stops at the first stage that does not PASS or at HALT, and removes "
+        "the steps that did not run. Refuses an incomplete or changed batch and any parallel stage."
+    ),
+)
+def arm(
+    orch: OrchestratorDep,
+    lock: MutatingLockDep,
+    operator: OperatorDep,
+    _: GatewaySecretDep,
+    content_id: str = Query(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        if not orch.claim_api_run():
+            raise HTTPException(409, "Cannot arm: another execution is already in progress")
+    try:
+        return orch.arm_batch(content_id)
+    finally:
+        with lock:
+            orch.release_api_run()

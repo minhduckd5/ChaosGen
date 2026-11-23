@@ -187,3 +187,13 @@ export interface BatchCheckReport {
   plan: { stage: number; mode: 'chain' | 'parallel'; starts_at_seconds: number; steps: BatchPlanStep[] }[];
   estimated_seconds: number | null;
 }
+
+export interface BatchArmResult {
+  ran: boolean;
+  outcome: string | null;
+  reason?: string;
+  batch?: string;
+  stages?: { stage: number; step: number; name: string; run_id: string | null; outcome: string; reason?: string | null }[];
+  stopped?: string | null;
+  not_run?: string[];
+}

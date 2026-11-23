@@ -1,4 +1,5 @@
 import {
+  BatchArmResult,
   BatchCheckReport,
   AuditSummary,
   AuditEvent,
@@ -217,6 +218,10 @@ export const api = {
     request<{ queued: boolean; injected: false; content_id: string; names: string[] }>('/v1/batch/queue', {
       method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId }),
     }),
+
+  // HIGH risk: injects stage by stage; stops at the first stage that does not PASS or at HALT.
+  armBatch: (contentId: string) =>
+    request<BatchArmResult>(`/v1/batch/arm?content_id=${contentId}`, { method: 'POST' }),
 
   // Audit & Verdict
   getAuditRecent: (limit = 50) =>

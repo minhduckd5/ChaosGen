@@ -1,0 +1,148 @@
+"""Batch runner: stages in order through the Arm gate. No adapter, probe or cluster is contacted."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from chaosgen.api.app import create_app
+from chaosgen.config.settings import ChaosGenSettings
+from chaosgen.orchestrator import ChaosOrchestrator
+from chaosgen.storage.run_queue import queue_info
+from chaosgen.ucal import capability
+
+OPERATOR = {"X-Operator-Name": "batch-tester"}
+CHECK = {"http_health": "http://synthetic.invalid/health", "abort_if": {"query": "others_unready"}}
+
+
+def _step(name, target):
+    return {"name": name, "target": {"type": "service", "name": target, "namespace": "ns"},
+            "steady_state_check": CHECK, "faults": [{"fault_type": "process_kill", "duration": "10s"}]}
+
+
+def _batch(*stages, gap=0):
+    return {"name": "chain", "gap_seconds": gap,
+            "stages": [{"steps": [_step(*s) for s in stage]} for stage in stages]}
+
+
+THREE = _batch([("a", "cart")], [("b", "checkout")], [("c", "ads")])
+
+
+@pytest.fixture
+def orch(monkeypatch):
+    def ready(experiments, **_):
+        for exp in experiments:
+            exp.readiness_state, exp.readiness_reasons = "ready", []
+        return experiments
+
+    monkeypatch.setattr(capability, "annotate_experiments_readiness", ready)
+    orchestrator = ChaosOrchestrator()
+    orchestrator._cg_settings = ChaosGenSettings()
+    orchestrator._claim_mesh_run = lambda: (False, None)
+    orchestrator.set_audit_context(actor="batch-tester")
+    monkeypatch.setattr(orchestrator, "_direct_run_block_reason", lambda exp: None)
+    orchestrator.injected, orchestrator.outcomes = [], {}
+
+    def inject():
+        name = orchestrator.current_experiment.name
+        orchestrator.injected.append(name)
+        orchestrator.last_outcome = orchestrator.outcomes.get(name, "PASS")
+        if orchestrator.outcomes.get(name) == "HALT":
+            orchestrator.request_cancellation("tester")
+            orchestrator.last_outcome = "ABORTED"
+    monkeypatch.setattr(orchestrator, "approve_experiment", inject)
+    return orchestrator
+
+
+@pytest.fixture
+def client(orch):
+    with TestClient(create_app(orchestrator=orch, mutating_lock=threading.Lock()), headers=OPERATOR) as test_client:
+        yield test_client
+
+
+def _queue(client, batch=THREE):
+    content_id = client.post("/v1/batch/check", json=batch).json()["content_id"]
+    assert client.post("/v1/batch/queue", json={"batch": batch, "expected_content_id": content_id}).status_code == 200
+    return content_id
+
+
+def _arm(client, content_id):
+    return client.post("/v1/batch/arm", params={"content_id": content_id}).json()
+
+
+def test_stages_run_in_order_and_each_gets_its_own_run(orch, client):
+    result = _arm(client, _queue(client))
+    assert orch.injected == ["a", "b", "c"]
+    assert (result["outcome"], result["stopped"], result["not_run"]) == ("PASS", None, [])
+    assert [s["stage"] for s in result["stages"]] == [1, 2, 3]
+    assert len({s["run_id"] for s in result["stages"]}) == 3
+    assert client.get("/v1/pending").json()["pending"] == []
+
+
+@pytest.mark.parametrize("outcome", ["FAIL", "INCONCLUSIVE"])
+def test_a_stage_that_does_not_pass_stops_the_batch_and_drops_the_rest(orch, client, outcome):
+    orch.outcomes["b"] = outcome
+    result = _arm(client, _queue(client))
+    assert orch.injected == ["a", "b"]
+    assert (result["outcome"], result["not_run"]) == (outcome, ["c"])
+    assert "stage 2" in result["stopped"]
+    assert "c" not in [e.name for e in orch.pending_experiments]
+    assert client.get("/v1/pending").json()["pending"] == []
+
+
+def test_halt_during_a_stage_stops_before_the_next(orch, client):
+    orch.outcomes["a"] = "HALT"
+    result = _arm(client, _queue(client))
+    assert orch.injected == ["a"]
+    assert (result["outcome"], result["not_run"]) == ("ABORTED", ["b", "c"])
+    assert result["stopped"].startswith("HALT during stage 1")
+
+
+def test_halt_during_the_gap_stops_before_the_next_stage(orch, client, monkeypatch):
+    content_id = _queue(client, _batch([("a", "cart")], [("b", "checkout")], gap=5))
+    original = orch.approve_and_run
+
+    def run_then_halt(*args, **kwargs):
+        result = original(*args, **kwargs)
+        threading.Timer(0.3, lambda: orch.request_cancellation("tester")).start()
+        return result
+    monkeypatch.setattr(orch, "approve_and_run", run_then_halt)
+    result = _arm(client, content_id)
+    assert orch.injected == ["a"]
+    assert result["stopped"] == "HALT before stage 2" and result["outcome"] == "ABORTED"
+
+
+def test_an_incomplete_batch_is_refused_and_nothing_runs(orch, client):
+    content_id = _queue(client)
+    orch.reject_pending_at(1)
+    result = _arm(client, content_id)
+    assert not result["ran"] and "incomplete: 2 of 3" in result["reason"]
+    assert orch.injected == []
+
+
+def test_a_changed_step_is_refused(orch, client):
+    content_id = _queue(client)
+    orch.pending_experiments[2].faults[0].duration = "20s"
+    result = _arm(client, content_id)
+    assert not result["ran"] and "changed" in result["reason"] and orch.injected == []
+
+
+def test_a_parallel_stage_is_not_armable_yet(orch, client):
+    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")]))
+    result = _arm(client, content_id)
+    assert not result["ran"] and "two-target HALT" in result["reason"] and orch.injected == []
+
+
+def test_unknown_batch_and_concurrent_run_are_refused(orch, client):
+    assert "No queued batch" in _arm(client, "0" * 64)["reason"]
+    orch.claim_api_run()
+    assert client.post("/v1/batch/arm", params={"content_id": "0" * 64}).status_code == 409
+
+
+def test_gap_is_stored_with_each_step(orch, client):
+    _queue(client, _batch([("a", "cart")], [("b", "checkout")], gap=45))
+    assert {queue_info(e)["batch"]["gap_seconds"] for e in orch.pending_experiments} == {45}

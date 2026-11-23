@@ -2475,7 +2475,8 @@ class ChaosOrchestrator:
             self._save_queue()
         return names
 
-    def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]]) -> List[str]:
+    def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]],
+                    gap_seconds: int = 30) -> List[str]:
         """Append a checked batch as approved steps. Never injects.
 
         ``steps`` holds each gated copy with its stage, position and mode. Sending the same batch
@@ -2503,7 +2504,8 @@ class ChaosOrchestrator:
                 exp._queue = {
                     "base_name": exp.name, "origin": "batch", "hypothesis": exp.description,
                     "batch": {"name": name, "content_id": content_id, "stage": row["stage"],
-                              "step": row["step"], "mode": row["mode"], "steps_total": len(steps)},
+                              "step": row["step"], "mode": row["mode"], "steps_total": len(steps),
+                              "gap_seconds": gap_seconds},
                     "approved_id": scenario_content_id(exp),
                 }
                 items.append(exp)
@@ -2516,6 +2518,88 @@ class ChaosOrchestrator:
         if self.state == "idle":
             self.submit_for_approval()
         return names
+
+    def _batch_steps(self, content_id: str) -> List[ChaosExperiment]:
+        from chaosgen.storage.run_queue import queue_info
+
+        with self._queue_lock:
+            steps = [exp for exp in self.pending_experiments
+                     if (queue_info(exp).get("batch") or {}).get("content_id") == content_id
+                     and exp.name not in self._consumed_approvals]
+        return sorted(steps, key=lambda exp: (queue_info(exp)["batch"]["stage"], queue_info(exp)["batch"]["step"]))
+
+    def _drop_batch_steps(self, steps: List[ChaosExperiment], reason: str) -> None:
+        with self._queue_lock:
+            self.pending_experiments = [exp for exp in self.pending_experiments
+                                        if all(exp is not gone for gone in steps)]
+            self._save_queue()
+        for exp in steps:
+            self._audit_emit("rejected", run_id=None, experiment_name=exp.name, notes=reason)
+        if self.state == "pending_approval" and not self._awaiting_approval():
+            self.reject_experiment()
+
+    def arm_batch(self, content_id: str) -> Dict[str, Any]:
+        """Run a queued batch: stages in order, each through the Arm gate, stopping at the first stage
+        that does not PASS or at HALT. Steps that did not run are removed: half a batch cannot be armed.
+        The caller holds the run claim, so a HALT stays visible here until the batch ends."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
+
+        steps = self._batch_steps(content_id)
+        if not steps:
+            return {"ran": False, "outcome": None, "reason": "No queued batch has this content_id."}
+        info = queue_info(steps[0])["batch"]
+        if len(steps) != info["steps_total"]:
+            return {"ran": False, "outcome": None,
+                    "reason": f"Batch {info['name']} is incomplete: {len(steps)} of {info['steps_total']} steps "
+                              "are in the queue. Send it again from the builder."}
+        if any(queue_stage(exp) != QUEUED for exp in steps):
+            return {"ran": False, "outcome": None, "reason": "A step changed since the batch was approved."}
+        if any(queue_info(exp)["batch"]["mode"] == "parallel" for exp in steps):
+            return {"ran": False, "outcome": None,
+                    "reason": "A parallel stage cannot be armed until the two-target HALT test passes."}
+
+        gap = int(info.get("gap_seconds", 30))
+        results: List[Dict[str, Any]] = []
+        stopped = None
+        for number, exp in enumerate(steps):
+            where = queue_info(exp)["batch"]
+            if number and gap:
+                deadline = time.time() + gap
+                while time.time() < deadline and not self.cancellation_requested():
+                    time.sleep(min(0.2, max(0.0, deadline - time.time())))
+            if self.cancellation_requested():
+                stopped = f"HALT before stage {where['stage']}"
+                break
+            index = next((i for i, item in enumerate(self.pending_experiments) if item is exp), None)
+            if index is None:
+                stopped = f"stage {where['stage']} was removed from the queue during the batch"
+                break
+            result = self.approve_and_run(index, expected_scenario_id=scenario_content_id(exp), batch_runner=True)
+            outcome = result.get("outcome") if result.get("ran") else "BLOCKED"
+            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name,
+                            "run_id": self._run_id if result.get("ran") else None,
+                            "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason")})
+            if self.cancellation_requested():
+                stopped = f"HALT during stage {where['stage']}"
+                break
+            if outcome != "PASS":
+                stopped = f"stage {where['stage']} ended {outcome or 'INCONCLUSIVE'}"
+                break
+
+        ran = {r["name"] for r in results if r["run_id"]}
+        left = [exp for exp in steps if exp.name not in ran]
+        if left:
+            self._drop_batch_steps(left, f"batch {info['name']} stopped ({stopped}); this step did not run")
+        if stopped is None:
+            overall = "PASS"
+        elif stopped.startswith("HALT"):
+            overall = "ABORTED"
+        else:
+            overall = next((r["outcome"] for r in results if r["outcome"] != "PASS"), "INCONCLUSIVE")
+        self.logger.info("Batch %s finished: %s (%s)", info["name"], overall, stopped or "all stages passed")
+        return {"ran": bool(ran), "outcome": overall, "batch": info["name"], "stages": results,
+                "stopped": stopped, "not_run": [exp.name for exp in left]}
 
     def enable_queue_persistence(self, path: Path) -> None:
         """Restore what was waiting. Nothing runs or resumes: Arm checks everything again."""
