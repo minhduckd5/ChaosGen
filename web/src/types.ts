@@ -162,3 +162,27 @@ export interface StatusResponse {
   active_run?: ActiveRunInfo | null;
   modules?: Record<string, unknown>;
 }
+
+export interface BatchCheckItem {
+  where: string;
+  check: string;
+  status: 'pass' | 'fail' | 'warn';
+  detail: string;
+}
+
+export interface BatchPlanStep {
+  name: string;
+  target: string;
+  fault?: string;
+  kind?: string | null;
+  params?: Record<string, unknown>;
+  duration_seconds?: number | null;
+}
+
+export interface BatchCheckReport {
+  valid: boolean;
+  content_id: string | null;
+  checks: BatchCheckItem[];
+  plan: { stage: number; mode: 'chain' | 'parallel'; starts_at_seconds: number; steps: BatchPlanStep[] }[];
+  estimated_seconds: number | null;
+}

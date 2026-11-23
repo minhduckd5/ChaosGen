@@ -1,0 +1,147 @@
+"""Check a batch the way `terraform validate` + `plan` would: report every problem, inject nothing.
+
+Each step goes through the same gate a direct run or Arm uses (selector, profile pin, target role,
+readiness probes, success check), on a copy, so a batch that passes here is not refused at Arm for
+a reason the check skipped. The batch rules on top: one fault per step, bounded duration and
+parameters, a real actuator, an abort condition, different services inside a parallel stage, and
+a bounded total time.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Optional
+
+from pydantic import ValidationError
+
+from chaosgen.schemas.batch import ChaosBatch, batch_content_id
+from chaosgen.schemas.faults import ChaosExperiment, FaultType, unsupported_dose_reason
+
+MAX_STEP_SECONDS = 120  # the orchestrator waits at most this long, then verifies and cleans up
+MAX_BATCH_SECONDS = 900
+_DURATION = re.compile(r"^([1-9][0-9]{0,2})([sm])$")
+_KIND = {FaultType.PROCESS_KILL: "PodChaos", FaultType.SERVICE_FAILURE: "PodChaos",
+         FaultType.NETWORK_LATENCY: "NetworkChaos", FaultType.PACKET_LOSS: "NetworkChaos",
+         FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
+_NO_ACTUATOR = {FaultType.NODE_FAILURE: "node failure has no node actuator; it would only kill pods"}
+
+Gate = Callable[[ChaosExperiment], Optional[str]]
+Blast = Callable[[ChaosExperiment], Any]
+
+
+def _seconds(duration: str) -> Optional[int]:
+    match = _DURATION.fullmatch(str(duration or "").strip())
+    return int(match.group(1)) * (60 if match.group(2) == "m" else 1) if match else None
+
+
+def _params(fault: Any) -> dict[str, Any]:
+    keys = ("latency", "jitter", "loss_percentage", "cpu_percent", "cpu_cores", "memory_bytes", "signal")
+    return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
+
+
+def _param_problem(fault: Any) -> Optional[str]:
+    from chaosgen.api.routes.catalog import FaultParams
+
+    dose = unsupported_dose_reason(fault)
+    if dose:
+        return dose
+    bounded = {key: getattr(fault, key) for key in FaultParams.model_fields if getattr(fault, key, None) is not None}
+    try:
+        FaultParams.model_validate(bounded)
+    except ValidationError as exc:
+        return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+    kind = fault.fault_type
+    if kind == FaultType.NETWORK_LATENCY and not getattr(fault, "latency", None):
+        return "latency is required (for example 100ms)"
+    if kind == FaultType.PACKET_LOSS and getattr(fault, "loss_percentage", None) is None:
+        return "loss_percentage is required"
+    if kind == FaultType.RESOURCE_EXHAUSTION and not any(
+            getattr(fault, key, None) is not None for key in ("cpu_percent", "cpu_cores", "memory_bytes")):
+        return "a CPU or memory dose is required"
+    return None
+
+
+def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add) -> tuple[Optional[int], dict]:
+    planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
+    if len(step.faults) != 1:
+        add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
+        return None, planned
+    fault = step.faults[0]
+    kind = FaultType(fault.fault_type)
+    planned.update(fault=kind.value, kind=_KIND.get(kind), params=_params(fault))
+
+    seconds = _seconds(fault.duration)
+    if seconds is None:
+        add(where, "duration", False, f"duration {fault.duration!r} must look like 30s or 2m")
+    elif seconds > MAX_STEP_SECONDS:
+        add(where, "duration", False, f"{seconds}s is over the {MAX_STEP_SECONDS}s limit of one step")
+    else:
+        add(where, "duration", True, f"{seconds}s")
+    planned["duration_seconds"] = seconds
+
+    if kind in _NO_ACTUATOR:
+        add(where, "actuator", False, _NO_ACTUATOR[kind])
+    else:
+        add(where, "actuator", True, f"Chaos Mesh {_KIND[kind]}")
+    problem = _param_problem(fault)
+    add(where, "params", problem is None, problem or "within bounds")
+
+    try:
+        blast(step)
+        add(where, "blast_radius", True, "namespace and service are not protected")
+    except ValueError as exc:
+        add(where, "blast_radius", False, str(exc))
+
+    copy = step.model_copy(deep=True)  # the gate fills namespace and success check in place
+    try:
+        blocked = gate(copy)
+    except Exception as exc:  # a probe that crashes must read as a failed check, not a pass
+        blocked = f"gate could not run: {type(exc).__name__}: {exc}"
+    add(where, "gate", blocked is None, blocked or "target ready, role set, success check can fail")
+    abort = (copy.steady_state_check or {}).get("abort_if") if blocked is None else None
+    if blocked is None:
+        add(where, "abort_if", bool(abort),
+            "abort condition set" if abort else "no abort_if: set up the target in the Catalog again")
+    return seconds, planned
+
+
+def check_batch(payload: Any, *, gate: Gate, blast: Blast) -> dict[str, Any]:
+    checks: list[dict[str, Any]] = []
+
+    def add(where: str, check: str, ok: bool, detail: str, *, warn: bool = False) -> None:
+        checks.append({"where": where, "check": check, "status": "warn" if warn else ("pass" if ok else "fail"),
+                       "detail": detail})
+
+    try:
+        batch = ChaosBatch.model_validate(payload)
+    except ValidationError as exc:
+        for error in exc.errors():
+            add(".".join(map(str, error["loc"])) or "batch", "schema", False, error["msg"])
+        return {"valid": False, "content_id": None, "checks": checks, "plan": [], "estimated_seconds": None}
+
+    plan, clock, complete = [], 0, True
+    for number, stage in enumerate(batch.stages, 1):
+        mode = "parallel" if len(stage.steps) > 1 else "chain"
+        steps, longest = [], 0
+        for position, step in enumerate(stage.steps, 1):
+            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add)
+            steps.append(planned)
+            complete = complete and seconds is not None
+            longest = max(longest, seconds or 0)
+        if mode == "parallel":
+            targets = {(s.target.namespace or "default", s.target.name) for s in stage.steps}
+            add(f"stage {number}", "distinct_services", len(targets) == len(stage.steps),
+                "two services" if len(targets) == len(stage.steps)
+                else "both steps hit the same service, so their effects cannot be told apart")
+            add(f"stage {number}", "parallel_armable", False,
+                "a parallel stage can be checked but not armed until the two-target HALT test passes", warn=True)
+        plan.append({"stage": number, "mode": mode, "starts_at_seconds": clock, "steps": steps})
+        clock += longest + (batch.gap_seconds if number < len(batch.stages) else 0)
+
+    if complete:
+        add("batch", "total_time", clock <= MAX_BATCH_SECONDS,
+            f"about {clock}s including {batch.gap_seconds}s gaps" if clock <= MAX_BATCH_SECONDS
+            else f"about {clock}s is over the {MAX_BATCH_SECONDS}s batch limit")
+    valid = all(c["status"] != "fail" for c in checks)
+    return {"valid": valid, "content_id": batch_content_id(batch) if valid else None,
+            "checks": checks, "plan": plan, "estimated_seconds": clock if complete else None}

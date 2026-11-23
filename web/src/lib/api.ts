@@ -1,4 +1,5 @@
 import {
+  BatchCheckReport,
   AuditSummary,
   AuditEvent,
   CatalogScenario,
@@ -207,6 +208,10 @@ export const api = {
       `/v1/orphan-sweep?older_than_seconds=${olderThanSeconds}`,
       { method: 'POST' }
     ),
+
+  // Batch: read-only check and plan; never injects or queues
+  checkBatch: (batch: unknown) =>
+    request<BatchCheckReport>('/v1/batch/check', { method: 'POST', body: JSON.stringify(batch) }),
 
   // Audit & Verdict
   getAuditRecent: (limit = 50) =>

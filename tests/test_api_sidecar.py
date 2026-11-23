@@ -600,6 +600,37 @@ class TestApiCatalogRoutes:
         assert (rows["approval_count"], rows["queued_count"]) == (1, 1)
 
 
+class TestApiBatchCheck:
+    BATCH = {"name": "two-stage", "stages": [
+        {"steps": [{"name": "a", "target": {"type": "service", "name": "cart", "namespace": "default"},
+                    "faults": [{"fault_type": "process_kill", "duration": "30s"}]}]},
+        {"steps": [{"name": "b", "target": {"type": "service", "name": "checkout", "namespace": "default"},
+                    "faults": [{"fault_type": "process_kill", "duration": "30s"}]}]}]}
+
+    def test_requires_operator(self, client: TestClient):
+        assert client.post("/v1/batch/check", json=self.BATCH).status_code == 401
+
+    def test_schema_error_is_a_report_not_a_422(self, client: TestClient):
+        resp = client.post("/v1/batch/check", json={"name": "x", "stages": []},
+                           headers={"X-Operator-Name": "api-tester"})
+        assert resp.status_code == 200
+        assert resp.json()["valid"] is False and resp.json()["checks"][0]["check"] == "schema"
+
+    def test_valid_batch_uses_the_arm_gate_and_changes_nothing(self, client: TestClient, orch: ChaosOrchestrator,
+                                                               monkeypatch):
+        seen = []
+
+        def gate(experiment):
+            seen.append(experiment.target.name)
+            experiment.steady_state_check = {"http_health": "http://synthetic.invalid", "abort_if": {"query": "q"}}
+        monkeypatch.setattr(orch, "_direct_run_block_reason", gate)
+        state, pending = orch.state, list(orch.pending_experiments)
+        resp = client.post("/v1/batch/check", json=self.BATCH, headers={"X-Operator-Name": "api-tester"})
+        assert resp.status_code == 200 and resp.json()["valid"] is True
+        assert seen == ["cart", "checkout"]
+        assert (orch.state, orch.pending_experiments) == (state, pending)
+
+
 class TestApiExperimentsRoutes:
     def test_experiments_history(self, client: TestClient, tmp_path: Path, monkeypatch):
         from chaosgen.storage.audit import TargetClusterContext

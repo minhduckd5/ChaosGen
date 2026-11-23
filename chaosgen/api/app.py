@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from chaosgen.api.routes import (
     ai,
     audit,
+    batch,
     catalog,
     chat,
     connect,
@@ -109,6 +110,7 @@ def create_app(
     app.include_router(ml_models.router)
     app.include_router(modules.router)
     app.include_router(catalog.router)
+    app.include_router(batch.router)
     app.include_router(experiments.router)
     app.include_router(runs.router)
     app.include_router(settings.router)
