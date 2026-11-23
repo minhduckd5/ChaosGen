@@ -14,7 +14,6 @@ import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 
 const DRAFT = 'Frozen Review draft; target and readiness require separate verification.';
 const PLANNED: Array<[string, string]> = [
-  ['Several services in parallel', 'A batch can hold a parallel stage, but it cannot be armed until a live two-target HALT test passes.'],
   ['Several faults on one service', 'Refused by the server, because the cause of an effect could not be told apart.'],
   ['Disk I/O fault', 'No disk actuator exists.'],
   ['Memory percent dose', 'Refused by the server, because percent means percent of all available memory.'],

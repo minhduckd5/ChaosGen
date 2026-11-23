@@ -203,12 +203,20 @@ it('arms a queued batch as a whole after confirmation and never offers Arm on on
   expect(await screen.findByText(/Batch checkout-chain: PASS/)).toBeInTheDocument();
 });
 
-it('does not offer Arm for a parallel or incomplete batch', async () => {
+it('offers Arm for a complete parallel batch but not for an incomplete one', async () => {
   queue = [step(1, 1, 'parallel', 'cart'), step(1, 2, 'parallel', 'checkout')];
   setup('queue');
   const card = await screen.findByTestId('batch-checkout-chain');
+  expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeEnabled();
+  expect(within(card).getByText(/parallel 2/)).toBeInTheDocument();
+});
+
+it('does not offer Arm for an incomplete batch', async () => {
+  queue = [step(1, 1, 'chain', 'cart')];
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
   expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
-  expect(within(card).getByText(/parallel runs and their live HALT test/)).toBeInTheDocument();
+  expect(within(card).getByText(/Incomplete: 1 of 2 steps/)).toBeInTheDocument();
 });
 
 it('offers to set up a target that failed the gate, in place', async () => {

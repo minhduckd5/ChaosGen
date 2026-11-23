@@ -97,7 +97,7 @@ def test_parallel_needs_two_services_and_is_not_armable_yet():
     assert ("stage 1", "distinct_services") in _failed(same)
     two = _run(_batch([_step("cart"), _step("checkout")]))
     assert two["valid"] and two["plan"][0]["mode"] == "parallel"
-    assert any(c["check"] == "parallel_armable" and c["status"] == "warn" for c in two["checks"])
+    assert not [c for c in two["checks"] if c["status"] == "warn"]  # parallel stages can be armed
 
 
 @pytest.mark.parametrize("payload", [

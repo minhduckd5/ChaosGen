@@ -159,9 +159,6 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
             add(f"stage {number}", "distinct_services", len(targets) == len(stage.steps),
                 f"{len(targets)} different services" if len(targets) == len(stage.steps)
                 else "two steps hit the same service, so their effects cannot be told apart")
-            add(f"stage {number}", "parallel_armable", False,
-                "a parallel stage can be checked but not armed until parallel runs and their live HALT test exist",
-                warn=True)
         plan.append({"stage": number, "mode": mode, "starts_at_seconds": clock, "steps": steps})
         clock += longest + (batch.gap_seconds if number < len(batch.stages) else 0)
 

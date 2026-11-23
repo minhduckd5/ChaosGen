@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Sequence
 import json
 import os
 import threading
@@ -26,12 +26,24 @@ from .schemas.faults import ChaosExperiment
 from .schemas.scenarios import AdvisorReport
 
 
+def _worst(outcomes: List[Optional[str]]) -> Optional[str]:
+    """A parallel stage is only as good as its worst step."""
+    order = ["ABORTED", "FAIL", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
+    known = [o for o in outcomes if o]
+    if not known:
+        return None
+    return min(known, key=lambda o: order.index(o) if o in order else order.index("INCONCLUSIVE"))
+
+
 class ChaosOrchestrator:
     """
     Main orchestrator for managing all chaos tools.
     Implements the Event-Driven State Machine with HITL approval gate
     for AI-generated experiments.
     """
+    # replaced, never mutated in place; the default covers instances built without __init__
+    _parallel_peers: Sequence[Any] = ()
+
 
     # --- START MODIFICATION ---
     # Real K8s inject via kubectl-chaos + Chaos Mesh manifests
@@ -66,6 +78,8 @@ class ChaosOrchestrator:
         self.last_outcome: Optional[str] = None
         self._suite_mode: bool = False
         self._suite_abort: bool = False
+        # Other steps of a parallel batch stage. They share the primary's run, cleanup and HALT.
+        self._parallel_peers: List[ChaosExperiment] = []
         self.suite_results: List[Dict[str, Any]] = []
         # --- START MODIFICATION ---
         self._ctk_run_active: bool = False
@@ -1206,6 +1220,9 @@ class ChaosOrchestrator:
                 if success and check.get("abort_if") is not None:
                     success = self._abort_condition_is_clear(check["abort_if"])
 
+            if success and self._parallel_peers:
+                success = self._peers_ready()
+
             if self._run_aborted():
                 # HALT landed during the baseline. Nothing was injected.
                 self.last_outcome = "ABORTED"
@@ -1229,6 +1246,24 @@ class ChaosOrchestrator:
                 self._save_queue()
             raise
         # --- END MODIFICATION ---
+
+    def _peers_ready(self) -> bool:
+        """The baseline of every parallel step must hold before anything is injected."""
+        for peer in self._parallel_peers:
+            try:
+                self.blast_radius_controller.validate_experiment(peer)
+            except ValueError as e:
+                self.logger.error("Safety Policy Violation (parallel step %s): %s", peer.name, e)
+                return False
+            check = peer.steady_state_check or {}
+            if not check or not self.validator.validate(check):
+                self.logger.error("Parallel step %s: steady state does not hold", peer.name)
+                return False
+            if check.get("expectations") and not self._baseline_expectations_hold(check):
+                return False
+            if check.get("abort_if") is not None and not self._abort_condition_is_clear(check["abort_if"]):
+                return False
+        return True
 
     def _abort_condition_is_clear(self, spec: Any) -> bool:
         from chaosgen.safety.abort_guard import AbortGuard, abort_if_errors
@@ -1278,19 +1313,21 @@ class ChaosOrchestrator:
                 "Dead man's switch not started: no steady-state check available"
             )
             return
-        guard = None
-        if check.get("abort_if") is not None:
-            from chaosgen.safety.abort_guard import AbortGuard
+        from chaosgen.safety.abort_guard import AbortGuard
 
-            guard = AbortGuard(check["abort_if"])
+        watched = [(None, check)] + [(peer.name, peer.steady_state_check or {}) for peer in self._parallel_peers]
+        guards = [(name, spec, AbortGuard(spec["abort_if"]) if spec.get("abort_if") is not None else None)
+                  for name, spec in watched]
         reason = ["safety check failed"]
 
         def healthy() -> bool:
-            if not self.validator.validate(check):
-                return False
-            if guard is not None and guard.tripped():
-                reason[0] = guard.reason
-                return False
+            for name, spec, guard in guards:
+                if not self.validator.validate(spec):
+                    reason[0] = f"safety check failed{f' for {name}' if name else ''}"
+                    return False
+                if guard is not None and guard.tripped():
+                    reason[0] = guard.reason + (f" ({name})" if name else "")
+                    return False
             return True
 
         self.dead_mans_switch = DeadMansSwitch(
@@ -1421,6 +1458,8 @@ class ChaosOrchestrator:
         try:
             if self.current_experiment is not None:
                 self.blast_radius_controller.validate_experiment(self.current_experiment)
+            for peer in self._parallel_peers:
+                self.blast_radius_controller.validate_experiment(peer)
         except ValueError as e:
             self.logger.error("Safety Policy Violation at inject: %s", e)
             self.last_outcome = "FAIL"
@@ -1500,16 +1539,18 @@ class ChaosOrchestrator:
             "inject_started",
             target_cluster_context=context,
             blast_radius_ref=self._audit_blast_radius_ref(validation_ok=True),
+            notes=(f"parallel with {', '.join(p.name for p in self._parallel_peers)}" if self._parallel_peers else None),
         )
         self._injecting = True
         self._inject_started_at = time.time()
         finished_emitted = False
         try:
-            plans = self.translator.translate(self.current_experiment)
-            self.active_plans = plans
+            steps = [self.current_experiment] + list(self._parallel_peers)
+            planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
+            self.active_plans = [plan for _, plan in planned]
             writer = None
 
-            for plan in plans:
+            for exp, plan in planned:
                 if self._run_aborted():
                     self._finish_aborted(context)
                     return
@@ -1520,9 +1561,9 @@ class ChaosOrchestrator:
                     if writer is None:
                         writer = ManifestWriter()
                     fault_idx = int(params.get("fault_index", 0))
-                    fault = self.current_experiment.faults[fault_idx]
+                    fault = exp.faults[fault_idx]
                     path = writer.write_chaosmesh_fault(
-                        self.current_experiment,
+                        exp,
                         fault,
                         run_id=self._run_id,
                         label_key=(inject.label_key if inject else "app"),
@@ -1631,7 +1672,7 @@ class ChaosOrchestrator:
 
             # Honor longest fault duration (self-expiring CRs also tick on cluster)
             max_wait = 0
-            for fault in self.current_experiment.faults:
+            for fault in [f for exp in steps for f in exp.faults]:
                 from chaosgen.advisor.manifest_writer import _parse_duration_seconds
 
                 max_wait = max(max_wait, _parse_duration_seconds(fault.duration or "30s"))
@@ -1746,8 +1787,13 @@ class ChaosOrchestrator:
         if self._run_aborted():
             self._finish_aborted(self._audit_target_context(), during="verification")
             return
+        peers = [self._judge_peer(peer, timing) for peer in self._parallel_peers]
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
         # Cleanup is part of the run result. A successful measurement cannot
         # override an unverified or failed cleanup.
+        cleanup = "deferred"
         if self._suite_mode:
             # Defer delete until suite end so cascading faults stay active
             self.suite_manifests.extend(self.active_manifests)
@@ -1796,6 +1842,9 @@ class ChaosOrchestrator:
             if effect["status"] != "observed" and self.last_outcome == "PASS":
                 # a fault with no visible effect has not tested the claim
                 self.last_outcome = "INCONCLUSIVE"
+            for row in peers:
+                self._finish_peer(row, injected_at, timing, cleanup)
+            self.last_outcome = _worst([self.last_outcome] + [row["outcome"] for row in peers])
         if self._run_aborted():
             self._finish_aborted(self._audit_target_context(), during="verification")
             return
@@ -1808,6 +1857,7 @@ class ChaosOrchestrator:
                     "hypothesis_outcome": self.last_hypothesis_outcome,
                     "cleanup_status": self.last_rollback_status,
                     "recovery_status": self.last_recovery_status,
+                    **({"peers": [{k: v for k, v in row.items() if k != "criteria"} for row in peers]} if peers else {}),
                 }
             )
         if self.last_outcome == "INCONCLUSIVE":
@@ -1896,7 +1946,50 @@ class ChaosOrchestrator:
         except Exception as exc:
             self.logger.warning("Could not persist the aborted verdict: %s", exc)
 
-    def _observed_effect(self, since: float) -> Dict[str, Any]:
+    def _judge_peer(self, peer: ChaosExperiment, timing: Dict[str, Any]) -> Dict[str, Any]:
+        """Measure one parallel step's success check while its fault is still applied."""
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        criteria = peer.steady_state_check or {}
+        row = {"name": peer.name, "target": f"{peer.target.namespace or 'default'}/{peer.target.name}",
+               "criteria": criteria, "hypothesis": "INCONCLUSIVE", "outcome": "INCONCLUSIVE"}
+        try:
+            report = evaluate_acceptance_detailed(criteria, experiment_name=peer.name, poll=True,
+                                                  prometheus_url=resolve_prometheus_url(), **timing)
+            row["hypothesis"] = report.verdict.value.upper()
+            if report.verdict.value == "partial" and any(
+                    getattr(c, "inconclusive", False) and c.required for c in report.checks or []):
+                row["hypothesis"] = "INCONCLUSIVE"
+            row["rationale"] = report.rationale
+        except Exception as exc:
+            self.logger.error("Parallel step %s verification inconclusive: %s", peer.name, exc)
+        row["outcome"] = row["hypothesis"]
+        return row
+
+    def _finish_peer(self, row: Dict[str, Any], injected_at: float, timing: Dict[str, Any], cleanup: str) -> None:
+        """After the shared cleanup: the step's own recovery and observed effect."""
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        peer = next(p for p in self._parallel_peers if p.name == row["name"])
+        if cleanup != "pass":
+            row["recovery"], row["outcome"] = "inconclusive", "INCONCLUSIVE"
+        else:
+            try:
+                recovery = evaluate_acceptance_detailed(row["criteria"], experiment_name=peer.name, poll=True,
+                                                        prometheus_url=resolve_prometheus_url(), **timing)
+                row["recovery"] = recovery.verdict.value
+                if recovery.verdict.value != "pass":
+                    row["outcome"] = "FAIL" if recovery.verdict.value == "fail" else "INCONCLUSIVE"
+            except Exception as exc:
+                self.logger.error("Parallel step %s recovery inconclusive: %s", peer.name, exc)
+                row["recovery"], row["outcome"] = "inconclusive", "INCONCLUSIVE"
+        row["effect"] = self._observed_effect(injected_at, peer)
+        if row["effect"]["status"] != "observed" and row["outcome"] == "PASS":
+            row["outcome"] = "INCONCLUSIVE"
+
+    def _observed_effect(self, since: float, exp: Optional[ChaosExperiment] = None) -> Dict[str, Any]:
         settings = self._cg_settings
         inject = getattr(settings, "inject", None)
         if inject is not None and inject.dry_run:
@@ -1905,7 +1998,7 @@ class ChaosOrchestrator:
             from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
             from chaosgen.evaluation.observed_effect import measure_effect
 
-            exp = self.current_experiment
+            exp = exp or self.current_experiment
             return measure_effect(
                 resolve_prometheus_url(settings), exp.target.namespace or "default", exp.target.name,
                 [fault.fault_type.value for fault in exp.faults], since, time.time(),
@@ -2519,6 +2612,27 @@ class ChaosOrchestrator:
             self.submit_for_approval()
         return names
 
+    def _claim_peers(self, peers: List[ChaosExperiment]) -> Optional[str]:
+        """Gate the other steps of a parallel stage exactly as Arm gates the first, then mark them used."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import queue_stage, QUEUED
+
+        for peer in peers:
+            if queue_stage(peer) != QUEUED:
+                return f"{peer.name} changed since the batch was approved"
+            blocked = self._direct_run_block_reason(peer)
+            if blocked:
+                return f"{peer.name}: {blocked}"
+            peer._queue = {**peer._queue, "approved_id": scenario_content_id(peer)}  # the gate filled its check
+        with self._queue_lock:
+            for peer in peers:
+                self._consumed_approvals.add(peer.name)
+            if not self._save_queue():
+                for peer in peers:
+                    self._consumed_approvals.discard(peer.name)
+                return "the pending queue could not be saved"
+        return None
+
     def _batch_steps(self, content_id: str) -> List[ChaosExperiment]:
         from chaosgen.storage.run_queue import queue_info
 
@@ -2555,14 +2669,17 @@ class ChaosOrchestrator:
                               "are in the queue. Send it again from the builder."}
         if any(queue_stage(exp) != QUEUED for exp in steps):
             return {"ran": False, "outcome": None, "reason": "A step changed since the batch was approved."}
-        if any(queue_info(exp)["batch"]["mode"] == "parallel" for exp in steps):
-            return {"ran": False, "outcome": None,
-                    "reason": "A parallel stage cannot be armed until parallel runs and their live HALT test exist."}
-
         gap = int(info.get("gap_seconds", 30))
+        stages: List[List[ChaosExperiment]] = []
+        for exp in steps:
+            if stages and queue_info(stages[-1][0])["batch"]["stage"] == queue_info(exp)["batch"]["stage"]:
+                stages[-1].append(exp)
+            else:
+                stages.append([exp])
         results: List[Dict[str, Any]] = []
         stopped = None
-        for number, exp in enumerate(steps):
+        for number, group in enumerate(stages):
+            exp, peers = group[0], group[1:]
             where = queue_info(exp)["batch"]
             if number and gap:
                 deadline = time.time() + gap
@@ -2575,16 +2692,34 @@ class ChaosOrchestrator:
             if index is None:
                 stopped = f"stage {where['stage']} was removed from the queue during the batch"
                 break
-            result = self.approve_and_run(index, expected_scenario_id=scenario_content_id(exp), batch_runner=True)
+            blocked = self._claim_peers(peers)
+            if blocked:
+                results.append({"stage": where["stage"], "step": 1, "name": exp.name, "run_id": None,
+                                "outcome": "BLOCKED", "reason": blocked})
+                stopped = f"stage {where['stage']} ended BLOCKED"
+                break
+            self._parallel_peers = peers
+            try:
+                result = self.approve_and_run(index, expected_scenario_id=scenario_content_id(exp), batch_runner=True)
+            finally:
+                self._parallel_peers = []
             outcome = result.get("outcome") if result.get("ran") else "BLOCKED"
             meta = getattr(getattr(self, "last_verdict_report", None), "metadata", None) or {}
             if not result.get("ran") or meta.get("run_id") != self._run_id:
                 meta = {}  # never show the evidence of an earlier stage
-            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name,
-                            "run_id": self._run_id if result.get("ran") else None,
+            run_id = self._run_id if result.get("ran") else None
+            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "run_id": run_id,
                             "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason"),
                             "effect": (meta.get("effect") or {}).get("detail"),
                             "recovery": meta.get("recovery_status"), "cleanup": meta.get("cleanup_status")})
+            judged = {row["name"]: row for row in meta.get("peers") or []}
+            for peer in peers:
+                row = judged.get(peer.name, {})
+                results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"], "name": peer.name,
+                                "run_id": run_id, "outcome": row.get("outcome") or ("INCONCLUSIVE" if run_id else "BLOCKED"),
+                                "reason": None if run_id else result.get("reason"),
+                                "effect": (row.get("effect") or {}).get("detail"), "recovery": row.get("recovery"),
+                                "cleanup": meta.get("cleanup_status")})
             if self.cancellation_requested():
                 stopped = f"HALT during stage {where['stage']}"
                 break
@@ -2592,7 +2727,8 @@ class ChaosOrchestrator:
                 stopped = f"stage {where['stage']} ended {outcome or 'INCONCLUSIVE'}"
                 break
 
-        ran = {r["name"] for r in results if r["run_id"]}
+        ran = {r["name"] for r in results if r["run_id"]} | {
+            name for name in self._consumed_approvals if any(exp.name == name for exp in steps)}
         left = [exp for exp in steps if exp.name not in ran]
         if left:
             self._drop_batch_steps(left, f"batch {info['name']} stopped ({stopped}); this step did not run")

@@ -131,11 +131,29 @@ def test_a_changed_step_is_refused(orch, client):
     assert not result["ran"] and "changed" in result["reason"] and orch.injected == []
 
 
-def test_a_parallel_stage_is_not_armable_yet(orch, client):
-    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")]))
-    result = _arm(client, content_id)
-    assert not result["ran"] and "parallel runs" in result["reason"] and orch.injected == []
+def test_a_parallel_stage_runs_once_and_reports_every_step_with_one_run_id(orch, client):
+    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout"), ("c", "ads")], [("d", "email")]))
+    peers_seen = []
+    original = orch.approve_experiment
 
+    def inject():
+        peers_seen.append([p.name for p in orch._parallel_peers])
+        original()
+    orch.approve_experiment = inject
+    result = _arm(client, content_id)
+    assert orch.injected == ["a", "d"] and peers_seen == [["b", "c"], []]
+    assert [(s["stage"], s["name"]) for s in result["stages"]] == [(1, "a"), (1, "b"), (1, "c"), (2, "d")]
+    assert len({s["run_id"] for s in result["stages"][:3]}) == 1 and result["stages"][3]["run_id"] != result["stages"][0]["run_id"]
+    assert orch._parallel_peers == [] and client.get("/v1/pending").json()["pending"] == []
+
+
+def test_a_blocked_parallel_step_stops_the_stage_before_anything_is_injected(orch, client, monkeypatch):
+    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")]))
+    monkeypatch.setattr(orch, "_direct_run_block_reason", lambda exp: "readiness_state='requires_setup'" if exp.name == "b" else None)
+    result = _arm(client, content_id)
+    assert orch.injected == [] and result["outcome"] == "BLOCKED"
+    assert "b: readiness_state" in result["stages"][0]["reason"]
+    assert client.get("/v1/pending").json()["pending"] == []
 
 def test_unknown_batch_and_concurrent_run_are_refused(orch, client):
     assert "No queued batch" in _arm(client, "0" * 64)["reason"]

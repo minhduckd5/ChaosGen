@@ -25,7 +25,6 @@ export function batchGroups(rows: PendingExperiment[]): Group[] {
 
 function blocker(group: Group): string | null {
   if (group.steps.length !== group.total) return `Incomplete: ${group.steps.length} of ${group.total} steps. Send it again from Run.`;
-  if (group.steps.some(s => s.batch!.mode === 'parallel')) return 'A parallel stage cannot be armed until parallel runs and their live HALT test exist.';
   const waiting = group.steps.find(s => s.readiness_state && s.readiness_state !== 'ready');
   if (waiting) return `Stage ${waiting.batch!.stage} is not ready: ${(waiting.readiness_reasons || []).join('; ') || waiting.readiness_state}`;
   return null;
