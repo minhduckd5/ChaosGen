@@ -37,18 +37,38 @@ def queries(namespace: str, name: str) -> dict[str, str]:
     }
 
 
+def network_queries(namespace: str, name: str) -> dict[str, str]:
+    pods = f'namespace="{namespace}",pod=~"{name}-[a-z0-9]+-[a-z0-9]{{5}}|{name}-[0-9]+"'
+    return {direction: f"sum(rate(container_network_{direction}_bytes_total{{{pods}}}[1m]))"
+            for direction in ("receive", "transmit")}
+
+
+def _band(before: list[float]) -> tuple[float, float, float]:
+    ordered = sorted(before)
+    p05, center, p95 = (ordered[round(q * (len(ordered) - 1))] for q in (0.05, 0.5, 0.95))
+    return p05, center, p95
+
+
+def _longest(after: list[float], beyond) -> int:
+    run = longest = 0
+    for value in after:
+        run = run + 1 if beyond(value) else 0
+        longest = max(longest, run)
+    return longest
+
+
 def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], since: float, until: float,
                    read: Callable[[str, str, float, float], list[tuple[float, float]]] = _read_range) -> dict[str, Any]:
     if not (_NAME.fullmatch(name) and _NAME.fullmatch(namespace)):
         return {"status": "not_measured", "detail": "target name cannot be queried"}
-    if fault_types and set(fault_types) <= NETWORK_FAULTS:
-        # CPU or memory moving during a network fault would not show that the network fault worked
-        return {"status": "not_measured", "detail": "no effect signal exists yet for network faults"}
-
     from chaosgen.evaluation.telemetry_evidence import MATERIAL_FLOOR, MATERIAL_MARGIN
 
+    # CPU or memory moving during a network fault would not show that the network fault worked;
+    # added latency or loss throttles the target's traffic instead.
+    network = bool(fault_types) and set(fault_types) <= NETWORK_FAULTS
+    signals = network_queries(namespace, name) if network else queries(namespace, name)
     found, measured = [], []
-    for signal, query in queries(namespace, name).items():
+    for signal, query in signals.items():
         try:
             points = read(url, query, since - BEFORE_SECONDS, until)
         except Exception:
@@ -66,14 +86,18 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
             found.append(f"container restarts rose from {low:.0f} to {high:.0f}")
         elif signal == "replaced" and high > low and high >= since - 1:
             found.append("the pod was replaced")
+        elif signal in ("receive", "transmit"):
+            p05, center, p95 = _band(before)
+            if center <= 0:
+                measured.remove(signal)  # no baseline traffic, so a drop cannot show
+                continue
+            limit = min(p05 - MATERIAL_MARGIN * (p95 - p05), center * (1 - MATERIAL_FLOOR))
+            if _longest(after, lambda value: value < limit) >= MIN_POINTS:
+                found.append(f"network {signal} fell from {center / 1024:.1f} to {min(after) / 1024:.1f} KiB/s")
         elif signal in ("cpu", "memory"):
-            ordered = sorted(before)
-            p05, center, p95 = (ordered[round(q * (len(ordered) - 1))] for q in (0.05, 0.5, 0.95))
+            p05, center, p95 = _band(before)
             limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
-            run = longest = 0
-            for value in after:
-                run = run + 1 if value > limit else 0
-                longest = max(longest, run)
+            longest = _longest(after, lambda value: value > limit)
             if longest >= MIN_POINTS and signal == "cpu":
                 found.append(f"CPU rose from {center:.4f} to {high:.4f} cores")
             elif longest >= MIN_POINTS:
@@ -82,4 +106,7 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
         return {"status": "observed", "detail": "; ".join(found), "measured": measured}
     if not measured:
         return {"status": "not_measured", "detail": "Prometheus returned no target signals"}
-    return {"status": "none", "detail": f"no change in {', '.join(measured)}", "measured": measured}
+    detail = f"no change in {', '.join(measured)}"
+    if network:
+        detail += " traffic (a small added latency may not reduce traffic)"
+    return {"status": "none", "detail": detail, "measured": measured}

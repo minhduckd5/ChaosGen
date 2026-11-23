@@ -54,7 +54,8 @@ def test_engine_reports_the_measured_interval(monkeypatch):
 
 
 def _effect(series, faults=("resource_exhaustion",)):
-    wanted = observed_effect.queries("default", "cart")
+    network = set(faults) <= observed_effect.NETWORK_FAULTS
+    wanted = (observed_effect.network_queries if network else observed_effect.queries)("default", "cart")
     by_query = {query: series.get(signal, []) for signal, query in wanted.items()}
     return observed_effect.measure_effect("http://prometheus.invalid", "default", "cart", list(faults), 100, 200,
                                           read=lambda url, query, start, end: by_query[query])
@@ -75,9 +76,33 @@ def test_one_sample_spike_is_not_an_effect():
     assert _effect({"cpu": [(50, 0.002), (150, 0.1), (165, 0.002)]})["status"] == "none"
 
 
-def test_effect_without_data_or_for_network_faults_is_not_measured():
+def test_effect_without_data_is_not_measured():
     assert _effect({})["status"] == "not_measured"
-    assert _effect({"cpu": [(50, 0.002), (150, 0.3)]}, ("network_latency",))["status"] == "not_measured"
+    assert _effect({}, ("network_latency",))["status"] == "not_measured"
+
+
+STEADY = [(10, 5000.0), (20, 5200.0), (30, 4900.0), (40, 5100.0), (50, 5000.0)]
+
+
+@pytest.mark.parametrize("fault", ["network_latency", "packet_loss"])
+def test_network_fault_effect_is_a_sustained_traffic_drop(fault):
+    result = _effect({"receive": STEADY + [(150, 1200.0), (165, 900.0)]}, (fault,))
+    assert result["status"] == "observed" and "network receive fell" in result["detail"]
+
+
+@pytest.mark.parametrize("after", [
+    [(150, 4700.0), (165, 4800.0)],   # inside normal variation
+    [(150, 900.0), (165, 5000.0)],    # one-sample dip
+])
+def test_network_noise_is_not_an_effect(after):
+    result = _effect({"receive": STEADY + after}, ("network_latency",))
+    assert result["status"] == "none" and "small added latency" in result["detail"]
+
+
+def test_cpu_moving_during_a_network_fault_is_ignored_and_idle_traffic_is_not_measured():
+    assert _effect({"cpu": [(50, 0.002), (150, 0.3), (165, 0.3)]}, ("network_latency",))["status"] == "not_measured"
+    idle = [(40, 0.0), (50, 0.0), (150, 0.0), (165, 0.0)]
+    assert _effect({"receive": idle, "transmit": idle}, ("packet_loss",))["status"] == "not_measured"
 
 
 def _experiment(name="run"):
