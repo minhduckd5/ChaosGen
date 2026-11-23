@@ -202,3 +202,10 @@ def test_each_stage_keeps_its_own_verdict_and_evidence(orch, client, monkeypatch
     first = result["stages"][0]["run_id"]
     assert client.get(f"/v1/verdict/run/{first}").json()["metadata"]["effect"]["detail"] == "effect of a"
     assert client.get("/v1/verdict/run/not-a-uuid").status_code == 422
+
+
+def test_halting_a_parallel_stage_marks_every_step_aborted(orch, client):
+    orch.outcomes["a"] = "HALT"
+    result = _arm(client, _queue(client, _batch([("a", "cart"), ("b", "checkout")])))
+    assert [(s["name"], s["outcome"]) for s in result["stages"]] == [("a", "ABORTED"), ("b", "ABORTED")]
+    assert result["outcome"] == "ABORTED"

@@ -2716,7 +2716,10 @@ class ChaosOrchestrator:
             for peer in peers:
                 row = judged.get(peer.name, {})
                 results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"], "name": peer.name,
-                                "run_id": run_id, "outcome": row.get("outcome") or ("INCONCLUSIVE" if run_id else "BLOCKED"),
+                                "run_id": run_id,
+                                # a halted run is aborted for every step, not only the primary
+                                "outcome": "ABORTED" if outcome == "ABORTED" else (
+                                    row.get("outcome") or ("INCONCLUSIVE" if run_id else "BLOCKED")),
                                 "reason": None if run_id else result.get("reason"),
                                 "effect": (row.get("effect") or {}).get("detail"), "recovery": row.get("recovery"),
                                 "cleanup": meta.get("cleanup_status")})

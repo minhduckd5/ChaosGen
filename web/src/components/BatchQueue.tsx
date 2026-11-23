@@ -30,6 +30,13 @@ function blocker(group: Group): string | null {
   return null;
 }
 
+function armText(group: Group): string {
+  const stages = new Set(group.steps.map(s => s.batch!.stage)).size;
+  const parallel = group.steps.some(s => s.batch!.mode === 'parallel');
+  return `Injects ${group.total} fault(s) in ${stages} stage(s)${stages > 1 ? `, waiting ${group.gap}s between stages` : ''}`
+    + `${parallel ? '; faults in a parallel stage run at the same time' : ''}. It stops at the first stage that does not PASS or at HALT.`;
+}
+
 /** Batches in the pending queue. One Arm runs every stage in order; a step is never armed alone. */
 export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   const queryClient = useQueryClient();
@@ -70,7 +77,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
           <div key={group.contentId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-zinc-100">{group.name}</span>
-              <span className="text-zinc-500">{group.total} stage step(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}</span>
+              <span className="text-zinc-500">{group.total} fault(s) in {new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}</span>
               <button type="button" disabled={!!reason || arm.isPending} onClick={() => setSelected(group)}
                 className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-40">
                 <Play className="w-3.5 h-3.5" /> Arm batch
@@ -92,7 +99,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
         open={!!selected}
         mode="danger"
         title={`Arm batch ${selected?.name ?? ''}`}
-        description={`Injects ${selected?.total ?? 0} stage(s) in order, waiting ${selected?.gap ?? 0}s between them. It stops at the first stage that does not PASS or at HALT.`}
+        description={selected ? armText(selected) : ''}
         confirmLabel="CONFIRM & INJECT"
         requireArm
         armLabel="I verify every target, the blast radius and that HALT is ready."
