@@ -146,3 +146,18 @@ def test_unknown_batch_and_concurrent_run_are_refused(orch, client):
 def test_gap_is_stored_with_each_step(orch, client):
     _queue(client, _batch([("a", "cart")], [("b", "checkout")], gap=45))
     assert {queue_info(e)["batch"]["gap_seconds"] for e in orch.pending_experiments} == {45}
+
+
+def test_a_checked_batch_saves_as_a_reusable_template_and_a_changed_one_does_not(orch, client):
+    content_id = client.post("/v1/batch/check", json=THREE).json()["content_id"]
+    assert client.post("/v1/batch/templates", json={"batch": THREE, "expected_content_id": "0" * 64}).status_code == 409
+    saved = client.post("/v1/batch/templates", json={"batch": THREE, "expected_content_id": content_id})
+    assert saved.status_code == 200 and orch.injected == [] and orch.pending_experiments == []
+    templates = client.get("/v1/batch/templates").json()["templates"]
+    assert [(t["name"], t["saved_by"]) for t in templates] == [("chain", "batch-tester")]
+    step = templates[0]["batch"]["stages"][0]["steps"][0]
+    assert "steady_state_check" not in step and "pinned_infra_id" not in step  # reusable on any profile
+    assert client.post("/v1/batch/templates", json={"batch": THREE, "expected_content_id": content_id}).status_code == 200
+    assert client.get("/v1/batch/templates").json()["count"] == 1  # same name replaces
+    assert client.delete("/v1/batch/templates/chain").json()["deleted"] is True
+    assert client.delete("/v1/batch/templates/chain").status_code == 404

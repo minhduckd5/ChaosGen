@@ -14,6 +14,7 @@ vi.mock('../lib/api', () => ({ api: {
   getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
   checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), getTargetInventory: vi.fn(),
+  listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
 } }));
 
 let queue: PendingExperiment[] = [];
@@ -23,6 +24,8 @@ const scenario = { name: 'Synthetic example', scenario_id: 'a'.repeat(64), index
 
 beforeEach(() => {
   queue = [];
+  sessionStorage.clear();
+  vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
   vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { primary_driver: 'kubernetes',
     active_kubernetes_profile_id: 'synthetic', kubernetes_profiles: [{ profile_id: 'synthetic', name: 'Synthetic profile', kubeconfig: 'synthetic-config', context: 'synthetic' }] } } });
   vi.mocked(api.getPending).mockImplementation(async () => ({ state: queue.length ? 'pending_approval' : 'idle', count: queue.length, pending: queue }));
@@ -45,20 +48,34 @@ function setup(tab = 'library') {
   </QueryClientProvider>);
 }
 
-it('stages from the Catalog tab into the pending queue and requires ARM before sending the current fingerprint', async () => {
+it('adds a Catalog script to the Run builder instead of the queue', async () => {
+  vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture',
+    architecture: 'synthetic', fault_type: 'network_latency', tags: [], source: 'synthetic',
+    defaults: { name: 'synthetic', description: 'd', duration: '45s', params: { latency: '150ms' } } }] });
   setup();
-  await userEvent.click(await screen.findByRole('button', { name: 'Add to pending queue' }));
-  expect(await screen.findByRole('heading', { name: 'Pending queue' })).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Pending queue' })).toHaveAttribute('aria-selected', 'true');
-  await userEvent.click(await screen.findByTestId('arm-run-0'));
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /CONFIRM & INJECT/ })).toBeDisabled();
-  expect(api.armPending).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByLabelText(/I verify the blast radius/));
-  await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
-  expect(await screen.findByText('Synthetic execution deliberately blocked')).toBeInTheDocument();
-  expect(api.armPending).toHaveBeenCalledWith(0, scenario.scenario_id);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add to run' }));
+  expect(await screen.findByTestId('batch-builder')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByLabelText('Stage 1 step 1 fault')).toHaveValue('network_latency');
+  expect(screen.getByLabelText('Stage 1 step 1 duration')).toHaveValue('45s');
+  expect(api.queueCatalog).not.toHaveBeenCalled();
 });
+
+it('saves a checked batch to the Catalog only while it is unchanged since Check', async () => {
+  vi.mocked(api.checkBatch).mockResolvedValue(CHECKED_EARLY);
+  vi.mocked(api.saveBatchTemplate).mockResolvedValue({ saved: true, name: 'my-batch' });
+  setup('run');
+  const save = await screen.findByRole('button', { name: /Save to catalog/ });
+  expect(save).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(save).toBeEnabled());
+  await userEvent.click(save);
+  expect(await screen.findByText(/Saved my-batch to the Catalog/)).toBeInTheDocument();
+  expect(api.saveBatchTemplate).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[0][0], CHECKED_EARLY.content_id);
+  expect(api.queueBatch).not.toHaveBeenCalled();
+});
+
+const CHECKED_EARLY = { valid: true, content_id: 'f'.repeat(64), estimated_seconds: 30, checks: [], plan: [] };
 
 it('never offers Arm for an unapproved row or a row from an older backend', async () => {
   queue = [{ ...scenario, queue: 'approval' }, { ...scenario, scenario_id: 'b'.repeat(64), queue: undefined }];

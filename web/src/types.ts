@@ -197,3 +197,13 @@ export interface BatchArmResult {
   stopped?: string | null;
   not_run?: string[];
 }
+
+export interface BatchTemplate {
+  name: string;
+  description?: string | null;
+  saved_by: string;
+  saved_at: string;
+  checked_content_id: string;
+  batch: { name: string; description?: string | null; gap_seconds?: number;
+    stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
+}

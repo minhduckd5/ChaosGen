@@ -21,6 +21,7 @@ def anyio_backend():
 def _isolate_audit_log(tmp_path, monkeypatch, request):
     monkeypatch.setenv(AUDIT_PATH_ENV, str(tmp_path / "audit_events.jsonl"))
     monkeypatch.setenv("CHAOSGEN_QUEUE_FILE", str(tmp_path / "run_queue.json"))
+    monkeypatch.setenv("CHAOSGEN_BATCH_TEMPLATES_FILE", str(tmp_path / "batch_templates.json"))
     # MODIFIED: verdict persistence must not overwrite the operator's last run.
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     if getattr(sys, "_repository_synthetic_guard", False):

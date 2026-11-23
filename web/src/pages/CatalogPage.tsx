@@ -12,7 +12,9 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { TargetSetup } from '../components/TargetSetup';
-import type { CatalogOverride } from '../types';
+import type { BatchTemplate, CatalogOverride, CatalogScenario } from '../types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replaceDraft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 
 const PARAM_LABELS: Record<string, string> = {
@@ -23,10 +25,11 @@ const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 r
 
 export const CatalogRoute: React.FC = () => {
   const navigate = useNavigate();
-  return <CatalogPage onQueued={() => navigate('/experiments?tab=queue')} />;
+  return <CatalogPage onAdded={() => navigate('/experiments?tab=run')} />;
 };
 
-export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) => {
+/** Knowledge base and templates. It fills the Run builder; only Run checks and queues. */
+export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => {
   const queryClient = useQueryClient();
   const [selectedArch, setSelectedArch] = useState<string>('all');
   const [selectedFault, setSelectedFault] = useState<string>('all');
@@ -63,25 +66,35 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
   const inventory = inventoryQuery.isError ? undefined : inventoryQuery.data;
   const scenarios = catalogData?.scenarios || [];
 
-  const queueMutation = useMutation({
-    mutationFn: ({
-      name,
-      override,
-    }: {
-      name: string;
-      override?: CatalogOverride;
-    }) => api.queueCatalog(name, override),
-    onSuccess: (res) => {
-      setFeedback(`Added '${res.name}' to the pending queue. Nothing was injected.`);
-      queryClient.invalidateQueries({ queryKey: ['pending'] });
-      queryClient.invalidateQueries({ queryKey: ['status'] });
-      setTimeout(() => setFeedback(null), 4000);
-      onQueued?.();
-    },
-    onError: (err: any) => {
-      alert(`Failed to queue scenario: ${err.message}`);
-    },
+  const templatesQuery = useQuery({ queryKey: ['batch-templates'], queryFn: api.listBatchTemplates });
+  const [replacing, setReplacing] = useState<BatchTemplate | null>(null);
+  const [deleting, setDeleting] = useState<BatchTemplate | null>(null);
+  const deleteTemplate = useMutation({
+    mutationFn: (name: string) => api.deleteBatchTemplate(name),
+    onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); },
+    onError: (err: Error) => { setDeleting(null); setFeedback(`Delete failed: ${err.message}`); },
   });
+  const loadTemplate = (template: BatchTemplate) => { replaceDraft(draftFromBatch(template.batch)); onAdded?.(); };
+
+  /** Why a template cannot fill the builder, or null. */
+  const notAddable = (sc: CatalogScenario): string | null =>
+    sc.unavailable_reason ? sc.unavailable_reason
+      : !isBuilderFault(sc.fault_type) ? `The Run builder has no ${sc.fault_type} fault yet.`
+        : !sc.defaults?.duration ? 'A template with several faults cannot fill one step.' : null;
+
+  function addToRun(sc: CatalogScenario, override: CatalogOverride) {
+    const params = { ...(sc.defaults?.params || {}), ...Object.fromEntries(
+      Object.entries(override.params || {}).filter(([, v]) => v !== '' && v !== undefined)) } as Record<string, unknown>;
+    const text = (key: string) => (params[key] != null ? { [key]: String(params[key]) } : {});
+    appendToDraft({
+      target: override.target || '', namespace: override.namespace || inventory?.default_namespace || 'default',
+      fault: sc.fault_type as never, duration: override.duration || sc.defaults?.duration || '30s',
+      ...text('latency'), ...text('jitter'),
+      ...(params.loss_percentage != null ? { loss: String(params.loss_percentage) } : {}),
+      ...(params.cpu_percent != null ? { cpu: String(params.cpu_percent) } : {}),
+    });
+    onAdded?.();
+  }
 
   const architectures = [
     'all',
@@ -116,18 +129,6 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
     setChosenProfile(id);
     setTargetOverrides((prev) => Object.fromEntries(Object.entries(prev).map(
       ([name, value]) => [name, { ...value, target: undefined, namespace: undefined }])));
-  };
-
-  const buildOverride = (value: CatalogOverride): CatalogOverride | undefined => {
-    const body = Object.fromEntries(Object.entries(value).filter(([, v]) => v !== '' && v !== undefined)) as CatalogOverride;
-    if (value.params) {
-      body.params = Object.fromEntries(Object.entries(value.params).filter(([, v]) => v !== ''));
-    }
-    if (inventory && value.target) {
-      body.namespace = value.namespace || inventory.default_namespace;
-      body.profile = profile;
-    }
-    return Object.keys(body).length ? body : undefined;
   };
 
   return (
@@ -227,10 +228,34 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
               ? `${Object.values(inventory.namespaces).flat().length} services in ${Object.keys(inventory.namespaces).length} namespaces, updated ${new Date(inventoryQuery.dataUpdatedAt).toLocaleTimeString([], { hour12: false })}.${inventory.scope === 'namespace' ? ' This profile can only list its default namespace.' : ''}`
               : 'Click Refresh to choose targets from the cluster.'}
         </p>
-        {otherProfile && <p role="alert" className="w-full text-amber-300">
-          You can browse this profile, but staging needs the execution profile. Switch it in Analyze, Execution profile.
+        {otherProfile && <p className="w-full text-zinc-400">
+          You are browsing a profile that is not the execution profile. The Run builder chooses the profile a batch runs on.
         </p>}
       </div>
+
+      {(templatesQuery.data?.templates.length ?? 0) > 0 && (
+        <section className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-2 text-xs" data-testid="saved-batches">
+          <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider">Saved batches</h2>
+          {templatesQuery.data!.templates.map(t => (
+            <div key={t.name} className="flex flex-wrap items-center gap-2 border-t border-industrial-800 pt-2">
+              <span className="font-semibold text-zinc-100">{t.name}</span>
+              <span className="text-zinc-500">{t.batch.stages.length} stage(s) · saved by {t.saved_by} · {t.saved_at}</span>
+              <span className="w-full text-zinc-400">{t.batch.stages.map((stage, i) =>
+                `${i + 1}: ${stage.steps.map(step => `${String(step.faults[0]?.fault_type)} on ${step.target.name}`).join(' + ')}`).join(' → ')}</span>
+              <button type="button" className="px-2 py-1 rounded bg-purple-700 text-white"
+                onClick={() => (hasDraftContent() ? setReplacing(t) : loadTemplate(t))}>Load into run</button>
+              <button type="button" className="px-2 py-1 rounded border border-industrial-700 text-zinc-400" onClick={() => setDeleting(t)}>Delete</button>
+            </div>
+          ))}
+        </section>
+      )}
+      <ConfirmDialog open={!!replacing} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
+        description={`The Run builder already has a draft. Loading ${replacing?.name ?? ''} replaces it.`}
+        onCancel={() => setReplacing(null)} onConfirm={() => { if (replacing) loadTemplate(replacing); setReplacing(null); }} />
+      <ConfirmDialog open={!!deleting} mode="danger" title="Delete batch template" confirmLabel="Delete" requireArm
+        armLabel={`I want to delete ${deleting?.name ?? ''}.`} description="The template is removed from the Catalog. Queued runs are not changed."
+        confirmDisabled={deleteTemplate.isPending} onCancel={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteTemplate.mutate(deleting.name)} />
 
       {/* Scenario Grid */}
       <QueryFeedback label="Scenario catalog" query={catalogQuery} />
@@ -352,18 +377,14 @@ export const CatalogPage: React.FC<{ onQueued?: () => void }> = ({ onQueued }) =
                     </details>
                   )}
 
+                  {notAddable(sc) && !sc.unavailable_reason && <p className="text-zinc-500">{notAddable(sc)}</p>}
                   <button
-                    onClick={() =>
-                      queueMutation.mutate({
-                        name: sc.name,
-                        override: buildOverride(override),
-                      })
-                    }
-                    disabled={queueMutation.isPending || Boolean(sc.unavailable_reason) || otherProfile || (!!inventory && !selected)}
+                    onClick={() => addToRun(sc, override)}
+                    disabled={Boolean(notAddable(sc))}
                     className="disabled:opacity-40 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Add to pending queue</span>
+                    <span>Add to run</span>
                   </button>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+const user_click = (element: Element) => userEvent.setup().click(element);
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CatalogPage } from './CatalogPage';
 
@@ -8,6 +9,8 @@ vi.mock('../lib/api', () => ({
   api: {
     getCatalog: vi.fn(),
     queueCatalog: vi.fn(),
+    listBatchTemplates: vi.fn(),
+    deleteBatchTemplate: vi.fn(),
     getSettings: vi.fn(),
     getTargetInventory: vi.fn(),
     setUpTarget: vi.fn(),
@@ -15,6 +18,12 @@ vi.mock('../lib/api', () => ({
 }));
 
 import { api } from '../lib/api';
+import { loadDraft } from '../lib/runDraft';
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
+});
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -87,7 +96,7 @@ describe('CatalogPage configuration', () => {
     }] });
   });
 
-  it('loads targets on one click and stages the configured script', async () => {
+  it('loads targets on one click and adds the configured script to the Run draft without queueing', async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('option', { name: /aaaa.*execution profile/ });
@@ -95,8 +104,7 @@ describe('CatalogPage configuration', () => {
     await user.click(screen.getByRole('button', { name: /Refresh namespaces and services/ }));
     expect(await screen.findByRole('option', { name: /loadgenerator/ })).toBeDisabled();
     expect(api.getTargetInventory).toHaveBeenCalledWith('connect-kubernetes:aaaa');
-    const stage = screen.getByRole('button', { name: /Add to pending queue/ });
-    expect(stage).toBeDisabled();
+    const stage = screen.getByRole('button', { name: /Add to run/ });
     await user.selectOptions(screen.getByLabelText(/^Namespace/), 'shop');
     await user.selectOptions(screen.getByLabelText(/^Target Service/), 'orders');
     expect(screen.getByText(/Approval stays locked/)).toBeInTheDocument();
@@ -105,9 +113,9 @@ describe('CatalogPage configuration', () => {
     await user.clear(latency);
     await user.type(latency, '250ms');
     await user.click(stage);
-    expect(api.queueCatalog).toHaveBeenCalledWith('latency', {
-      target: 'orders', namespace: 'shop', profile: 'connect-kubernetes:aaaa', params: { latency: '250ms' },
-    });
+    expect(api.queueCatalog).not.toHaveBeenCalled();
+    const step = loadDraft().stages[0].steps[0];
+    expect([step.target, step.namespace, step.fault, step.latency, step.duration]).toEqual(['orders', 'shop', 'network_latency', '250ms', '30s']);
   });
 
   it('sets the role and success check without an extra cluster read', async () => {
@@ -131,12 +139,35 @@ describe('CatalogPage configuration', () => {
     expect(api.getTargetInventory).toHaveBeenCalledTimes(1);
   });
 
-  it('does not stage on a profile that is not the execution profile', async () => {
+  it('appends each added script as a new stage and refuses faults the builder lacks', async () => {
+    vi.mocked(api.getCatalog).mockResolvedValue({ count: 2, scenarios: [
+      { name: 'latency', description: 'd', architecture: 'microservices', fault_type: 'network_latency', tags: [], source: 'builtin',
+        defaults: { name: 'latency', description: 'd', duration: '30s', params: { latency: '100ms' } } },
+      { name: 'node', description: 'n', architecture: 'microservices', fault_type: 'node_failure', tags: [], source: 'builtin',
+        defaults: { name: 'node', description: 'n', duration: '30s', params: {} } }] });
     const user = userEvent.setup();
     renderPage();
-    await screen.findByRole('option', { name: /bbbb/ });
-    await user.selectOptions(screen.getByLabelText(/Target profile/), 'connect-kubernetes:bbbb');
-    expect(screen.getByRole('button', { name: /Add to pending queue/ })).toBeDisabled();
+    const [latency, node] = await screen.findAllByRole('button', { name: /Add to run/ });
+    expect(node).toBeDisabled();
+    expect(screen.getByText(/no node_failure fault yet/)).toBeInTheDocument();
+    await user.click(latency);
+    await user.click(latency);
+    expect(loadDraft().stages).toHaveLength(2);
+  });
+
+  it('loads a saved batch into the Run draft, asking before it replaces one', async () => {
+    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'chain', saved_by: 'op', saved_at: 't',
+      checked_content_id: 'a'.repeat(64), batch: { name: 'chain', gap_seconds: 45, stages: [
+        { steps: [{ name: 'a', target: { name: 'cart', namespace: 'shop' }, faults: [{ fault_type: 'packet_loss', duration: '20s', loss_percentage: 30 }] }] }] } }] });
+    const onAdded = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><CatalogPage onAdded={onAdded} /></QueryClientProvider>);
+    await user_click(await screen.findByRole('button', { name: 'Load into run' }));
+    const draft = loadDraft();
+    expect([draft.name, draft.gap, draft.stages[0].steps[0].fault, draft.stages[0].steps[0].loss]).toEqual(['chain', 45, 'packet_loss', '30']);
+    expect(onAdded).toHaveBeenCalledOnce();
+    await user_click(screen.getByRole('button', { name: 'Load into run' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('already has a draft');
   });
 
   it('keeps typed targets when the inventory fails', async () => {

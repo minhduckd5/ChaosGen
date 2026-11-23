@@ -1,30 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookmarkPlus, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
+import { FAULTS, loadDraft, newId, newStep, saveDraft, type Fault, type Stage, type Step } from '../lib/runDraft';
 
-type Fault = 'process_kill' | 'network_latency' | 'packet_loss' | 'resource_exhaustion';
-interface Step {
-  id: number; target: string; namespace: string; fault: Fault; duration: string;
-  latency: string; jitter: string; loss: string; cpu: string;
-}
-interface Stage { id: number; steps: Step[] }
 type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; step: number };
 
-const FAULTS: [Fault, string][] = [['process_kill', 'Pod kill'], ['network_latency', 'Network latency'],
-  ['packet_loss', 'Packet loss'], ['resource_exhaustion', 'CPU stress']];
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
 const SETUP_FIXES = ['no verified workload role', 'no abort condition', 'success check cannot verify the target'];
-let nextId = 1;
-const newStep = (target = '', namespace = 'default'): Step => ({
-  id: nextId++, target, namespace, fault: 'process_kill', duration: '30s',
-  latency: '100ms', jitter: '0ms', loss: '10', cpu: '20',
-});
 
 function faultBody(step: Step): Record<string, unknown> {
   const body: Record<string, unknown> = { fault_type: step.fault, duration: step.duration.trim() };
@@ -61,10 +49,11 @@ function move<T>(items: T[], from: number, to: number): T[] {
 /** Build a batch, Check it like `terraform validate`, then send exactly what passed to the queue. */
 export function BatchBuilder() {
   const queryClient = useQueryClient();
-  const [name, setName] = useState('my-batch');
-  const [description, setDescription] = useState('');
-  const [gap, setGap] = useState(30);
-  const [stages, setStages] = useState<Stage[]>(() => [{ id: nextId++, steps: [newStep()] }]);
+  const [initial] = useState(loadDraft); // the Catalog's Add to run writes into this draft
+  const [name, setName] = useState(initial.name);
+  const [description, setDescription] = useState(initial.description);
+  const [gap, setGap] = useState(initial.gap);
+  const [stages, setStages] = useState<Stage[]>(initial.stages);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [report, setReport] = useState<BatchCheckReport | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -75,7 +64,7 @@ export function BatchBuilder() {
   const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
   const activeProfile = resolvePrimaryInfraId(settingsDoc) || '';
   const profileOptions = useMemo(() => listPrimaryConnectOptions(settingsDoc), [settingsData]);
-  const [chosenProfile, setChosenProfile] = useState('');
+  const [chosenProfile, setChosenProfile] = useState(initial.profile);
   const profile = chosenProfile || activeProfile;
   const notActive = !!profile && profile !== activeProfile;
   const [confirmActive, setConfirmActive] = useState(false);
@@ -92,6 +81,9 @@ export function BatchBuilder() {
   const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
+  useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages,
+    pristine: !!initial.pristine && stages === initial.stages && name === initial.name && description === initial.description && gap === initial.gap,
+  }), [initial, name, description, gap, chosenProfile, stages]);
   const batch = buildBatch(name, description, gap, stages, profile);
   const json = JSON.stringify(batch);
   const current = report?.valid && checked === json;
@@ -131,6 +123,14 @@ export function BatchBuilder() {
     onSuccess: result => {
       setMessage(`Queued ${result.names.length} step(s). Nothing was injected. Arm the batch from the Pending queue tab.`);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+  const saveTemplate = useMutation({
+    mutationFn: () => api.saveBatchTemplate(batch, report!.content_id!),
+    onSuccess: result => {
+      setMessage(`Saved ${result.name} to the Catalog. It is checked again whenever it is used.`);
+      queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
     },
     onError: (err: Error) => setError(err.message),
   });
@@ -252,7 +252,7 @@ export function BatchBuilder() {
             ))}
             {stage.steps.length < 2 && (
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-cyan-300"
-                onClick={() => edit(all => all.map((st, si) => si === s ? { ...st, steps: [...st.steps, newStep('', st.steps[0]?.namespace)] } : st))}>
+                onClick={() => edit(all => all.map((st, si) => si === s ? { ...st, steps: [...st.steps, newStep({ namespace: st.steps[0]?.namespace })] } : st))}>
                 <Plus className="w-3 h-3" /> Add parallel fault
               </button>
             )}
@@ -260,7 +260,7 @@ export function BatchBuilder() {
         ))}
       </ol>
       <button type="button" className="inline-flex items-center gap-1 text-cyan-300"
-        onClick={() => edit(all => [...all, { id: nextId++, steps: [newStep()] }])}>
+        onClick={() => edit(all => [...all, { id: newId(), steps: [newStep()] }])}>
         <Plus className="w-3 h-3" /> Add chained fault
       </button>
 
@@ -273,6 +273,11 @@ export function BatchBuilder() {
           disabled={!current || send.isPending} onClick={() => send.mutate()}
           title={current ? 'Counts as your script approval. Arm is a separate step.' : 'Check the batch first; any edit needs a new Check.'}>
           <Send className="w-3.5 h-3.5" /> Send to queue
+        </button>
+        <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
+          disabled={!current || saveTemplate.isPending} onClick={() => saveTemplate.mutate()}
+          title={current ? 'Save this batch as a Catalog template. Nothing is queued.' : 'Only a batch that passed Check can be saved.'}>
+          <BookmarkPlus className="w-3.5 h-3.5" /> Save to catalog
         </button>
         {report && <span role="status" className={report.valid ? 'text-emerald-400' : 'text-rose-400'}>
           {report.valid
