@@ -29,6 +29,10 @@ _K8S_ADAPTER_SUPPORTED: frozenset[FaultType] = frozenset(
         FaultType.SERVICE_FAILURE,
         FaultType.NODE_FAILURE,
         FaultType.RESOURCE_EXHAUSTION,
+        FaultType.POD_FAILURE,
+        FaultType.PACKET_CORRUPT,
+        FaultType.PACKET_DUPLICATE,
+        FaultType.BANDWIDTH_LIMIT,
     }
 )
 # --- END MODIFICATION ---
@@ -39,6 +43,10 @@ _MESH_REQUIRED: frozenset[FaultType] = frozenset(
         FaultType.NETWORK_LATENCY,
         FaultType.PACKET_LOSS,
         FaultType.RESOURCE_EXHAUSTION,
+        FaultType.POD_FAILURE,  # delete_pod cannot keep a pod failed
+        FaultType.PACKET_CORRUPT,
+        FaultType.PACKET_DUPLICATE,
+        FaultType.BANDWIDTH_LIMIT,
     }
 )
 
@@ -142,6 +150,9 @@ _FAULT_CRD_MARKERS: dict[FaultType, tuple[str, ...]] = {
     FaultType.PROCESS_KILL: ("podchaos.chaos-mesh.org",),
     FaultType.SERVICE_FAILURE: ("podchaos.chaos-mesh.org",),
     FaultType.NODE_FAILURE: ("podchaos.chaos-mesh.org",),
+    FaultType.POD_FAILURE: ("podchaos.chaos-mesh.org",),
+    **{getattr(FaultType, name): ("networkchaos.chaos-mesh.org", "networkchaoses.chaos-mesh.org") for name in
+       ("PACKET_CORRUPT", "PACKET_DUPLICATE", "BANDWIDTH_LIMIT")},
 }
 
 _FAULT_RBAC_RESOURCES: dict[FaultType, tuple[str, ...]] = {
@@ -151,6 +162,10 @@ _FAULT_RBAC_RESOURCES: dict[FaultType, tuple[str, ...]] = {
     FaultType.PROCESS_KILL: ("podchaos",),
     FaultType.SERVICE_FAILURE: ("podchaos",),
     FaultType.NODE_FAILURE: ("podchaos",),
+    FaultType.POD_FAILURE: ("podchaos",),
+    FaultType.PACKET_CORRUPT: ("networkchaos",),
+    FaultType.PACKET_DUPLICATE: ("networkchaos",),
+    FaultType.BANDWIDTH_LIMIT: ("networkchaos",),
 }
 
 

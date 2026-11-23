@@ -9,6 +9,10 @@ class FaultType(str, Enum):
     RESOURCE_EXHAUSTION = "resource_exhaustion"
     NODE_FAILURE = "node_failure"
     SERVICE_FAILURE = "service_failure"
+    POD_FAILURE = "pod_failure"
+    PACKET_CORRUPT = "packet_corrupt"
+    PACKET_DUPLICATE = "packet_duplicate"
+    BANDWIDTH_LIMIT = "bandwidth_limit"
 
 class TargetType(str, Enum):
     CONTAINER = "container"
@@ -35,6 +39,10 @@ class NetworkFaultSpec(FaultSpec):
     latency: Optional[str] = Field(None, description="Latency to inject (e.g., 100ms)")
     jitter: Optional[str] = Field(None, description="Jitter for latency")
     loss_percentage: Optional[float] = Field(None, description="Packet loss percentage")
+    corrupt_percentage: Optional[float] = Field(None, gt=0, le=100, description="Share of packets corrupted")
+    duplicate_percentage: Optional[float] = Field(None, gt=0, le=100, description="Share of packets duplicated")
+    rate: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(kbps|mbps|gbps)$",
+                                description="Bandwidth limit, for example 1mbps")
     interface: str = Field("eth0", description="Network interface to target")
 
 class ResourceFaultSpec(FaultSpec):
@@ -103,8 +111,12 @@ class ChaosExperiment(BaseModel):
                     FaultType.RESOURCE_EXHAUSTION: ResourceFaultSpec,
                     FaultType.NETWORK_LATENCY: NetworkFaultSpec,
                     FaultType.PACKET_LOSS: NetworkFaultSpec,
+                    FaultType.PACKET_CORRUPT: NetworkFaultSpec,
+                    FaultType.PACKET_DUPLICATE: NetworkFaultSpec,
+                    FaultType.BANDWIDTH_LIMIT: NetworkFaultSpec,
                     FaultType.PROCESS_KILL: ProcessFaultSpec,
                     FaultType.SERVICE_FAILURE: ProcessFaultSpec,
+                    FaultType.POD_FAILURE: ProcessFaultSpec,
                 }.get(kind, FaultSpec)
                 fault = fault_class.model_validate(fault)
             restored.append(fault)

@@ -1,13 +1,19 @@
 /** The Run builder's draft, kept for this browser tab so the Catalog can add to it. */
 
-export type Fault = 'process_kill' | 'network_latency' | 'packet_loss' | 'resource_exhaustion';
-export const FAULTS: [Fault, string][] = [['process_kill', 'Pod kill'], ['network_latency', 'Network latency'],
-  ['packet_loss', 'Packet loss'], ['resource_exhaustion', 'CPU stress']];
+export type Fault = 'process_kill' | 'pod_failure' | 'network_latency' | 'packet_loss' | 'packet_corrupt'
+  | 'packet_duplicate' | 'bandwidth_limit' | 'resource_exhaustion' | 'memory_stress';
+export const FAULTS: [Fault, string][] = [['process_kill', 'Pod kill'], ['pod_failure', 'Pod failure'],
+  ['network_latency', 'Network latency'], ['packet_loss', 'Packet loss'], ['packet_corrupt', 'Packet corrupt'],
+  ['packet_duplicate', 'Packet duplicate'], ['bandwidth_limit', 'Bandwidth limit'],
+  ['resource_exhaustion', 'CPU stress'], ['memory_stress', 'Memory stress']];
 export const isBuilderFault = (value: string): value is Fault => FAULTS.some(([fault]) => fault === value);
+/** The server fault type: memory stress is a resource fault with an absolute size. */
+export const serverFault = (fault: Fault): string => (fault === 'memory_stress' ? 'resource_exhaustion' : fault);
 
 export interface Step {
   id: number; target: string; namespace: string; fault: Fault; duration: string;
   latency: string; jitter: string; loss: string; cpu: string;
+  corrupt?: string; duplicate?: string; rate?: string; memory?: string;
 }
 export interface Stage { id: number; steps: Step[] }
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean }
@@ -18,7 +24,8 @@ export const newId = () => nextId++;
 
 export function newStep(patch: Partial<Step> = {}): Step {
   return { id: newId(), target: '', namespace: 'default', fault: 'process_kill', duration: '30s',
-    latency: '100ms', jitter: '0ms', loss: '10', cpu: '20', ...patch };
+    latency: '100ms', jitter: '0ms', loss: '10', cpu: '20', corrupt: '10', duplicate: '10', rate: '1mbps',
+    memory: '256Mi', ...patch };
 }
 
 export const emptyDraft = (): Draft => ({ name: 'my-batch', description: '', gap: 30, profile: '', pristine: true,
@@ -55,7 +62,8 @@ export function draftFromBatch(batch: { name: string; description?: string | nul
     name: batch.name, description: batch.description || '', gap: batch.gap_seconds ?? 30, profile: '', pristine: false,
     stages: batch.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => {
       const fault = step.faults[0] || {};
-      const kind = String(fault.fault_type || 'process_kill');
+      const raw = String(fault.fault_type || 'process_kill');
+      const kind = raw === 'resource_exhaustion' && fault.memory_bytes ? 'memory_stress' : raw;
       return newStep({
         target: step.target.name, namespace: step.target.namespace || 'default',
         fault: isBuilderFault(kind) ? kind : 'process_kill', duration: String(fault.duration || '30s'),
@@ -63,6 +71,10 @@ export function draftFromBatch(batch: { name: string; description?: string | nul
         ...(fault.jitter != null ? { jitter: String(fault.jitter) } : {}),
         ...(fault.loss_percentage != null ? { loss: String(fault.loss_percentage) } : {}),
         ...(fault.cpu_percent != null ? { cpu: String(fault.cpu_percent) } : {}),
+        ...(fault.corrupt_percentage != null ? { corrupt: String(fault.corrupt_percentage) } : {}),
+        ...(fault.duplicate_percentage != null ? { duplicate: String(fault.duplicate_percentage) } : {}),
+        ...(fault.rate != null ? { rate: String(fault.rate) } : {}),
+        ...(fault.memory_bytes != null ? { memory: String(fault.memory_bytes) } : {}),
       });
     }) })),
   };

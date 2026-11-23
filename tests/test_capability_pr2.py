@@ -515,4 +515,4 @@ def test_live_readiness_rejects_unclassified_target_even_with_healthy_mesh():
         target_resolvable=True,
     )
     assert experiment.readiness_state == "requires_setup"
-    assert any("target_roles" in reason for reason in experiment.readiness_reasons)
+    assert any("no verified workload role" in reason for reason in experiment.readiness_reasons)

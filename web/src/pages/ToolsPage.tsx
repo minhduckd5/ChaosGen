@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { ModulesPage } from './ModulesPage';
@@ -7,7 +7,9 @@ const yes = (value: boolean | null | undefined) => (value == null ? 'unknown' : 
 
 /** Installed chaos tools on the execution profile and the faults each one enables. */
 export function ToolsPage() {
-  const detect = useMutation({ mutationFn: api.detectTools });
+  const queryClient = useQueryClient();
+  // the Run builder reads this to mark faults whose tool is not installed
+  const detect = useMutation({ mutationFn: api.detectTools, onSuccess: data => queryClient.setQueryData(['tools-detect'], data) });
   const found = detect.data;
   return (
     <div className="space-y-4" data-testid="tools-page">

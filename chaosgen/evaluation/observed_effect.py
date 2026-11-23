@@ -8,7 +8,9 @@ from typing import Any, Callable
 
 import requests
 
-NETWORK_FAULTS = {"network_latency", "packet_loss"}
+NETWORK_FAULTS = {"network_latency", "packet_loss", "packet_corrupt", "packet_duplicate", "bandwidth_limit"}
+# duplicated packets add traffic; every other network fault throttles it
+TRAFFIC_RISES = {"packet_duplicate"}
 BEFORE_SECONDS = 2 * 3600  # the same baseline as triage
 MIN_POINTS = 2
 _NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
@@ -90,6 +92,11 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
             p05, center, p95 = _band(before)
             if center <= 0:
                 measured.remove(signal)  # no baseline traffic, so a drop cannot show
+                continue
+            if set(fault_types) <= TRAFFIC_RISES:
+                limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
+                if _longest(after, lambda value: value > limit) >= MIN_POINTS:
+                    found.append(f"network {signal} rose from {center / 1024:.1f} to {max(after) / 1024:.1f} KiB/s")
                 continue
             limit = min(p05 - MATERIAL_MARGIN * (p95 - p05), center * (1 - MATERIAL_FLOOR))
             if _longest(after, lambda value: value < limit) >= MIN_POINTS:

@@ -20,9 +20,18 @@ from chaosgen.schemas.faults import ChaosExperiment, FaultType, unsupported_dose
 MAX_STEP_SECONDS = 120  # the orchestrator waits at most this long, then verifies and cleans up
 MAX_BATCH_SECONDS = 900
 _DURATION = re.compile(r"^([1-9][0-9]{0,2})([sm])$")
-_KIND = {FaultType.PROCESS_KILL: "PodChaos", FaultType.SERVICE_FAILURE: "PodChaos",
+_KIND = {FaultType.PROCESS_KILL: "PodChaos", FaultType.SERVICE_FAILURE: "PodChaos", FaultType.POD_FAILURE: "PodChaos",
          FaultType.NETWORK_LATENCY: "NetworkChaos", FaultType.PACKET_LOSS: "NetworkChaos",
-         FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
+         FaultType.PACKET_CORRUPT: "NetworkChaos", FaultType.PACKET_DUPLICATE: "NetworkChaos",
+         FaultType.BANDWIDTH_LIMIT: "NetworkChaos", FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
+MAX_MEMORY_MIB = 4096
+_MEMORY = re.compile(r"^([1-9][0-9]{0,4})(Mi|Gi)$")
+# the parameter each fault cannot run without
+_REQUIRED = {FaultType.NETWORK_LATENCY: ("latency", "latency is required (for example 100ms)"),
+             FaultType.PACKET_LOSS: ("loss_percentage", "loss_percentage is required"),
+             FaultType.PACKET_CORRUPT: ("corrupt_percentage", "corrupt_percentage is required"),
+             FaultType.PACKET_DUPLICATE: ("duplicate_percentage", "duplicate_percentage is required"),
+             FaultType.BANDWIDTH_LIMIT: ("rate", "rate is required (for example 1mbps)")}
 _NO_ACTUATOR = {FaultType.NODE_FAILURE: "node failure has no node actuator; it would only kill pods"}
 
 Gate = Callable[[ChaosExperiment], Optional[str]]
@@ -35,7 +44,8 @@ def _seconds(duration: str) -> Optional[int]:
 
 
 def _params(fault: Any) -> dict[str, Any]:
-    keys = ("latency", "jitter", "loss_percentage", "cpu_percent", "cpu_cores", "memory_bytes", "signal")
+    keys = ("latency", "jitter", "loss_percentage", "corrupt_percentage", "duplicate_percentage", "rate",
+            "cpu_percent", "cpu_cores", "memory_bytes", "signal")
     return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
 
 
@@ -51,10 +61,16 @@ def _param_problem(fault: Any) -> Optional[str]:
     except ValidationError as exc:
         return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
     kind = fault.fault_type
-    if kind == FaultType.NETWORK_LATENCY and not getattr(fault, "latency", None):
-        return "latency is required (for example 100ms)"
-    if kind == FaultType.PACKET_LOSS and getattr(fault, "loss_percentage", None) is None:
-        return "loss_percentage is required"
+    if kind in _REQUIRED and getattr(fault, _REQUIRED[kind][0], None) in (None, ""):
+        return _REQUIRED[kind][1]
+    memory = getattr(fault, "memory_bytes", None)
+    if memory:
+        match = _MEMORY.fullmatch(str(memory).strip())
+        if not match:
+            return f"memory {memory!r} must look like 256Mi or 1Gi"
+        mib = int(match.group(1)) * (1024 if match.group(2) == "Gi" else 1)
+        if mib > MAX_MEMORY_MIB:
+            return f"memory {memory} is over the {MAX_MEMORY_MIB}Mi limit"
     if kind == FaultType.RESOURCE_EXHAUSTION and not any(
             getattr(fault, key, None) is not None for key in ("cpu_percent", "cpu_cores", "memory_bytes")):
         return "a CPU or memory dose is required"

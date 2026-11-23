@@ -7,7 +7,8 @@ import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId }
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
-import { FAULTS, loadDraft, newId, newStep, saveDraft, type Fault, type Stage, type Step } from '../lib/runDraft';
+import { FAULTS, loadDraft, newId, newStep, saveDraft, serverFault, type Fault, type Stage, type Step } from '../lib/runDraft';
+import type { ToolsDetect } from '../types';
 
 type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; step: number };
 
@@ -15,10 +16,14 @@ const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-95
 const SETUP_FIXES = ['no verified workload role', 'no abort condition', 'success check cannot verify the target'];
 
 function faultBody(step: Step): Record<string, unknown> {
-  const body: Record<string, unknown> = { fault_type: step.fault, duration: step.duration.trim() };
+  const body: Record<string, unknown> = { fault_type: serverFault(step.fault), duration: step.duration.trim() };
   if (step.fault === 'network_latency') Object.assign(body, { latency: step.latency.trim(), jitter: step.jitter.trim() || undefined });
   if (step.fault === 'packet_loss') body.loss_percentage = Number(step.loss);
   if (step.fault === 'resource_exhaustion') body.cpu_percent = Number(step.cpu);
+  if (step.fault === 'packet_corrupt') body.corrupt_percentage = Number(step.corrupt);
+  if (step.fault === 'packet_duplicate') body.duplicate_percentage = Number(step.duplicate);
+  if (step.fault === 'bandwidth_limit') body.rate = (step.rate || '').trim();
+  if (step.fault === 'memory_stress') body.memory_bytes = (step.memory || '').trim();
   return body;
 }
 
@@ -78,6 +83,9 @@ export function BatchBuilder() {
   const inventory = useQuery({ queryKey: ['target-inventory', profile], queryFn: () => api.getTargetInventory(profile),
     enabled: wantTargets && !!profile });
   const [setup, setSetup] = useState<string | null>(null);
+  // filled by the Tools page; until tools are detected every fault stays offered and Check decides
+  const tools = useQuery<ToolsDetect>({ queryKey: ['tools-detect'], queryFn: api.detectTools, enabled: false });
+  const installed = tools.data?.reachable ? new Set(tools.data.chaos_mesh?.faults || []) : null;
   const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
@@ -231,7 +239,10 @@ export function BatchBuilder() {
                 <label className="text-zinc-500 w-40">Fault
                   <select aria-label={`Stage ${s + 1} step ${i + 1} fault`} className={field} value={step.fault}
                     onChange={e => setStep(s, i, { fault: e.target.value as Fault })}>
-                    {FAULTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {FAULTS.map(([value, label]) => {
+                      const missing = installed !== null && !installed.has(serverFault(value));
+                      return <option key={value} value={value} disabled={missing}>{label}{missing ? ' (not installed)' : ''}</option>;
+                    })}
                   </select>
                 </label>
                 <label className="text-zinc-500 w-20">Duration
@@ -246,6 +257,16 @@ export function BatchBuilder() {
                   <input type="number" className={field} value={step.loss} onChange={e => setStep(s, i, { loss: e.target.value })} /></label>}
                 {step.fault === 'resource_exhaustion' && <label className="text-zinc-500 w-20">CPU %
                   <input type="number" className={field} value={step.cpu} onChange={e => setStep(s, i, { cpu: e.target.value })} /></label>}
+                {step.fault === 'packet_corrupt' && <label className="text-zinc-500 w-20">Corrupt %
+                  <input type="number" className={field} value={step.corrupt} onChange={e => setStep(s, i, { corrupt: e.target.value })} /></label>}
+                {step.fault === 'packet_duplicate' && <label className="text-zinc-500 w-20">Duplicate %
+                  <input type="number" className={field} value={step.duplicate} onChange={e => setStep(s, i, { duplicate: e.target.value })} /></label>}
+                {step.fault === 'bandwidth_limit' && <label className="text-zinc-500 w-24">Rate
+                  <input aria-label={`Stage ${s + 1} step ${i + 1} rate`} className={field} value={step.rate} placeholder="1mbps"
+                    onChange={e => setStep(s, i, { rate: e.target.value })} /></label>}
+                {step.fault === 'memory_stress' && <label className="text-zinc-500 w-24">Memory
+                  <input aria-label={`Stage ${s + 1} step ${i + 1} memory`} className={field} value={step.memory} placeholder="256Mi"
+                    onChange={e => setStep(s, i, { memory: e.target.value })} /></label>}
                 <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="ml-auto pb-1.5 text-zinc-500 hover:text-rose-300"
                   onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
               </div>

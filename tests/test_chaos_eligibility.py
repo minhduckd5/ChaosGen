@@ -142,10 +142,10 @@ def test_live_unknown_role_stays_in_triage() -> None:
     )[0]
     assert result.verdict == IncidentVerdict.REAL
     assert result.passes_downstream is False
-    assert "target_roles" in result.metadata["chaos_blocked_reason"]
+    assert "no verified workload role" in result.metadata["chaos_blocked_reason"]
     rows = gatekeeper_rows(AdvisorReport(anomalies_found=1, incident_candidates=[result]))
     assert rows[0]["downstream"] == "needs target evidence"
-    assert "target_roles" in rows[0]["actionability_reason"]
+    assert "no verified workload role" in rows[0]["actionability_reason"]
 
 
 def test_system_entity_cannot_be_overridden_by_application_role() -> None:

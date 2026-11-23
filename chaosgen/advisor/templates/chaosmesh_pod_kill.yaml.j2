@@ -12,12 +12,14 @@ metadata:
     chaosgen.io/run-id: "{{ run_id }}"
 {% endif %}
 spec:
-  action: pod-kill
+  action: {{ pod_action | default("pod-kill") }}
   mode: {{ mode | default("one") }}
   selector:
     namespaces:
       - {{ namespace | default("default") }}
     labelSelectors:
       "{{ label_key | default("app") }}": "{{ target_name }}"
+{% if pod_action | default("pod-kill") == "pod-kill" %}
   gracePeriod: {{ grace_period | default(0) }}
+{% endif %}
   duration: "{{ duration }}"

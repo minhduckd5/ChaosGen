@@ -37,10 +37,19 @@ CHAOSMESH_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "chaosmesh_pod_kill.yaml.j2",
     FaultType.NETWORK_LATENCY: "chaosmesh_network.yaml.j2",
     FaultType.PACKET_LOSS: "chaosmesh_network.yaml.j2",
+    FaultType.PACKET_CORRUPT: "chaosmesh_network.yaml.j2",
+    FaultType.PACKET_DUPLICATE: "chaosmesh_network.yaml.j2",
+    FaultType.BANDWIDTH_LIMIT: "chaosmesh_network.yaml.j2",
+    FaultType.POD_FAILURE: "chaosmesh_pod_kill.yaml.j2",
     # --- START MODIFICATION ---
     # PR5: RESOURCE_EXHAUSTION → StressChaos
     FaultType.RESOURCE_EXHAUSTION: "chaosmesh_stress.yaml.j2",
     # --- END MODIFICATION ---
+}
+
+NETWORK_ACTION: Dict[FaultType, str] = {
+    FaultType.NETWORK_LATENCY: "delay", FaultType.PACKET_LOSS: "loss", FaultType.PACKET_CORRUPT: "corrupt",
+    FaultType.PACKET_DUPLICATE: "duplicate", FaultType.BANDWIDTH_LIMIT: "bandwidth",
 }
 
 CHAOSMESH_KIND: Dict[FaultType, str] = {
@@ -49,6 +58,10 @@ CHAOSMESH_KIND: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "podchaos",
     FaultType.NETWORK_LATENCY: "networkchaos",
     FaultType.PACKET_LOSS: "networkchaos",
+    FaultType.PACKET_CORRUPT: "networkchaos",
+    FaultType.PACKET_DUPLICATE: "networkchaos",
+    FaultType.BANDWIDTH_LIMIT: "networkchaos",
+    FaultType.POD_FAILURE: "podchaos",
     # --- START MODIFICATION ---
     FaultType.RESOURCE_EXHAUSTION: "stresschaos",
     # --- END MODIFICATION ---
@@ -191,13 +204,17 @@ class ManifestWriter:
                 "jitter": fault.jitter or "0ms",
                 "jitter_ms": int(re.sub(r"\D", "", fault.jitter or "0") or "0"),
                 "loss_percent": fault.loss_percentage or 10,
-                "action": "loss" if fault.fault_type == FaultType.PACKET_LOSS else "delay",
+                "action": NETWORK_ACTION.get(fault.fault_type, "delay"),
                 "interface": fault.interface,
+                "corrupt_percent": fault.corrupt_percentage or 10,
+                "duplicate_percent": fault.duplicate_percentage or 10,
+                "rate": fault.rate or "1mbps",
             })
         elif isinstance(fault, ProcessFaultSpec):
             ctx.update({
                 "force": "true" if fault.signal == "SIGKILL" else "false",
                 "grace_period": fault.grace_period,
+                "pod_action": "pod-failure" if fault.fault_type == FaultType.POD_FAILURE else "pod-kill",
             })
         # --- START MODIFICATION ---
         # PR5: map ResourceFaultSpec → StressChaos stressors.

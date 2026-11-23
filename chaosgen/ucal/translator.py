@@ -179,7 +179,17 @@ class ChaosTranslator:
             FaultType.SERVICE_FAILURE,
             FaultType.NODE_FAILURE,
         }
-        net_types = {FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS}
+        net_types = {FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS, FaultType.PACKET_CORRUPT,
+                     FaultType.PACKET_DUPLICATE, FaultType.BANDWIDTH_LIMIT}
+        if fault.fault_type == FaultType.POD_FAILURE:
+            if backend == "delete_pod":
+                raise ValueError("pod_failure needs Chaos Mesh; deleting the pod would not keep it failed")
+            return ActionPlan(
+                tool_name="kubectl-chaos",
+                action="apply_manifest",
+                params={"namespace": ns, "label_selector": selector, "fault_type": fault.fault_type.value,
+                        "fault_index": fault_index, "render": "chaosmesh"},
+            )
 
         if fault.fault_type in kill_types:
             if backend == "delete_pod":

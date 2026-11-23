@@ -26,6 +26,9 @@ class FaultParams(BaseModel):
     latency: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,4}ms$")
     jitter: Optional[str] = Field(None, pattern=r"^(0|[1-9][0-9]{0,4})ms$")
     loss_percentage: Optional[float] = Field(None, gt=0, le=100)
+    corrupt_percentage: Optional[float] = Field(None, gt=0, le=100)
+    duplicate_percentage: Optional[float] = Field(None, gt=0, le=100)
+    rate: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(kbps|mbps|gbps)$")
     cpu_percent: Optional[int] = Field(None, ge=1, le=100)
 
 

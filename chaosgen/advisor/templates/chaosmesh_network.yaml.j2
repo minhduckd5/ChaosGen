@@ -49,5 +49,18 @@ spec:
   loss:
     loss: "{{ loss_percent | default('10') }}"
     correlation: "{{ correlation | default('0') }}"
+  {% elif action == "corrupt" %}
+  corrupt:
+    corrupt: "{{ corrupt_percent }}"
+    correlation: "{{ correlation | default('0') }}"
+  {% elif action == "duplicate" %}
+  duplicate:
+    duplicate: "{{ duplicate_percent }}"
+    correlation: "{{ correlation | default('0') }}"
+  {% elif action == "bandwidth" %}
+  bandwidth:
+    rate: "{{ rate }}"
+    limit: 20971520
+    buffer: 10000
   {% endif %}
   duration: "{{ duration }}"
