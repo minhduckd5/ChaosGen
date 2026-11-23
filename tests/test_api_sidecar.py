@@ -630,6 +630,42 @@ class TestApiBatchCheck:
         assert seen == ["cart", "checkout"]
         assert (orch.state, orch.pending_experiments) == (state, pending)
 
+    def _send(self, client, orch, monkeypatch, batch=None, expected=None):
+        def gate(experiment):
+            experiment.steady_state_check = {"http_health": "http://synthetic.invalid", "abort_if": {"query": "q"}}
+            experiment.readiness_state = "ready"
+        monkeypatch.setattr(orch, "_direct_run_block_reason", gate)
+        headers = {"X-Operator-Name": "api-tester"}
+        batch = batch or self.BATCH
+        if expected is None:
+            expected = client.post("/v1/batch/check", json=batch, headers=headers).json()["content_id"]
+        return client.post("/v1/batch/queue", json={"batch": batch, "expected_content_id": expected}, headers=headers)
+
+    def test_send_queues_approved_steps_that_cannot_be_armed_alone(self, client, orch, monkeypatch):
+        resp = self._send(client, orch, monkeypatch)
+        assert resp.status_code == 200 and resp.json()["injected"] is False
+        rows = client.get("/v1/pending").json()["pending"]
+        assert [(r["name"], r["queue"], r["batch"]["stage"], r["arm_allowed"]) for r in rows] == [
+            ("a", "queued", 1, False), ("b", "queued", 2, False)]
+        assert rows[0]["batch"]["content_id"] == resp.json()["content_id"]
+        refused = orch.arm_and_run(0, expected_scenario_id=rows[0]["scenario_id"])
+        assert refused["ran"] is False and "Arm the batch" in refused["reason"]
+
+    def test_sending_again_replaces_instead_of_duplicating(self, client, orch, monkeypatch):
+        self._send(client, orch, monkeypatch)
+        self._send(client, orch, monkeypatch)
+        assert [e.name for e in orch.pending_experiments] == ["a", "b"]
+
+    def test_a_batch_changed_since_check_is_refused(self, client, orch, monkeypatch):
+        resp = self._send(client, orch, monkeypatch, expected="0" * 64)
+        assert resp.status_code == 409 and orch.pending_experiments == []
+
+    def test_an_invalid_batch_is_refused_with_its_report(self, client, orch, monkeypatch):
+        broken = {**self.BATCH, "gap_seconds": 900}
+        resp = self._send(client, orch, monkeypatch, batch=broken, expected="0" * 64)
+        assert resp.status_code == 422 and resp.json()["detail"]["report"]["valid"] is False
+        assert orch.pending_experiments == []
+
 
 class TestApiExperimentsRoutes:
     def test_experiments_history(self, client: TestClient, tmp_path: Path, monkeypatch):

@@ -212,6 +212,11 @@ export const api = {
   // Batch: read-only check and plan; never injects or queues
   checkBatch: (batch: unknown) =>
     request<BatchCheckReport>('/v1/batch/check', { method: 'POST', body: JSON.stringify(batch) }),
+  // Sending is the operator's script approval; it needs the content_id from a passing Check. Never injects.
+  queueBatch: (batch: unknown, expectedContentId: string) =>
+    request<{ queued: boolean; injected: false; content_id: string; names: string[] }>('/v1/batch/queue', {
+      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId }),
+    }),
 
   // Audit & Verdict
   getAuditRecent: (limit = 50) =>

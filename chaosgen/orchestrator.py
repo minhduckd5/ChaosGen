@@ -2475,6 +2475,48 @@ class ChaosOrchestrator:
             self._save_queue()
         return names
 
+    def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]]) -> List[str]:
+        """Append a checked batch as approved steps. Never injects.
+
+        ``steps`` holds each gated copy with its stage, position and mode. Sending the same batch
+        again replaces its earlier entries; a batch step never merges with a standalone script.
+        """
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import queue_info, unique_name
+
+        try:
+            pinned = resolve_infra_id_from_settings(self._cg_settings)
+        except Exception:
+            pinned = None
+        names = []
+        with self._queue_lock:
+            items = [item for item in self.pending_experiments
+                     if (queue_info(item).get("batch") or {}).get("content_id") != content_id]
+            taken = {item.name for item in items}
+            for row in steps:
+                exp = row["experiment"].model_copy(deep=True)
+                exp.name = unique_name(exp.name, taken)
+                taken.add(exp.name)
+                if not exp.pinned_infra_id:
+                    exp.pinned_infra_id = pinned
+                exp._queue = {
+                    "base_name": exp.name, "origin": "batch", "hypothesis": exp.description,
+                    "batch": {"name": name, "content_id": content_id, "stage": row["stage"],
+                              "step": row["step"], "mode": row["mode"], "steps_total": len(steps)},
+                    "approved_id": scenario_content_id(exp),
+                }
+                items.append(exp)
+                names.append(exp.name)
+            self.pending_experiments = items
+            self._save_queue()
+        self._audit_emit("script_approved", run_id=None, experiment_name=names[0],
+                         notes=(f"batch {name} approved into the pending queue: {len(names)} step(s), "
+                                f"content_id={content_id}; nothing injected"))
+        if self.state == "idle":
+            self.submit_for_approval()
+        return names
+
     def enable_queue_persistence(self, path: Path) -> None:
         """Restore what was waiting. Nothing runs or resumes: Arm checks everything again."""
         from chaosgen.storage.run_queue import load_queue, queue_info
@@ -2576,11 +2618,20 @@ class ChaosOrchestrator:
             self.reject_experiment()
         return len(removed)
 
-    def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None) -> Dict[str, Any]:
+    def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None,
+                        batch_runner: bool = False) -> Dict[str, Any]:
         """Approve a specific pending experiment and execute it.
 
-        Returns a small outcome dict for GUI toast honesty (ran/outcome/reason).
+        Returns a small outcome dict for GUI toast honesty (ran/outcome/reason). A batch step runs
+        only from the batch runner, which keeps its stages in order.
         """
+        if not batch_runner and 0 <= experiment_index < len(self.pending_experiments):
+            from chaosgen.storage.run_queue import queue_info
+
+            batch = queue_info(self.pending_experiments[experiment_index]).get("batch")
+            if batch:
+                return {"ran": False, "outcome": None,
+                        "reason": f"This step belongs to batch {batch['name']}. Arm the batch, not one step."}
         if expected_scenario_id is None:
             self._audit_emit(
                 "approval_identity_unchecked",

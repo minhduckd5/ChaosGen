@@ -1,12 +1,13 @@
-"""Batch check: validate a staged batch and show its plan. Never injects or queues."""
+"""Batch check (read-only) and Send to queue (approves the checked batch). Neither injects."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, HTTPException
+from pydantic import BaseModel, Field
 
-from chaosgen.api.deps import GatewaySecretDep, OperatorDep, OrchestratorDep
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.evaluation.batch_check import check_batch
 
 router = APIRouter(prefix="/v1", tags=["batch"])
@@ -29,3 +30,44 @@ def check(
 ) -> dict[str, Any]:
     return check_batch(payload, gate=orch._direct_run_block_reason,
                        blast=orch.blast_radius_controller.validate_experiment)
+
+
+class BatchQueueRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    batch: dict[str, Any]
+    expected_content_id: str = Field(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")
+
+
+@router.post(
+    "/batch/queue",
+    summary="Send a checked batch to the pending queue as approved (mutating, never injects)",
+    description=(
+        "Checks the batch again on the server and queues it only if it is valid and its content_id "
+        "equals the one the operator saw at Check (409 otherwise). Sending counts as the operator's "
+        "script approval; Arm stays a separate step. Sending the same batch again replaces it."
+    ),
+)
+def queue(
+    body: BatchQueueRequest,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        gated: list = []
+        report = check_batch(body.batch, gate=orch._direct_run_block_reason,
+                             blast=orch.blast_radius_controller.validate_experiment, gated=gated)
+        if not report["valid"]:
+            raise HTTPException(422, {"message": "The batch no longer passes Check.", "report": report})
+        if report["content_id"] != body.expected_content_id:
+            raise HTTPException(409, "The batch changed since it was checked. Check it again before sending.")
+        positions = [(stage["stage"], number, stage["mode"])
+                     for stage in report["plan"] for number, _step in enumerate(stage["steps"], 1)]
+        names = orch.queue_batch(
+            name=body.batch["name"], content_id=report["content_id"],
+            steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
+                   for exp, (stage, step, mode) in zip(gated, positions)],
+        )
+    return {"queued": True, "injected": False, "content_id": report["content_id"], "names": names}

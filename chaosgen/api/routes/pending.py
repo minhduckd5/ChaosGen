@@ -90,7 +90,8 @@ def _pending_summary(orch) -> list[dict[str, Any]]:
                 "infra_id": infra_id,
                 "readiness_state": readiness,
                 "readiness_reasons": reasons,
-                "arm_allowed": readiness == "ready" and has_criteria and stage == QUEUED,
+                "batch": info.get("batch"),
+                "arm_allowed": readiness == "ready" and has_criteria and stage == QUEUED and not info.get("batch"),
             }
         )
     return rows

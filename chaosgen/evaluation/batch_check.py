@@ -61,7 +61,8 @@ def _param_problem(fault: Any) -> Optional[str]:
     return None
 
 
-def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add) -> tuple[Optional[int], dict]:
+def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
+                gated: Optional[list]) -> tuple[Optional[int], dict]:
     planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
     if len(step.faults) != 1:
         add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
@@ -93,6 +94,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         add(where, "blast_radius", False, str(exc))
 
     copy = step.model_copy(deep=True)  # the gate fills namespace and success check in place
+    if gated is not None:
+        gated.append(copy)
     try:
         blocked = gate(copy)
     except Exception as exc:  # a probe that crashes must read as a failed check, not a pass
@@ -105,7 +108,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     return seconds, planned
 
 
-def check_batch(payload: Any, *, gate: Gate, blast: Blast) -> dict[str, Any]:
+def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None) -> dict[str, Any]:
+    """``gated`` receives each step as the gate left it (effective success check), in plan order."""
     checks: list[dict[str, Any]] = []
 
     def add(where: str, check: str, ok: bool, detail: str, *, warn: bool = False) -> None:
@@ -124,7 +128,7 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast) -> dict[str, Any]:
         mode = "parallel" if len(stage.steps) > 1 else "chain"
         steps, longest = [], 0
         for position, step in enumerate(stage.steps, 1):
-            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add)
+            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated)
             steps.append(planned)
             complete = complete and seconds is not None
             longest = max(longest, seconds or 0)
