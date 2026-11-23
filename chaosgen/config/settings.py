@@ -336,6 +336,16 @@ class SafetySettings(BaseModel):
     )
 
 
+class BatchSettings(BaseModel):
+    """Limits the batch Check enforces. One step stays at most 120 s: the orchestrator waits no longer."""
+
+    max_parallel_faults: int = Field(default=3, ge=1, le=20, description="Faults one stage may run at once")
+    max_stages: int = Field(default=10, ge=1, le=50)
+    max_batch_seconds: int = Field(default=900, ge=60, le=7200, description="Stages plus gaps")
+    default_gap_seconds: int = Field(default=30, ge=0, le=300)
+    max_memory_mib: int = Field(default=4096, ge=64, le=65536, description="Largest absolute memory stress")
+
+
 # ---------------------------------------------------------------------------
 # Inject settings (real K8s chaos — kubeconfig / kubectl path)
 # ---------------------------------------------------------------------------
@@ -814,6 +824,7 @@ class ChaosGenSettings(BaseModel):
     advisor: AdvisorSettings = Field(default_factory=AdvisorSettings)
     ranking: RankingSettings = Field(default_factory=RankingSettings)
     safety: SafetySettings = Field(default_factory=SafetySettings)
+    batch: BatchSettings = Field(default_factory=BatchSettings)
     inject: InjectSettings = Field(default_factory=InjectSettings)
     connect: ConnectSettings = Field(default_factory=ConnectSettings)
     gatekeeper: GatekeeperSettings = Field(default_factory=GatekeeperSettings)

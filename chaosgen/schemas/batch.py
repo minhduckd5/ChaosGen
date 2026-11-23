@@ -11,14 +11,15 @@ from pydantic import BaseModel, Field
 from chaosgen.schemas.faults import ChaosExperiment, scenario_content_id
 
 K8S_NAME = r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
-MAX_STAGES = 10
-MAX_PARALLEL = 2
+# Hard ceilings, the most any setting allows; Check enforces the configured limits (settings.batch).
+MAX_STAGES = 50
+MAX_PARALLEL = 20
 
 
 class BatchStage(BaseModel):
     model_config = {"extra": "forbid"}
     steps: List[ChaosExperiment] = Field(..., min_length=1, max_length=MAX_PARALLEL,
-                                         description="One step runs as a chain stage; two run in parallel")
+                                         description="One step runs as a chain stage; more run in parallel")
 
 
 class ChaosBatch(BaseModel):

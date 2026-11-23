@@ -38,12 +38,22 @@ const RAILS = [
   'telemetry',
   'ai',
   'policy',
+  'batches',
   'maintenance',
   'connect',
   'notifications',
 ] as const;
 
 type RailId = (typeof RAILS)[number];
+
+// [key, label, min, max, default, help]; the server validates the same bounds (BatchSettings)
+const BATCH_FIELDS: [string, string, number, number, number, string][] = [
+  ['max_parallel_faults', 'Faults per parallel stage', 1, 20, 3, 'Faults one stage may run at once, each on a different service'],
+  ['max_stages', 'Stages per batch', 1, 50, 10, 'Stages run one after another'],
+  ['max_batch_seconds', 'Longest batch (seconds)', 60, 7200, 900, 'All stages plus the gaps between them'],
+  ['default_gap_seconds', 'Default gap between stages (seconds)', 0, 300, 30, 'Used for a new batch; each batch can change it'],
+  ['max_memory_mib', 'Largest memory stress (MiB)', 64, 65536, 4096, 'Memory stress beyond the pod limit kills the pod'],
+];
 
 // MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
 const ARCHITECTURES = [
@@ -1139,6 +1149,41 @@ export const SettingsPage: React.FC = () => {
                       Use JSON keys like {primaryInfraId && primaryInfraId !== 'all' ? primaryInfraId : 'connect-kubernetes:profile-id'}|default/cartservice. Application and explicit experiment_subject roles can enter live chaos approval.
                     </span>
                   </label>
+                </section>
+              )}
+
+              {rail === 'batches' && (
+                <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="batch-settings">
+                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    Batch limits
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Check refuses a batch over these limits. Raising them widens the blast radius of one batch.
+                  </p>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {BATCH_FIELDS.map(([key, label, min, max, fallback, help]) => (
+                      <label key={key} className="block text-zinc-400">
+                        {label}
+                        <input
+                          type="number"
+                          min={min}
+                          max={max}
+                          aria-label={label}
+                          value={formSettings.batch?.[key] ?? fallback}
+                          onChange={(e) =>
+                            setFormSettings({ ...formSettings, batch: { ...formSettings.batch, [key]: Number(e.target.value) } })
+                          }
+                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                        />
+                        <span className="mt-1 block text-xs text-zinc-500">{help} ({min} to {max})</span>
+                      </label>
+                    ))}
+                    <div className="block text-zinc-400">
+                      Longest step
+                      <div className="mt-1 rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-500">120 s</div>
+                      <span className="mt-1 block text-xs text-zinc-500">Fixed: the orchestrator waits at most this long before it verifies and cleans up.</span>
+                    </div>
+                  </div>
                 </section>
               )}
 

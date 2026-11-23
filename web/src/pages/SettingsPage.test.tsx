@@ -109,6 +109,21 @@ describe('SettingsPage MS-A PUT regression', () => {
     expect(payload.safety.target_roles['connect-kubernetes:profile-a|default/loadgenerator']).toBe('traffic_source');
   });
 
+  it('saves batch limits from the Batches section', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'batches' }));
+    const parallel = await screen.findByLabelText('Faults per parallel stage');
+    expect(parallel).toHaveValue(3);
+    fireEvent.change(parallel, { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Largest memory stress (MiB)'), { target: { value: '1024' } });
+    expect(screen.getByText(/Fixed: the orchestrator waits at most/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    expect(payload.batch).toMatchObject({ max_parallel_faults: 5, max_memory_mib: 1024 });
+    expect(payload.safety.max_affected_nodes).toBeDefined(); // other sections are still sent
+  });
+
   it('Connect per-profile Test activates, Saves, then probes', async () => {
     const user = userEvent.setup();
     vi.mocked(api.testConnectDocker).mockResolvedValue({

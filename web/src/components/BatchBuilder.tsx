@@ -72,6 +72,9 @@ export function BatchBuilder() {
   const [chosenProfile, setChosenProfile] = useState(initial.profile);
   const profile = chosenProfile || activeProfile;
   const notActive = !!profile && profile !== activeProfile;
+  const maxParallel = Number(settingsDoc.batch?.max_parallel_faults ?? 3); // Settings, Batches; Check enforces it
+  const defaultGap = settingsDoc.batch?.default_gap_seconds;
+  useEffect(() => { if (initial.pristine && typeof defaultGap === 'number') setGap(defaultGap); }, [initial, defaultGap]);
   const [confirmActive, setConfirmActive] = useState(false);
   const makeActive = useMutation({
     mutationFn: () => api.updateSettings(applyPrimaryConnect(settingsDoc, profile)),
@@ -107,8 +110,8 @@ export function BatchBuilder() {
     if (!drag) return;
     setDrag(null);
     if (drag.kind === 'stage') return edit(all => move(all, drag.stage, toStage));
-    if (drag.stage !== toStage && stages[toStage].steps.length >= 2) {
-      setError('A stage holds at most two steps.');
+    if (drag.stage !== toStage && stages[toStage].steps.length >= maxParallel) {
+      setError(`A stage holds at most ${maxParallel} faults (Settings, Batches).`);
       return;
     }
     setError(null);
@@ -271,7 +274,7 @@ export function BatchBuilder() {
                   onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
               </div>
             ))}
-            {stage.steps.length < 2 && (
+            {stage.steps.length < maxParallel && (
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-cyan-300"
                 onClick={() => edit(all => all.map((st, si) => si === s ? { ...st, steps: [...st.steps, newStep({ namespace: st.steps[0]?.namespace })] } : st))}>
                 <Plus className="w-3 h-3" /> Add parallel fault

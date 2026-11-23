@@ -208,7 +208,7 @@ it('does not offer Arm for a parallel or incomplete batch', async () => {
   setup('queue');
   const card = await screen.findByTestId('batch-checkout-chain');
   expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
-  expect(within(card).getByText(/two-target HALT test/)).toBeInTheDocument();
+  expect(within(card).getByText(/parallel runs and their live HALT test/)).toBeInTheDocument();
 });
 
 it('offers to set up a target that failed the gate, in place', async () => {

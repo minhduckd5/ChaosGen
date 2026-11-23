@@ -14,17 +14,17 @@ from typing import Any, Callable, Optional
 
 from pydantic import ValidationError
 
+from chaosgen.config.settings import BatchSettings
 from chaosgen.schemas.batch import ChaosBatch, batch_content_id
 from chaosgen.schemas.faults import ChaosExperiment, FaultType, unsupported_dose_reason
 
 MAX_STEP_SECONDS = 120  # the orchestrator waits at most this long, then verifies and cleans up
-MAX_BATCH_SECONDS = 900
+MAX_BATCH_SECONDS = BatchSettings().max_batch_seconds  # the default; settings.batch may change it
 _DURATION = re.compile(r"^([1-9][0-9]{0,2})([sm])$")
 _KIND = {FaultType.PROCESS_KILL: "PodChaos", FaultType.SERVICE_FAILURE: "PodChaos", FaultType.POD_FAILURE: "PodChaos",
          FaultType.NETWORK_LATENCY: "NetworkChaos", FaultType.PACKET_LOSS: "NetworkChaos",
          FaultType.PACKET_CORRUPT: "NetworkChaos", FaultType.PACKET_DUPLICATE: "NetworkChaos",
          FaultType.BANDWIDTH_LIMIT: "NetworkChaos", FaultType.RESOURCE_EXHAUSTION: "StressChaos"}
-MAX_MEMORY_MIB = 4096
 _MEMORY = re.compile(r"^([1-9][0-9]{0,4})(Mi|Gi)$")
 # the parameter each fault cannot run without
 _REQUIRED = {FaultType.NETWORK_LATENCY: ("latency", "latency is required (for example 100ms)"),
@@ -49,7 +49,7 @@ def _params(fault: Any) -> dict[str, Any]:
     return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
 
 
-def _param_problem(fault: Any) -> Optional[str]:
+def _param_problem(fault: Any, max_memory_mib: int) -> Optional[str]:
     from chaosgen.api.routes.catalog import FaultParams
 
     dose = unsupported_dose_reason(fault)
@@ -69,8 +69,8 @@ def _param_problem(fault: Any) -> Optional[str]:
         if not match:
             return f"memory {memory!r} must look like 256Mi or 1Gi"
         mib = int(match.group(1)) * (1024 if match.group(2) == "Gi" else 1)
-        if mib > MAX_MEMORY_MIB:
-            return f"memory {memory} is over the {MAX_MEMORY_MIB}Mi limit"
+        if mib > max_memory_mib:
+            return f"memory {memory} is over the {max_memory_mib}Mi limit (Settings, Batches)"
     if kind == FaultType.RESOURCE_EXHAUSTION and not any(
             getattr(fault, key, None) is not None for key in ("cpu_percent", "cpu_cores", "memory_bytes")):
         return "a CPU or memory dose is required"
@@ -78,7 +78,7 @@ def _param_problem(fault: Any) -> Optional[str]:
 
 
 def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
-                gated: Optional[list]) -> tuple[Optional[int], dict]:
+                gated: Optional[list], limits: BatchSettings) -> tuple[Optional[int], dict]:
     planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
     if len(step.faults) != 1:
         add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
@@ -100,7 +100,7 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         add(where, "actuator", False, _NO_ACTUATOR[kind])
     else:
         add(where, "actuator", True, f"Chaos Mesh {_KIND[kind]}")
-    problem = _param_problem(fault)
+    problem = _param_problem(fault, limits.max_memory_mib)
     add(where, "params", problem is None, problem or "within bounds")
 
     try:
@@ -124,8 +124,11 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     return seconds, planned
 
 
-def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None) -> dict[str, Any]:
-    """``gated`` receives each step as the gate left it (effective success check), in plan order."""
+def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None,
+                limits: Optional[BatchSettings] = None) -> dict[str, Any]:
+    """``gated`` receives each step as the gate left it (effective success check), in plan order.
+    ``limits`` are the operator's settings.batch; the defaults apply when there are none."""
+    limits = limits or BatchSettings()
     checks: list[dict[str, Any]] = []
 
     def add(where: str, check: str, ok: bool, detail: str, *, warn: bool = False) -> None:
@@ -144,24 +147,31 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
         mode = "parallel" if len(stage.steps) > 1 else "chain"
         steps, longest = [], 0
         for position, step in enumerate(stage.steps, 1):
-            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated)
+            seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated, limits)
             steps.append(planned)
             complete = complete and seconds is not None
             longest = max(longest, seconds or 0)
         if mode == "parallel":
+            add(f"stage {number}", "parallel_limit", len(stage.steps) <= limits.max_parallel_faults,
+                f"{len(stage.steps)} faults at once" if len(stage.steps) <= limits.max_parallel_faults
+                else f"{len(stage.steps)} faults at once is over the limit of {limits.max_parallel_faults} (Settings, Batches)")
             targets = {(s.target.namespace or "default", s.target.name) for s in stage.steps}
             add(f"stage {number}", "distinct_services", len(targets) == len(stage.steps),
-                "two services" if len(targets) == len(stage.steps)
-                else "both steps hit the same service, so their effects cannot be told apart")
+                f"{len(targets)} different services" if len(targets) == len(stage.steps)
+                else "two steps hit the same service, so their effects cannot be told apart")
             add(f"stage {number}", "parallel_armable", False,
-                "a parallel stage can be checked but not armed until the two-target HALT test passes", warn=True)
+                "a parallel stage can be checked but not armed until parallel runs and their live HALT test exist",
+                warn=True)
         plan.append({"stage": number, "mode": mode, "starts_at_seconds": clock, "steps": steps})
         clock += longest + (batch.gap_seconds if number < len(batch.stages) else 0)
 
+    if len(batch.stages) > limits.max_stages:
+        add("batch", "stages", False, f"{len(batch.stages)} stages is over the limit of {limits.max_stages} (Settings, Batches)")
     if complete:
-        add("batch", "total_time", clock <= MAX_BATCH_SECONDS,
-            f"about {clock}s including {batch.gap_seconds}s gaps" if clock <= MAX_BATCH_SECONDS
-            else f"about {clock}s is over the {MAX_BATCH_SECONDS}s batch limit")
+        cap = limits.max_batch_seconds
+        add("batch", "total_time", clock <= cap,
+            f"about {clock}s including {batch.gap_seconds}s gaps" if clock <= cap
+            else f"about {clock}s is over the {cap}s batch limit (Settings, Batches)")
     valid = all(c["status"] != "fail" for c in checks)
     return {"valid": valid, "content_id": batch_content_id(batch) if valid else None,
             "checks": checks, "plan": plan, "estimated_seconds": clock if complete else None}

@@ -134,7 +134,7 @@ def test_a_changed_step_is_refused(orch, client):
 def test_a_parallel_stage_is_not_armable_yet(orch, client):
     content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")]))
     result = _arm(client, content_id)
-    assert not result["ran"] and "two-target HALT" in result["reason"] and orch.injected == []
+    assert not result["ran"] and "parallel runs" in result["reason"] and orch.injected == []
 
 
 def test_unknown_batch_and_concurrent_run_are_refused(orch, client):

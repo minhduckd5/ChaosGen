@@ -22,7 +22,10 @@ beforeEach(() => {
 });
 
 type Sent = { stages: { steps: { faults: Record<string, unknown>[] }[] }[] };
-const sentFault = () => (vi.mocked(api.checkBatch).mock.calls.at(-1)![0] as Sent).stages[0].steps[0].faults[0];
+const sentFault = () => {
+  const calls = vi.mocked(api.checkBatch).mock.calls;
+  return (calls[calls.length - 1][0] as Sent).stages[0].steps[0].faults[0];
+};
 
 it('sends memory stress as a resource fault with an absolute size, and each new fault with its parameter', async () => {
   renderBuilder();
@@ -52,4 +55,13 @@ it('disables faults whose Chaos Mesh kind the Tools page did not find', async ()
   expect(within(fault).getByRole('option', { name: 'Pod failure' })).toBeEnabled();
   expect(within(fault).getByRole('option', { name: 'Network latency (not installed)' })).toBeDisabled();
   expect(within(fault).getByRole('option', { name: 'Memory stress (not installed)' })).toBeDisabled();
+});
+
+it('lets a stage hold as many parallel faults as Settings allows', async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { batch: { max_parallel_faults: 4, default_gap_seconds: 45 } } } as never);
+  renderBuilder();
+  await waitFor(() => expect(screen.getByDisplayValue('45')).toBeInTheDocument());
+  for (let n = 0; n < 3; n++) await userEvent.click(screen.getByRole('button', { name: /Add parallel fault/ }));
+  expect(screen.getByLabelText('Stage 1 step 4 fault')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Add parallel fault/ })).not.toBeInTheDocument();
 });

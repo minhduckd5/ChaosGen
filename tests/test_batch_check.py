@@ -101,10 +101,10 @@ def test_parallel_needs_two_services_and_is_not_armable_yet():
 
 
 @pytest.mark.parametrize("payload", [
-    _batch([_step(), _step("b"), _step("c")]),                       # three in parallel
+    _batch([_step(f"s{i}") for i in range(21)]),                     # over the hard ceiling of 20 in parallel
     {**_batch([_step()]), "surprise": True},                         # unknown key
     {**_batch([_step()]), "name": "Not A Name"},
-    _batch(*[[_step()]] * 11),                                       # too many stages
+    _batch(*[[_step()]] * 51),                                       # over the hard ceiling of 50 stages
     {"name": "empty", "stages": []},
 ])
 def test_schema_errors_are_reported_without_running_the_gate(payload):
@@ -131,3 +131,27 @@ def test_content_id_changes_with_order_and_parameters():
     ids = {_run(_batch([a], [b]))["content_id"], _run(_batch([b], [a]))["content_id"],
            _run(_batch([a], [_step("checkout", {"fault_type": "process_kill", "duration": "40s"})]))["content_id"]}
     assert len(ids) == 3 and _run(_batch([a], [b]))["content_id"] in ids
+
+
+def test_parallel_and_stage_limits_follow_settings():
+    from chaosgen.config.settings import BatchSettings
+
+    three = _batch([_step("a"), _step("b"), _step("c")])
+    assert _run(three)["valid"]  # the default allows 3 at once
+    tight = BatchSettings(max_parallel_faults=2, max_stages=2, max_batch_seconds=60, max_memory_mib=128)
+    report = check_batch(three, gate=_gate(), blast=_blast, limits=tight)
+    assert ("stage 1", "parallel_limit") in _failed(report)
+    report = check_batch(_batch([_step("a")], [_step("b")], [_step("c")]), gate=_gate(), blast=_blast, limits=tight)
+    assert {("batch", "stages"), ("batch", "total_time")} <= _failed(report)
+    memory = _batch([_step("a", {"fault_type": "resource_exhaustion", "duration": "30s", "memory_bytes": "256Mi"})])
+    report = check_batch(memory, gate=_gate(), blast=_blast, limits=tight)
+    assert "over the 128Mi limit" in next(c["detail"] for c in report["checks"] if c["check"] == "params")
+
+
+def test_settings_put_validates_and_keeps_batch_limits(tmp_path, monkeypatch):
+    from chaosgen.config.settings import ChaosGenSettings
+
+    parsed = ChaosGenSettings.model_validate({"batch": {"max_parallel_faults": 5, "max_memory_mib": 1024}})
+    assert (parsed.batch.max_parallel_faults, parsed.batch.max_memory_mib, parsed.batch.max_stages) == (5, 1024, 10)
+    with pytest.raises(Exception):
+        ChaosGenSettings.model_validate({"batch": {"max_parallel_faults": 0}})

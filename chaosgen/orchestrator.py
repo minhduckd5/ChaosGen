@@ -2557,7 +2557,7 @@ class ChaosOrchestrator:
             return {"ran": False, "outcome": None, "reason": "A step changed since the batch was approved."}
         if any(queue_info(exp)["batch"]["mode"] == "parallel" for exp in steps):
             return {"ran": False, "outcome": None,
-                    "reason": "A parallel stage cannot be armed until the two-target HALT test passes."}
+                    "reason": "A parallel stage cannot be armed until parallel runs and their live HALT test exist."}
 
         gap = int(info.get("gap_seconds", 30))
         results: List[Dict[str, Any]] = []
