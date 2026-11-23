@@ -8,7 +8,7 @@ import { api } from '../lib/api';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), checkBatch: vi.fn(), queueBatch: vi.fn(), saveBatchTemplate: vi.fn(), getTargetInventory: vi.fn(),
-  detectTools: vi.fn(), updateSettings: vi.fn(),
+  detectTools: vi.fn(), updateSettings: vi.fn(), setUpTarget: vi.fn(),
 } }));
 
 function renderBuilder(client = new QueryClient()) {
@@ -81,4 +81,24 @@ it('lets a stage hold as many parallel faults as Settings allows', async () => {
   for (let n = 0; n < 3; n++) await userEvent.click(screen.getByRole('button', { name: /Add parallel fault/ }));
   expect(screen.getByLabelText('Stage 1 step 4 fault')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Add parallel fault/ })).not.toBeInTheDocument();
+});
+
+it('opens the inline target setup with its Save button visible and asks for a new Check', async () => {
+  vi.mocked(api.checkBatch).mockResolvedValue({ valid: false, content_id: null, estimated_seconds: null,
+    checks: [{ where: 'stage 1 step 1', check: 'gate', status: 'fail', detail: 'no abort condition' }],
+    plan: [{ stage: 1, mode: 'chain', starts_at_seconds: 0, steps: [{ name: 'a', target: 'default/cart' }] }] } as never);
+  vi.mocked(api.getTargetInventory).mockResolvedValue({ profile: 'p', default_namespace: 'default', scope: 'cluster',
+    namespaces: { default: [{ name: 'cart', role: 'application', blocked: false, has_check: true, has_abort: false }] } } as never);
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {
+    kubernetes_profiles: [{ profile_id: 'lab', profile_name: 'lab', kubeconfig: 'k', context: 'c' }], active_kubernetes_profile_id: 'lab' } } } as never);
+  vi.mocked(api.setUpTarget).mockResolvedValue({ saved: true, role: 'application', has_check: true, has_abort: true });
+  renderBuilder();
+  await userEvent.click(await screen.findByRole('button', { name: /^Check$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Set up default/cart' }));
+  const setup = await screen.findByTestId('builder-target-setup');
+  const save = await within(setup).findByRole('button', { name: 'Save target setup' });
+  expect(save).toBeVisible();
+  await userEvent.click(save);
+  expect(await within(setup).findByText('Saved. Press Check again to use it.')).toBeInTheDocument();
+  expect(within(setup).queryByText(/Stage again/)).toBeNull();
 });

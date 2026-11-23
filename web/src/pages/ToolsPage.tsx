@@ -34,10 +34,10 @@ export function ToolsPage() {
                 Chaos Mesh · installed {yes(found.chaos_mesh?.installed)} · controller healthy {yes(found.chaos_mesh?.controller_healthy)}
               </div>
               <table className="w-full text-left">
-                <thead className="text-zinc-500"><tr><th>Kind</th><th>ChaosGen faults now</th><th>Also possible, not in ChaosGen yet</th></tr></thead>
+                <thead className="text-zinc-500"><tr><th className="whitespace-nowrap pr-4">Kind</th><th className="pr-4">ChaosGen faults now</th><th>Also possible, not in ChaosGen yet</th></tr></thead>
                 <tbody>{(found.chaos_mesh?.kinds || []).map(k => (
                   <tr key={k.kind} className="text-zinc-300 align-top">
-                    <td>{k.kind}</td><td>{k.faults.join(', ') || '—'}</td><td className="text-zinc-500">{k.also}</td>
+                    <td className="whitespace-nowrap pr-4">{k.kind}</td><td className="pr-4">{k.faults.join(', ') || '—'}</td><td className="text-zinc-500">{k.also}</td>
                   </tr>))}
                 </tbody>
               </table>

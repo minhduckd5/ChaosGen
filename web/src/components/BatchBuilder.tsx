@@ -354,7 +354,8 @@ export function BatchBuilder() {
             <button type="button" aria-label="Close setup" className="ml-auto text-zinc-500" onClick={() => setSetup(null)}><X className="w-3.5 h-3.5" /></button>
           </div>
           {inventory.isFetching ? <p className="text-zinc-500">Loading targets…</p>
-            : setupRow.row ? <TargetSetup key={setup} profile={profile} namespace={setupRow.namespace} target={setupRow.row} />
+            : setupRow.row ? <TargetSetup key={setup} profile={profile} namespace={setupRow.namespace} target={setupRow.row}
+                open savedNote="Saved. Press Check again to use it." />
             : <p className="text-amber-300">This target is not in the profile's inventory. Check the name and namespace.</p>}
         </div>
       )}

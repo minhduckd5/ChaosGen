@@ -6,10 +6,14 @@ import type { TargetInventory } from '../types';
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs mt-0.5';
 const INJECTABLE = ['application', 'experiment_subject'];
 
-export function TargetSetup({ profile, namespace, target }: {
+export function TargetSetup({ profile, namespace, target, open = false,
+  savedNote = 'Saved. Stage again to apply it to a queued item.' }: {
   profile: string;
   namespace: string;
   target: TargetInventory['namespaces'][string][number];
+  /** start expanded, so Save is visible without opening the summary */
+  open?: boolean;
+  savedNote?: string;
 }) {
   const queryClient = useQueryClient();
   const [role, setRole] = useState('');
@@ -42,7 +46,7 @@ export function TargetSetup({ profile, namespace, target }: {
   const unlocked = !!target.role && target.has_check;
   const ready = unlocked && target.has_abort;
   return (
-    <details className="text-[10px] text-zinc-500">
+    <details className="text-[10px] text-zinc-500" open={open}>
       <summary className={`cursor-pointer ${ready ? 'text-emerald-400' : 'text-amber-300'}`}>
         {ready
           ? 'Role, success check and automatic abort set'
@@ -71,7 +75,7 @@ export function TargetSetup({ profile, namespace, target }: {
             <input type="number" min={5} max={120} value={within} onChange={(e) => setWithin(e.target.value)} className={FIELD} />
           </label>
           <p className="col-span-2">
-            Checked before injection and after the fault. While it runs, the fault is aborted if another deployment in {namespace} loses readiness for 15s or that signal has no data.
+            Checked before injection and after the fault. While it runs, the fault is aborted if another deployment in {namespace} loses readiness for 15s or that signal has no data. Targets of the same parallel stage do not count.
             {target.has_check && ' Saving replaces the current check.'}
           </p>
         </>}
@@ -80,7 +84,7 @@ export function TargetSetup({ profile, namespace, target }: {
           {save.isPending ? 'Saving...' : 'Save target setup'}
         </button>
         {save.isError && <p role="alert" className="col-span-2 text-rose-300">{save.error.message}</p>}
-        {save.isSuccess && <p role="status" className="col-span-2 text-emerald-400">Saved. Stage again to apply it to a queued item.</p>}
+        {save.isSuccess && <p role="status" className="col-span-2 text-emerald-400">{savedNote}</p>}
       </div>
     </details>
   );
