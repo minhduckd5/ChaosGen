@@ -1,0 +1,265 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowUp, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
+import { api } from '../lib/api';
+import { resolvePrimaryInfraId } from '../lib/primaryConnect';
+import type { BatchCheckReport } from '../types';
+
+type Fault = 'process_kill' | 'network_latency' | 'packet_loss' | 'resource_exhaustion';
+interface Step {
+  id: number; target: string; namespace: string; fault: Fault; duration: string;
+  latency: string; jitter: string; loss: string; cpu: string;
+}
+interface Stage { id: number; steps: Step[] }
+type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; step: number };
+
+const FAULTS: Fault[] = ['process_kill', 'network_latency', 'packet_loss', 'resource_exhaustion'];
+const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
+let nextId = 1;
+const newStep = (target = '', namespace = 'default'): Step => ({
+  id: nextId++, target, namespace, fault: 'process_kill', duration: '30s',
+  latency: '100ms', jitter: '0ms', loss: '10', cpu: '20',
+});
+
+function faultBody(step: Step): Record<string, unknown> {
+  const body: Record<string, unknown> = { fault_type: step.fault, duration: step.duration.trim() };
+  if (step.fault === 'network_latency') Object.assign(body, { latency: step.latency.trim(), jitter: step.jitter.trim() || undefined });
+  if (step.fault === 'packet_loss') body.loss_percentage = Number(step.loss);
+  if (step.fault === 'resource_exhaustion') body.cpu_percent = Number(step.cpu);
+  return body;
+}
+
+export function buildBatch(name: string, description: string, gap: number, stages: Stage[], profile?: string) {
+  return {
+    name: name.trim(),
+    description: description.trim() || undefined,
+    gap_seconds: gap,
+    stages: stages.map((stage, s) => ({
+      steps: stage.steps.map((step, i) => ({
+        name: `${name.trim()}-s${s + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + i) : ''}`.slice(0, 40),
+        target: { type: 'service', name: step.target.trim(), namespace: step.namespace.trim() || 'default' },
+        faults: [faultBody(step)],
+        rollback: true,
+        pinned_infra_id: profile || undefined,
+      })),
+    })),
+  };
+}
+
+function move<T>(items: T[], from: number, to: number): T[] {
+  const copy = [...items];
+  const [item] = copy.splice(from, 1);
+  copy.splice(to, 0, item);
+  return copy;
+}
+
+/** Build a batch, Check it like `terraform validate`, then send exactly what passed to the queue. */
+export function BatchBuilder() {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState('my-batch');
+  const [description, setDescription] = useState('');
+  const [gap, setGap] = useState(30);
+  const [stages, setStages] = useState<Stage[]>(() => [{ id: nextId++, steps: [newStep()] }]);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [report, setReport] = useState<BatchCheckReport | null>(null);
+  const [checked, setChecked] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  const profile = resolvePrimaryInfraId(settingsData?.settings || {}) || '';
+  const inventory = useMutation({ mutationFn: () => api.getTargetInventory(profile) });
+  const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
+    .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
+
+  const batch = buildBatch(name, description, gap, stages, profile);
+  const json = JSON.stringify(batch);
+  const current = report?.valid && checked === json;
+
+  const edit = (update: (stages: Stage[]) => Stage[]) => { setStages(update); setMessage(null); };
+  const setStep = (s: number, i: number, patch: Partial<Step>) =>
+    edit(all => all.map((stage, si) => si !== s ? stage : { ...stage, steps: stage.steps.map((step, ii) => ii === i ? { ...step, ...patch } : step) }));
+  const removeStep = (s: number, i: number) =>
+    edit(all => all.map((stage, si) => si !== s ? stage : { ...stage, steps: stage.steps.filter((_, ii) => ii !== i) })
+      .filter(stage => stage.steps.length > 0));
+
+  function drop(toStage: number, toStep?: number) {
+    if (!drag) return;
+    setDrag(null);
+    if (drag.kind === 'stage') return edit(all => move(all, drag.stage, toStage));
+    if (drag.stage !== toStage && stages[toStage].steps.length >= 2) {
+      setError('A stage holds at most two steps.');
+      return;
+    }
+    setError(null);
+    edit(all => {
+      const copy = all.map(stage => ({ ...stage, steps: [...stage.steps] }));
+      const [step] = copy[drag.stage].steps.splice(drag.step, 1);
+      copy[toStage].steps.splice(toStep ?? copy[toStage].steps.length, 0, step);
+      return copy.filter(stage => stage.steps.length > 0);
+    });
+  }
+
+  const check = useMutation({
+    mutationFn: () => api.checkBatch(batch),
+    onMutate: () => { setError(null); setMessage(null); },
+    onSuccess: result => { setReport(result); setChecked(json); },
+    onError: (err: Error) => setError(err.message),
+  });
+  const send = useMutation({
+    mutationFn: () => api.queueBatch(batch, report!.content_id!),
+    onSuccess: result => {
+      setMessage(`Queued ${result.names.length} step(s). Nothing was injected. Arm the batch from the Pending queue tab.`);
+      queryClient.invalidateQueries({ queryKey: ['pending'] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const failures = (report?.checks || []).filter(c => c.status !== 'pass');
+  return (
+    <section className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-4 text-xs" data-testid="batch-builder">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold uppercase tracking-wider text-zinc-200">Create experiment batch</h2>
+        <span className="text-[11px] text-zinc-500">
+          Profile: <span className="text-cyan-300">{profile || 'none'}</span> · change it in{' '}
+          <Link className="underline" to="/settings">Settings</Link>
+        </span>
+      </div>
+
+      <div className="grid md:grid-cols-3 gap-3">
+        <label className="text-zinc-500">Name
+          <input aria-label="Batch name" className={field} value={name} onChange={e => { setName(e.target.value); setMessage(null); }} />
+        </label>
+        <label className="text-zinc-500">Description
+          <input className={field} value={description} onChange={e => setDescription(e.target.value)} />
+        </label>
+        <label className="text-zinc-500">Gap between stages (s)
+          <input type="number" min={0} max={300} className={field} value={gap} onChange={e => setGap(Number(e.target.value))} />
+        </label>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button type="button" className="px-2 py-1 rounded border border-industrial-700 text-zinc-300"
+          disabled={!profile || inventory.isPending} onClick={() => inventory.mutate()}>
+          {inventory.isPending ? 'Loading targets…' : 'Load targets'}
+        </button>
+        {inventory.error && <span className="text-rose-400">{(inventory.error as Error).message}</span>}
+        {inventory.data && <span className="text-zinc-500">{targets.length} target(s) available</span>}
+        <datalist id="batch-targets">{targets.map(t => <option key={`${t.namespace}/${t.name}`} value={t.name}>{t.namespace}</option>)}</datalist>
+      </div>
+
+      <ol className="space-y-2" aria-label="Stages">
+        {stages.map((stage, s) => (
+          <li key={stage.id} data-testid={`stage-${s + 1}`}
+            className={`rounded border p-2 ${drag ? 'border-dashed border-cyan-800' : 'border-industrial-800'} bg-industrial-950/50`}
+            onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); drop(s); }}>
+            <div className="flex items-center gap-2 text-zinc-400">
+              <span draggable onDragStart={() => setDrag({ kind: 'stage', stage: s })} onDragEnd={() => setDrag(null)}
+                className="cursor-grab" title="Drag to reorder stages"><GripVertical className="w-3.5 h-3.5" /></span>
+              <span className="font-semibold text-zinc-200">Stage {s + 1}</span>
+              <span>({stage.steps.length > 1 ? 'parallel' : 'chain'})</span>
+              <span className="ml-auto flex gap-1">
+                <button type="button" aria-label={`Move stage ${s + 1} up`} disabled={s === 0}
+                  onClick={() => edit(all => move(all, s, s - 1))}><ArrowUp className="w-3.5 h-3.5" /></button>
+                <button type="button" aria-label={`Move stage ${s + 1} down`} disabled={s === stages.length - 1}
+                  onClick={() => edit(all => move(all, s, s + 1))}><ArrowDown className="w-3.5 h-3.5" /></button>
+              </span>
+            </div>
+            {stage.steps.map((step, i) => (
+              <div key={step.id} className="mt-2 grid grid-cols-2 md:grid-cols-7 gap-2 items-end"
+                onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(s, i); }}>
+                <span draggable onDragStart={e => { e.stopPropagation(); setDrag({ kind: 'step', stage: s, step: i }); }}
+                  onDragEnd={() => setDrag(null)} className="cursor-grab text-zinc-500" title="Drag to another stage">
+                  <GripVertical className="w-3.5 h-3.5" />
+                </span>
+                <label className="text-zinc-500">Target
+                  <input aria-label={`Stage ${s + 1} step ${i + 1} target`} list="batch-targets" className={field}
+                    value={step.target} onChange={e => {
+                      const match = targets.find(t => t.name === e.target.value);
+                      setStep(s, i, { target: e.target.value, ...(match ? { namespace: match.namespace } : {}) });
+                    }} />
+                </label>
+                <label className="text-zinc-500">Namespace
+                  <input className={field} value={step.namespace} onChange={e => setStep(s, i, { namespace: e.target.value })} />
+                </label>
+                <label className="text-zinc-500">Fault
+                  <select aria-label={`Stage ${s + 1} step ${i + 1} fault`} className={field} value={step.fault}
+                    onChange={e => setStep(s, i, { fault: e.target.value as Fault })}>
+                    {FAULTS.map(f => <option key={f} value={f}>{f}</option>)}
+                  </select>
+                </label>
+                <label className="text-zinc-500">Duration
+                  <input aria-label={`Stage ${s + 1} step ${i + 1} duration`} className={field} value={step.duration}
+                    onChange={e => setStep(s, i, { duration: e.target.value })} />
+                </label>
+                {step.fault === 'network_latency' && <>
+                  <label className="text-zinc-500">Latency<input className={field} value={step.latency} onChange={e => setStep(s, i, { latency: e.target.value })} /></label>
+                  <label className="text-zinc-500">Jitter<input className={field} value={step.jitter} onChange={e => setStep(s, i, { jitter: e.target.value })} /></label>
+                </>}
+                {step.fault === 'packet_loss' && <label className="text-zinc-500">Loss %
+                  <input type="number" className={field} value={step.loss} onChange={e => setStep(s, i, { loss: e.target.value })} /></label>}
+                {step.fault === 'resource_exhaustion' && <label className="text-zinc-500">CPU %
+                  <input type="number" className={field} value={step.cpu} onChange={e => setStep(s, i, { cpu: e.target.value })} /></label>}
+                <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="justify-self-end text-zinc-500 hover:text-rose-300"
+                  onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
+              </div>
+            ))}
+            {stage.steps.length < 2 && (
+              <button type="button" className="mt-2 inline-flex items-center gap-1 text-cyan-300"
+                onClick={() => edit(all => all.map((st, si) => si === s ? { ...st, steps: [...st.steps, newStep('', st.steps[0]?.namespace)] } : st))}>
+                <Plus className="w-3 h-3" /> Add parallel fault
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      <button type="button" className="inline-flex items-center gap-1 text-cyan-300"
+        onClick={() => edit(all => [...all, { id: nextId++, steps: [newStep()] }])}>
+        <Plus className="w-3 h-3" /> Add chained fault
+      </button>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-industrial-800 pt-3">
+        <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 disabled:opacity-40"
+          disabled={check.isPending} onClick={() => check.mutate()}>
+          <ShieldCheck className="w-3.5 h-3.5" /> {check.isPending ? 'Checking…' : 'Check'}
+        </button>
+        <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-800 text-white disabled:opacity-40"
+          disabled={!current || send.isPending} onClick={() => send.mutate()}
+          title={current ? 'Counts as your script approval. Arm is a separate step.' : 'Check the batch first; any edit needs a new Check.'}>
+          <Send className="w-3.5 h-3.5" /> Send to queue
+        </button>
+        {report && <span role="status" className={report.valid ? 'text-emerald-400' : 'text-rose-400'}>
+          {report.valid
+            ? `${report.checks.filter(c => c.status === 'pass').length} checks passed · ${report.content_id!.slice(0, 8)}${checked !== json ? ' · edited since Check' : ''}`
+            : `${report.checks.filter(c => c.status === 'fail').length} problem(s)`}
+        </span>}
+      </div>
+      {error && <p role="alert" className="text-rose-400">{error}</p>}
+      {message && <p role="status" className="text-emerald-300">{message}</p>}
+
+      {report && failures.length > 0 && (
+        <ul aria-label="Check results" className="space-y-1">
+          {failures.map((c, i) => (
+            <li key={i} className={c.status === 'fail' ? 'text-rose-300' : 'text-amber-300'}>
+              <span className="font-semibold">{c.status === 'fail' ? 'FAIL' : 'WARN'}</span> {c.where} · {c.check}: {c.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+      {report && report.plan.length > 0 && (
+        <table className="w-full font-mono text-[11px]" aria-label="Plan">
+          <thead><tr className="text-zinc-500 text-left"><th>Stage</th><th>Starts</th><th>Target</th><th>Fault</th><th>Kind</th><th>Duration</th></tr></thead>
+          <tbody>{report.plan.flatMap(stage => stage.steps.map((step, i) => (
+            <tr key={`${stage.stage}-${i}`} className="text-zinc-300">
+              <td>{stage.stage}{stage.mode === 'parallel' ? String.fromCharCode(97 + i) : ''}</td>
+              <td>+{stage.starts_at_seconds}s</td><td>{step.target}</td><td>{step.fault}</td>
+              <td>{step.kind}</td><td>{step.duration_seconds != null ? `${step.duration_seconds}s` : '—'}</td>
+            </tr>)))}
+          </tbody>
+          {report.estimated_seconds != null && <tfoot><tr><td colSpan={6} className="text-zinc-500">Total about {report.estimated_seconds}s</td></tr></tfoot>}
+        </table>
+      )}
+    </section>
+  );
+}

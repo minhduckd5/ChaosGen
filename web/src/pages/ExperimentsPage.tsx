@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical,
@@ -20,11 +20,7 @@ import { inStage } from '../lib/queueStage';
 import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
-import {
-  applyPrimaryConnect,
-  listPrimaryConnectOptions,
-  resolvePrimaryInfraId,
-} from '../lib/primaryConnect';
+import { BatchBuilder } from '../components/BatchBuilder';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -32,7 +28,7 @@ export const ExperimentsPage: React.FC = () => {
   const tabs = ['queue', 'run', 'history'] as const;
   const tab = tabs.find(value => value === params.get('tab')) || 'queue'; // also old ?tab=approvals links
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
-  const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown>; pinProfile: boolean } | null>(null);
+  const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown> } | null>(null);
   const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
   const [showDirectHatch, setShowDirectHatch] = useState(false);
@@ -53,53 +49,6 @@ export const ExperimentsPage: React.FC = () => {
   "rollback": true
 }`);
   const [hatchError, setHatchError] = useState<string | null>(null);
-  const [formName, setFormName] = useState('manual-probe');
-  const [formTarget, setFormTarget] = useState('frontend');
-  const [formNamespace, setFormNamespace] = useState('default');
-  const [formFault, setFormFault] = useState('network_latency');
-  const [formDuration, setFormDuration] = useState('30s');
-  const [formProfile, setFormProfile] = useState('');
-
-  const { data: settingsData } = useQuery({
-    queryKey: ['settings'],
-    queryFn: api.getSettings,
-  });
-  const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
-  const profileOptions = useMemo(
-    () => listPrimaryConnectOptions(settingsDoc),
-    [settingsData]
-  );
-  const activeProfile = resolvePrimaryInfraId(settingsDoc);
-  const selectedProfile = formProfile || activeProfile || '';
-
-  function buildFormExperiment() {
-    const fault: Record<string, unknown> = {
-      fault_type: formFault,
-      duration: formDuration,
-    };
-    if (formFault === 'network_latency') fault.latency = '200ms';
-    if (formFault === 'packet_loss') fault.loss_percentage = 10;
-    if (formFault === 'resource_exhaustion') fault.cpu_percent = 50;
-    return {
-      name: formName.trim() || 'manual-probe',
-      description: `Authored on Experiments against ${selectedProfile || 'execution profile'}`,
-      target: {
-        type: 'service',
-        name: formTarget.trim() || 'frontend',
-        namespace: formNamespace.trim() || 'default',
-      },
-      faults: [fault],
-      rollback: true,
-      pinned_infra_id: selectedProfile || undefined,
-    };
-  }
-
-  async function pinProfileIfNeeded() {
-    if (!selectedProfile || selectedProfile === activeProfile) return;
-    await api.updateSettings(applyPrimaryConnect(settingsDoc, selectedProfile));
-    await queryClient.invalidateQueries({ queryKey: ['settings'] });
-  }
-
   // Status query for active experiment
   const statusQuery = useQuery({
     queryKey: ['status'],
@@ -172,7 +121,7 @@ export const ExperimentsPage: React.FC = () => {
     try {
       const parsed = JSON.parse(directHatchJson);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Experiment JSON must be an object.');
-      setPendingDirect({ experiment: parsed, pinProfile: false });
+      setPendingDirect({ experiment: parsed });
     } catch (err: any) {
       setHatchError(`Invalid JSON format: ${err.message}`);
     }
@@ -244,119 +193,7 @@ export const ExperimentsPage: React.FC = () => {
       {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /></section>}
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />
-      {/* --- START MODIFICATION --- */}
-      {/* Create experiment: pick an existing Connect profile; Direct Hatch stays below */}
-      <form
-        className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-3 text-xs"
-        data-testid="experiment-create-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setHatchError(null);
-          try {
-            const body = buildFormExperiment();
-            setDirectHatchJson(JSON.stringify(body, null, 2));
-            setShowDirectHatch(true);
-            setPendingDirect({ experiment: body, pinProfile: true });
-          } catch (err: any) {
-            setHatchError(err.message || 'Create failed');
-          }
-        }}
-      >
-        <div className="font-semibold uppercase tracking-wider text-zinc-200">
-          Create experiment
-        </div>
-        <p className="text-[11px] text-zinc-500">
-          Execution profile comes from Settings → Connect (no new env form). Execute uses the same Direct Hatch path.
-        </p>
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-          <label className="block text-zinc-500">
-            Execution profile
-            <select
-              data-testid="experiment-profile-select"
-              value={selectedProfile}
-              onChange={(e) => setFormProfile(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            >
-              {profileOptions.length === 0 ? (
-                <option value="">No Connect profile — open Settings</option>
-              ) : (
-                profileOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.type} · {o.profileName || o.label}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          <label className="block text-zinc-500">
-            Name
-            <input
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            />
-          </label>
-          <label className="block text-zinc-500">
-            Target service
-            <input
-              data-testid="experiment-target"
-              value={formTarget}
-              onChange={(e) => setFormTarget(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            />
-          </label>
-          <label className="block text-zinc-500">
-            Namespace
-            <input
-              value={formNamespace}
-              onChange={(e) => setFormNamespace(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            />
-          </label>
-          <label className="block text-zinc-500">
-            Fault
-            <select
-              value={formFault}
-              onChange={(e) => setFormFault(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            >
-              <option value="network_latency">network_latency</option>
-              <option value="packet_loss">packet_loss</option>
-              <option value="process_kill">process_kill</option>
-              <option value="resource_exhaustion">resource_exhaustion</option>
-            </select>
-          </label>
-          <label className="block text-zinc-500">
-            Duration
-            <input
-              value={formDuration}
-              onChange={(e) => setFormDuration(e.target.value)}
-              className="mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
-            />
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-testid="experiment-fill-hatch"
-            className="px-3 py-1.5 rounded border border-industrial-700 text-cyan-300"
-            onClick={() => {
-              setDirectHatchJson(JSON.stringify(buildFormExperiment(), null, 2));
-              setShowDirectHatch(true);
-            }}
-          >
-            Load into Direct Hatch
-          </button>
-          <button
-            type="submit"
-            disabled={directRunMutation.isPending || !selectedProfile}
-            className="px-3 py-1.5 rounded bg-rose-700 text-white disabled:opacity-40"
-          >
-            Review direct run
-          </button>
-        </div>
-      </form>
-      {/* --- END MODIFICATION --- */}
+      <BatchBuilder />
 
       {/* MODIFIED: MS-Q2 — per-run detail (FSM + verbose); G2=A one run */}
       <div
@@ -663,7 +500,6 @@ export const ExperimentsPage: React.FC = () => {
         onConfirm={async () => {
           if (!pendingDirect) return;
           try {
-            if (pendingDirect.pinProfile) await pinProfileIfNeeded();
             setHatchError(null);
             setPendingDirect(null); // the request lasts the whole run, and an overlay would cover HALT
             directRunMutation.mutate(pendingDirect.experiment);

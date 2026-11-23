@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { PendingExperiment, QueueStage } from '../types';
 import { inStage, stageOf } from '../lib/queueStage';
 import { ConfirmDialog } from './ConfirmDialog';
+import { BatchQueue } from './BatchQueue';
 import { QueryFeedback } from './QueryFeedback';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
@@ -13,8 +14,7 @@ import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 
 const DRAFT = 'Frozen Review draft; target and readiness require separate verification.';
 const PLANNED: Array<[string, string]> = [
-  ['Batch of chained stages', 'Not built yet. Arm one script at a time.'],
-  ['Several services in parallel', 'Needs batches and a proven live HALT first.'],
+  ['Several services in parallel', 'A batch can hold a parallel stage, but it cannot be armed until a live two-target HALT test passes.'],
   ['Several faults on one service', 'Refused by the server, because the cause of an effect could not be told apart.'],
   ['Disk I/O fault', 'No disk actuator exists.'],
   ['Memory percent dose', 'Refused by the server, because percent means percent of all available memory.'],
@@ -36,7 +36,8 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const primaryInfraId = resolvePrimaryInfraId(settingsData?.settings || {});
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const { data: pendingData } = pendingQuery;
-  const experiments = inStage(pendingData?.pending || [], stage);
+  const staged = inStage(pendingData?.pending || [], stage);
+  const experiments = staged.filter(exp => !exp.batch); // batch steps are armed as a batch, below
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
   const mismatched = experiments.filter(e => e.infra_id && activeInfraId && e.infra_id !== activeInfraId);
   // HITL Queue State
@@ -192,7 +193,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             </span>
           </div>
 
-          {experiments.length > 0 && (
+          {staged.length > 0 && (
             <button
               onClick={() => setRejectAllOpen(true)}
               disabled={rejectAllMutation.isPending}
@@ -224,7 +225,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
           open={rejectAllOpen}
           mode="danger"
           title={approval ? 'Reject All Pending Approvals' : 'Clear Pending Queue'}
-          description={`Remove ${experiments.length} script(s) from ${title}. The other list is not changed.`}
+          description={`Remove ${staged.length} script(s) from ${title}, batch steps included. The other list is not changed.`}
           confirmLabel="REJECT ALL"
           requireArm
           armLabel={`I confirm clearing ${title}.`}
@@ -234,14 +235,15 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         />
 
         <QueryFeedback label={approval ? 'Approval queue' : 'Pending queue'} query={pendingQuery} />
+        {!approval && <div className="p-4"><BatchQueue rows={staged} /></div>}
         {armError && !selectedExperiment && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
         {/* Table Content */}
-        {!pendingData ? null : experiments.length === 0 ? (
+        {!pendingData || (experiments.length === 0 && staged.length > 0) ? null : experiments.length === 0 ? (
           <div className="p-12 text-center font-mono space-y-2">
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">{approval ? 'Approval queue' : 'Pending queue'} is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              {approval ? 'Generated scripts appear here.' : 'Approve a script in Analyze or add one from the Catalog.'}
+              {approval ? 'Generated scripts appear here.' : 'Approve a script in Analyze, add one from the Catalog, or send a batch from Run.'}
             </div>
           </div>
         ) : (

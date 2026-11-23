@@ -13,6 +13,7 @@ vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
   getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
+  checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), getTargetInventory: vi.fn(),
 } }));
 
 let queue: PendingExperiment[] = [];
@@ -80,9 +81,8 @@ it('supports keyboard tabs and distinguishes failed history from empty history',
 
 it('requires explicit confirmation before a direct authored run', async () => {
   setup('run');
-  const form = await screen.findByTestId('experiment-create-form');
-  const submit = within(form).getByRole('button', { name: 'Review direct run' });
-  await waitFor(() => expect(submit).toBeEnabled());
+  await userEvent.click(await screen.findByRole('button', { name: 'Advanced JSON' }));
+  const submit = await screen.findByTestId('direct-hatch-execute');
   await userEvent.click(submit);
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('Confirm direct execution');
   expect(api.runDirect).not.toHaveBeenCalled();
@@ -104,8 +104,8 @@ it('keeps HALT armed and never calls it when the operator cancels', async () => 
 it('leaves HALT uncovered while a direct run is still in flight', async () => {
   vi.mocked(api.runDirect).mockImplementation(() => new Promise(() => {}));
   setup('run');
-  const submit = within(await screen.findByTestId('experiment-create-form')).getByRole('button', { name: 'Review direct run' });
-  await waitFor(() => expect(submit).toBeEnabled());
+  await userEvent.click(await screen.findByRole('button', { name: 'Advanced JSON' }));
+  const submit = await screen.findByTestId('direct-hatch-execute');
   await userEvent.click(submit);
   await userEvent.click(await screen.findByLabelText(/I reviewed the execution profile/));
   await userEvent.click(screen.getByRole('button', { name: 'Confirm & run' }));
@@ -122,4 +122,74 @@ it('leaves HALT uncovered while an armed run is still in flight', async () => {
   await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
   await waitFor(() => expect(api.armPending).toHaveBeenCalled());
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+const CHECKED = { valid: true, content_id: 'c'.repeat(64), estimated_seconds: 90, checks: [{ where: 'batch', check: 'total_time', status: 'pass' as const, detail: 'ok' }],
+  plan: [{ stage: 1, mode: 'chain' as const, starts_at_seconds: 0, steps: [{ name: 'my-batch-s1', target: 'default/cart', fault: 'process_kill', kind: 'PodChaos', duration_seconds: 30 }] }] };
+
+it('builds chained and parallel stages, reorders them and sends only what passed Check', async () => {
+  vi.mocked(api.checkBatch).mockResolvedValue(CHECKED);
+  vi.mocked(api.queueBatch).mockResolvedValue({ queued: true, injected: false, content_id: CHECKED.content_id, names: ['a', 'b'] });
+  setup('run');
+  await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');
+  await userEvent.click(screen.getByRole('button', { name: /Add chained fault/ }));
+  await userEvent.type(screen.getByLabelText('Stage 2 step 1 target'), 'checkout');
+  await userEvent.click(within(screen.getByTestId('stage-2')).getByRole('button', { name: /Add parallel fault/ }));
+  await userEvent.type(screen.getByLabelText('Stage 2 step 2 target'), 'ads');
+  await userEvent.click(screen.getByRole('button', { name: 'Move stage 2 up' }));
+
+  const send = screen.getByRole('button', { name: /Send to queue/ });
+  expect(send).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(send).toBeEnabled());
+  const batch = vi.mocked(api.checkBatch).mock.calls[0][0] as { stages: { steps: { target: { name: string } }[] }[] };
+  expect(batch.stages.map(stage => stage.steps.map(step => step.target.name))).toEqual([['checkout', 'ads'], ['cart']]);
+
+  await userEvent.clear(screen.getByLabelText('Stage 2 step 1 duration'));
+  await userEvent.type(screen.getByLabelText('Stage 2 step 1 duration'), '40s');
+  expect(send).toBeDisabled(); // any edit needs a new Check
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(send).toBeEnabled());
+  await userEvent.click(send);
+  expect(await screen.findByText(/Nothing was injected/)).toBeInTheDocument();
+  expect(api.queueBatch).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[1][0], CHECKED.content_id);
+});
+
+it('shows every failed check and keeps Send disabled', async () => {
+  vi.mocked(api.checkBatch).mockResolvedValue({ ...CHECKED, valid: false, content_id: null, checks: [
+    { where: 'stage 1 step 1', check: 'duration', status: 'fail', detail: '200s is over the 120s limit of one step' },
+    { where: 'stage 1 step 1', check: 'gate', status: 'fail', detail: 'success check cannot verify the target' }] });
+  setup('run');
+  await userEvent.click(await screen.findByRole('button', { name: /^Check$/ }));
+  expect(await screen.findByText(/120s limit/)).toBeInTheDocument();
+  expect(screen.getByText(/cannot verify the target/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Send to queue/ })).toBeDisabled();
+});
+
+const step = (stage: number, stepNo: number, mode: 'chain' | 'parallel', target: string) => ({
+  ...scenario, name: `b-s${stage}${stepNo}`, scenario_id: `${stage}${stepNo}`.padEnd(64, 'd'), target, arm_allowed: false,
+  batch: { name: 'checkout-chain', content_id: 'e'.repeat(64), stage, step: stepNo, mode, steps_total: 2, gap_seconds: 30 } });
+
+it('arms a queued batch as a whole after confirmation and never offers Arm on one of its steps', async () => {
+  queue = [step(1, 1, 'chain', 'cart'), step(2, 1, 'chain', 'checkout')];
+  vi.mocked(api.armBatch).mockResolvedValue({ ran: true, outcome: 'PASS', batch: 'checkout-chain', stopped: null, not_run: [],
+    stages: [{ stage: 1, step: 1, name: 'b-s11', run_id: 'r1', outcome: 'PASS' }, { stage: 2, step: 1, name: 'b-s21', run_id: 'r2', outcome: 'PASS' }] });
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
+  expect(screen.queryByTestId('arm-run-0')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Pending queue is empty/)).not.toBeInTheDocument();
+  await userEvent.click(within(card).getByRole('button', { name: /Arm batch/ }));
+  expect(api.armBatch).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByLabelText(/I verify every target/));
+  await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+  await waitFor(() => expect(api.armBatch).toHaveBeenCalledWith('e'.repeat(64)));
+  expect(await screen.findByText(/Batch checkout-chain: PASS/)).toBeInTheDocument();
+});
+
+it('does not offer Arm for a parallel or incomplete batch', async () => {
+  queue = [step(1, 1, 'parallel', 'cart'), step(1, 2, 'parallel', 'checkout')];
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
+  expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
+  expect(within(card).getByText(/two-target HALT test/)).toBeInTheDocument();
 });
