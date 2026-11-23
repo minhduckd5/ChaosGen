@@ -54,7 +54,26 @@ def _params(fault: Any) -> dict[str, Any]:
     return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
 
 
-def _param_problem(fault: Any, max_memory_mib: int) -> Optional[str]:
+def _ms(value: Any) -> int:
+    return int(str(value)[:-2]) if str(value or "").endswith("ms") and str(value)[:-2].isdigit() else 0
+
+
+def _limit_problem(fault: Any, limits: BatchSettings) -> Optional[str]:
+    """The operator's per-fault ceilings (Settings, Batches), on top of the fixed schema bounds."""
+    latency = _ms(getattr(fault, "latency", None)) + _ms(getattr(fault, "jitter", None))
+    if fault.fault_type == FaultType.NETWORK_LATENCY and latency > limits.max_latency_ms:
+        return f"latency plus jitter {latency}ms is over the {limits.max_latency_ms}ms limit (Settings, Batches)"
+    loss = getattr(fault, "loss_percentage", None)
+    if loss is not None and loss > limits.max_loss_percent:
+        return f"loss {loss:g}% is over the {limits.max_loss_percent}% limit (Settings, Batches)"
+    cpu = getattr(fault, "cpu_percent", None)
+    if cpu is not None and cpu > limits.max_cpu_percent:
+        return f"CPU {cpu}% is over the {limits.max_cpu_percent}% limit (Settings, Batches)"
+    return None
+
+
+def _param_problem(fault: Any, limits: BatchSettings) -> Optional[str]:
+    max_memory_mib = limits.max_memory_mib
     from chaosgen.api.routes.catalog import FaultParams
 
     dose = unsupported_dose_reason(fault)
@@ -76,6 +95,9 @@ def _param_problem(fault: Any, max_memory_mib: int) -> Optional[str]:
         mib = int(match.group(1)) * (1024 if match.group(2) == "Gi" else 1)
         if mib > max_memory_mib:
             return f"memory {memory} is over the {max_memory_mib}Mi limit (Settings, Batches)"
+    limit = _limit_problem(fault, limits)
+    if limit:
+        return limit
     if kind == FaultType.RESOURCE_EXHAUSTION and not any(
             getattr(fault, key, None) is not None for key in ("cpu_percent", "cpu_cores", "memory_bytes")):
         return "a CPU or memory dose is required"
@@ -137,7 +159,7 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         add(where, "actuator", False, _NO_ACTUATOR[kind])
     else:
         add(where, "actuator", True, f"Chaos Mesh {_KIND[kind]}")
-    problem = _param_problem(fault, limits.max_memory_mib)
+    problem = _param_problem(fault, limits)
     add(where, "params", problem is None, problem or "within bounds")
     if problem is None and kind == FaultType.NETWORK_PARTITION:
         _check_partition(step, fault, where, gate, blast, add)

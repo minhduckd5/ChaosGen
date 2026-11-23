@@ -141,3 +141,22 @@ def test_partition_effect_is_a_traffic_drop():
     effect = observed_effect.measure_effect("http://prometheus.invalid", "default", "cart", ["network_partition"], 100, 200,
                                             read=lambda url, query, start, end: series.get(query, []))
     assert effect["status"] == "observed"
+
+
+@pytest.mark.parametrize("fault, limits, problem", [
+    ({"fault_type": "network_latency", "latency": "4900ms", "jitter": "200ms"}, {}, "5100ms is over the 5000ms limit"),
+    ({"fault_type": "network_latency", "latency": "300ms"}, {"max_latency_ms": 200}, "300ms is over the 200ms limit"),
+    ({"fault_type": "packet_loss", "loss_percentage": 60}, {}, "loss 60% is over the 50% limit"),
+    ({"fault_type": "resource_exhaustion", "cpu_percent": 40}, {"max_cpu_percent": 30}, "CPU 40% is over the 30% limit"),
+])
+def test_per_fault_limits_from_settings(fault, limits, problem):
+    from chaosgen.config.settings import BatchSettings
+
+    batch = {"name": "wave", "stages": [{"steps": [{"name": "a", "target": {"type": "service", "name": "cart"},
+                                                     "faults": [{**fault, "duration": "30s"}]}]}]}
+    gate = lambda exp: setattr(exp, "steady_state_check", CHECK)
+    report = check_batch(batch, gate=gate, blast=lambda exp: None, limits=BatchSettings(**limits))
+    params = next(c for c in report["checks"] if c["check"] == "params")
+    assert not report["valid"] and problem in params["detail"]
+    relaxed = BatchSettings(max_latency_ms=60000, max_loss_percent=100, max_cpu_percent=100)
+    assert check_batch(batch, gate=gate, blast=lambda exp: None, limits=relaxed)["valid"]

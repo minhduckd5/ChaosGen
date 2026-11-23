@@ -344,6 +344,9 @@ class BatchSettings(BaseModel):
     max_batch_seconds: int = Field(default=900, ge=60, le=7200, description="Stages plus gaps")
     default_gap_seconds: int = Field(default=30, ge=0, le=300)
     max_memory_mib: int = Field(default=4096, ge=64, le=65536, description="Largest absolute memory stress")
+    max_latency_ms: int = Field(default=5000, ge=1, le=60000, description="Largest added latency, jitter included")
+    max_loss_percent: int = Field(default=50, ge=1, le=100, description="Largest packet loss")
+    max_cpu_percent: int = Field(default=100, ge=1, le=100, description="Largest CPU stress, percent of one worker")
 
 
 # ---------------------------------------------------------------------------

@@ -53,6 +53,9 @@ const BATCH_FIELDS: [string, string, number, number, number, string][] = [
   ['max_batch_seconds', 'Longest batch (seconds)', 60, 7200, 900, 'All stages plus the gaps between them'],
   ['default_gap_seconds', 'Default gap between stages (seconds)', 0, 300, 30, 'Used for a new batch; each batch can change it'],
   ['max_memory_mib', 'Largest memory stress (MiB)', 64, 65536, 4096, 'Memory stress beyond the pod limit kills the pod'],
+  ['max_latency_ms', 'Largest network latency (ms)', 1, 60000, 5000, 'Latency plus jitter of one network latency fault'],
+  ['max_loss_percent', 'Largest packet loss (%)', 1, 100, 50, 'Share of packets one packet loss fault may drop'],
+  ['max_cpu_percent', 'Largest CPU stress (%)', 1, 100, 100, 'CPU load of the stress worker, percent of one core'],
 ];
 
 // MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
