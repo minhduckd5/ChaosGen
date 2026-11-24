@@ -404,7 +404,6 @@ async def analyze_capture_upload(
                             raise HTTPException(413, "Capture exceeds the 16 MiB upload limit")
                         await run_in_threadpool(stream.write, chunk)
             try:
-                # wait_for, not asyncio.timeout: the package supports Python 3.10
                 await asyncio.wait_for(receive(), timeout=30)
             except (TimeoutError, asyncio.TimeoutError) as exc:
                 raise HTTPException(408, "Capture upload timed out") from exc
