@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import threading
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Optional
@@ -135,7 +135,11 @@ def create_app(
         async def serve_spa(full_path: str):
             # MODIFIED: SPA fallback must never expose files outside the built app.
             relative = Path(full_path)
-            if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            # Windows rules on every OS: on Linux "C:\x" or "\\host\share" would otherwise be a plain
+            # filename and fall through to the index instead of being refused.
+            windows = PureWindowsPath(full_path)
+            if (relative.is_absolute() or relative.drive or ".." in relative.parts
+                    or windows.is_absolute() or windows.drive or ".." in windows.parts):
                 raise HTTPException(404, "Not found")
             candidate = (web_dist / relative).resolve()
             if not candidate.is_relative_to(web_dist.resolve()):
