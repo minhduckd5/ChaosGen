@@ -93,6 +93,14 @@ def _require_duration(fault: FaultSpec, *, prefer_self_expiring: bool = True) ->
     return duration or "30s"
 
 
+
+
+def chaos_mesh_size(size: str) -> str:
+    """Chaos Mesh reads byte sizes as KB/MB/GB or KiB/MiB/GiB; its webhook refuses the
+    Kubernetes quantity form (256Mi) that operators type, so add the missing B."""
+    match = re.fullmatch(r"(\d+)\s*([KMGT]i)", size)
+    return f"{match.group(1)}{match.group(2)}B" if match else size
+
 class ManifestWriter:
     """
     Renders ChaosExperiment objects into declarative YAML manifests
@@ -239,7 +247,7 @@ class ManifestWriter:
             if cpu is not None:
                 ctx["stress_cpu_workers"] = 1
                 ctx["stress_cpu_load"] = int(cpu)
-            mem_size = (fault.memory_bytes or "").strip() or None
+            mem_size = chaos_mesh_size((fault.memory_bytes or "").strip()) or None
             if mem_size:
                 ctx["stress_memory_workers"] = 1
                 ctx["stress_memory_size"] = mem_size

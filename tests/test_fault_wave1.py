@@ -34,7 +34,8 @@ def _render(tmp_path, fault):
     ({"fault_type": "bandwidth_limit", "duration": "30s", "rate": "1mbps"}, "NetworkChaos",
      {"action": "bandwidth", "bandwidth": {"rate": "1mbps", "limit": 20971520, "buffer": 10000}}),
     ({"fault_type": "resource_exhaustion", "duration": "30s", "memory_bytes": "256Mi"}, "StressChaos",
-     {"stressors": {"memory": {"workers": 1, "size": "256Mi"}}}),
+     # the webhook refuses "256Mi" (invalid suffix 'mi'), so the writer adds the B Chaos Mesh needs
+     {"stressors": {"memory": {"workers": 1, "size": "256MiB"}}}),
 ])
 def test_each_fault_renders_its_chaos_mesh_spec(tmp_path, fault, kind, expected):
     doc = _render(tmp_path, fault)
@@ -117,3 +118,10 @@ def test_duplicate_effect_is_a_traffic_rise_and_the_others_a_drop():
     assert _effect("packet_duplicate", [(150, 900.0), (165, 800.0)])["status"] == "none"
     for fault in ("packet_corrupt", "bandwidth_limit"):
         assert _effect(fault, [(150, 900.0), (165, 800.0)])["status"] == "observed"
+
+
+@pytest.mark.parametrize("typed, written", [("256Mi", "256MiB"), ("1Gi", "1GiB"), ("256MB", "256MB"), ("25%", "25%")])
+def test_memory_sizes_are_written_in_a_format_the_chaos_mesh_webhook_accepts(typed, written):
+    from chaosgen.advisor.manifest_writer import chaos_mesh_size
+
+    assert chaos_mesh_size(typed) == written
