@@ -127,6 +127,18 @@ describe('SettingsPage MS-A PUT regression', () => {
     expect(payload.safety.max_affected_nodes).toBeDefined(); // other sections are still sent
   });
 
+  it('saves the inject backend from the Policy section', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'policy' }));
+    const backend = await screen.findByLabelText('Inject backend');
+    await user.selectOptions(backend, 'delete_pod');
+    await user.selectOptions(backend, 'chaosmesh');
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    expect(payload.inject.chaos_backend).toBe('chaosmesh');
+  });
+
   it('Connect per-profile Test activates, Saves, then probes', async () => {
     const user = userEvent.setup();
     vi.mocked(api.testConnectDocker).mockResolvedValue({

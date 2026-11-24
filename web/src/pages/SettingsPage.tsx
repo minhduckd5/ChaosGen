@@ -1139,6 +1139,23 @@ export const SettingsPage: React.FC = () => {
                     </label>
                   </div>
                   <label className="block text-zinc-400">
+                    Inject backend
+                    <select
+                      aria-label="Inject backend"
+                      value={formSettings.inject?.chaos_backend || 'chaosmesh'}
+                      onChange={(e) =>
+                        setFormSettings({ ...formSettings, inject: { ...formSettings.inject, chaos_backend: e.target.value } })
+                      }
+                      className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                    >
+                      <option value="chaosmesh">Chaos Mesh (every fault)</option>
+                      <option value="delete_pod">Delete pod (pod kill only; no pod failure or container kill)</option>
+                    </select>
+                    <span className="mt-1 block text-xs text-zinc-500">
+                      How pod kill runs. Delete pod removes the pod with the Kubernetes API and needs no Chaos Mesh; faults that only Chaos Mesh can do are then refused at Check.
+                    </span>
+                  </label>
+                  <label className="block text-zinc-400">
                     Workload roles for chaos targets
                     <textarea
                       value={targetRolesDraft}
