@@ -315,3 +315,22 @@ def test_a_running_copy_cannot_be_removed(orch, client, monkeypatch):
     result = client.post("/v1/batch/arm", params={"queue_id": queue_id}).json()
     assert seen["during"] == {"removed": False, "reason": "This batch is running. HALT it, or wait for it to finish."}
     assert result["outcome"] == "PASS" and orch._running_batch is None
+
+
+def test_a_parallel_main_step_row_shows_its_own_outcome_not_the_stage_worst(orch, client):
+    from types import SimpleNamespace
+
+    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")]))
+    original = orch.approve_experiment
+
+    def peer_inconclusive():
+        original()
+        orch.last_outcome = "INCONCLUSIVE"  # the run is as good as its worst step
+        orch.last_verdict_report = SimpleNamespace(metadata={
+            "run_id": orch._run_id, "run_outcome": "INCONCLUSIVE", "main_outcome": "PASS",
+            "peers": [{"name": "b", "outcome": "INCONCLUSIVE", "effect": {"detail": "no change in traffic"}}]})
+    orch.approve_experiment = peer_inconclusive
+    result = _arm(client, content_id)
+    rows = {s["name"]: s["outcome"] for s in result["stages"]}
+    assert rows == {"a": "PASS", "b": "INCONCLUSIVE"}
+    assert result["outcome"] == "INCONCLUSIVE" and result["verdict"]["stages"][0]["outcome"] == "INCONCLUSIVE"

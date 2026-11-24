@@ -1884,6 +1884,7 @@ class ChaosOrchestrator:
                 experiment_name=self.current_experiment.name,
             )
         effect = None
+        main_outcome = None
         if injected_at is not None and not self._run_aborted():
             effect = self._observed_effect(injected_at)
             if effect["status"] != "observed" and self.last_outcome == "PASS":
@@ -1891,6 +1892,7 @@ class ChaosOrchestrator:
                 self.last_outcome = "INCONCLUSIVE"
             for future in finishing:
                 future.result()
+            main_outcome = self.last_outcome  # this step alone; the run is only as good as its worst step
             self.last_outcome = _worst([self.last_outcome] + [row["outcome"] for row in peers])
         if pool:
             pool.shutdown(wait=False)  # an abort above left any unfinished check to stop on should_stop
@@ -1903,6 +1905,7 @@ class ChaosOrchestrator:
                     "run_id": getattr(self, "_run_id", None),
                     "effect": effect,
                     "run_outcome": self.last_outcome,
+                    **({"main_outcome": main_outcome} if peers and main_outcome else {}),
                     "hypothesis_outcome": self.last_hypothesis_outcome,
                     "cleanup_status": self.last_rollback_status,
                     "recovery_status": self.last_recovery_status,
@@ -2833,7 +2836,8 @@ class ChaosOrchestrator:
                     return {"outcome": "ERROR", "reason": f"failed to inject: {failure.get('error')}"}
                 return {"outcome": "NOT_RUN", "reason": f"not judged: {failed_step} failed to inject, so the stage stopped"}
 
-            primary = _failure_row(exp.name) if failure else {"outcome": outcome or "INCONCLUSIVE",
+            own = meta.get("main_outcome") if peers and outcome != "ABORTED" else None
+            primary = _failure_row(exp.name) if failure else {"outcome": own or outcome or "INCONCLUSIVE",
                                                                "reason": result.get("reason")}
             results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "target": _target(exp),
                             "mode": where["mode"], "run_id": run_id, **primary,

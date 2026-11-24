@@ -182,3 +182,13 @@ def test_every_steps_checks_are_measured_at_the_same_time(run, monkeypatch):
     assert sum(name.startswith("peer-verify") for name in threads) >= 2
     peers = orch.last_verdict_report.metadata["peers"]
     assert [(p["name"], p["outcome"], p["recovery"]) for p in peers] == [("peer-a", "PASS", "pass"), ("peer-b", "PASS", "pass")]
+
+
+def test_the_main_step_keeps_its_own_outcome_when_a_peer_is_worse(run):
+    orch, start, seen = run
+    seen.effects["checkout"] = "none"  # peer-a's fault showed no effect: INCONCLUSIVE
+    result = start([_step("peer-a", "checkout"), _step("peer-b", "ads")])
+    meta = orch.last_verdict_report.metadata
+    assert result["outcome"] == "INCONCLUSIVE" and meta["run_outcome"] == "INCONCLUSIVE"
+    assert meta["main_outcome"] == "PASS"  # the main step itself passed
+    assert {p["name"]: p["outcome"] for p in meta["peers"]} == {"peer-a": "INCONCLUSIVE", "peer-b": "PASS"}
