@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, BookmarkPlus, GripVertical, Plus, ShieldCheck, Send, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookmarkPlus, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -125,6 +125,30 @@ export function BatchBuilder() {
     });
   }
 
+  /** Take a step out of its stage into a new chained stage placed before stage ``at`` (stages.length: at the end). */
+  function splitOut(from: { stage: number; step: number }, at: number) {
+    setError(null);
+    edit(all => {
+      const copy = all.map(stage => ({ ...stage, steps: [...stage.steps] }));
+      const [step] = copy[from.stage].steps.splice(from.step, 1);
+      copy.splice(at, 0, { id: newId(), steps: [step] });
+      return copy.filter(stage => stage.steps.length > 0);
+    });
+  }
+  function dropAsStage(at: number) {
+    if (drag?.kind !== 'step') return;
+    setDrag(null);
+    splitOut(drag, at);
+  }
+  const stepDrag = drag?.kind === 'step';
+  const newStageZone = (at: number) => stepDrag && (
+    <li key={`zone-${at}`} data-testid={`new-stage-zone-${at}`} aria-label={`Drop here for a new chained stage ${at + 1}`}
+      className="rounded border border-dashed border-cyan-700 px-2 py-1 text-center text-[11px] text-cyan-300"
+      onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); e.stopPropagation(); dropAsStage(at); }}>
+      Drop here: new chained stage
+    </li>
+  );
+
   const check = useMutation({
     mutationFn: () => api.checkBatch(batch),
     onMutate: () => { setError(null); setMessage(null); },
@@ -208,7 +232,7 @@ export function BatchBuilder() {
       </div>
 
       <ol className="space-y-2" aria-label="Stages">
-        {stages.map((stage, s) => (
+        {stages.map((stage, s) => [newStageZone(s), (
           <li key={stage.id} data-testid={`stage-${s + 1}`}
             className={`rounded border p-2 ${drag ? 'border-dashed border-cyan-800' : 'border-industrial-800'} bg-industrial-950/50`}
             onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); drop(s); }}>
@@ -228,7 +252,7 @@ export function BatchBuilder() {
               <div key={step.id} className="mt-2 flex flex-wrap gap-2 items-end"
                 onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); e.stopPropagation(); drop(s, i); }}>
                 <span draggable onDragStart={e => { e.stopPropagation(); setDrag({ kind: 'step', stage: s, step: i }); }}
-                  onDragEnd={() => setDrag(null)} className="cursor-grab text-zinc-500 pb-1.5" title="Drag to another stage">
+                  onDragEnd={() => setDrag(null)} className="cursor-grab text-zinc-500 pb-1.5" title="Drag to another stage, or between stages for a new chained one">
                   <GripVertical className="w-3.5 h-3.5" />
                 </span>
                 <label className="text-zinc-500 w-44">Target
@@ -291,7 +315,15 @@ export function BatchBuilder() {
                     {known && <span className="block text-[10px] text-zinc-600">has: {known.join(', ') || 'none listed'}</span>}
                   </label>;
                 })()}
-                <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`} className="ml-auto pb-1.5 text-zinc-500 hover:text-rose-300"
+                {stage.steps.length > 1 && (
+                  <button type="button" aria-label={`Make stage ${s + 1} step ${i + 1} its own chained stage`}
+                    title="Take this fault out of the parallel stage, as the next chained stage"
+                    className="ml-auto pb-1.5 text-zinc-500 hover:text-cyan-300" onClick={() => splitOut({ stage: s, step: i }, s + 1)}>
+                    <SplitSquareVertical className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button type="button" aria-label={`Remove stage ${s + 1} step ${i + 1}`}
+                  className={`${stage.steps.length > 1 ? '' : 'ml-auto '}pb-1.5 text-zinc-500 hover:text-rose-300`}
                   onClick={() => removeStep(s, i)}><X className="w-3.5 h-3.5" /></button>
               </div>
             ))}
@@ -302,7 +334,8 @@ export function BatchBuilder() {
               </button>
             )}
           </li>
-        ))}
+        )])}
+        {newStageZone(stages.length)}
       </ol>
       <button type="button" className="inline-flex items-center gap-1 text-cyan-300"
         onClick={() => edit(all => [...all, { id: newId(), steps: [newStep()] }])}>

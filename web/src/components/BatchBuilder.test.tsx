@@ -102,3 +102,40 @@ it('opens the inline target setup with its Save button visible and asks for a ne
   expect(await within(setup).findByText('Saved. Press Check again to use it.')).toBeInTheDocument();
   expect(within(setup).queryByText(/Stage again/)).toBeNull();
 });
+
+type Stages = { stages: { steps: { target: { name: string } }[] }[] };
+const lastChecked = () => {
+  const calls = vi.mocked(api.checkBatch).mock.calls;
+  return (calls[calls.length - 1][0] as Stages).stages.map(stage => stage.steps.map(step => step.target.name));
+};
+
+async function twoInParallel() {
+  renderBuilder();
+  await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');
+  await userEvent.click(screen.getByRole('button', { name: /Add parallel fault/ }));
+  await userEvent.type(screen.getByLabelText('Stage 1 step 2 target'), 'email');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(lastChecked()).toEqual([['cart', 'email']]));
+}
+
+it('takes a fault out of a parallel stage into its own chained stage with a button', async () => {
+  await twoInParallel();
+  await userEvent.click(screen.getByRole('button', { name: 'Make stage 1 step 2 its own chained stage' }));
+  expect(screen.queryByRole('button', { name: /its own chained stage/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(lastChecked()).toEqual([['cart'], ['email']]));
+});
+
+it('drops a dragged fault between stages as a new chained stage', async () => {
+  const { fireEvent } = await import('@testing-library/react');
+  await twoInParallel();
+  const grip = within(screen.getByTestId('stage-1')).getAllByTitle(/Drag to another stage/)[1];
+  fireEvent.dragStart(grip);
+  const before = await screen.findByTestId('new-stage-zone-0');  // zones appear only while a step is dragged
+  expect(screen.getByTestId('new-stage-zone-1')).toBeInTheDocument();
+  fireEvent.dragOver(before);
+  fireEvent.drop(before);
+  expect(screen.queryByTestId('new-stage-zone-0')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(lastChecked()).toEqual([['email'], ['cart']]));
+});
