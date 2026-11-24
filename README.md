@@ -7,7 +7,7 @@
 # ChaosGen
 
 [![License](https://img.shields.io/github/license/minhduckd5/ChaosGen)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python Version](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 
 **AI-Driven Chaos Scenario Generator** — Uses telemetry signals and an LLM pipeline (local Ollama or cloud providers) to generate, rank, and execute targeted chaos experiments with a Human-in-the-Loop approval gate.
 
