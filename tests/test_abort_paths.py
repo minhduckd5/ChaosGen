@@ -169,6 +169,9 @@ def test_percent_memory_cannot_become_ready_or_render(tmp_path, dose):
         ManifestWriter(str(tmp_path)).write_chaosmesh_fault(experiment, experiment.faults[0])
 
 
-def test_percent_memory_scenario_is_unavailable():
-    entry = next(e for e in ScenarioCatalog().iter_all() if e.name.startswith("OOM kill"))
-    assert entry.unavailable_reason
+def test_no_runnable_template_uses_percent_memory():
+    runnable = [e for e in ScenarioCatalog().iter_all() if not e.unavailable_reason]
+    doses = [f for e in runnable for f in e.build().faults if f.fault_type.value == "resource_exhaustion"]
+    assert doses and all(getattr(f, "memory_percent", None) is None for f in doses)
+    memory = next(e for e in runnable if e.name.startswith("Memory pressure")).build().faults[0]
+    assert memory.memory_bytes == "512Mi"  # absolute, so the dose does not depend on the node's memory

@@ -80,7 +80,9 @@ def _param_problem(fault: Any, limits: BatchSettings) -> Optional[str]:
     dose = unsupported_dose_reason(fault)
     if dose:
         return dose
-    bounded = {key: getattr(fault, key) for key in FaultParams.model_fields if getattr(fault, key, None) is not None}
+    # memory has its own format and limit check below, with a clearer message than the pattern's
+    bounded = {key: getattr(fault, key) for key in FaultParams.model_fields
+               if key != "memory_bytes" and getattr(fault, key, None) is not None}
     try:
         FaultParams.model_validate(bounded)
     except ValidationError as exc:
