@@ -30,6 +30,7 @@ class FaultParams(BaseModel):
     duplicate_percentage: Optional[float] = Field(None, gt=0, le=100)
     rate: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(kbps|mbps|gbps)$")
     cpu_percent: Optional[int] = Field(None, ge=1, le=100)
+    memory_bytes: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(Ki|Mi|Gi)$")
 
 
 class QueueTargetOverride(BaseModel):
@@ -52,13 +53,30 @@ def _editable_params(exp) -> dict[str, Any]:
                 "jitter": getattr(fault, "jitter", None) or "0ms"}
     if fault.fault_type == FaultType.PACKET_LOSS:
         return {"loss_percentage": getattr(fault, "loss_percentage", None) or 10}
+    if fault.fault_type == FaultType.PACKET_CORRUPT:
+        return {"corrupt_percentage": getattr(fault, "corrupt_percentage", None) or 10}
+    if fault.fault_type == FaultType.PACKET_DUPLICATE:
+        return {"duplicate_percentage": getattr(fault, "duplicate_percentage", None) or 10}
+    if fault.fault_type == FaultType.BANDWIDTH_LIMIT:
+        return {"rate": getattr(fault, "rate", None) or "1mbps"}
     if fault.fault_type == FaultType.RESOURCE_EXHAUSTION:
         cpu = getattr(fault, "cpu_percent", None)
         if cpu is not None:
             return {"cpu_percent": cpu}
-        has_memory = getattr(fault, "memory_bytes", None) or getattr(fault, "memory_percent", None) is not None
-        return {} if has_memory else {"cpu_percent": 80}
+        if getattr(fault, "memory_bytes", None):
+            return {"memory_bytes": fault.memory_bytes}
+        return {} if getattr(fault, "memory_percent", None) is not None else {"cpu_percent": 80}
     return {}
+
+
+def _builder_fault(exp) -> str | None:
+    """The Run builder's name for the fault: a resource fault with an absolute size is memory stress."""
+    if len(exp.faults) != 1:
+        return None
+    fault = exp.faults[0]
+    if fault.fault_type == FaultType.RESOURCE_EXHAUSTION and getattr(fault, "memory_bytes", None):
+        return "memory_stress"
+    return fault.fault_type.value
 
 
 def _form_defaults(entry) -> dict[str, Any] | None:
@@ -71,7 +89,7 @@ def _form_defaults(entry) -> dict[str, Any] | None:
         return None
     return {"name": exp.name, "description": exp.description or "",
             "duration": exp.faults[0].duration if len(exp.faults) == 1 else None,
-            "params": _editable_params(exp)}
+            "params": _editable_params(exp), "builder_fault": _builder_fault(exp)}
 
 
 def _apply_override(exp, override: QueueTargetOverride, active_profile: str | None) -> None:
@@ -126,6 +144,7 @@ def list_catalog() -> dict[str, Any]:
                 "tags": list(e.tags or []),
                 "source": getattr(e, "source", "builtin"),
                 "unavailable_reason": e.unavailable_reason,
+                "hypothesis": getattr(e, "hypothesis", None),
                 "acceptance_criteria": getattr(e, "acceptance_criteria", None),
                 "defaults": _form_defaults(e),
             }

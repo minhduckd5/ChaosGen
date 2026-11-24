@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.evaluation.batch_check import check_batch
+from chaosgen.schemas.discovery import ArchitectureType
 from chaosgen.storage import batch_templates
 
 router = APIRouter(prefix="/v1", tags=["batch"])
@@ -74,6 +75,13 @@ class BatchQueueRequest(BaseModel):
     model_config = {"extra": "forbid"}
     batch: dict[str, Any]
     expected_content_id: str = Field(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")
+
+
+class BatchTemplateRequest(BatchQueueRequest):
+    """How the template is filed in the Catalog. None of it changes what the batch injects."""
+    architecture: ArchitectureType = ArchitectureType.UNKNOWN
+    tags: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")]] = Field(default_factory=list, max_length=12)
+    hypothesis: Optional[str] = Field(None, max_length=300)
 
 
 @router.post(
@@ -197,7 +205,7 @@ def list_templates() -> dict[str, Any]:
     ),
 )
 def save_template(
-    body: BatchQueueRequest,
+    body: BatchTemplateRequest,
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -205,7 +213,9 @@ def save_template(
 ) -> dict[str, Any]:
     with lock:
         report = _checked_again(body, orch)
-        record = batch_templates.save(body.batch, saved_by=operator, content_id=report["content_id"])
+        record = batch_templates.save(body.batch, saved_by=operator, content_id=report["content_id"],
+                                      architecture=body.architecture.value, tags=body.tags,
+                                      hypothesis=(body.hypothesis or "").strip() or None)
     return {"saved": True, "name": record["name"]}
 
 

@@ -65,11 +65,14 @@ def _write(path: Path, templates: list[dict[str, Any]]) -> None:
     replace_with_retry(temporary, path)
 
 
-def save(batch: dict[str, Any], *, saved_by: str, content_id: str, path: Path | None = None) -> dict[str, Any]:
-    """Insert or replace the template with this batch name."""
+def save(batch: dict[str, Any], *, saved_by: str, content_id: str, architecture: str = "unknown",
+         tags: list[str] | None = None, hypothesis: str | None = None, path: Path | None = None) -> dict[str, Any]:
+    """Insert or replace the template with this batch name. Architecture and tags file it in the Catalog
+    next to the built-in templates; the hypothesis says what a run of it should show."""
     path = path or default_path()
     record = {"name": batch["name"], "description": batch.get("description"), "saved_by": saved_by,
               "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checked_content_id": content_id,
+              "architecture": architecture, "tags": sorted(set(tags or [])), "hypothesis": hypothesis,
               "batch": as_template(batch)}
     with _LOCK:
         templates = [t for t in load(path) if t["name"] != record["name"]]

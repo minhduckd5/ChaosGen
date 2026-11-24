@@ -334,3 +334,19 @@ def test_a_parallel_main_step_row_shows_its_own_outcome_not_the_stage_worst(orch
     rows = {s["name"]: s["outcome"] for s in result["stages"]}
     assert rows == {"a": "PASS", "b": "INCONCLUSIVE"}
     assert result["outcome"] == "INCONCLUSIVE" and result["verdict"]["stages"][0]["outcome"] == "INCONCLUSIVE"
+
+
+def test_a_template_is_filed_with_architecture_tags_and_hypothesis(orch, client):
+    content_id = client.post("/v1/batch/check", json=THREE).json()["content_id"]
+    body = {"batch": THREE, "expected_content_id": content_id, "architecture": "microservices",
+            "tags": ["cpu", "autoscaling", "cpu"], "hypothesis": "  checkout keeps answering  "}
+    assert client.post("/v1/batch/templates", json=body).status_code == 200
+    [template] = client.get("/v1/batch/templates").json()["templates"]
+    assert (template["architecture"], template["tags"], template["hypothesis"]) == (
+        "microservices", ["autoscaling", "cpu"], "checkout keeps answering")
+    for bad in ({"architecture": "mainframe"}, {"tags": ["Not Valid"]}, {"tags": [f"t{i}" for i in range(13)]}):
+        assert client.post("/v1/batch/templates", json={**body, **bad}).status_code == 422
+    plain = client.post("/v1/batch/templates", json={"batch": THREE, "expected_content_id": content_id})
+    assert plain.status_code == 200  # filing details are optional
+    [template] = client.get("/v1/batch/templates").json()["templates"]
+    assert (template["architecture"], template["tags"], template["hypothesis"]) == ("unknown", [], None)

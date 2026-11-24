@@ -18,7 +18,7 @@ def _build(name):
 
 
 def test_override_configures_script_and_retypes_pod_template():
-    exp = _build("Partial network partition between pods")
+    exp = _build("Packet loss on a service's traffic")
     exp.steady_state_check = {"http_health": "http://old-target/health"}
     catalog._apply_override(exp, catalog.QueueTargetOverride(
         target="cartservice", name="cart-loss", duration="2m", params={"loss_percentage": 25}), "active")
@@ -32,7 +32,7 @@ def test_override_configures_script_and_retypes_pod_template():
     {"duration": "3m"}, {"profile": "other"}, {"params": {"cpu_percent": 50}},
 ])
 def test_override_rejects_what_would_not_run_as_shown(change):
-    exp = _build("Partial network partition between pods")
+    exp = _build("Packet loss on a service's traffic")
     with pytest.raises(HTTPException) as caught:
         catalog._apply_override(exp, catalog.QueueTargetOverride(**change), "active")
     assert caught.value.status_code == 422

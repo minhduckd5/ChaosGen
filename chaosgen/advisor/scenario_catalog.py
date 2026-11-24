@@ -45,6 +45,7 @@ class CatalogEntry:
     acceptance_criteria: dict[str, Any] | None = None
 
     unavailable_reason: str | None = None
+    hypothesis: str | None = None  # what should still hold while the fault runs: the claim a run tests
 
     def build(self) -> ChaosExperiment:
         if self.experiment_factory is None:
@@ -60,6 +61,16 @@ def _make_target(name: str, ttype: TargetType, namespace: str = "default") -> Ta
     return TargetSpec(type=ttype, name=name, namespace=namespace)
 
 
+def _service(name: str) -> TargetSpec:
+    """Templates aim at a workload by name; the operator picks the real one when adding it to a run."""
+    return _make_target(name, TargetType.SERVICE)
+
+
+def _single(name: str, description: str, target: str, fault) -> Callable[[], ChaosExperiment]:
+    return lambda: ChaosExperiment(name=name, description=description, target=_service(target),
+                                   faults=[fault()], rollback=True)
+
+
 _CATALOG_ENTRIES: list[CatalogEntry] = [
 
     # -----------------------------------------------------------------------
@@ -69,24 +80,18 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
     CatalogEntry(
         name="Upstream dependency timeout cascade",
         description=(
-            "Inject 2000ms latency on a downstream service to validate "
-            "circuit breaker and timeout propagation behaviour."
+            "Add 2000 ms (±200 ms) latency to a downstream service to see whether its callers time out, "
+            "trip a circuit breaker, or hang and pass the delay upstream."
         ),
+        hypothesis="Callers give up within their own deadline and fail fast; nothing upstream hangs, and "
+                   "latency returns to normal when the delay ends.",
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.NETWORK_LATENCY,
-        tags=["circuit-breaker", "timeout", "cascading"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="upstream-timeout-cascade",
-            description="2s latency injection on downstream service",
-            target=_make_target("downstream-service", TargetType.SERVICE),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.NETWORK_LATENCY,
-                duration="60s",
-                latency="2000ms",
-                jitter="200ms",
-            )],
-            rollback=True,
-        ),
+        tags=["latency", "timeout", "circuit-breaker", "cascading"],
+        experiment_factory=_single("upstream-timeout-cascade", "2s latency on a downstream service",
+                                   "downstream-service", lambda: NetworkFaultSpec(
+                                       fault_type=FaultType.NETWORK_LATENCY, duration="60s",
+                                       latency="2000ms", jitter="200ms")),
     ),
 
     CatalogEntry(
@@ -113,71 +118,107 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
     ),
 
     CatalogEntry(
-        name="Partial network partition between pods",
-        description="50% packet loss between service pods — validates retry and backoff logic.",
+        name="Packet loss on a service's traffic",
+        description="Drop 50% of a service's packets to exercise its callers' retries and backoff.",
+        hypothesis="Retries with backoff keep most requests succeeding; the error rate stays inside the SLO "
+                   "and recovers as soon as the loss stops.",
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.PACKET_LOSS,
-        tags=["partition", "retry", "backoff"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="partial-partition",
-            description="50% packet loss between service pods",
-            target=_make_target("app-pod", TargetType.POD),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.PACKET_LOSS,
-                duration="90s",
-                loss_percentage=50.0,
-            )],
-            rollback=True,
-        ),
+        tags=["packet-loss", "network", "retry", "backoff"],
+        experiment_factory=_single("packet-loss-50", "50% packet loss on a service", "app-service",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.PACKET_LOSS, duration="60s",
+                                                            loss_percentage=50.0)),
+    ),
+
+    CatalogEntry(
+        name="Bandwidth throttle on a service",
+        description="Limit a service's egress to 1 mbps: small calls pass, large responses crawl.",
+        hypothesis="Requests still complete inside their timeout; large payloads slow down without errors.",
+        architecture=ArchitectureType.MICROSERVICES,
+        fault_type=FaultType.BANDWIDTH_LIMIT,
+        tags=["bandwidth", "network", "throughput", "timeout"],
+        experiment_factory=_single("bandwidth-throttle", "1 mbps egress limit on a service", "app-service",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.BANDWIDTH_LIMIT, duration="60s",
+                                                            rate="1mbps")),
+    ),
+
+    CatalogEntry(
+        name="Packet corruption on a service",
+        description="Corrupt 20% of a service's packets; TCP drops and resends them, which looks like loss "
+                    "with extra latency.",
+        hypothesis="Checksums discard the corrupt packets and retransmission hides them: no corrupt data "
+                   "reaches the application, only some added latency.",
+        architecture=ArchitectureType.MICROSERVICES,
+        fault_type=FaultType.PACKET_CORRUPT,
+        tags=["corruption", "network", "retry"],
+        experiment_factory=_single("packet-corrupt-20", "20% packet corruption on a service", "app-service",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.PACKET_CORRUPT, duration="60s",
+                                                            corrupt_percentage=20.0)),
+    ),
+
+    CatalogEntry(
+        name="Packet duplication on a service",
+        description="Duplicate 20% of a service's packets to check that nothing acts on a request twice.",
+        hypothesis="TCP absorbs the duplicates: no request is processed twice (no double order, email or "
+                   "charge) and error rates do not move.",
+        architecture=ArchitectureType.MICROSERVICES,
+        fault_type=FaultType.PACKET_DUPLICATE,
+        tags=["duplication", "network", "idempotency"],
+        experiment_factory=_single("packet-duplicate-20", "20% packet duplication on a service", "app-service",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.PACKET_DUPLICATE, duration="60s",
+                                                            duplicate_percentage=20.0)),
     ),
 
     # -----------------------------------------------------------------------
-    # MICROSERVICES × PROCESS
+    # MICROSERVICES × PROCESS / RESOURCE
     # -----------------------------------------------------------------------
 
     CatalogEntry(
-        name="Replica reduction below minimum threshold",
+        name="Pod kill: replacement and readiness failover",
         description=(
-            "Kill pods to reduce replica count below the minimum — validates "
-            "HPA and readiness probe failover behaviour."
+            "Kill one pod of a service and watch Kubernetes replace it; with several replicas, traffic "
+            "should move to the others while it starts."
         ),
+        hypothesis="The service has a ready replica again within 60 s; with more than one replica, callers "
+                   "see no errors at all.",
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.PROCESS_KILL,
-        tags=["hpa", "replica", "availability"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="replica-reduction",
-            description="Pod kill to test HPA and readiness failover",
-            target=_make_target("app-pod", TargetType.POD),
-            faults=[ProcessFaultSpec(
-                fault_type=FaultType.PROCESS_KILL,
-                duration="30s",
-                signal="SIGKILL",
-            )],
-            rollback=True,
-        ),
+        tags=["pod-kill", "replica", "availability", "readiness"],
+        experiment_factory=_single("pod-kill-failover", "Kill one pod and wait for its replacement",
+                                   "app-service", lambda: ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL,
+                                                                           duration="30s", signal="SIGKILL")),
     ),
 
     CatalogEntry(
-        name="OOM kill of memory-intensive service",
-        description="Exhaust container memory to trigger OOM kill — validates restart policy.",
+        name="Pod failure without replacement",
+        description=(
+            "Make one pod unavailable for the whole fault without Kubernetes replacing it: the case a pod "
+            "kill hides because the replacement starts at once."
+        ),
+        hypothesis="Remaining replicas or caller retries keep the service answering; a single-replica "
+                   "service is expected to fail, which is the finding.",
+        architecture=ArchitectureType.MICROSERVICES,
+        fault_type=FaultType.POD_FAILURE,
+        tags=["pod-failure", "replica", "availability", "redundancy"],
+        experiment_factory=_single("pod-failure", "One pod unavailable, not replaced", "app-service",
+                                   lambda: ProcessFaultSpec(fault_type=FaultType.POD_FAILURE, duration="30s")),
+    ),
+
+    CatalogEntry(
+        name="Memory pressure up to an OOM kill",
+        description=(
+            "Allocate a fixed amount of memory in the target. Set the size above the container's memory "
+            "limit to force an OOM kill, or below it to test behaviour under pressure."
+        ),
+        hypothesis="If the container is OOM-killed it restarts and is ready again within 60 s; callers see "
+                   "only brief errors.",
         architecture=ArchitectureType.MICROSERVICES,
         fault_type=FaultType.RESOURCE_EXHAUSTION,
         tags=["oom", "memory", "restart-policy"],
-        unavailable_reason=(
-            "Disabled until the dose is tied to the pod limit: percent memory stress is sized from "
-            "total available memory."
-        ),
-        experiment_factory=lambda: ChaosExperiment(
-            name="oom-kill",
-            description="Memory exhaustion to trigger OOM kill",
-            target=_make_target("memory-heavy-service", TargetType.CONTAINER),
-            faults=[ResourceFaultSpec(
-                fault_type=FaultType.RESOURCE_EXHAUSTION,
-                duration="45s",
-                memory_percent=95,
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("memory-oom", "Fixed memory allocation, sized against the pod limit",
+                                   "memory-heavy-service", lambda: ResourceFaultSpec(
+                                       fault_type=FaultType.RESOURCE_EXHAUSTION, duration="45s",
+                                       memory_bytes="512Mi")),
     ),
 
     # -----------------------------------------------------------------------
@@ -190,21 +231,14 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
             "Inject latency on module-api → module-db path — validates coupling "
             "boundaries and timeout propagation inside a modular monolith."
         ),
+        hypothesis="Modules that call module-api time out on their own deadline instead of blocking the "
+                   "whole process; unrelated modules keep their normal latency.",
         architecture=ArchitectureType.MODULAR_MONOLITH,
         fault_type=FaultType.NETWORK_LATENCY,
         tags=["module-boundary", "latency", "coupling"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="module-api-latency",
-            description="Network delay on module-api container",
-            target=_make_target("module-api", TargetType.SERVICE),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.NETWORK_LATENCY,
-                duration="60s",
-                latency="800ms",
-                jitter="100ms",
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("module-api-latency", "Network delay on module-api container", "module-api",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY, duration="60s",
+                                                            latency="800ms", jitter="100ms")),
     ),
 
     CatalogEntry(
@@ -213,20 +247,14 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
             "Kill the primary monolith-app container — validates restart policy, "
             "in-process module recovery, and shared resource contention handling."
         ),
+        hypothesis="The container restarts and every module serves again within 60 s; in-flight work is "
+                   "retried or reported, not silently lost.",
         architecture=ArchitectureType.MODULAR_MONOLITH,
         fault_type=FaultType.PROCESS_KILL,
         tags=["module-boundary", "restart", "container"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="module-container-kill",
-            description="SIGKILL on monolith-app container",
-            target=_make_target("monolith-app", TargetType.SERVICE),
-            faults=[ProcessFaultSpec(
-                fault_type=FaultType.PROCESS_KILL,
-                duration="30s",
-                signal="SIGKILL",
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("module-container-kill", "SIGKILL on monolith-app container", "monolith-app",
+                                   lambda: ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="30s",
+                                                            signal="SIGKILL")),
     ),
 
     # -----------------------------------------------------------------------
@@ -249,23 +277,16 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
     CatalogEntry(
         name="CPU starvation under concurrent requests",
         description=(
-            "Pin CPU to 90% while generating concurrent load — validates "
-            "request queuing, timeout behaviour, and autoscaling triggers."
+            "Load one CPU worker to 90% in the app. Run your load generator at the same time: without "
+            "traffic this only shows the CPU rising."
         ),
+        hypothesis="Requests slow but keep succeeding; with an autoscaler configured, it adds replicas.",
         architecture=ArchitectureType.MONOLITH,
         fault_type=FaultType.RESOURCE_EXHAUSTION,
         tags=["cpu", "load", "autoscaling"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="cpu-starvation",
-            description="CPU starvation at 90% under concurrent requests",
-            target=_make_target("monolith-app", TargetType.PROCESS),
-            faults=[ResourceFaultSpec(
-                fault_type=FaultType.RESOURCE_EXHAUSTION,
-                duration="120s",
-                cpu_percent=90,
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("cpu-starvation", "CPU starvation at 90% under concurrent requests",
+                                   "monolith-app", lambda: ResourceFaultSpec(
+                                       fault_type=FaultType.RESOURCE_EXHAUSTION, duration="90s", cpu_percent=90)),
     ),
 
     # -----------------------------------------------------------------------
@@ -278,42 +299,30 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
             "Kill Kafka broker process — validates consumer group rebalancing, "
             "offset commit behaviour, and dead-letter queue activation."
         ),
+        hypothesis="Consumers rebalance onto the remaining brokers and resume from their committed offsets; "
+                   "no message is lost or processed twice.",
         architecture=ArchitectureType.EVENT_DRIVEN,
         fault_type=FaultType.PROCESS_KILL,
         tags=["kafka", "broker", "consumer-group", "dlq"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="kafka-broker-kill",
-            description="Kafka broker SIGKILL to test consumer failover",
-            target=_make_target("kafka", TargetType.SERVICE),
-            faults=[ProcessFaultSpec(
-                fault_type=FaultType.PROCESS_KILL,
-                duration="30s",
-                signal="SIGKILL",
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("kafka-broker-kill", "Kafka broker SIGKILL to test consumer failover", "kafka",
+                                   lambda: ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="30s",
+                                                            signal="SIGKILL")),
     ),
 
     CatalogEntry(
-        name="Message flood beyond consumer processing capacity",
+        name="Slow consumer building up lag",
         description=(
-            "Flood the message queue beyond consumer processing rate — "
-            "validates backpressure, lag alerting, and DLQ saturation handling."
+            "Slow a consumer's network by 500 ms so messages arrive faster than it handles them. This "
+            "approximates a message flood; there is no actuator that produces messages."
         ),
+        hypothesis="Lag grows and raises an alert, backpressure holds, and the consumer catches up after the "
+                   "delay ends without dropping messages.",
         architecture=ArchitectureType.EVENT_DRIVEN,
         fault_type=FaultType.NETWORK_LATENCY,
-        tags=["flood", "backpressure", "lag", "dlq"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="message-flood",
-            description="Network throttle on consumer to simulate message flood",
-            target=_make_target("message-consumer", TargetType.SERVICE),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.NETWORK_LATENCY,
-                duration="90s",
-                latency="500ms",
-            )],
-            rollback=True,
-        ),
+        tags=["consumer-lag", "backpressure", "lag", "dlq"],
+        experiment_factory=_single("slow-consumer", "500 ms latency on a message consumer", "message-consumer",
+                                   lambda: NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY, duration="90s",
+                                                            latency="500ms")),
     ),
 
     # -----------------------------------------------------------------------
@@ -326,40 +335,27 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
             "Exhaust server CPU while multiple clients connect — validates "
             "connection queuing, rejection policy, and client timeout handling."
         ),
+        hypothesis="The server queues or rejects connections cleanly and clients get a fast error, not a "
+                   "hang; service returns to normal right after.",
         architecture=ArchitectureType.CLIENT_SERVER,
         fault_type=FaultType.RESOURCE_EXHAUSTION,
-        tags=["overload", "connections", "timeout"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="server-cpu-overload",
-            description="Server CPU starvation under concurrent connections",
-            target=_make_target("server", TargetType.SERVICE),
-            faults=[ResourceFaultSpec(
-                fault_type=FaultType.RESOURCE_EXHAUSTION,
-                duration="60s",
-                cpu_percent=95,
-            )],
-            rollback=True,
-        ),
+        tags=["overload", "cpu", "connections", "timeout"],
+        experiment_factory=_single("server-cpu-overload", "Server CPU starvation under concurrent connections",
+                                   "server", lambda: ResourceFaultSpec(fault_type=FaultType.RESOURCE_EXHAUSTION,
+                                                                       duration="60s", cpu_percent=95)),
     ),
 
     CatalogEntry(
         name="Network latency between client and server tiers",
         description="Add 500ms latency to client→server path — validates client timeout config.",
+        hypothesis="Clients wait up to their configured timeout, then fail or retry; none waits forever.",
         architecture=ArchitectureType.CLIENT_SERVER,
         fault_type=FaultType.NETWORK_LATENCY,
         tags=["latency", "client-timeout"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="client-server-latency",
-            description="500ms latency on client-to-server network path",
-            target=_make_target("server", TargetType.SERVICE),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.NETWORK_LATENCY,
-                duration="60s",
-                latency="500ms",
-                jitter="50ms",
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("client-server-latency", "500ms latency on client-to-server network path",
+                                   "server", lambda: NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY,
+                                                                      duration="60s", latency="500ms",
+                                                                      jitter="50ms")),
     ),
 
     # -----------------------------------------------------------------------
@@ -372,20 +368,14 @@ _CATALOG_ENTRIES: list[CatalogEntry] = [
             "Simulate cold start delay by injecting latency on downstream "
             "initialisation dependencies — validates timeout and retry config."
         ),
+        hypothesis="Invocations that hit the slow dependency time out and retry within the function's limit; "
+                   "warm invocations are unaffected.",
         architecture=ArchitectureType.SERVERLESS,
         fault_type=FaultType.NETWORK_LATENCY,
         tags=["cold-start", "concurrency", "timeout"],
-        experiment_factory=lambda: ChaosExperiment(
-            name="cold-start-timeout",
-            description="Cold start simulation via downstream latency injection",
-            target=_make_target("init-dependency", TargetType.SERVICE),
-            faults=[NetworkFaultSpec(
-                fault_type=FaultType.NETWORK_LATENCY,
-                duration="30s",
-                latency="3000ms",
-            )],
-            rollback=True,
-        ),
+        experiment_factory=_single("cold-start-timeout", "Cold start simulation via downstream latency injection",
+                                   "init-dependency", lambda: NetworkFaultSpec(
+                                       fault_type=FaultType.NETWORK_LATENCY, duration="60s", latency="3000ms")),
     ),
 ]
 
