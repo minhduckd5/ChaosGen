@@ -1562,6 +1562,7 @@ class ChaosOrchestrator:
         self._inject_failure: Optional[Dict[str, str]] = None  # which step failed to inject, and why
         try:
             steps = [self.current_experiment] + list(self._parallel_peers)
+            self._run_steps = list(steps)  # kept after the run, so its log still names every parallel step
             planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
             planning = False
             self.active_plans = [plan for _, plan in planned]

@@ -172,3 +172,30 @@ def test_active_run_log_traces_target_events_timing_and_verdict(tmp_path, monkey
     assert "cleanup: pass | recovery: pass" in joined
     assert "check [PASS] ready prometheus_threshold observed 1 (needs >= 1)" in joined
     assert "effect: observed - traffic dropped" in joined
+
+
+def test_active_run_log_lists_every_parallel_step():
+    from chaosgen.schemas.faults import NetworkFaultSpec
+
+    main = ChaosExperiment(
+        name="s2a", target=TargetSpec(type=TargetType.SERVICE, name="cartservice", namespace="default"),
+        faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="30s")],
+    )
+    peer = ChaosExperiment(
+        name="s2b", target=TargetSpec(type=TargetType.SERVICE, name="emailservice", namespace="default"),
+        faults=[NetworkFaultSpec(fault_type=FaultType.NETWORK_LATENCY, duration="30s", latency="100ms")],
+    )
+    orch = ChaosOrchestrator()
+    orch.current_experiment, orch._run_steps = main, [main, peer]
+    app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+    with TestClient(app) as client:
+        lines = client.get("/v1/runs/active/log").json()["lines"]
+    assert "2 steps in parallel, one run" in lines
+    assert lines.index("step 1 s2a (main)") < lines.index("  target: service default/cartservice")
+    assert "step 2 s2b (parallel)" in lines and "  target: service default/emailservice" in lines
+    assert any(line.startswith("  fault 1: network_latency for 30s") and "latency=100ms" in line for line in lines)
+
+    orch.current_experiment = peer  # a later run must not reuse the earlier stage's steps
+    with TestClient(app) as client:
+        lines = client.get("/v1/runs/active/log").json()["lines"]
+    assert "target: service default/emailservice" in lines and not any("parallel" in line for line in lines)

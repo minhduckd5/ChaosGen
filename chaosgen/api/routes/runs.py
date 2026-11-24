@@ -100,17 +100,19 @@ def _timing_lines(first_at: dict[str, datetime]) -> list[str]:
     return [f"timing: {' | '.join(parts)}"] if parts else []
 
 
-def _experiment_lines(exp: Any) -> list[str]:
-    """What the run was aimed at and which faults it applied."""
-    if exp is None:
-        return []
-    lines: list[str] = []
+def _target_line(exp: Any) -> list[str]:
     target = getattr(exp, "target", None)
-    if target is not None:
-        where = f"{target.namespace}/{target.name}" if target.namespace else target.name
-        lines.append(f"target: {_value(target.type)} {where}")
-        if target.selector:
-            lines.append("selector: " + ", ".join(f"{k}={v}" for k, v in target.selector.items()))
+    if target is None:
+        return []
+    where = f"{target.namespace}/{target.name}" if target.namespace else target.name
+    lines = [f"target: {_value(target.type)} {where}"]
+    if target.selector:
+        lines.append("selector: " + ", ".join(f"{k}={v}" for k, v in target.selector.items()))
+    return lines
+
+
+def _fault_lines(exp: Any) -> list[str]:
+    lines = []
     for index, fault in enumerate(getattr(exp, "faults", None) or [], start=1):
         data = fault.model_dump(mode="json", exclude_none=True)
         kind = data.pop("fault_type", "?")
@@ -118,6 +120,21 @@ def _experiment_lines(exp: Any) -> list[str]:
         params = " ".join(f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}"
                           for k, v in data.items())
         lines.append(f"fault {index}: {kind}" + (f" for {duration}" if duration else "") + (f" {params}" if params else ""))
+    return lines
+
+
+def _experiment_lines(exp: Any, steps: Optional[list[Any]] = None) -> list[str]:
+    """What the run was aimed at and which faults it applied, for every step of a parallel stage."""
+    if exp is None:
+        return []
+    steps = steps if steps and steps[0] is exp else [exp]
+    if len(steps) == 1:
+        lines = _target_line(exp) + _fault_lines(exp)
+    else:
+        lines = [f"{len(steps)} steps in parallel, one run"]
+        for number, step in enumerate(steps, start=1):
+            lines.append(f"step {number} {step.name} ({'main' if number == 1 else 'parallel'})")
+            lines.extend(f"  {line}" for line in _target_line(step) + _fault_lines(step))
     lines.append(f"automatic rollback: {'on' if getattr(exp, 'rollback', True) else 'off'}")
     return lines
 
@@ -205,7 +222,7 @@ def get_active_run_log(orch: OrchestratorDep) -> dict[str, Any]:
     sources: list[str] = []
     exp = getattr(orch, "current_experiment", None)
 
-    exp_lines = _experiment_lines(exp)
+    exp_lines = _experiment_lines(exp, getattr(orch, "_run_steps", None))
     if exp_lines:
         sources.append("experiment")
         lines.append("--- experiment ---")
