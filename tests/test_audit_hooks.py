@@ -474,3 +474,15 @@ class TestA3SkipGatekeeper:
         assert [(e.event_type, e.path_used) for e in events] == [
             ("hatch_used", "skip_gatekeeper")
         ]
+
+
+def test_a_kubernetes_api_error_note_leads_with_the_status_message_not_the_headers():
+    from chaosgen.orchestrator import _failure_text
+
+    error = ('(403)\nReason: Forbidden\nHTTP response headers: HTTPHeaderDict({"Audit-Id": "synthetic", '
+             + '"X-Padding": "' + "x" * 600 + '"})\nHTTP response body: {"kind":"Status","status":"Failure",'
+             '"message":"admission webhook \\"vstress.synthetic\\" denied the request: size \\"256Mi\\" invalid",'
+             '"code":403}\n')
+    assert _failure_text({"error": error}) == (
+        '403 Forbidden: admission webhook "vstress.synthetic" denied the request: size "256Mi" invalid')
+    assert _failure_text({}) == "no error text returned by the tool"

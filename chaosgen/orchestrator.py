@@ -2,6 +2,7 @@ from typing import Dict, Any, List, Optional, Sequence
 import json
 import os
 import threading
+import re
 import time
 import logging
 import uuid
@@ -37,11 +38,21 @@ def _clip(text: str, limit: int = 400) -> str:
 
 
 def _failure_text(result: Dict[str, Any]) -> str:
-    """The most specific reason a tool gave for failing, kept short enough for one audit note."""
+    """The most specific reason a tool gave for failing, kept short enough for one audit note.
+
+    A Kubernetes API error carries headers before its body; the body's Status message (for
+    example an admission webhook's reason) is the part that says what to fix, so it leads."""
     for key in ("error", "stderr", "message", "reason"):
         value = result.get(key)
-        if value:
-            return _clip(value)
+        if not value:
+            continue
+        text = str(value)
+        found = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+        if found:
+            status = re.match(r"\s*\((\d{3})\)\s*Reason:\s*(\w+)", text)
+            message = found.group(1).replace('\\"', '"').replace("\\\\", "\\")
+            return _clip(f"{status.group(1)} {status.group(2)}: {message}" if status else message)
+        return _clip(text)
     return "no error text returned by the tool"
 
 
