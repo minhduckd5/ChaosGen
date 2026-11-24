@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -30,26 +31,130 @@ def _pinned_or_active_infra(orch) -> Optional[str]:
         return None
 
 
+def _parse_ts(value: Any) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _value(field: Any) -> str:
+    return str(getattr(field, "value", field))
+
+
 def _audit_lines_for_run(run_id: Optional[str], limit: int = 80) -> list[str]:
+    """One line per audit event: time, offset from the first event, type, outcome, who, how, where."""
     if not run_id:
         return []
     try:
         from chaosgen.storage.audit import AuditStore
 
-        events = AuditStore().read_events()
+        events = [ev for ev in AuditStore().read_events() if getattr(ev, "run_id", None) == run_id]
     except Exception:
         return []
-    matched: list[str] = []
+    events = events[-limit:]
+    if not events:
+        return []
+    start = _parse_ts(events[0].timestamp)
+    first_at: dict[str, datetime] = {}
+    lines: list[str] = []
     for ev in events:
-        if getattr(ev, "run_id", None) != run_id:
-            continue
-        ts = getattr(ev, "timestamp", None) or ""
-        et = getattr(ev, "event_type", None) or "event"
-        if hasattr(et, "value"):
-            et = et.value
-        notes = getattr(ev, "notes", None) or ""
-        matched.append(f"{ts} [{et}] {notes}".strip())
-    return matched[-limit:]
+        at = _parse_ts(ev.timestamp)
+        event_type = _value(ev.event_type)
+        if at is not None:
+            first_at.setdefault(event_type, at)
+        offset = f"+{(at - start).total_seconds():7.1f}s" if at and start else " " * 9
+        parts = [str(ev.timestamp), offset, f"[{event_type}]"]
+        if ev.outcome:
+            parts.append(f"outcome={_value(ev.outcome)}")
+        parts.append(f"actor={ev.actor}")
+        parts.append(f"path={_value(ev.path_used)}")
+        ctx = ev.target_cluster_context
+        if ctx is not None:
+            if ctx.kube_context:
+                parts.append(f"ctx={ctx.kube_context}")
+            if ctx.kube_namespace:
+                parts.append(f"ns={ctx.kube_namespace}")
+        if ev.notes:
+            parts.append(f"| {ev.notes}")
+        lines.append(" ".join(parts))
+    lines.extend(_timing_lines(first_at))
+    return lines
+
+
+def _timing_lines(first_at: dict[str, datetime]) -> list[str]:
+    """How long each phase took, from the first event of each type."""
+    phases = (
+        ("approve -> inject", "approved", "inject_started"),
+        ("fault active", "inject_started", "inject_finished"),
+        ("verification", "inject_finished", "verdict"),
+    )
+    parts = [
+        f"{label} {(first_at[end] - first_at[begin]).total_seconds():.1f}s"
+        for label, begin, end in phases
+        if begin in first_at and end in first_at
+    ]
+    if first_at:
+        span = (max(first_at.values()) - min(first_at.values())).total_seconds()
+        parts.append(f"total {span:.1f}s")
+    return [f"timing: {' | '.join(parts)}"] if parts else []
+
+
+def _experiment_lines(exp: Any) -> list[str]:
+    """What the run was aimed at and which faults it applied."""
+    if exp is None:
+        return []
+    lines: list[str] = []
+    target = getattr(exp, "target", None)
+    if target is not None:
+        where = f"{target.namespace}/{target.name}" if target.namespace else target.name
+        lines.append(f"target: {_value(target.type)} {where}")
+        if target.selector:
+            lines.append("selector: " + ", ".join(f"{k}={v}" for k, v in target.selector.items()))
+    for index, fault in enumerate(getattr(exp, "faults", None) or [], start=1):
+        data = fault.model_dump(mode="json", exclude_none=True)
+        kind = data.pop("fault_type", "?")
+        duration = data.pop("duration", None)
+        params = " ".join(f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}"
+                          for k, v in data.items())
+        lines.append(f"fault {index}: {kind}" + (f" for {duration}" if duration else "") + (f" {params}" if params else ""))
+    lines.append(f"automatic rollback: {'on' if getattr(exp, 'rollback', True) else 'off'}")
+    return lines
+
+
+def _verdict_lines(run_id: Optional[str]) -> list[str]:
+    """The judged result saved for this run: outcome, effect, cleanup, recovery and every check."""
+    if not run_id:
+        return []
+    try:
+        from chaosgen.advisor.report_store import load_verdict_report, run_verdict_path
+
+        report = load_verdict_report(run_verdict_path(run_id))
+    except Exception:
+        return []
+    meta = report.metadata or {}
+    lines = [
+        f"verdict: {report.verdict.value.upper()}"
+        f" | run outcome {meta.get('run_outcome', '-')}"
+        f" | hypothesis {meta.get('hypothesis_outcome', '-')}",
+        f"claim: {report.claim}",
+        f"rationale: {report.rationale}",
+    ]
+    effect = meta.get("effect") or {}
+    if effect:
+        lines.append(f"effect: {effect.get('status', '-')} - {effect.get('detail', '')}".rstrip(" -"))
+    lines.append(f"cleanup: {meta.get('cleanup_status', '-')} | recovery: {meta.get('recovery_status', '-')}")
+    for check in report.checks:
+        mark = "INCONCLUSIVE" if check.inconclusive else ("PASS" if check.passed else "FAIL")
+        measured = ""
+        if check.observed is not None:
+            measured = f" observed {check.observed:g}"
+            if check.op and check.threshold is not None:
+                measured += f" (needs {check.op} {check.threshold:g})"
+        optional = "" if check.required else " (optional)"
+        lines.append(f"check [{mark}] {check.id}{optional} {check.check_type}{measured}")
+        lines.append(f"    {check.message}")
+    return lines
 
 
 def _journal_lines(path: Optional[str], max_chars: int = 12000) -> list[str]:
@@ -98,6 +203,13 @@ def get_active_run_log(orch: OrchestratorDep) -> dict[str, Any]:
 
     lines: list[str] = []
     sources: list[str] = []
+    exp = getattr(orch, "current_experiment", None)
+
+    exp_lines = _experiment_lines(exp)
+    if exp_lines:
+        sources.append("experiment")
+        lines.append("--- experiment ---")
+        lines.extend(exp_lines)
 
     stdout = (verbose.get("stdout") or "").strip()
     stderr = (verbose.get("stderr") or "").strip()
@@ -122,19 +234,24 @@ def get_active_run_log(orch: OrchestratorDep) -> dict[str, Any]:
         lines.append("--- audit (this run_id) ---")
         lines.extend(audit_lines)
 
-    if not lines:
+    verdict_lines = _verdict_lines(run_id)
+    if verdict_lines:
+        sources.append("verdict")
+        lines.append("--- verdict (this run_id) ---")
+        lines.extend(verdict_lines)
+
+    if not (stdout or stderr or j_lines or audit_lines or verdict_lines):
         if state in _ACTIVE_STATES:
-            lines = [
+            lines += [
                 f"state={state} run_id={run_id or 'none'}",
                 "No CTK stdout/journal yet — inject may still be starting. "
                 "SSE carries FSM only; verbose appears when CTK writes output.",
             ]
             sources.append("status")
         else:
-            lines = ["No active run verbose (orchestrator idle / pending_approval)."]
+            lines += ["No active run verbose (orchestrator idle / pending_approval)."]
             sources.append("empty")
 
-    exp = getattr(orch, "current_experiment", None)
     return {
         "run_id": run_id,
         "state": state,

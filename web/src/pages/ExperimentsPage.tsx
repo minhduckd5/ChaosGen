@@ -245,7 +245,7 @@ export const ExperimentsPage: React.FC = () => {
           <span>sources: {(activeLog?.sources || []).join(', ') || '—'}</span>
         </div>
         <pre
-          className="p-4 max-h-64 overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
+          className="p-4 max-h-[32rem] overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
           data-testid="active-run-log"
         >
           {activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}

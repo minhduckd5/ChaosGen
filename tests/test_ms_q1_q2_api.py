@@ -118,3 +118,57 @@ def test_active_run_log_uses_recorded_verbose():
         joined = "\n".join(body["lines"])
         assert "ctk line one" in joined
         assert "ctk_stdio" in body["sources"]
+
+
+def test_active_run_log_traces_target_events_timing_and_verdict(tmp_path, monkeypatch):
+    import json
+
+    from chaosgen.advisor import report_store
+    from chaosgen.storage.audit import AuditEvent, TargetClusterContext
+
+    run_id = "4172a5b9-ad8e-4c9d-b858-a8ed2ecb3abb"
+    monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
+    log = tmp_path / "audit.jsonl"
+    ctx = TargetClusterContext(kube_context="lab", kube_namespace="default")
+    for at, event, outcome in (
+        ("2026-11-24T04:00:34+00:00", "approved", None),
+        ("2026-11-24T04:00:35+00:00", "inject_started", None),
+        ("2026-11-24T04:01:05+00:00", "inject_finished", "success"),
+        ("2026-11-24T04:02:35+00:00", "verdict", "pass"),
+    ):
+        event_row = AuditEvent(actor="tester", event_type=event, outcome=outcome, path_used="api_hitl",
+                               run_id=run_id, target_cluster_context=ctx, timestamp=at)
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(event_row.model_dump(mode="json")) + "\n")
+    verdict_file = report_store.run_verdict_path(run_id)
+    verdict_file.parent.mkdir(parents=True)
+    verdict_file.write_text(json.dumps({
+        "claim": "checkoutservice stays ready", "verdict": "pass", "rationale": "all checks held",
+        "checks": [{"id": "ready", "check_type": "prometheus_threshold", "passed": True,
+                    "observed": 1.0, "threshold": 1.0, "op": ">=", "message": "no breach (query=up)"}],
+        "metadata": {"run_outcome": "PASS", "hypothesis_outcome": "PASS", "cleanup_status": "pass",
+                     "recovery_status": "pass", "effect": {"status": "observed", "detail": "traffic dropped"}},
+    }), encoding="utf-8")
+
+    orch = ChaosOrchestrator()
+    orch._run_id = run_id
+    orch.current_experiment = ChaosExperiment(
+        name="live-partition",
+        target=TargetSpec(type=TargetType.SERVICE, name="checkoutservice", namespace="default"),
+        faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="30s")],
+    )
+    app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+    with TestClient(app) as client:
+        body = client.get("/v1/runs/active/log").json()
+
+    joined = "\n".join(body["lines"])
+    assert {"experiment", "audit", "verdict"} <= set(body["sources"])
+    assert "target: service default/checkoutservice" in joined
+    assert "fault 1: process_kill for 30s" in joined
+    assert "[inject_finished] outcome=success actor=tester path=api_hitl ctx=lab ns=default" in joined
+    assert "+   31.0s [inject_finished]" in joined
+    assert "timing: approve -> inject 1.0s | fault active 30.0s | verification 90.0s | total 121.0s" in joined
+    assert "cleanup: pass | recovery: pass" in joined
+    assert "check [PASS] ready prometheus_threshold observed 1 (needs >= 1)" in joined
+    assert "effect: observed - traffic dropped" in joined
