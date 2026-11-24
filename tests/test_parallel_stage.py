@@ -163,3 +163,22 @@ def test_a_step_the_backend_refuses_to_plan_is_blocked_not_partial(run):
     orch.translator.translate = refuse
     result = start([])
     assert result["outcome"] == "BLOCKED" and seen.executed == []
+
+
+def test_every_steps_checks_are_measured_at_the_same_time(run, monkeypatch):
+    """Each live check waits for a fresh scrape; one after another, a 3-step stage waited three times."""
+    orch, start, seen = run
+    meeting = threading.Barrier(3, timeout=5)  # main + 2 peers must all be inside a check together
+    threads = set()
+
+    def evaluate(criteria, **kwargs):
+        threads.add(threading.current_thread().name)
+        meeting.wait()  # breaks, and the run turns INCONCLUSIVE, if the checks run in turn
+        return _report(seen.verdicts[criteria["expectations"][0]["query"]])
+    monkeypatch.setattr("chaosgen.advisor.catalog_promoter.evaluate_acceptance_detailed", evaluate)
+
+    result = start([_step("peer-a", "checkout"), _step("peer-b", "ads")])
+    assert result["outcome"] == "PASS"  # both phases met: hypothesis while applied, recovery after cleanup
+    assert sum(name.startswith("peer-verify") for name in threads) >= 2
+    peers = orch.last_verdict_report.metadata["peers"]
+    assert [(p["name"], p["outcome"], p["recovery"]) for p in peers] == [("peer-a", "PASS", "pass"), ("peer-b", "PASS", "pass")]

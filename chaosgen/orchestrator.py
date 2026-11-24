@@ -4,6 +4,7 @@ import os
 import threading
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import uuid
 from pathlib import Path
@@ -1775,6 +1776,11 @@ class ChaosOrchestrator:
         injected_at = getattr(self, "_inject_started_at", None)
         timing = {"since": injected_at} if injected_at is not None else {}
         timing["should_stop"] = self._run_aborted  # rollback's own recovery check is never stopped
+        # Each check waits for a Prometheus sample newer than its own start (30 s scrapes), so a parallel
+        # stage measures its steps at the same time instead of one after another.
+        pool = ThreadPoolExecutor(max_workers=len(self._parallel_peers),
+                                  thread_name_prefix="peer-verify") if self._parallel_peers else None
+        judging = [pool.submit(self._judge_peer, peer, timing) for peer in self._parallel_peers] if pool else []
 
         if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
@@ -1824,7 +1830,7 @@ class ChaosOrchestrator:
         if self._run_aborted():
             self._finish_aborted(self._audit_target_context(), during="verification")
             return
-        peers = [self._judge_peer(peer, timing) for peer in self._parallel_peers]
+        peers = [future.result() for future in judging]
         if self._run_aborted():
             self._finish_aborted(self._audit_target_context(), during="verification")
             return
@@ -1838,6 +1844,10 @@ class ChaosOrchestrator:
             self.last_recovery_status = "deferred"
         else:
             cleanup = self._rollback_manifests(best_effort=True)
+        # each step's own recovery and effect, measured while the main step's recovery is measured
+        finishing = ([pool.submit(self._finish_peer, row, injected_at, timing, cleanup) for row in peers]
+                     if pool and injected_at is not None and not self._run_aborted() else [])
+        if not self._suite_mode:
             if cleanup != "pass":
                 self.last_recovery_status = "inconclusive"
                 self.last_outcome = "INCONCLUSIVE"
@@ -1879,9 +1889,11 @@ class ChaosOrchestrator:
             if effect["status"] != "observed" and self.last_outcome == "PASS":
                 # a fault with no visible effect has not tested the claim
                 self.last_outcome = "INCONCLUSIVE"
-            for row in peers:
-                self._finish_peer(row, injected_at, timing, cleanup)
+            for future in finishing:
+                future.result()
             self.last_outcome = _worst([self.last_outcome] + [row["outcome"] for row in peers])
+        if pool:
+            pool.shutdown(wait=False)  # an abort above left any unfinished check to stop on should_stop
         if self._run_aborted():
             self._finish_aborted(self._audit_target_context(), during="verification")
             return
