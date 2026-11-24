@@ -161,14 +161,16 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     else:
         refused = None
         try:
-            if translate is not None:
-                translate(step.model_copy(deep=True))  # plans only, as Arm will: the inject backend can refuse
+            plans = translate(step.model_copy(deep=True)) if translate is not None else []  # plans only, as Arm will
+            if any(getattr(plan, "action", None) == "delete_pod" for plan in plans):
+                planned["kind"] = "Pod delete"  # the delete_pod backend deletes the pod itself, without Chaos Mesh
         except ValueError as exc:
             refused = str(exc)
         except Exception as exc:  # a planner that crashes must read as a failed check, not a pass
             refused = f"could not be planned: {type(exc).__name__}: {exc}"
         add(where, "actuator", refused is None,
-            f"Chaos Mesh {_KIND[kind]}" if refused is None else f"{refused} (Settings, Inject backend)")
+            (f"Chaos Mesh {planned['kind']}" if planned["kind"] == _KIND[kind] else planned["kind"])
+            if refused is None else f"{refused} (Settings, Inject backend)")
     problem = _param_problem(fault, limits)
     add(where, "params", problem is None, problem or "within bounds")
     if problem is None and kind == FaultType.NETWORK_PARTITION:

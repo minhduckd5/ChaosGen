@@ -174,3 +174,15 @@ def test_check_refuses_a_fault_the_inject_backend_cannot_run():
     assert not report["valid"] and "needs Chaos Mesh" in actuator["detail"] and "Inject backend" in actuator["detail"]
     mesh = ChaosTranslator(ExecutionEnvironment.KUBERNETES)
     assert check_batch(batch, gate=gate, blast=lambda exp: None, containers=known, translate=mesh.translate)["valid"]
+
+
+def test_check_shows_a_pod_delete_when_the_backend_deletes_the_pod():
+    translator = ChaosTranslator(ExecutionEnvironment.KUBERNETES,
+                                 inject_settings=SimpleNamespace(chaos_backend="delete_pod", default_namespace="default"))
+    batch = {"name": "wave", "stages": [{"steps": [{"name": "k", "target": {"type": "service", "name": "cart"},
+                                                     "faults": [{"fault_type": "process_kill", "duration": "30s"}]}]}]}
+    gate = lambda exp: setattr(exp, "steady_state_check", CHECK)
+    report = check_batch(batch, gate=gate, blast=lambda exp: None, translate=translator.translate)
+    assert report["valid"] and report["plan"][0]["steps"][0]["kind"] == "Pod delete"
+    mesh = check_batch(batch, gate=gate, blast=lambda exp: None, translate=ChaosTranslator(ExecutionEnvironment.KUBERNETES).translate)
+    assert mesh["plan"][0]["steps"][0]["kind"] == "PodChaos"

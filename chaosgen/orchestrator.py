@@ -1542,9 +1542,11 @@ class ChaosOrchestrator:
         self._injecting = True
         self._inject_started_at = time.time()
         finished_emitted = False
+        planning = True  # every step is planned before the first action: a planning error injected nothing
         try:
             steps = [self.current_experiment] + list(self._parallel_peers)
             planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
+            planning = False
             self.active_plans = [plan for _, plan in planned]
             writer = None
 
@@ -1699,7 +1701,7 @@ class ChaosOrchestrator:
 
         except Exception as e:
             self.logger.error("Injection error: %s", e)
-            self.last_outcome = "PARTIAL"
+            self.last_outcome = "BLOCKED" if planning else "PARTIAL"
             self._injecting = False
             # Verification runs inside injection_complete(); do not emit a
             # second terminal row if the inject itself already finished.
@@ -1708,7 +1710,7 @@ class ChaosOrchestrator:
                     "inject_finished",
                     target_cluster_context=context,
                     outcome="failure",
-                    notes=f"injection error: {e}",
+                    notes=f"{'nothing injected, planning refused' if planning else 'injection error'}: {e}",
                 )
             self.trigger_rollback()
         finally:

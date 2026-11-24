@@ -153,3 +153,13 @@ def test_the_abort_guard_of_a_parallel_stage_ignores_its_own_targets(monkeypatch
     assert orch.dead_mans_switch.check_fn() is True
     assert len(queries) == 2 and all('deployment!~"cart|checkout"' in q or 'deployment!~"checkout|cart"' in q
                                      for q in queries)
+
+
+def test_a_step_the_backend_refuses_to_plan_is_blocked_not_partial(run):
+    orch, start, seen = run
+
+    def refuse(exp):
+        raise ValueError("container_kill needs Chaos Mesh; deleting the pod is a different fault")
+    orch.translator.translate = refuse
+    result = start([])
+    assert result["outcome"] == "BLOCKED" and seen.executed == []
