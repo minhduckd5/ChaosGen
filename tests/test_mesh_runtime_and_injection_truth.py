@@ -111,7 +111,7 @@ def test_all_injected_with_record_confirms_effect():
         "kind": "NetworkChaos", "name": "n1", "namespace": "default",
         "uid": "uid-1", "run_id": "run-1",
     })
-    assert result == {"success": True, "injected_records": 1}
+    assert result == {"success": True, "injected_records": 1, "injected_pods": ["default/cartservice-1"]}
 
 
 def test_apply_ack_without_injection_emits_failure_and_rolls_back(tmp_path, monkeypatch):

@@ -117,3 +117,20 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
     if network:
         detail += " traffic (a small added latency may not reduce traffic)"
     return {"status": "none", "detail": detail, "measured": measured}
+
+
+def _owns(name: str, pod: str) -> bool:
+    return bool(re.fullmatch(rf"{re.escape(name)}-([a-z0-9]+-[a-z0-9]{{5}}|[0-9]+)", pod))
+
+
+def partition_confirmed(namespace: str, target: str, other: str, pods: list[str]) -> dict[str, Any] | None:
+    """A partition is total by construction: once Chaos Mesh confirms it on pods of both sides, the traffic
+    between them is dropped even when whole-pod traffic hides it (the link may carry little of it).
+    Only for a partition; a confirmed latency or loss can still be too small to matter."""
+    local = [pod.split("/", 1)[1] for pod in pods if pod.startswith(f"{namespace}/")]
+    near, far = [p for p in local if _owns(target, p)], [p for p in local if _owns(other, p)]
+    if not (near and far):
+        return None
+    return {"status": "observed", "measured": ["chaos_mesh_injection"],
+            "detail": (f"Chaos Mesh confirmed the partition on {', '.join(near + far)}; traffic between "
+                       f"{target} and {other} was dropped (their total traffic did not show it)")}

@@ -186,3 +186,36 @@ def test_check_shows_a_pod_delete_when_the_backend_deletes_the_pod():
     assert report["valid"] and report["plan"][0]["steps"][0]["kind"] == "Pod delete"
     mesh = check_batch(batch, gate=gate, blast=lambda exp: None, translate=ChaosTranslator(ExecutionEnvironment.KUBERNETES).translate)
     assert mesh["plan"][0]["steps"][0]["kind"] == "PodChaos"
+
+
+def test_a_confirmed_partition_on_both_sides_counts_as_its_effect():
+    pods = ["default/cart-6cc9ddf445-phlpl", "default/checkout-77f996875b-84hs5"]
+    effect = observed_effect.partition_confirmed("default", "cart", "checkout", pods)
+    assert effect["status"] == "observed" and "cart-6cc9ddf445-phlpl" in effect["detail"]
+    assert observed_effect.partition_confirmed("default", "cart", "checkout", pods[:1]) is None  # one side only
+    assert observed_effect.partition_confirmed("default", "cart", "checkout", ["default/cartservice-1-abcde"]) is None
+    assert observed_effect.partition_confirmed("other", "cart", "checkout", pods) is None
+
+
+def _orch_with_effects(monkeypatch, effects, confirmed):
+    from chaosgen.orchestrator import ChaosOrchestrator
+
+    orch = ChaosOrchestrator()
+    orch.current_experiment = _exp(PARTITION)
+    orch._confirmed_pods = {"wave": confirmed}
+    monkeypatch.setattr("chaosgen.config.telemetry_endpoints.resolve_prometheus_url", lambda settings: "http://p.invalid")
+    monkeypatch.setattr(observed_effect, "measure_effect",
+                        lambda url, ns, name, faults, since, until: effects[name])
+    return orch
+
+
+def test_the_partition_effect_reads_the_far_side_then_the_injection(monkeypatch):
+    none = {"status": "none", "detail": "no change", "measured": ["receive"]}
+    seen = {"status": "observed", "detail": "network receive fell", "measured": ["receive"]}
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": seen}, [])
+    assert orch._observed_effect(0.0) == {**seen, "detail": "checkout: network receive fell"}
+    both = ["default/cart-1a2b3c4d5-abcde", "default/checkout-1a2b3c4d5-fghij"]
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": none}, both)
+    assert orch._observed_effect(0.0)["measured"] == ["chaos_mesh_injection"]
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": none}, both[:1])
+    assert orch._observed_effect(0.0) == none  # one side confirmed is not a partition

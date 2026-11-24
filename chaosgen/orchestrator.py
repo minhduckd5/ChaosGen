@@ -1429,7 +1429,8 @@ class ChaosOrchestrator:
             if conditions.get("AllInjected") == "True" and records and all(
                 int(rec.get("injectedCount") or 0) > 0 for rec in records
             ):
-                return {"success": True, "injected_records": len(records)}
+                pods = sorted({"/".join(str(rec.get("id") or "").split("/")[:2]) for rec in records} - {""})
+                return {"success": True, "injected_records": len(records), "injected_pods": pods}
             for rec in records:
                 for event in rec.get("events") or []:
                     if event.get("operation") == "Apply" and event.get("type") == "Failed":
@@ -1543,6 +1544,7 @@ class ChaosOrchestrator:
         self._inject_started_at = time.time()
         finished_emitted = False
         planning = True  # every step is planned before the first action: a planning error injected nothing
+        self._confirmed_pods: Dict[str, List[str]] = {}  # per step: the pods Chaos Mesh confirmed it injected
         try:
             steps = [self.current_experiment] + list(self._parallel_peers)
             planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
@@ -1627,6 +1629,8 @@ class ChaosOrchestrator:
                         # confirmed Chaos Mesh fault on the selected container.
                         if result.get("success") and not (inject and inject.dry_run):
                             result = self._await_chaos_injected(tracked)
+                            if result.get("success"):
+                                self._confirmed_pods.setdefault(exp.name, []).extend(result.get("injected_pods") or [])
                     elif result.get("success") and not (inject and inject.dry_run):
                         result = {
                             "success": False,
@@ -1996,13 +2000,23 @@ class ChaosOrchestrator:
             return {"status": "not_measured", "detail": "dry run, nothing was injected"}
         try:
             from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
-            from chaosgen.evaluation.observed_effect import measure_effect
+            from chaosgen.evaluation.observed_effect import measure_effect, partition_confirmed
 
             exp = exp or self.current_experiment
-            return measure_effect(
-                resolve_prometheus_url(settings), exp.target.namespace or "default", exp.target.name,
-                [fault.fault_type.value for fault in exp.faults], since, time.time(),
-            )
+            namespace, faults = exp.target.namespace or "default", [fault.fault_type.value for fault in exp.faults]
+            url, until = resolve_prometheus_url(settings), time.time()
+            effect = measure_effect(url, namespace, exp.target.name, faults, since, until)
+            far = [f.partition_target for f in exp.faults if getattr(f, "partition_target", None)]
+            if far and effect.get("status") != "observed":
+                # a partition cuts both sides: the far side's traffic can show it when the target's does not
+                other = measure_effect(url, namespace, far[0], faults, since, until)
+                if other.get("status") == "observed":
+                    return {**other, "detail": f"{far[0]}: {other['detail']}"}
+                confirmed = partition_confirmed(namespace, exp.target.name, far[0],
+                                                getattr(self, "_confirmed_pods", {}).get(exp.name) or [])
+                if confirmed:
+                    return confirmed
+            return effect
         except Exception as exc:
             self.logger.warning("Effect measurement failed: %s", exc)
             return {"status": "not_measured", "detail": "effect measurement failed"}
