@@ -52,7 +52,9 @@ export interface CatalogScenario {
   tags: string[];
   source: string;
   acceptance_criteria?: Record<string, unknown> | null;
-  defaults?: { name: string; description: string; duration: string | null; params: Record<string, string | number> } | null;
+  hypothesis?: string | null;
+  defaults?: { name: string; description: string; duration: string | null; params: Record<string, string | number>;
+    builder_fault?: string | null } | null;
 }
 
 export interface CatalogOverride {
@@ -226,6 +228,9 @@ export interface BatchTemplate {
   saved_by: string;
   saved_at: string;
   checked_content_id: string;
+  architecture?: string;
+  tags?: string[];
+  hypothesis?: string | null;
   batch: { name: string; description?: string | null; gap_seconds?: number;
     stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
 }

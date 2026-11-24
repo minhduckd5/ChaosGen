@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, BookmarkPlus, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookmarkPlus, Download, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
-import { FAULTS, loadDraft, newId, newStep, saveDraft, serverFault, type Fault, type Stage, type Step } from '../lib/runDraft';
+import { ARCHITECTURES, FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
+  type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
 import type { ToolsDetect } from '../types';
 
 type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; step: number };
@@ -46,6 +47,12 @@ export function buildBatch(name: string, description: string, gap: number, stage
   };
 }
 
+/** Tags as the server accepts them: lowercase words joined by dashes, no duplicates. */
+export function tagList(text: string): string[] {
+  const tags = text.split(',').map(t => t.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean);
+  return [...new Set(tags)].slice(0, 12);
+}
+
 function move<T>(items: T[], from: number, to: number): T[] {
   const copy = [...items];
   const [item] = copy.splice(from, 1);
@@ -61,6 +68,10 @@ export function BatchBuilder() {
   const [description, setDescription] = useState(initial.description);
   const [gap, setGap] = useState(initial.gap);
   const [stages, setStages] = useState<Stage[]>(initial.stages);
+  const [filing, setFiling] = useState<Filing>(initial.filing || noFiling());
+  const [filingOpen, setFilingOpen] = useState(false);
+  const [imported, setImported] = useState<Draft | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [report, setReport] = useState<BatchCheckReport | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -94,9 +105,9 @@ export function BatchBuilder() {
   const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
-  useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages,
+  useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages, filing,
     pristine: !!initial.pristine && stages === initial.stages && name === initial.name && description === initial.description && gap === initial.gap,
-  }), [initial, name, description, gap, chosenProfile, stages]);
+  }), [initial, name, description, gap, chosenProfile, stages, filing]);
   const batch = buildBatch(name, description, gap, stages, profile);
   const json = JSON.stringify(batch);
   const current = report?.valid && checked === json;
@@ -164,13 +175,40 @@ export function BatchBuilder() {
     onError: (err: Error) => setError(err.message),
   });
   const saveTemplate = useMutation({
-    mutationFn: () => api.saveBatchTemplate(batch, report!.content_id!),
+    mutationFn: () => api.saveBatchTemplate(batch, report!.content_id!, {
+      architecture: filing.architecture, tags: filing.tags, hypothesis: filing.hypothesis.trim() || undefined }),
     onSuccess: result => {
+      setFilingOpen(false);
       setMessage(`Saved ${result.name} to the Catalog. It is checked again whenever it is used.`);
       queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
     },
     onError: (err: Error) => setError(err.message),
   });
+
+  /** Replace the whole draft, as loading a Catalog template does; a new Check is needed after it. */
+  function applyDraft(draft: Draft) {
+    setName(draft.name); setDescription(draft.description); setGap(draft.gap); setChosenProfile(draft.profile || '');
+    setStages(draft.stages); setFiling(draft.filing || noFiling());
+    setReport(null); setChecked(null); setError(null);
+    setMessage(`Imported ${draft.name}: ${draft.stages.length} stage(s). Check it before sending.`);
+  }
+  async function readImport(file: File) {
+    try {
+      const draft = parseImport(await file.text());
+      if (hasDraftContent()) setImported(draft); else applyDraft(draft);
+    } catch (err) {
+      setError(`Import failed: ${(err as Error).message}`);
+    }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([exportFile(batch, filing)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${name.trim() || 'batch'}.chaosgen.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setMessage(`Exported ${link.download}. Edit it if you like and import it back here.`);
+  }
 
   const failures = (report?.checks || []).filter(c => c.status !== 'pass');
   function fixable(c: BatchCheckItem): string | null {
@@ -353,16 +391,55 @@ export function BatchBuilder() {
           <Send className="w-3.5 h-3.5" /> Send to queue
         </button>
         <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
-          disabled={!current || saveTemplate.isPending} onClick={() => saveTemplate.mutate()}
+          disabled={!current || saveTemplate.isPending} onClick={() => setFilingOpen(open => !open)}
           title={current ? 'Save this batch as a Catalog template. Nothing is queued.' : 'Only a batch that passed Check can be saved.'}>
           <BookmarkPlus className="w-3.5 h-3.5" /> Save to catalog
         </button>
+        <span className="ml-auto flex gap-2">
+          <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300"
+            onClick={download} title="Download this draft as JSON, with its Catalog filing">
+            <Download className="w-3.5 h-3.5" /> Export JSON
+          </button>
+          <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300"
+            onClick={() => fileInput.current?.click()} title="Replace this draft with a JSON file: an export, a template or a batch">
+            <Upload className="w-3.5 h-3.5" /> Import JSON
+          </button>
+          <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Import draft file"
+            onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readImport(file); }} />
+        </span>
         {report && <span role="status" className={report.valid ? 'text-emerald-400' : 'text-rose-400'}>
           {report.valid
             ? `${report.checks.filter(c => c.status === 'pass').length} checks passed · ${report.content_id!.slice(0, 8)}${checked !== json ? ' · edited since Check' : ''}`
             : `${report.checks.filter(c => c.status === 'fail').length} problem(s)`}
         </span>}
       </div>
+      {filingOpen && current && (
+        <div className="rounded border border-purple-900 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
+          <label className="text-zinc-500">Architecture
+            <select aria-label="Template architecture" className={field} value={filing.architecture}
+              onChange={e => setFiling({ ...filing, architecture: e.target.value })}>
+              {ARCHITECTURES.map(a => <option key={a} value={a}>{a.replace(/_/g, ' ')}</option>)}
+            </select>
+          </label>
+          <label className="text-zinc-500 md:col-span-2">Tags (comma separated)
+            <input aria-label="Template tags" className={field} placeholder="cpu, load, autoscaling"
+              defaultValue={filing.tags.join(', ')} onBlur={e => setFiling({ ...filing, tags: tagList(e.target.value) })} />
+          </label>
+          <label className="text-zinc-500 md:col-span-3">Hypothesis: what should still hold while it runs
+            <input aria-label="Template hypothesis" className={field} maxLength={300} value={filing.hypothesis}
+              placeholder="checkout keeps answering and recovers within 60s" onChange={e => setFiling({ ...filing, hypothesis: e.target.value })} />
+          </label>
+          <div className="md:col-span-3 flex gap-2">
+            <button type="button" className="px-3 py-1.5 rounded bg-purple-700 text-white disabled:opacity-40"
+              disabled={saveTemplate.isPending} onClick={() => saveTemplate.mutate()}>Save template</button>
+            <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={() => setFilingOpen(false)}>Cancel</button>
+            <span className="self-center text-zinc-500">A template with the same name is replaced. Nothing is queued.</span>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog open={!!imported} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
+        description={`The Run builder already has a draft. Importing ${imported?.name ?? ''} replaces it.`}
+        onCancel={() => setImported(null)} onConfirm={() => { if (imported) applyDraft(imported); setImported(null); }} />
       {error && <p role="alert" className="text-rose-400">{error}</p>}
       {message && <p role="status" className="text-emerald-300">{message}</p>}
 

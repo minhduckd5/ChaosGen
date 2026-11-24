@@ -139,3 +139,30 @@ it('drops a dragged fault between stages as a new chained stage', async () => {
   await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
   await waitFor(() => expect(lastChecked()).toEqual([['email'], ['cart']]));
 });
+
+it('exports the draft with its filing and imports one back, asking before it replaces a draft', async () => {
+  const { exportFile, parseImport } = await import('../lib/runDraft');
+  const file = exportFile({ name: 'chain', gap_seconds: 45, pinned_infra_id: 'p', stages: [{ steps: [
+    { name: 'chain-s1', target: { name: 'cart', namespace: 'shop' }, pinned_infra_id: 'p',
+      faults: [{ fault_type: 'resource_exhaustion', duration: '45s', memory_bytes: '512Mi' }] }] }] } as never,
+    { architecture: 'microservices', tags: ['oom'], hypothesis: 'restarts' });
+  expect(file).not.toContain('pinned_infra_id');
+  const draft = parseImport(file);
+  expect([draft.name, draft.gap, draft.stages[0].steps[0].fault, draft.stages[0].steps[0].memory, draft.filing])
+    .toEqual(['chain', 45, 'memory_stress', '512Mi', { architecture: 'microservices', tags: ['oom'], hypothesis: 'restarts' }]);
+  expect(() => parseImport('{"name": "x", "stages": [{"steps": [{"target": {"name": "a"}, "faults": [{"fault_type": "dns"}]}]}]}'))
+    .toThrow('the Run builder has no dns fault');
+  expect(() => parseImport('not json')).toThrow('The file is not JSON.');
+
+  renderBuilder();
+  await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');  // the draft now has content
+  await userEvent.upload(screen.getByLabelText('Import draft file'), new File([file], 'chain.chaosgen.json', { type: 'application/json' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Importing chain replaces it');
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+  expect(await screen.findByText(/Imported chain: 1 stage/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Batch name')).toHaveValue('chain');
+  expect(screen.getByLabelText('Stage 1 step 1 memory')).toHaveValue('512Mi');
+
+  await userEvent.upload(screen.getByLabelText('Import draft file'), new File(['[]'], 'bad.json'));
+  expect(await screen.findByText(/Import failed: The batch has no name/)).toBeInTheDocument();
+});

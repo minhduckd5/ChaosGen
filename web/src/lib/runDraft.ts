@@ -21,7 +21,12 @@ export interface Step {
   containers?: string;
 }
 export interface Stage { id: number; steps: Step[] }
-export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean }
+/** How a draft is filed when it is saved to the Catalog. None of it changes what the batch injects. */
+export interface Filing { architecture: string; tags: string[]; hypothesis: string }
+export const noFiling = (): Filing => ({ architecture: 'unknown', tags: [], hypothesis: '' });
+export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
+  filing?: Filing }
+export const ARCHITECTURES = ['microservices', 'modular_monolith', 'monolith', 'event_driven', 'client_server', 'serverless', 'unknown'];
 
 const KEY = 'chaosgen.run-draft';
 let nextId = 1;
@@ -61,10 +66,13 @@ export function appendToDraft(step: Partial<Step>): void {
   saveDraft({ ...draft, pristine: false, stages: isBlank(draft) ? [stage] : [...draft.stages, stage] });
 }
 
-export function draftFromBatch(batch: { name: string; description?: string | null; gap_seconds?: number;
-  stages: { steps: { target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] }): Draft {
+export type BatchBody = { name: string; description?: string | null; gap_seconds?: number;
+  stages: { steps: { target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
+
+export function draftFromBatch(batch: BatchBody, filing?: Partial<Filing> | null): Draft {
   return {
     name: batch.name, description: batch.description || '', gap: batch.gap_seconds ?? 30, profile: '', pristine: false,
+    filing: { ...noFiling(), ...Object.fromEntries(Object.entries(filing || {}).filter(([, v]) => v != null)) } as Filing,
     stages: batch.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => {
       const fault = step.faults[0] || {};
       const raw = String(fault.fault_type || 'process_kill');
@@ -89,4 +97,38 @@ export function draftFromBatch(batch: { name: string; description?: string | nul
 }
 
 export const replaceDraft = (draft: Draft) => saveDraft(draft);
+
+export const DRAFT_SCHEMA = 'chaosgen-batch-draft/1';
+
+/** The file Export writes: the batch as Check sees it (no profile pin) and its Catalog filing. */
+export function exportFile(batch: BatchBody & Record<string, unknown>, filing: Filing): string {
+  const { pinned_infra_id: _pin, ...rest } = batch as Record<string, unknown>;
+  const stages = (batch.stages || []).map(stage => ({ ...stage, steps: stage.steps.map(step => {
+    const { pinned_infra_id: _p, ...kept } = step as Record<string, unknown>;
+    return kept;
+  }) }));
+  return JSON.stringify({ schema: DRAFT_SCHEMA, ...filing, batch: { ...rest, stages } }, null, 2);
+}
+
+/** Read an exported draft, a Catalog template record, or a bare batch, into a Run draft. */
+export function parseImport(text: string): Draft {
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { throw new Error('The file is not JSON.'); }
+  const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const batch = (record.batch && typeof record.batch === 'object' ? record.batch : record) as BatchBody;
+  if (typeof batch.name !== 'string' || !batch.name.trim()) throw new Error('The batch has no name.');
+  if (!Array.isArray(batch.stages) || batch.stages.length === 0) throw new Error('The batch has no stages.');
+  batch.stages.forEach((stage, s) => {
+    if (!Array.isArray(stage?.steps) || stage.steps.length === 0) throw new Error(`Stage ${s + 1} has no steps.`);
+    stage.steps.forEach((step, i) => {
+      if (typeof step?.target?.name !== 'string') throw new Error(`Stage ${s + 1} step ${i + 1} has no target.`);
+      const kind = String(step.faults?.[0]?.fault_type ?? '');
+      const builder = kind === 'resource_exhaustion' && step.faults[0].memory_bytes ? 'memory_stress' : kind;
+      if (!isBuilderFault(builder)) throw new Error(`Stage ${s + 1} step ${i + 1}: the Run builder has no ${kind || 'unnamed'} fault.`);
+    });
+  });
+  const tags = Array.isArray(record.tags) ? record.tags.filter((t): t is string => typeof t === 'string') : undefined;
+  return draftFromBatch(batch, { architecture: typeof record.architecture === 'string' ? record.architecture : undefined,
+    tags, hypothesis: typeof record.hypothesis === 'string' ? record.hypothesis : undefined });
+}
 export const hasDraftContent = () => !isBlank(loadDraft());

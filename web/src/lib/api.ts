@@ -225,9 +225,10 @@ export const api = {
   detectTools: () => request<ToolsDetect>('/v1/tools/detect', { method: 'POST' }),
   listBatchTemplates: () => request<{ count: number; templates: BatchTemplate[] }>('/v1/batch/templates'),
   // Requires the content_id of a passing Check. Never queues or injects.
-  saveBatchTemplate: (batch: unknown, expectedContentId: string) =>
+  saveBatchTemplate: (batch: unknown, expectedContentId: string,
+    filing?: { architecture: string; tags: string[]; hypothesis?: string }) =>
     request<{ saved: boolean; name: string }>('/v1/batch/templates', {
-      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId }),
+      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId, ...filing }),
     }),
   deleteBatchTemplate: (name: string) =>
     request<{ deleted: boolean; name: string }>(`/v1/batch/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),

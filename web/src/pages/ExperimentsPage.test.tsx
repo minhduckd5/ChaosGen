@@ -70,9 +70,15 @@ it('saves a checked batch to the Catalog only while it is unchanged since Check'
   expect(save).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
   await waitFor(() => expect(save).toBeEnabled());
-  await userEvent.click(save);
+  await userEvent.click(save);  // opens the Catalog filing first
+  await userEvent.selectOptions(screen.getByLabelText('Template architecture'), 'microservices');
+  await userEvent.type(screen.getByLabelText('Template tags'), 'CPU, Auto Scaling, cpu');
+  await userEvent.type(screen.getByLabelText('Template hypothesis'), 'cart keeps answering');
+  await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
   expect(await screen.findByText(/Saved my-batch to the Catalog/)).toBeInTheDocument();
-  expect(api.saveBatchTemplate).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[0][0], CHECKED_EARLY.content_id);
+  expect(api.saveBatchTemplate).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[0][0], CHECKED_EARLY.content_id,
+    { architecture: 'microservices', tags: ['cpu', 'auto-scaling'], hypothesis: 'cart keeps answering' });
+  expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
   expect(api.queueBatch).not.toHaveBeenCalled();
 });
 
