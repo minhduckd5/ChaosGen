@@ -249,3 +249,46 @@ it('retains cached history with a timestamp when refresh fails', async () => {
   expect(screen.getByText('Cached synthetic run')).toBeInTheDocument();
   expect(document.querySelector('time[datetime]')).toBeTruthy();
 });
+
+describe('DashboardPage outcome colors and newer-run notice', () => {
+  const run = (run_id: string, outcome: string, status: string, halted = false) => ({
+    run_id, name: run_id, actor: 'sre', path_used: 'api_hitl', started_at: '2026-11-24T09:00:00Z',
+    outcome, status, infra_id: 'connect-kubernetes', halted,
+  });
+
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {}, hints: {} } });
+    vi.mocked(api.getStatus).mockResolvedValue({ state: 'idle', pending_count: 0 });
+    vi.mocked(api.getHealth).mockResolvedValue({ status: 'ok' });
+    vi.mocked(api.getTelemetryReady).mockResolvedValue({ prometheus_configured: true, loki_configured: true, ready: true });
+    vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'idle' });
+    vi.mocked(api.getHistory).mockResolvedValue({
+      runs: [run('s2a', 'ERROR', 'ERROR'), run('s1a', 'PASS', 'PASSED'), run('h1', 'FAIL', 'ROLLBACK', true)],
+      count: 3,
+    });
+    vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'pass', run_id: 's1a', experiment_name: 's1a',
+      metadata: { run_id: 's1a' }, checks: [{ id: 'ready', check_type: 'prometheus_threshold', passed: true, required: true, message: 'ok' }] });
+  });
+
+  it('gives error and halted runs their own colors, a legend and counts', async () => {
+    renderDash();
+    const spark = await screen.findByTestId('ops-sparkline');
+    await waitFor(() => expect(spark.querySelector('[title="s2a: error"]')).toBeTruthy());
+    expect(spark.querySelector('[title="s2a: error"]')?.className).toContain('bg-purple-600');
+    expect(spark.querySelector('[title="h1: halted"]')?.className).toContain('bg-orange-500');
+    expect(spark.querySelector('[title="s1a: pass"]')?.className).toContain('bg-emerald-500');
+    const legend = screen.getByTestId('ops-sparkline-legend');
+    expect(legend).toHaveTextContent('pass (1)');
+    expect(legend).toHaveTextContent('error (1)');
+    expect(legend).toHaveTextContent('halted (1)');
+    expect(screen.getByTestId('kpi-error')).toHaveTextContent('1');
+    expect(screen.getByTestId('kpi-partial')).toHaveTextContent('0');
+  });
+
+  it('says when the newest run saved no verdict and an earlier one is shown', async () => {
+    renderDash();
+    const note = await screen.findByTestId('verdict-newer-run');
+    expect(note).toHaveTextContent('Latest run s2a ended ERROR and saved no verdict of its own.');
+    expect(note).toHaveTextContent('Showing the last saved verdict, from s1a (earlier).');
+  });
+});

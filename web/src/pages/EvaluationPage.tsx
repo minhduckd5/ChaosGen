@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { VerdictReport, VerdictTone, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 
 const toneClasses: Record<VerdictTone, string> = {
   success: 'border-emerald-800 bg-emerald-950/30 text-emerald-300',
@@ -27,6 +28,9 @@ export const EvaluationPage: React.FC = () => {
     refetchInterval: 10000,
   });
 
+  // the saved verdict can be older than the newest run: a run that failed to inject saves none
+  const history = useQuery({ queryKey: ['history'], queryFn: api.getHistory, refetchInterval: 5000, retry: false });
+
   const { data, error, refetch, isFetching } = query;
   const report = data as VerdictReport | undefined;
   const display = report ? verdictDisplay(report) : null;
@@ -35,6 +39,8 @@ export const EvaluationPage: React.FC = () => {
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const passed = checks.filter((check) => check.passed).length;
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
+  const latest = history.data?.runs?.[0];
+  const newerRun = report && latest && latest.run_id !== runId ? latest : null;
 
   return (
     <div id="operational-verdict" className="space-y-4">
@@ -61,6 +67,14 @@ export const EvaluationPage: React.FC = () => {
       {missingReport && !report && <StateBlock title="No chaos outcome yet.">Run an experiment with expectations, then refresh this page.</StateBlock>}
       {report && display ? (
         <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
+          {newerRun && (
+            <p className="rounded border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300" data-testid="verdict-newer-run">
+              {runOutcome(newerRun) === 'running'
+                ? `Latest run ${newerRun.name} is still running. `
+                : `Latest run ${newerRun.name} ended ${outcomeLabel(runOutcome(newerRun)).toUpperCase()} and saved no verdict of its own. `}
+              Showing the last saved verdict, from {detail(report.experiment_name)} (earlier).
+            </p>
+          )}
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className={`inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[display.tone]}`} data-testid="verdict-status">

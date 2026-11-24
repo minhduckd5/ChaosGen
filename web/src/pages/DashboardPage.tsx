@@ -14,7 +14,7 @@ import {
 import { inStage } from '../lib/queueStage';
 import { api } from '../lib/api';
 import { EvaluationPage } from './EvaluationPage';
-import { countRunOutcomes, runOutcome, outcomeLabel } from '../lib/runOutcome';
+import { countRunOutcomes, runOutcome, outcomeLabel, type RunOutcome } from '../lib/runOutcome';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -49,12 +49,20 @@ function obsUrl(settings: SettingsDoc | undefined, tool: string): string {
 }
 
 /** MS-D2/D3a: display filter only — does not reopen G2 (serial FSM). */
-function outcomeTone(outcome: string | null | undefined): string {
-  const o = (outcome || '').toUpperCase();
-  if (o === 'PASS' || o === 'PASSED' || o === 'SUCCESS') return 'bg-emerald-500';
-  if (o === 'FAIL' || o === 'FAILED' || o === 'FAILURE') return 'bg-rose-500';
-  if (o === 'PARTIAL') return 'bg-amber-500';
-  return 'bg-zinc-600';
+/** One color per run outcome, so halted, error and not-judged runs never share a bar color. */
+const OUTCOME_TONES: { outcome: RunOutcome; label: string; tone: string }[] = [
+  { outcome: 'pass', label: 'pass', tone: 'bg-emerald-500' },
+  { outcome: 'fail', label: 'fail', tone: 'bg-rose-500' },
+  { outcome: 'error', label: 'error', tone: 'bg-purple-600' },
+  { outcome: 'partial', label: 'partial', tone: 'bg-yellow-400' },
+  { outcome: 'halted', label: 'halted', tone: 'bg-orange-500' },
+  { outcome: 'running', label: 'running', tone: 'bg-sky-500' },
+  { outcome: 'unjudged', label: 'not judged', tone: 'bg-zinc-400' },
+  { outcome: 'unknown', label: 'unknown', tone: 'bg-zinc-600' },
+];
+
+function outcomeTone(outcome: RunOutcome): string {
+  return OUTCOME_TONES.find((t) => t.outcome === outcome)?.tone ?? 'bg-zinc-600';
 }
 
 export const DashboardPage: React.FC = () => {
@@ -140,7 +148,8 @@ export const DashboardPage: React.FC = () => {
   const pending = allPending.filter((p) => matchesInfraFilter(p.infra_id, activeTarget));
   const pendingCount = pending.length;
 
-  const { pass: passCount, fail: failCount, halted: haltCount } = countRunOutcomes(filteredRuns);
+  const outcomeCounts = countRunOutcomes(filteredRuns);
+  const { pass: passCount, fail: failCount, halted: haltCount, error: errorCount, partial: partialCount } = outcomeCounts;
   const sparkSource = filteredRuns.slice(0, 12).reverse();
   const aliasedBareCount =
     activeTarget.isLegacySingleton && activeTarget.bareInfraId
@@ -269,7 +278,7 @@ export const DashboardPage: React.FC = () => {
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">
           Run outcomes · scope: {scopeLabel}
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
           <div>
             <div className="text-[10px] text-zinc-500">PASS</div>
             <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
@@ -283,8 +292,20 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
           <div>
+            <div className="text-[10px] text-zinc-500">ERROR</div>
+            <div className="text-xl font-bold text-purple-500" data-testid="kpi-error">
+              {historyData ? errorCount : '—'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-zinc-500">PARTIAL</div>
+            <div className="text-xl font-bold text-yellow-500" data-testid="kpi-partial">
+              {historyData ? partialCount : '—'}
+            </div>
+          </div>
+          <div>
             <div className="text-[10px] text-zinc-500">Halted</div>
-            <div className="text-xl font-bold text-amber-300" data-testid="kpi-halt">
+            <div className="text-xl font-bold text-orange-500" data-testid="kpi-halt">
               {historyData ? haltCount : '—'}
             </div>
           </div>
@@ -307,10 +328,20 @@ export const DashboardPage: React.FC = () => {
                   key={r.run_id}
                   className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(runOutcome(r))}`}
                   style={{ height: '100%' }}
-                  title={`${r.name}: ${r.outcome || r.status}`}
+                  title={`${r.name}: ${outcomeLabel(runOutcome(r))}`}
                 />
               ))}
             </div>
+          )}
+          {historyData && sparkSource.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-3 text-[10px] text-zinc-500" data-testid="ops-sparkline-legend">
+              {OUTCOME_TONES.filter((t) => sparkSource.some((r) => runOutcome(r) === t.outcome)).map((t) => (
+                <li key={t.outcome} className="flex items-center gap-1">
+                  <span className={`inline-block h-2 w-2 rounded-sm ${t.tone}`} />
+                  {t.label} ({sparkSource.filter((r) => runOutcome(r) === t.outcome).length})
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </section>
