@@ -180,3 +180,52 @@ describe('CatalogPage configuration', () => {
     expect(screen.getByLabelText(/^Target Service/)).toHaveAttribute('type', 'text');
   });
 });
+
+describe('CatalogPage: one catalog of single faults and batches', () => {
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: {} } as any);
+    vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{
+      name: 'Memory pressure', description: 'oom', architecture: 'microservices', fault_type: 'resource_exhaustion',
+      tags: ['memory'], source: 'builtin', hypothesis: 'restarts within 60 s',
+      defaults: { name: 'memory-oom', description: 'm', duration: '45s', params: { memory_bytes: '512Mi' }, builder_fault: 'memory_stress' } }] });
+    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'shop-chain', saved_by: 'op', saved_at: 't',
+      checked_content_id: 'a'.repeat(64), architecture: 'monolith', tags: ['autoscaling'], hypothesis: 'checkout survives',
+      batch: { name: 'shop-chain', stages: [{ steps: [
+        { name: 'a', target: { name: 'cart' }, faults: [{ fault_type: 'process_kill', duration: '30s' }] },
+        { name: 'b', target: { name: 'email' }, faults: [{ fault_type: 'network_latency', duration: '60s' }] }] }] } }] });
+  });
+
+  it('shows saved batches as catalog cards that the same filters and search apply to', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const card = await screen.findByTestId('batch-template-shop-chain');
+    expect(card).toHaveTextContent('batch · 1 stage');
+    expect(card).toHaveTextContent('1 (parallel): process_kill on cart + network_latency on email');
+    expect(card).toHaveTextContent('Expect: checkout survives');
+    expect(screen.getByText('restarts within 60 s').parentElement).toHaveTextContent('Expect: restarts within 60 s');
+    await user.selectOptions(screen.getByLabelText('Filter kind'), 'batch');
+    expect(screen.queryByText('Memory pressure')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Filter kind'), 'all');
+    await user.selectOptions(screen.getByLabelText(/Filter fault type/), 'network_latency');  // a fault inside the batch
+    expect(screen.getByTestId('batch-template-shop-chain')).toBeInTheDocument();
+    expect(screen.queryByText('Memory pressure')).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/Filter fault type/), 'all');
+    await user.type(screen.getByPlaceholderText(/Search/), 'autoscal');
+    expect(screen.getByTestId('batch-template-shop-chain')).toBeInTheDocument();
+    expect(screen.queryByText('Memory pressure')).toBeNull();
+  });
+
+  it('adds a memory template to the run as memory stress with its size, not CPU stress', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /Add to run/ }));
+    const step = loadDraft().stages[0].steps[0];
+    expect([step.fault, step.memory, step.duration]).toEqual(['memory_stress', '512Mi', '45s']);
+  });
+
+  it('loads a batch with its filing, so saving it again keeps the architecture and tags', async () => {
+    renderPage();
+    await user_click(await screen.findByRole('button', { name: 'Load into run' }));
+    expect(loadDraft().filing).toEqual({ architecture: 'monolith', tags: ['autoscaling'], hypothesis: 'checkout survives' });
+  });
+});

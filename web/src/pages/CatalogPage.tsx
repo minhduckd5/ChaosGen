@@ -18,9 +18,21 @@ import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replace
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 
 const PARAM_LABELS: Record<string, string> = {
-  latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)',
-  cpu_percent: 'CPU load (%)',
+  latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',
+  memory_bytes: 'Memory (e.g. 512Mi)', rate: 'Rate (e.g. 1mbps)', corrupt_percentage: 'Corrupted (%)',
+  duplicate_percentage: 'Duplicated (%)',
 };
+
+/** One Catalog: single-fault templates and saved batches side by side, filtered and sorted together. */
+type Item = { kind: 'scenario'; sc: CatalogScenario } | { kind: 'batch'; t: BatchTemplate };
+const itemName = (item: Item) => (item.kind === 'scenario' ? item.sc.name : item.t.name);
+const itemArch = (item: Item) => (item.kind === 'scenario' ? item.sc.architecture : item.t.architecture || 'unknown');
+const itemFaults = (item: Item): string[] => (item.kind === 'scenario' ? [item.sc.fault_type]
+  : item.t.batch.stages.flatMap(stage => stage.steps.map(step => String(step.faults[0]?.fault_type ?? ''))).filter(Boolean));
+const itemTags = (item: Item) => (item.kind === 'scenario' ? item.sc.tags : item.t.tags || []);
+const itemText = (item: Item) => (item.kind === 'scenario'
+  ? [item.sc.name, item.sc.description, item.sc.hypothesis || '']
+  : [item.t.name, item.t.description || '', item.t.hypothesis || '']).join(' ').toLowerCase();
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
 
 export const CatalogRoute: React.FC = () => {
@@ -34,6 +46,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   const [selectedArch, setSelectedArch] = useState<string>('all');
   const [selectedFault, setSelectedFault] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
+  const [selectedKind, setSelectedKind] = useState<'all' | 'scenario' | 'batch'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Target customization state
@@ -74,12 +87,17 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
     onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); },
     onError: (err: Error) => { setDeleting(null); setFeedback(`Delete failed: ${err.message}`); },
   });
-  const loadTemplate = (template: BatchTemplate) => { replaceDraft(draftFromBatch(template.batch)); onAdded?.(); };
+  const loadTemplate = (template: BatchTemplate) => {
+    replaceDraft(draftFromBatch(template.batch, { architecture: template.architecture, tags: template.tags,
+      hypothesis: template.hypothesis ?? undefined }));
+    onAdded?.();
+  };
 
   /** Why a template cannot fill the builder, or null. */
+  const builderFault = (sc: CatalogScenario) => sc.defaults?.builder_fault || sc.fault_type;
   const notAddable = (sc: CatalogScenario): string | null =>
     sc.unavailable_reason ? sc.unavailable_reason
-      : !isBuilderFault(sc.fault_type) ? `The Run builder has no ${sc.fault_type} fault yet.`
+      : !isBuilderFault(builderFault(sc)) ? `The Run builder has no ${sc.fault_type} fault yet.`
         : !sc.defaults?.duration ? 'A template with several faults cannot fill one step.' : null;
 
   function addToRun(sc: CatalogScenario, override: CatalogOverride) {
@@ -88,39 +106,30 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
     const text = (key: string) => (params[key] != null ? { [key]: String(params[key]) } : {});
     appendToDraft({
       target: override.target || '', namespace: override.namespace || inventory?.default_namespace || 'default',
-      fault: sc.fault_type as never, duration: override.duration || sc.defaults?.duration || '30s',
-      ...text('latency'), ...text('jitter'),
+      fault: builderFault(sc) as never, duration: override.duration || sc.defaults?.duration || '30s',
+      ...text('latency'), ...text('jitter'), ...text('rate'),
       ...(params.loss_percentage != null ? { loss: String(params.loss_percentage) } : {}),
       ...(params.cpu_percent != null ? { cpu: String(params.cpu_percent) } : {}),
+      ...(params.memory_bytes != null ? { memory: String(params.memory_bytes) } : {}),
+      ...(params.corrupt_percentage != null ? { corrupt: String(params.corrupt_percentage) } : {}),
+      ...(params.duplicate_percentage != null ? { duplicate: String(params.duplicate_percentage) } : {}),
     });
     onAdded?.();
   }
 
-  const architectures = [
-    'all',
-    ...Array.from(new Set(scenarios.map((s) => s.architecture))).sort(),
-  ];
-  const faultTypes = [
-    'all',
-    ...Array.from(new Set(scenarios.map((s) => s.fault_type).filter(Boolean))).sort(),
-  ];
+  const items: Item[] = [...scenarios.map((sc): Item => ({ kind: 'scenario', sc })),
+    ...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'batch', t }))];
+  const architectures = ['all', ...Array.from(new Set(items.map(itemArch))).sort()];
+  const faultTypes = ['all', ...Array.from(new Set(items.flatMap(itemFaults))).sort()];
+  const query = searchQuery.toLowerCase();
+  const sortKey = (item: Item) => (sortBy === 'name' ? itemName(item) : sortBy === 'architecture' ? itemArch(item) : itemFaults(item)[0] || '');
 
-  const filteredScenarios = scenarios
-    .filter((s) => {
-      const matchesArch = selectedArch === 'all' || s.architecture === selectedArch;
-      const matchesFault = selectedFault === 'all' || s.fault_type === selectedFault;
-      const matchesSearch =
-        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchesArch && matchesFault && matchesSearch;
-    })
-    .slice()
-    .sort((a, b) => {
-      const av = String(a[sortBy] || '');
-      const bv = String(b[sortBy] || '');
-      return av.localeCompare(bv);
-    });
+  const filteredItems = items
+    .filter((item) => (selectedKind === 'all' || item.kind === selectedKind)
+      && (selectedArch === 'all' || itemArch(item) === selectedArch)
+      && (selectedFault === 'all' || itemFaults(item).includes(selectedFault))
+      && (!query || itemText(item).includes(query) || itemTags(item).some((t) => t.toLowerCase().includes(query))))
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || itemName(a).localeCompare(itemName(b)));
 
   const patchOverride = (name: string, change: CatalogOverride) =>
     setTargetOverrides((prev) => ({ ...prev, [name]: { ...prev[name], ...change } }));
@@ -143,8 +152,8 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Scenario templates for manual review. A template is not proof of readiness or resilience.
-            Customise target selectors and stage directly into the approval queue.
+            Templates for the Run builder: single faults and saved batches. A template is not proof of readiness
+            or resilience, and carries no profile or success check; Run checks it again every time.
           </p>
         </div>
 
@@ -160,6 +169,13 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
+            <select aria-label="Filter kind" value={selectedKind}
+              onChange={(e) => setSelectedKind(e.target.value as 'all' | 'scenario' | 'batch')}
+              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500">
+              <option value="all">ALL TEMPLATES</option>
+              <option value="scenario">SINGLE FAULT</option>
+              <option value="batch">BATCHES</option>
+            </select>
             <select
               aria-label="Filter architecture"
               value={selectedArch}
@@ -168,7 +184,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
             >
               {architectures.map((arch) => (
                 <option key={arch} value={arch}>
-                  {arch === 'all' ? 'ALL ARCH' : arch.toUpperCase()}
+                  {arch === 'all' ? 'ALL ARCH' : arch.replace(/_/g, ' ').toUpperCase()}
                 </option>
               ))}
             </select>
@@ -233,22 +249,6 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
         </p>}
       </div>
 
-      {(templatesQuery.data?.templates.length ?? 0) > 0 && (
-        <section className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-2 text-xs" data-testid="saved-batches">
-          <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider">Saved batches</h2>
-          {templatesQuery.data!.templates.map(t => (
-            <div key={t.name} className="flex flex-wrap items-center gap-2 border-t border-industrial-800 pt-2">
-              <span className="font-semibold text-zinc-100">{t.name}</span>
-              <span className="text-zinc-500">{t.batch.stages.length} stage(s) · saved by {t.saved_by} · {t.saved_at}</span>
-              <span className="w-full text-zinc-400">{t.batch.stages.map((stage, i) =>
-                `${i + 1}: ${stage.steps.map(step => `${String(step.faults[0]?.fault_type)} on ${step.target.name}`).join(' + ')}`).join(' → ')}</span>
-              <button type="button" className="px-2 py-1 rounded bg-purple-700 text-white"
-                onClick={() => (hasDraftContent() ? setReplacing(t) : loadTemplate(t))}>Load into run</button>
-              <button type="button" className="px-2 py-1 rounded border border-industrial-700 text-zinc-400" onClick={() => setDeleting(t)}>Delete</button>
-            </div>
-          ))}
-        </section>
-      )}
       <ConfirmDialog open={!!replacing} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
         description={`The Run builder already has a draft. Loading ${replacing?.name ?? ''} replaces it.`}
         onCancel={() => setReplacing(null)} onConfirm={() => { if (replacing) loadTemplate(replacing); setReplacing(null); }} />
@@ -263,13 +263,16 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
         <div className="p-12 text-center text-xs text-zinc-500">
           Loading scenario catalog...
         </div>
-      ) : !catalogData ? null : filteredScenarios.length === 0 ? (
+      ) : !catalogData ? null : filteredItems.length === 0 ? (
         <div className="p-12 text-center text-zinc-500 text-xs">
-          No scenarios matching current filters.
+          No templates match the current filters.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredScenarios.map((sc) => {
+          {filteredItems.map((item) => {
+            if (item.kind === 'batch') return <BatchCard key={`batch:${item.t.name}`} t={item.t}
+              onLoad={() => (hasDraftContent() ? setReplacing(item.t) : loadTemplate(item.t))} onDelete={() => setDeleting(item.t)} />;
+            const sc = item.sc;
             const override = targetOverrides[sc.name] || {};
             const namespace = override.namespace || inventory?.default_namespace || '';
             const services = inventory?.namespaces[namespace] || [];
@@ -290,6 +293,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
                   <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
                     {sc.description}
                   </p>
+                  {sc.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{sc.hypothesis}</p>}
                   {sc.unavailable_reason && <p className="mt-2 text-amber-300">{sc.unavailable_reason}</p>}
 
                   {/* Fault Badge */}
@@ -396,3 +400,47 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
     </div>
   );
 };
+
+/** A saved batch in the Catalog grid: its stages, filing and who saved it. Loading replaces the Run draft. */
+const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void }> = ({ t, onLoad, onDelete }) => (
+  <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
+    data-testid={`batch-template-${t.name}`}>
+    <div>
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="text-sm font-semibold text-zinc-100">{t.name}</h3>
+        <span className="flex gap-1 shrink-0">
+          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
+            batch · {t.batch.stages.length} stage{t.batch.stages.length === 1 ? '' : 's'}
+          </span>
+          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
+            {(t.architecture || 'unknown').replace(/_/g, ' ')}
+          </span>
+        </span>
+      </div>
+      {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
+      {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
+      <ol className="mt-2 space-y-0.5 text-[11px] text-zinc-300">
+        {t.batch.stages.map((stage, i) => (
+          <li key={i}>
+            <span className="text-zinc-500">{i + 1}{stage.steps.length > 1 ? ' (parallel)' : ''}: </span>
+            {stage.steps.map(step => `${String(step.faults[0]?.fault_type)} on ${step.target.name}`).join(' + ')}
+          </li>
+        ))}
+      </ol>
+      {(t.tags || []).length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {t.tags!.map(tag => (
+            <span key={tag} className="inline-flex items-center gap-1 text-[10px] text-zinc-500 bg-industrial-950 px-1.5 py-0.5 rounded border border-industrial-800">
+              <Tag className="w-2.5 h-2.5" />{tag}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}</p>
+    </div>
+    <div className="pt-3 border-t border-industrial-800 flex gap-2 text-xs">
+      <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium" onClick={onLoad}>Load into run</button>
+      <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
+    </div>
+  </div>
+);
