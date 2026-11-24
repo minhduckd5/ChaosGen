@@ -160,6 +160,8 @@ def test_apply_ack_without_injection_emits_failure_and_rolls_back(tmp_path, monk
     finished = [e for e in orch.audit_store.read_events() if e.event_type == "inject_finished"]
     assert len(finished) == 1
     assert finished[0].outcome == "failure"
-    assert orch.last_outcome == "PARTIAL"
+    # the fault never took effect on the container: an error, not a partly held claim
+    assert orch.last_outcome == "ERROR"
+    assert finished[0].notes.endswith("error: expected docker:// but got container")
     assert rolled_back == [True]
 # --- END MODIFICATION ---
