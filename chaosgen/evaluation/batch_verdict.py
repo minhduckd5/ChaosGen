@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-ORDER = ["ABORTED", "FAIL", "BLOCKED", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
+ORDER = ["ABORTED", "FAIL", "ERROR", "BLOCKED", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
 
 
 def worst(outcomes: List[Optional[str]]) -> Optional[str]:

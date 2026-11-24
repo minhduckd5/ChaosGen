@@ -236,13 +236,17 @@ class TestInjectFailureAndRollback:
 
         orch.run_experiment(_experiment())
 
-        assert orch.last_outcome == "PARTIAL"
+        # the fault never took effect: an error, not a partly held claim
+        assert orch.last_outcome == "ERROR"
         assert _sequence(orch) == [
             ("hatch_used", "operator_direct", None),
             ("inject_started", "operator_direct", None),
             ("inject_finished", "operator_direct", "failure"),
             ("rollback", "operator_direct", "success"),
         ]
+        finished = [e for e in orch.audit_store.read_events() if e.event_type == "inject_finished"][0]
+        assert finished.notes.endswith("kubectl-chaos.delete_pod failed; error: denied")
+        assert orch._inject_failure["error"] == "denied"
 
     def test_no_target_delete_pod_is_fail_not_partial(self, orch: ChaosOrchestrator):
         """P0: zero-pod inject must not surface as PASS or generic PARTIAL."""

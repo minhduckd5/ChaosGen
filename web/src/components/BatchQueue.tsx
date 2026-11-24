@@ -38,7 +38,8 @@ function armText(group: Group): string {
 }
 
 const tone = (outcome: string) => outcome === 'PASS' ? 'text-emerald-300'
-  : outcome === 'NOT_RUN' ? 'text-zinc-500' : outcome === 'FAIL' || outcome === 'ABORTED' ? 'text-rose-300' : 'text-amber-300';
+  : outcome === 'NOT_RUN' ? 'text-zinc-500'
+  : outcome === 'FAIL' || outcome === 'ABORTED' || outcome === 'ERROR' ? 'text-rose-300' : 'text-amber-300';
 
 /** The saved verdict of a batch: overall, then each stage with its steps, then each service. */
 export function BatchVerdictView({ verdict, title }: { verdict: BatchVerdict; title: string }) {

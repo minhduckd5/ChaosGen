@@ -248,3 +248,25 @@ def test_the_batch_verdict_event_is_not_listed_as_a_run(orch, client):
     _arm(client, _queue(client))
     runs = client.get("/v1/experiments/history").json()["runs"]
     assert len(runs) == 3 and not any(str(r.get("run_id", "")).startswith("legacy-") for r in runs)
+
+
+@pytest.mark.parametrize("failing", ["a", "b"])
+def test_a_step_that_fails_to_inject_is_error_and_its_peers_did_not_run(orch, client, failing):
+    content_id = _queue(client, _batch([("a", "cart"), ("b", "checkout")], [("c", "ads")]))
+    original = orch.approve_experiment
+
+    def inject_fails():
+        original()
+        orch.last_outcome = "ERROR"
+        orch._inject_failure = {"run_id": orch._run_id, "step": failing, "error": "admission webhook denied"}
+    orch.approve_experiment = inject_fails
+    result = _arm(client, content_id)
+
+    rows = {s["name"]: s for s in result["stages"]}
+    other = "b" if failing == "a" else "a"
+    assert rows[failing]["outcome"] == "ERROR"
+    assert rows[failing]["reason"] == "failed to inject: admission webhook denied"
+    assert rows[other]["outcome"] == "NOT_RUN" and f"{failing} failed to inject" in rows[other]["reason"]
+    assert result["outcome"] == "ERROR" and result["not_run"] == ["c"]
+    stage1 = result["verdict"]["stages"][0]
+    assert stage1["outcome"] == "ERROR" and "stage 1 ended ERROR" in result["verdict"]["headline"]

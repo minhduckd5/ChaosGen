@@ -31,6 +31,20 @@ def _target(exp: "ChaosExperiment") -> str:
     return f"{exp.target.namespace or 'default'}/{exp.target.name}"
 
 
+def _clip(text: str, limit: int = 400) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _failure_text(result: Dict[str, Any]) -> str:
+    """The most specific reason a tool gave for failing, kept short enough for one audit note."""
+    for key in ("error", "stderr", "message", "reason"):
+        value = result.get(key)
+        if value:
+            return _clip(value)
+    return "no error text returned by the tool"
+
+
 class ChaosOrchestrator:
     """
     Main orchestrator for managing all chaos tools.
@@ -1545,6 +1559,7 @@ class ChaosOrchestrator:
         finished_emitted = False
         planning = True  # every step is planned before the first action: a planning error injected nothing
         self._confirmed_pods: Dict[str, List[str]] = {}  # per step: the pods Chaos Mesh confirmed it injected
+        self._inject_failure: Optional[Dict[str, str]] = None  # which step failed to inject, and why
         try:
             steps = [self.current_experiment] + list(self._parallel_peers)
             planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
@@ -1651,8 +1666,11 @@ class ChaosOrchestrator:
                     elif result.get("timeout") or "timeout" in err:
                         self.last_outcome = "INCONCLUSIVE"
                     else:
-                        self.last_outcome = "PARTIAL"
+                        # the fault never took effect, so nothing about the claim was measured
+                        self.last_outcome = "ERROR"
                     # --- END MODIFICATION ---
+                    reason = _failure_text(result)
+                    self._inject_failure = {"run_id": self._run_id, "step": exp.name, "error": reason}
                     self._injecting = False
                     self._audit_emit(
                         "inject_finished",
@@ -1663,12 +1681,13 @@ class ChaosOrchestrator:
                             else "failure"
                         ),
                         notes=(
-                            f"{plan.tool_name}.{plan.action} failed"
+                            f"{exp.name}: {plan.tool_name}.{plan.action} failed"
                             + (
                                 f"; tracking={declared.get('ownership')}"
                                 if declared
                                 else ""
                             )
+                            + f"; error: {reason}"
                         ),
                     )
                     self.trigger_rollback()
@@ -1705,7 +1724,9 @@ class ChaosOrchestrator:
 
         except Exception as e:
             self.logger.error("Injection error: %s", e)
-            self.last_outcome = "BLOCKED" if planning else "PARTIAL"
+            self.last_outcome = "BLOCKED" if planning else "ERROR"
+            if not planning:
+                self._inject_failure = {"run_id": self._run_id, "step": "", "error": _clip(str(e))}
             self._injecting = False
             # Verification runs inside injection_complete(); do not emit a
             # second terminal row if the inject itself already finished.
@@ -2722,14 +2743,33 @@ class ChaosOrchestrator:
             if not result.get("ran") or meta.get("run_id") != self._run_id:
                 meta = {}  # never show the evidence of an earlier stage
             run_id = self._run_id if result.get("ran") else None
+            failure = getattr(self, "_inject_failure", None) or {}
+            if not run_id or failure.get("run_id") != run_id:
+                failure = {}
+            # A stage that failed to inject measured nothing: the failing step is ERROR with its error,
+            # every other step of the stage did not run (any fault already applied was rolled back).
+            failed_step = failure.get("step") or (exp.name if failure else None)
+
+            def _failure_row(name: str) -> Dict[str, Any]:
+                if name == failed_step:
+                    return {"outcome": "ERROR", "reason": f"failed to inject: {failure.get('error')}"}
+                return {"outcome": "NOT_RUN", "reason": f"not judged: {failed_step} failed to inject, so the stage stopped"}
+
+            primary = _failure_row(exp.name) if failure else {"outcome": outcome or "INCONCLUSIVE",
+                                                               "reason": result.get("reason")}
             results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "target": _target(exp),
-                            "mode": where["mode"], "run_id": run_id,
-                            "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason"),
+                            "mode": where["mode"], "run_id": run_id, **primary,
                             "effect": (meta.get("effect") or {}).get("detail"),
                             "recovery": meta.get("recovery_status"), "cleanup": meta.get("cleanup_status")})
             judged = {row["name"]: row for row in meta.get("peers") or []}
             for peer in peers:
                 row = judged.get(peer.name, {})
+                if failure:
+                    results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"],
+                                    "name": peer.name, "target": _target(peer), "mode": where["mode"],
+                                    "run_id": run_id, **_failure_row(peer.name), "effect": None, "recovery": None,
+                                    "cleanup": meta.get("cleanup_status")})
+                    continue
                 results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"], "name": peer.name,
                                 "target": _target(peer), "mode": where["mode"], "run_id": run_id,
                                 # a halted run is aborted for every step, not only the primary
@@ -2755,7 +2795,7 @@ class ChaosOrchestrator:
         elif stopped.startswith("HALT"):
             overall = "ABORTED"
         else:
-            overall = next((r["outcome"] for r in results if r["outcome"] != "PASS"), "INCONCLUSIVE")
+            overall = _worst([r["outcome"] for r in results if r["outcome"] not in ("PASS", "NOT_RUN")]) or "INCONCLUSIVE"
         self.logger.info("Batch %s finished: %s (%s)", info["name"], overall, stopped or "all stages passed")
         verdict = self._record_batch_verdict(info, content_id, overall, stopped, results, left)
         return {"ran": bool(ran), "outcome": overall, "batch": info["name"], "stages": results,
