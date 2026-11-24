@@ -39,10 +39,23 @@ def queries(namespace: str, name: str) -> dict[str, str]:
     }
 
 
-def network_queries(namespace: str, name: str) -> dict[str, str]:
+def network_queries(namespace: str, name: str, fault_types: list[str] | None = None) -> dict[str, str]:
     pods = f'namespace="{namespace}",pod=~"{name}-[a-z0-9]+-[a-z0-9]{{5}}|{name}-[0-9]+"'
-    return {direction: f"sum(rate(container_network_{direction}_bytes_total{{{pods}}}[1m]))"
-            for direction in ("receive", "transmit")}
+    signals = {direction: f"sum(rate(container_network_{direction}_bytes_total{{{pods}}}[1m]))"
+               for direction in ("receive", "transmit")}
+    if "network_latency" in (fault_types or []):
+        signals["caller_latency"] = caller_latency_query(name)
+    return signals
+
+
+def caller_latency_query(name: str) -> str:
+    """Mean time callers wait on the target's gRPC methods, from their OpenTelemetry client spans.
+
+    Added delay barely moves traffic volume, but every call to the target waits for it. The method is
+    "<package>.<Service>/<Method>" (hipstershop.EmailService/SendOrderConfirmation for emailservice)."""
+    method = f'rpc_method=~"(?i)([^/]*[.])?{name}/.*"'
+    return (f"sum(rate(rpc_client_call_duration_seconds_sum{{{method}}}[1m])) / "
+            f"sum(rate(rpc_client_call_duration_seconds_count{{{method}}}[1m]))")
 
 
 def _band(before: list[float]) -> tuple[float, float, float]:
@@ -68,7 +81,7 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
     # CPU or memory moving during a network fault would not show that the network fault worked;
     # added latency or loss throttles the target's traffic instead.
     network = bool(fault_types) and set(fault_types) <= NETWORK_FAULTS
-    signals = network_queries(namespace, name) if network else queries(namespace, name)
+    signals = network_queries(namespace, name, fault_types) if network else queries(namespace, name)
     found, measured = [], []
     for signal, query in signals.items():
         try:
@@ -88,6 +101,11 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
             found.append(f"container restarts rose from {low:.0f} to {high:.0f}")
         elif signal == "replaced" and high > low and high >= since - 1:
             found.append("the pod was replaced")
+        elif signal == "caller_latency":
+            p05, center, p95 = _band(before)
+            limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
+            if _longest(after, lambda value: value > limit) >= MIN_POINTS:
+                found.append(f"callers' latency to {name} rose from {center * 1000:.0f} to {high * 1000:.0f} ms")
         elif signal in ("receive", "transmit"):
             p05, center, p95 = _band(before)
             if center <= 0:
@@ -113,9 +131,13 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
         return {"status": "observed", "detail": "; ".join(found), "measured": measured}
     if not measured:
         return {"status": "not_measured", "detail": "Prometheus returned no target signals"}
-    detail = f"no change in {', '.join(measured)}"
-    if network:
-        detail += " traffic (a small added latency may not reduce traffic)"
+    traffic = [signal for signal in measured if signal in ("receive", "transmit")]
+    parts = [f"{', '.join(traffic)} traffic"] if traffic else []
+    if "caller_latency" in measured:
+        parts.append(f"callers' latency to {name}")
+    detail = f"no change in {' or '.join(parts) or ', '.join(measured)}"
+    if "network_latency" in fault_types and "caller_latency" not in measured:
+        detail += " (no caller latency metric for this service, and added latency may not reduce traffic)"
     return {"status": "none", "detail": detail, "measured": measured}
 
 

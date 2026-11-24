@@ -55,7 +55,8 @@ def test_engine_reports_the_measured_interval(monkeypatch):
 
 def _effect(series, faults=("resource_exhaustion",)):
     network = set(faults) <= observed_effect.NETWORK_FAULTS
-    wanted = (observed_effect.network_queries if network else observed_effect.queries)("default", "cart")
+    wanted = (observed_effect.network_queries("default", "cart", list(faults)) if network
+              else observed_effect.queries("default", "cart"))
     by_query = {query: series.get(signal, []) for signal, query in wanted.items()}
     return observed_effect.measure_effect("http://prometheus.invalid", "default", "cart", list(faults), 100, 200,
                                           read=lambda url, query, start, end: by_query[query])
@@ -96,7 +97,7 @@ def test_network_fault_effect_is_a_sustained_traffic_drop(fault):
 ])
 def test_network_noise_is_not_an_effect(after):
     result = _effect({"receive": STEADY + after}, ("network_latency",))
-    assert result["status"] == "none" and "small added latency" in result["detail"]
+    assert result["status"] == "none" and "added latency may not reduce traffic" in result["detail"]
 
 
 def test_cpu_moving_during_a_network_fault_is_ignored_and_idle_traffic_is_not_measured():
@@ -155,3 +156,27 @@ def test_remaining_items_keep_their_index_and_close_the_queue_when_rejected():
     assert orch.state == "pending_approval"
     assert orch.reject_pending_at(1)
     assert orch.state == "idle" and orch.pending_experiments == []
+
+
+LATENCY_BEFORE = [(10, 0.002), (20, 0.0021), (30, 0.0019), (40, 0.002), (50, 0.002)]
+
+
+def test_added_latency_shows_as_callers_waiting_longer_even_when_traffic_is_steady():
+    result = _effect({"receive": STEADY + [(150, 5050.0), (165, 4950.0)],
+                      "caller_latency": LATENCY_BEFORE + [(150, 0.102), (165, 0.101)]}, ("network_latency",))
+    assert result["status"] == "observed"
+    assert result["detail"] == "callers' latency to cart rose from 2 to 102 ms"
+
+
+def test_caller_latency_that_does_not_move_is_reported_as_no_change():
+    result = _effect({"receive": STEADY + [(150, 5000.0), (165, 5000.0)],
+                      "caller_latency": LATENCY_BEFORE + [(150, 0.002), (165, 0.0021)]}, ("network_latency",))
+    assert result["status"] == "none"
+    assert result["detail"] == "no change in receive traffic or callers' latency to cart"
+
+
+def test_the_caller_latency_query_matches_the_targets_grpc_methods_only():
+    query = observed_effect.caller_latency_query("emailservice")
+    assert 'rpc_method=~"(?i)([^/]*[.])?emailservice/.*"' in query
+    assert query.count("rpc_client_call_duration_seconds") == 2
+    assert "caller_latency" not in observed_effect.network_queries("default", "cart", ["packet_loss"])
