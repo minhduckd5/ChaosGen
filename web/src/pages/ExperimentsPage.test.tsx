@@ -13,7 +13,7 @@ vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
   getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
-  checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), getTargetInventory: vi.fn(),
+  checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
   listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
 } }));
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   queue = [];
   sessionStorage.clear();
   vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
+  vi.mocked(api.getBatchVerdict).mockRejectedValue(new Error('404'));
   vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { primary_driver: 'kubernetes',
     active_kubernetes_profile_id: 'synthetic', kubernetes_profiles: [{ profile_id: 'synthetic', name: 'Synthetic profile', kubeconfig: 'synthetic-config', context: 'synthetic' }] } } });
   vi.mocked(api.getPending).mockImplementation(async () => ({ state: queue.length ? 'pending_approval' : 'idle', count: queue.length, pending: queue }));
@@ -201,6 +202,36 @@ it('arms a queued batch as a whole after confirmation and never offers Arm on on
   await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
   await waitFor(() => expect(api.armBatch).toHaveBeenCalledWith('e'.repeat(64)));
   expect(await screen.findByText(/Batch checkout-chain: PASS/)).toBeInTheDocument();
+});
+
+const VERDICT = { batch: 'checkout-chain', content_id: 'e'.repeat(64), outcome: 'FAIL', stopped: 'stage 2 ended FAIL',
+  headline: 'FAIL: 1 of 2 stage(s) passed; stage 2 ended FAIL', finished_at: '2026-11-24T01:00:00Z', armed_by: 'tester',
+  stages: [{ stage: 1, mode: 'chain' as const, outcome: 'PASS', steps: [{ step: 1, name: 'b-s11', target: 'synthetic/cart', run_id: 'r1', outcome: 'PASS', effect: 'CPU rose' }] },
+    { stage: 2, mode: 'chain' as const, outcome: 'FAIL', steps: [{ step: 1, name: 'b-s21', target: 'synthetic/checkout', run_id: 'r2', outcome: 'FAIL', recovery: 'fail' }] }],
+  services: [{ target: 'synthetic/cart', outcome: 'PASS', results: [{ stage: 1, name: 'b-s11', outcome: 'PASS' }] },
+    { target: 'synthetic/checkout', outcome: 'FAIL', results: [{ stage: 2, name: 'b-s21', outcome: 'FAIL' }] }] };
+
+it('shows the batch verdict per stage and per service after Arm', async () => {
+  queue = [step(1, 1, 'chain', 'cart'), step(2, 1, 'chain', 'checkout')];
+  vi.mocked(api.armBatch).mockResolvedValue({ ran: true, outcome: 'FAIL', batch: 'checkout-chain', stopped: 'stage 2 ended FAIL',
+    not_run: [], stages: [], verdict: VERDICT });
+  setup('queue');
+  await userEvent.click(within(await screen.findByTestId('batch-checkout-chain')).getByRole('button', { name: /Arm batch/ }));
+  await userEvent.click(screen.getByLabelText(/I verify every target/));
+  await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+  const view = await screen.findByTestId('batch-verdict');
+  expect(within(view).getByText(/checkout-chain: FAIL: 1 of 2 stage\(s\) passed/)).toBeInTheDocument();
+  expect(within(view).getByText('stage 2 (chain): FAIL')).toBeInTheDocument();
+  expect(within(view).getByText(/recovery fail/)).toBeInTheDocument();
+  expect(within(view).getByText(/stage 1 PASS/)).toBeInTheDocument();
+});
+
+it('shows the last saved batch verdict when nothing is queued', async () => {
+  vi.mocked(api.getBatchVerdict).mockResolvedValue(VERDICT);
+  setup('queue');
+  const view = await screen.findByTestId('batch-verdict');
+  expect(within(view).getByText('Last batch')).toBeInTheDocument();
+  expect(within(view).getByText(/by tester/)).toBeInTheDocument();
 });
 
 it('offers Arm for a complete parallel batch but not for an incomplete one', async () => {

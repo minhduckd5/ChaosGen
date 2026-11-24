@@ -51,6 +51,8 @@ EventType = Literal[
     "halt",
     # the judged result of a run. inject_finished only says that the injection ended.
     "verdict",
+    # the summary of a whole batch. Not counted as a run verdict: each stage already has its own.
+    "batch_verdict",
 ]
 PathUsed = Literal[
     "ai_hitl",

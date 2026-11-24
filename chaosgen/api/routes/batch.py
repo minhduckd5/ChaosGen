@@ -100,7 +100,8 @@ def queue(
     description=(
         "Runs the batch with this content_id: stages in order, each through the Arm gate, with the "
         "batch gap between them. Stops at the first stage that does not PASS or at HALT, and removes "
-        "the steps that did not run. Refuses an incomplete or changed batch and any parallel stage."
+        "the steps that did not run. Refuses an incomplete or changed batch. The batch verdict is saved "
+        "and audited; read it again with GET /v1/batch/verdict."
     ),
 )
 def arm(
@@ -119,6 +120,25 @@ def arm(
     finally:
         with lock:
             orch.release_api_run()
+
+
+@router.get("/batch/verdict", summary="The verdict of the last batch armed: per stage, per service and overall")
+def last_verdict() -> dict[str, Any]:
+    return _verdict(None)
+
+
+@router.get("/batch/verdict/{content_id}", summary="The verdict of one batch, by its checked content_id")
+def verdict_by_content(content_id: str = Path(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")) -> dict[str, Any]:
+    return _verdict(content_id)
+
+
+def _verdict(content_id: str | None) -> dict[str, Any]:
+    from chaosgen.advisor.report_store import load_batch_verdict
+
+    try:
+        return load_batch_verdict(content_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.get("/batch/templates", summary="Batch templates saved to the Catalog (read-only)")

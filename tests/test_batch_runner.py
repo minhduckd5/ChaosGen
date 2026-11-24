@@ -209,3 +209,42 @@ def test_halting_a_parallel_stage_marks_every_step_aborted(orch, client):
     result = _arm(client, _queue(client, _batch([("a", "cart"), ("b", "checkout")])))
     assert [(s["name"], s["outcome"]) for s in result["stages"]] == [("a", "ABORTED"), ("b", "ABORTED")]
     assert result["outcome"] == "ABORTED"
+
+
+def test_the_batch_verdict_rolls_up_stages_and_services_and_is_saved(orch, client):
+    batch = _batch([("a", "checkout")], [("c", "cart")], [("d", "ads"), ("e", "cart")])
+    orch.outcomes["c"] = "FAIL"
+    content_id = _queue(client, batch)
+    verdict = _arm(client, content_id)["verdict"]
+    assert verdict["outcome"] == "FAIL"
+    assert verdict["headline"] == "FAIL: 1 of 3 stage(s) passed; stage 2 ended FAIL; 2 step(s) not run"
+    assert [(s["stage"], s["mode"], s["outcome"]) for s in verdict["stages"]] == [
+        (1, "chain", "PASS"), (2, "chain", "FAIL"), (3, "parallel", "NOT_RUN")]
+    services = {s["target"]: (s["outcome"], [r["stage"] for r in s["results"]]) for s in verdict["services"]}
+    assert services == {"ns/checkout": ("PASS", [1]), "ns/cart": ("FAIL", [2, 3]), "ns/ads": ("NOT_RUN", [3])}
+    assert verdict["armed_by"] == "batch-tester" and verdict["finished_at"]
+    assert client.get("/v1/batch/verdict").json() == verdict
+    assert client.get(f"/v1/batch/verdict/{content_id}").json() == verdict
+    assert client.get(f"/v1/batch/verdict/{'0' * 64}").status_code == 404
+    assert client.get("/v1/batch/verdict/not-hex").status_code == 422
+
+
+def test_a_halted_batch_is_aborted_overall_even_when_the_rest_passed(orch, client):
+    orch.outcomes["b"] = "HALT"
+    verdict = _arm(client, _queue(client))["verdict"]
+    assert verdict["outcome"] == "ABORTED"
+    assert [s["outcome"] for s in verdict["stages"]] == ["PASS", "ABORTED", "NOT_RUN"]
+
+
+def test_the_batch_verdict_is_audited(orch, client, monkeypatch):
+    events = []
+    monkeypatch.setattr(orch, "_audit_emit", lambda event, **fields: events.append((event, fields)))
+    _arm(client, _queue(client))
+    batch = [fields for event, fields in events if event == "batch_verdict"]
+    assert len(batch) == 1 and "PASS: 3 of 3 stage(s) passed" in batch[0]["notes"]
+
+
+def test_the_batch_verdict_event_is_not_listed_as_a_run(orch, client):
+    _arm(client, _queue(client))
+    runs = client.get("/v1/experiments/history").json()["runs"]
+    assert len(runs) == 3 and not any(str(r.get("run_id", "")).startswith("legacy-") for r in runs)

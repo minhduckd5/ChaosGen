@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Layers, Play } from 'lucide-react';
 import { api } from '../lib/api';
-import type { BatchArmResult, PendingExperiment } from '../types';
+import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface Group { contentId: string; name: string; total: number; gap: number; steps: PendingExperiment[] }
@@ -37,6 +37,42 @@ function armText(group: Group): string {
     + `${parallel ? '; faults in a parallel stage run at the same time' : ''}. It stops at the first stage that does not PASS or at HALT.`;
 }
 
+const tone = (outcome: string) => outcome === 'PASS' ? 'text-emerald-300'
+  : outcome === 'NOT_RUN' ? 'text-zinc-500' : outcome === 'FAIL' || outcome === 'ABORTED' ? 'text-rose-300' : 'text-amber-300';
+
+/** The saved verdict of a batch: overall, then each stage with its steps, then each service. */
+export function BatchVerdictView({ verdict, title }: { verdict: BatchVerdict; title: string }) {
+  return (
+    <div className="rounded border border-industrial-800 p-3 space-y-2" data-testid="batch-verdict">
+      <div className={tone(verdict.outcome)}>
+        <span className="text-zinc-500">{title}</span>{' '}
+        <span className="font-semibold">{verdict.batch}: {verdict.headline}</span>
+        {verdict.finished_at && <span className="text-zinc-500"> · {new Date(verdict.finished_at).toLocaleString()}{verdict.armed_by ? ` by ${verdict.armed_by}` : ''}</span>}
+      </div>
+      {verdict.save_error && <p className="text-amber-300">The verdict could not be saved: {verdict.save_error}</p>}
+      <ol className="space-y-1">
+        {verdict.stages.map(stage => (
+          <li key={stage.stage}>
+            <span className={tone(stage.outcome)}>stage {stage.stage} ({stage.mode}): {stage.outcome}</span>
+            <ul className="ml-4 text-zinc-400">
+              {stage.steps.map(s => <li key={s.name}><span className={tone(s.outcome)}>{s.outcome}</span> · {s.name} on {s.target}
+                {s.effect ? ` · ${s.effect}` : ''}{s.reason ? ` · ${s.reason}` : ''}
+                {s.recovery && s.recovery !== 'pass' ? ` · recovery ${s.recovery}` : ''}{s.cleanup && s.cleanup !== 'pass' ? ` · cleanup ${s.cleanup}` : ''}</li>)}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      <div>
+        <div className="text-zinc-500">By service</div>
+        <ul className="ml-4">
+          {verdict.services.map(s => <li key={s.target}><span className={tone(s.outcome)}>{s.outcome}</span> · {s.target}
+            <span className="text-zinc-500"> ({s.results.map(r => `stage ${r.stage} ${r.outcome}`).join(', ')})</span></li>)}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 /** Batches in the pending queue. One Arm runs every stage in order; a step is never armed alone. */
 export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   const queryClient = useQueryClient();
@@ -48,11 +84,14 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
     mutationFn: (group: Group) => { setSelected(null); setResult(null); setError(null); return api.armBatch(group.contentId); },
     onSuccess: res => {
       if (!res.ran && res.reason) setError(res.reason); else setResult(res);
-      for (const key of ['pending', 'status', 'history', 'audit']) queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ['pending', 'status', 'history', 'audit', 'batch-verdict']) queryClient.invalidateQueries({ queryKey: [key] });
     },
     onError: (err: Error) => setError(err.message),
   });
-  if (groups.length === 0 && !result && !error) return null;
+  const last = useQuery({ queryKey: ['batch-verdict'], retry: false,
+    queryFn: async () => (await api.getBatchVerdict().catch(() => null)) ?? null });
+  const saved = result?.verdict ?? last.data ?? null;
+  if (groups.length === 0 && !result && !error && !saved) return null;
 
   return (
     <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-3 font-mono text-xs" data-testid="batch-queue">
@@ -61,7 +100,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
       </h2>
       {arm.isPending && <p role="status">Batch running. HALT stays available above.</p>}
       {error && <p role="alert" className="text-rose-400">{error}</p>}
-      {result && (
+      {result && !result.verdict && (
         <div role="status" className={result.outcome === 'PASS' ? 'text-emerald-300' : 'text-amber-300'}>
           Batch {result.batch}: {result.outcome}{result.stopped ? ` (${result.stopped})` : ''}
           <ul className="mt-1 text-zinc-400">
@@ -71,6 +110,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
           {result.not_run && result.not_run.length > 0 && <div className="text-zinc-500">Not run, removed from the queue: {result.not_run.join(', ')}</div>}
         </div>
       )}
+      {saved && <div role={result ? 'status' : undefined}><BatchVerdictView verdict={saved} title={result ? 'Batch' : 'Last batch'} /></div>}
       {groups.map(group => {
         const reason = blocker(group);
         return (

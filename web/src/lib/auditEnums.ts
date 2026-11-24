@@ -32,6 +32,7 @@ export const EVENT_TYPE_VALUES = [
   'ssh_host_action',
   'halt',
   'verdict',
+  'batch_verdict',
 ] as const;
 
 export type AuditEventTypeValue = (typeof EVENT_TYPE_VALUES)[number];

@@ -47,7 +47,8 @@ def resolve_run_history(
         if ev.event_type == "approval_identity_unchecked" or ev.path_used == "module_direct":
             continue  # a tool call (list_contexts, test_connection) is in Audit, it is not a run
         # Ignore standalone queue proposals, maintenance sweeps, or unstarted rejections
-        if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected", "script_approved", "llm_resolve"):
+        if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected", "script_approved", "llm_resolve",
+                                                  "batch_verdict"):
             continue
 
         run_id = ev.run_id or (f"legacy-{ev.notes}-{str(ev.timestamp)[:16]}" if ev.notes else ev.event_id)

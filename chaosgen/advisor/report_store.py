@@ -69,6 +69,35 @@ def run_verdict_path(run_id: str) -> Path:
     return LAST_VERDICT_FILE.parent / "verdicts" / f"{run_id}.json"
 
 
+_CONTENT_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def batch_verdict_path(content_id: Optional[str] = None) -> Path:
+    """The verdict of one batch by its checked content_id, or of the last batch armed."""
+    folder = LAST_VERDICT_FILE.parent / "batch_verdicts"
+    if content_id is None:
+        return folder / "last.json"
+    if not _CONTENT_ID.fullmatch(content_id):
+        raise ValueError("content_id must be 64 lowercase hex characters")
+    return folder / f"{content_id}.json"
+
+
+def save_batch_verdict(verdict: dict) -> Path:
+    target = batch_verdict_path(verdict["content_id"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(verdict, indent=2)
+    target.write_text(text, encoding="utf-8")
+    batch_verdict_path().write_text(text, encoding="utf-8")
+    return target
+
+
+def load_batch_verdict(content_id: Optional[str] = None) -> dict:
+    target = batch_verdict_path(content_id)
+    if not target.exists():
+        raise FileNotFoundError("No batch verdict saved" + (f" for {content_id}" if content_id else ""))
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
 def load_report(path: Optional[Path | str] = None) -> AdvisorReport:
     """Load an ``AdvisorReport`` from JSON. Raises ``FileNotFoundError`` if missing."""
     target = Path(path) if path is not None else LAST_REPORT_FILE

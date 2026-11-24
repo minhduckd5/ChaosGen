@@ -1,6 +1,6 @@
 import {
   ToolsDetect,
-  BatchArmResult,
+  BatchArmResult, BatchVerdict,
   BatchTemplate,
   BatchCheckReport,
   AuditSummary,
@@ -234,6 +234,8 @@ export const api = {
   // HIGH risk: injects stage by stage; stops at the first stage that does not PASS or at HALT.
   armBatch: (contentId: string) =>
     request<BatchArmResult>(`/v1/batch/arm?content_id=${contentId}`, { method: 'POST' }),
+  // The saved verdict of the last batch armed. 404 when none has run.
+  getBatchVerdict: () => request<BatchVerdict>('/v1/batch/verdict'),
 
   // Audit & Verdict
   getAuditRecent: (limit = 50) =>

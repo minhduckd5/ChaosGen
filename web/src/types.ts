@@ -198,6 +198,26 @@ export interface BatchArmResult {
     effect?: string | null; recovery?: string | null; cleanup?: string | null }[];
   stopped?: string | null;
   not_run?: string[];
+  verdict?: BatchVerdict;
+}
+
+export interface BatchVerdictStep {
+  step: number; name: string; target: string; run_id: string | null; outcome: string;
+  effect?: string | null; recovery?: string | null; cleanup?: string | null; reason?: string | null;
+}
+
+/** One verdict for a whole batch, saved by the server: per stage, per service and overall. */
+export interface BatchVerdict {
+  batch: string;
+  content_id: string;
+  outcome: string;
+  headline: string;
+  stopped: string | null;
+  stages: { stage: number; mode: 'chain' | 'parallel'; outcome: string; steps: BatchVerdictStep[] }[];
+  services: { target: string; outcome: string; results: { stage: number; name: string; outcome: string }[] }[];
+  finished_at?: string;
+  armed_by?: string | null;
+  save_error?: string;
 }
 
 export interface BatchTemplate {

@@ -24,15 +24,11 @@ from .safety.monitor import DeadMansSwitch
 from .safety.governance import BlastRadiusController, SafetyPolicy
 from .schemas.faults import ChaosExperiment
 from .schemas.scenarios import AdvisorReport
+from .evaluation.batch_verdict import worst as _worst  # a parallel stage is only as good as its worst step
 
 
-def _worst(outcomes: List[Optional[str]]) -> Optional[str]:
-    """A parallel stage is only as good as its worst step."""
-    order = ["ABORTED", "FAIL", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
-    known = [o for o in outcomes if o]
-    if not known:
-        return None
-    return min(known, key=lambda o: order.index(o) if o in order else order.index("INCONCLUSIVE"))
+def _target(exp: "ChaosExperiment") -> str:
+    return f"{exp.target.namespace or 'default'}/{exp.target.name}"
 
 
 class ChaosOrchestrator:
@@ -2696,8 +2692,8 @@ class ChaosOrchestrator:
                 break
             blocked = self._claim_peers(peers)
             if blocked:
-                results.append({"stage": where["stage"], "step": 1, "name": exp.name, "run_id": None,
-                                "outcome": "BLOCKED", "reason": blocked})
+                results.append({"stage": where["stage"], "step": 1, "name": exp.name, "target": _target(exp),
+                                "mode": where["mode"], "run_id": None, "outcome": "BLOCKED", "reason": blocked})
                 stopped = f"stage {where['stage']} ended BLOCKED"
                 break
             self._parallel_peers = peers
@@ -2710,7 +2706,8 @@ class ChaosOrchestrator:
             if not result.get("ran") or meta.get("run_id") != self._run_id:
                 meta = {}  # never show the evidence of an earlier stage
             run_id = self._run_id if result.get("ran") else None
-            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "run_id": run_id,
+            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "target": _target(exp),
+                            "mode": where["mode"], "run_id": run_id,
                             "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason"),
                             "effect": (meta.get("effect") or {}).get("detail"),
                             "recovery": meta.get("recovery_status"), "cleanup": meta.get("cleanup_status")})
@@ -2718,7 +2715,7 @@ class ChaosOrchestrator:
             for peer in peers:
                 row = judged.get(peer.name, {})
                 results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"], "name": peer.name,
-                                "run_id": run_id,
+                                "target": _target(peer), "mode": where["mode"], "run_id": run_id,
                                 # a halted run is aborted for every step, not only the primary
                                 "outcome": "ABORTED" if outcome == "ABORTED" else (
                                     row.get("outcome") or ("INCONCLUSIVE" if run_id else "BLOCKED")),
@@ -2744,8 +2741,34 @@ class ChaosOrchestrator:
         else:
             overall = next((r["outcome"] for r in results if r["outcome"] != "PASS"), "INCONCLUSIVE")
         self.logger.info("Batch %s finished: %s (%s)", info["name"], overall, stopped or "all stages passed")
+        verdict = self._record_batch_verdict(info, content_id, overall, stopped, results, left)
         return {"ran": bool(ran), "outcome": overall, "batch": info["name"], "stages": results,
-                "stopped": stopped, "not_run": [exp.name for exp in left]}
+                "stopped": stopped, "not_run": [exp.name for exp in left], "verdict": verdict}
+
+    def _record_batch_verdict(self, info: Dict[str, Any], content_id: str, overall: str, stopped: Optional[str],
+                              results: List[Dict[str, Any]], left: List[ChaosExperiment]) -> Dict[str, Any]:
+        """Saved and audited, so the batch result outlives the browser tab that armed it."""
+        from datetime import datetime, timezone
+
+        from chaosgen.advisor.report_store import save_batch_verdict
+        from chaosgen.evaluation.batch_verdict import batch_verdict
+        from chaosgen.storage.run_queue import queue_info
+
+        not_run = [{"stage": queue_info(exp)["batch"]["stage"], "step": queue_info(exp)["batch"]["step"],
+                    "mode": queue_info(exp)["batch"]["mode"], "name": exp.name, "target": _target(exp)}
+                   for exp in left]
+        verdict = batch_verdict(name=info["name"], content_id=content_id, outcome=overall, stopped=stopped,
+                                rows=results, not_run=not_run)
+        verdict["finished_at"] = datetime.now(timezone.utc).isoformat()
+        verdict["armed_by"] = self._resolve_audit_actor()
+        try:
+            save_batch_verdict(verdict)
+        except Exception as exc:  # the run already happened; losing the summary file must not hide its result
+            self.logger.error("Could not save the batch verdict: %s", exc)
+            verdict["save_error"] = str(exc)
+        self._audit_emit("batch_verdict", run_id=None, experiment_name=info["name"],
+                         notes=f"batch {info['name']} content_id={content_id}: {verdict['headline']}")
+        return verdict
 
     def enable_queue_persistence(self, path: Path) -> None:
         """Restore what was waiting. Nothing runs or resumes: Arm checks everything again."""
