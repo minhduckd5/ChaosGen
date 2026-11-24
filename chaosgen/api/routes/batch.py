@@ -31,7 +31,20 @@ def check(
 ) -> dict[str, Any]:
     return check_batch(payload, gate=orch._direct_run_block_reason,
                        blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
-                       containers=_containers(orch), translate=orch.translator.translate)
+                       containers=_containers(orch), translate=orch.translator.translate,
+                       call_rate=_call_rate(orch))
+
+
+def _call_rate(orch):
+    """Read-only: how often callers reach a target, so Check can warn when a latency fault is too short to see."""
+    from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+    from chaosgen.evaluation.observed_effect import caller_call_rate
+
+    try:
+        url = resolve_prometheus_url(getattr(orch, "_cg_settings", None))
+    except Exception:
+        return None
+    return (lambda name: caller_call_rate(url, name)) if url else None
 
 
 def _limits(orch):

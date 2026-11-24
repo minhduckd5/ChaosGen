@@ -9,6 +9,7 @@ a bounded total time.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Callable, Optional
 
@@ -135,10 +136,37 @@ def _check_containers(step: ChaosExperiment, fault: Any, where: str, containers:
         else ", ".join(fault.container_names))
 
 
+MIN_CALLS = 4  # live: 4 calls showed 100 ms clearly, 2 did not; the effect needs 2 raised 15 s readings
+
+
+def _check_latency_traffic(name: str, seconds: int, where: str, call_rate: Callable[[str], Optional[float]], add) -> None:
+    """Added latency is seen in the time callers wait, so it needs enough calls inside the fault window."""
+    try:
+        rate = call_rate(name)
+    except Exception as exc:
+        add(where, "latency_traffic", True, f"call rate to {name} could not be read ({type(exc).__name__}); "
+            "the latency effect may not be measurable", warn=True)
+        return
+    if rate is None:
+        add(where, "latency_traffic", True, f"no caller records calls to {name}, so only its traffic volume can "
+            "show the delay, which a small latency rarely moves", warn=True)
+        return
+    calls = rate * seconds
+    if calls >= MIN_CALLS:
+        add(where, "latency_traffic", True, f"about {calls:.0f} calls to {name} in {seconds}s ({rate * 60:.1f}/min)")
+        return
+    needed = MIN_CALLS / rate if rate > 0 else math.inf
+    advice = (f"; use at least {min(MAX_STEP_SECONDS, 15 * math.ceil(needed / 15))}s" if needed <= MAX_STEP_SECONDS
+              else f"; even {MAX_STEP_SECONDS}s is too short, pick a busier target")
+    add(where, "latency_traffic", True, f"only about {calls:.1f} calls to {name} in {seconds}s ({rate * 60:.1f}/min), "
+        f"too few to show the delay{advice}", warn=True)
+
+
 def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
                 gated: Optional[list], limits: BatchSettings,
                 containers: Optional[Containers] = None,
-                translate: Optional[Callable[[ChaosExperiment], Any]] = None) -> tuple[Optional[int], dict]:
+                translate: Optional[Callable[[ChaosExperiment], Any]] = None,
+                call_rate: Optional[Callable[[str], Optional[float]]] = None) -> tuple[Optional[int], dict]:
     planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
     if len(step.faults) != 1:
         add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
@@ -177,6 +205,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         _check_partition(step, fault, where, gate, blast, add)
     if problem is None and kind == FaultType.CONTAINER_KILL:
         _check_containers(step, fault, where, containers, add)
+    if kind == FaultType.NETWORK_LATENCY and seconds is not None and call_rate is not None:
+        _check_latency_traffic(step.target.name, seconds, where, call_rate, add)
 
     try:
         blast(step)
@@ -201,7 +231,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
 
 def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None,
                 limits: Optional[BatchSettings] = None, containers: Optional[Containers] = None,
-                translate: Optional[Callable[[ChaosExperiment], Any]] = None) -> dict[str, Any]:
+                translate: Optional[Callable[[ChaosExperiment], Any]] = None,
+                call_rate: Optional[Callable[[str], Optional[float]]] = None) -> dict[str, Any]:
     """``gated`` receives each step as the gate left it (effective success check), in plan order.
     ``limits`` are the operator's settings.batch; the defaults apply when there are none."""
     limits = limits or BatchSettings()
@@ -224,7 +255,7 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
         steps, longest = [], 0
         for position, step in enumerate(stage.steps, 1):
             seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated, limits,
-                                         containers, translate)
+                                         containers, translate, call_rate)
             steps.append(planned)
             complete = complete and seconds is not None
             longest = max(longest, seconds or 0)

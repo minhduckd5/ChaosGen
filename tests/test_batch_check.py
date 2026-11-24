@@ -155,3 +155,39 @@ def test_settings_put_validates_and_keeps_batch_limits(tmp_path, monkeypatch):
     assert (parsed.batch.max_parallel_faults, parsed.batch.max_memory_mib, parsed.batch.max_stages) == (5, 1024, 10)
     with pytest.raises(Exception):
         ChaosGenSettings.model_validate({"batch": {"max_parallel_faults": 0}})
+
+
+LATENCY_30S = {"fault_type": "network_latency", "duration": "30s", "latency": "100ms"}
+
+
+def _latency_check(rate, fault=LATENCY_30S):
+    def call_rate(name):
+        if isinstance(rate, Exception):
+            raise rate
+        return rate
+    report = check_batch(_batch([_step("email", fault)]), gate=_gate(), blast=_blast, call_rate=call_rate)
+    return report, [c for c in report["checks"] if c["check"] == "latency_traffic"]
+
+
+def test_a_latency_fault_too_short_for_the_call_rate_warns_with_a_duration_and_stays_valid():
+    report, [row] = _latency_check(0.096)  # emailservice, live: about 5.8 calls a minute
+    assert report["valid"] and row["status"] == "warn"
+    assert row["detail"] == ("only about 2.9 calls to email in 30s (5.8/min), too few to show the delay; "
+                             "use at least 45s")
+
+
+def test_enough_calls_pass_and_a_quiet_or_unreadable_target_only_warns():
+    _, [busy] = _latency_check(2.7)
+    assert busy["status"] == "pass" and busy["detail"].startswith("about 81 calls to email in 30s")
+    _, [silent] = _latency_check(None)
+    assert silent["status"] == "warn" and "no caller records calls to email" in silent["detail"]
+    _, [rare] = _latency_check(0.01)
+    assert rare["status"] == "warn" and rare["detail"].endswith("even 120s is too short, pick a busier target")
+    report, [down] = _latency_check(ConnectionError("prometheus down"))
+    assert report["valid"] and down["status"] == "warn" and "could not be read (ConnectionError)" in down["detail"]
+
+
+def test_only_latency_faults_ask_for_the_call_rate():
+    asked = []
+    check_batch(_batch([_step("cart")]), gate=_gate(), blast=_blast, call_rate=lambda name: asked.append(name) or 1.0)
+    assert asked == []

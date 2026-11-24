@@ -58,6 +58,18 @@ def caller_latency_query(name: str) -> str:
             f"sum(rate(rpc_client_call_duration_seconds_count{{{method}}}[1m]))")
 
 
+def caller_call_rate(url: str, name: str, window: str = "30m") -> float | None:
+    """Calls per second the target's callers made over the window, or None when no caller records it."""
+    if not _NAME.fullmatch(name):
+        return None
+    method = f'rpc_method=~"(?i)([^/]*[.])?{name}/.*"'
+    response = requests.get(f"{url.rstrip('/')}/api/v1/query", timeout=5,
+                            params={"query": f"sum(rate(rpc_client_call_duration_seconds_count{{{method}}}[{window}]))"})
+    response.raise_for_status()
+    result = response.json()["data"]["result"]
+    return float(result[0]["value"][1]) if result else None
+
+
 def _band(before: list[float]) -> tuple[float, float, float]:
     ordered = sorted(before)
     p05, center, p95 = (ordered[round(q * (len(ordered) - 1))] for q in (0.05, 0.5, 0.95))
