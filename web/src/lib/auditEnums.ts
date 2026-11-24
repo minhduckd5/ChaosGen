@@ -33,6 +33,7 @@ export const EVENT_TYPE_VALUES = [
   'halt',
   'verdict',
   'batch_verdict',
+  'model_selection',
 ] as const;
 
 export type AuditEventTypeValue = (typeof EVENT_TYPE_VALUES)[number];

@@ -44,7 +44,7 @@ def resolve_run_history(
     judged: Dict[str, str] = {}
 
     for ev in events:
-        if ev.event_type == "approval_identity_unchecked" or ev.path_used == "module_direct":
+        if ev.event_type in ("approval_identity_unchecked", "model_selection") or ev.path_used == "module_direct":
             continue  # a tool call (list_contexts, test_connection) is in Audit, it is not a run
         # Ignore standalone queue proposals, maintenance sweeps, or unstarted rejections
         if not ev.run_id and ev.event_type in ("queued", "orphan_sweep", "rejected", "script_approved", "llm_resolve",

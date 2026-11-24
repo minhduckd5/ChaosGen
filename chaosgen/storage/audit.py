@@ -53,6 +53,8 @@ EventType = Literal[
     "verdict",
     # the summary of a whole batch. Not counted as a run verdict: each stage already has its own.
     "batch_verdict",
+    # which detector model an analysis used (frozen / adaptive / selected). Not a run.
+    "model_selection",
 ]
 PathUsed = Literal[
     "ai_hitl",
