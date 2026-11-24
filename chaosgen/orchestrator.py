@@ -1,6 +1,7 @@
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Sequence
 import json
 import os
+import threading
 import time
 import logging
 import uuid
@@ -23,6 +24,11 @@ from .safety.monitor import DeadMansSwitch
 from .safety.governance import BlastRadiusController, SafetyPolicy
 from .schemas.faults import ChaosExperiment
 from .schemas.scenarios import AdvisorReport
+from .evaluation.batch_verdict import worst as _worst  # a parallel stage is only as good as its worst step
+
+
+def _target(exp: "ChaosExperiment") -> str:
+    return f"{exp.target.namespace or 'default'}/{exp.target.name}"
 
 
 class ChaosOrchestrator:
@@ -31,6 +37,9 @@ class ChaosOrchestrator:
     Implements the Event-Driven State Machine with HITL approval gate
     for AI-generated experiments.
     """
+    # replaced, never mutated in place; the default covers instances built without __init__
+    _parallel_peers: Sequence[Any] = ()
+
 
     # --- START MODIFICATION ---
     # Real K8s inject via kubectl-chaos + Chaos Mesh manifests
@@ -54,16 +63,26 @@ class ChaosOrchestrator:
         # MODIFIED: remember settings path so SS/reload do not silently use APPDATA
         self._settings_path = config_path
         self._run_id: Optional[str] = None
+        # MODIFIED: Stage 2c — wall clock for Dashboard active_run.elapsed_seconds
+        self._active_run_started_at: Optional[float] = None
         self.active_manifests: List[Dict[str, Any]] = []
+        # Lab Mesh PR1b: declared intents retained for recovery even when not cleaned.
+        self.manifest_intents: List[Dict[str, Any]] = []
         self.suite_manifests: List[Dict[str, Any]] = []
         self.active_plans = []
         self.last_rollback_status: Optional[str] = None
         self.last_outcome: Optional[str] = None
         self._suite_mode: bool = False
         self._suite_abort: bool = False
+        # Other steps of a parallel batch stage. They share the primary's run, cleanup and HALT.
+        self._parallel_peers: List[ChaosExperiment] = []
         self.suite_results: List[Dict[str, Any]] = []
         # --- START MODIFICATION ---
         self._ctk_run_active: bool = False
+        # --- START MODIFICATION ---
+        # MS-Q2: last CTK stdio/journal for active-run log pane (G2=A single run).
+        self._last_run_verbose: Optional[Dict[str, Any]] = None
+        # --- END MODIFICATION ---
         # --- END MODIFICATION ---
 
         from chaosgen.config.settings import load_settings
@@ -97,10 +116,15 @@ class ChaosOrchestrator:
         self._current_experiment_db_id: Optional[int] = None
         self._experiment_db_ids: Dict[str, int] = {}
         self.last_verdict_report = None
+        # MODIFIED: Keep the measured hypothesis separate from the overall run.
+        self.last_hypothesis_outcome: Optional[str] = None
+        self.last_recovery_status: Optional[str] = None
         self.current_experiment: Optional[ChaosExperiment] = None
 
         self.pending_experiments: List[ChaosExperiment] = []
         self.pending_report: Optional[AdvisorReport] = None
+        self._queue_lock = threading.RLock()
+        self._queue_path: Optional[Path] = None  # only the API process saves its queue
 
         # --- START MODIFICATION ---
         # P1 audit trail: emit-only hooks. Audit failures must never change
@@ -111,6 +135,19 @@ class ChaosOrchestrator:
         self._audit_path_override: Optional[str] = None
         self._audit_warned: bool = False
         self._injecting: bool = False
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # G2: cancel signal independent of mutating_lock; claim_api_run serializes starts
+        self._cancel_requested = threading.Event()
+        self._run_in_progress = False
+        self._halt_actor: Optional[str] = None
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # Anti-reapprove: same AI queue must not inject the same experiment name twice.
+        # Discarded on pre-inject abort (_abort_steady_state); cleared on new queue/reject.
+        self._consumed_approvals: set[str] = set()
         # --- END MODIFICATION ---
 
         # --- START MODIFICATION ---
@@ -359,6 +396,16 @@ class ChaosOrchestrator:
         from chaosgen.ucal.ctk_builder import build_experiment_from_intent
 
         inj = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
+        live = not (inj.dry_run if dry_run is None and inj else bool(dry_run))
+        if live and (faults or targets):
+            # This path has no role, readiness or success-check gate. Dry-run (chaos validate) still works.
+            reason = "live Chaos Toolkit runs are disabled; use Experiments in the web UI, or tick Dry-run"
+            self._run_id = str(uuid.uuid4())
+            self._audit_path = "operator_direct"
+            self._audit_emit("inject_finished", path_used="operator_direct", experiment_name=title,
+                             outcome="blocked", notes=f"blocked before injection: {reason}")
+            self.last_outcome = "BLOCKED"
+            return {"ran": False, "success": False, "outcome": "BLOCKED", "reason": reason}
         max_n = 3
         blocked = ["kube-system", "monitoring"]
         if self._cg_settings and self._cg_settings.safety:
@@ -476,6 +523,7 @@ class ChaosOrchestrator:
         )
         self._audit_path = "operator_direct"
         self._run_id = str(uuid.uuid4())
+        self._active_run_started_at = time.time()
         self._audit_emit(
             "hatch_used", path_used="operator_direct", experiment_name=title
         )
@@ -496,6 +544,11 @@ class ChaosOrchestrator:
         finally:
             self._ctk_run_active = False
             self._injecting = False
+
+        # --- START MODIFICATION ---
+        # MS-Q2: capture CTK verbose for /v1/runs/active/log
+        self._record_run_verbose(result if isinstance(result, dict) else {})
+        # --- END MODIFICATION ---
 
         self._audit_emit(
             "inject_finished",
@@ -580,27 +633,78 @@ class ChaosOrchestrator:
         save_verdict_report(report)
         return report
 
+    def claim_api_run(self) -> bool:
+        """Under mutating_lock: claim exclusive execution slot (non-blocking)."""
+        if self._run_in_progress:
+            return False
+        self._run_in_progress = True
+        # the queue can be edited during a run, so the run keeps the operator who armed it
+        self._run_audit = (self._audit_actor, self._audit_path_override)
+        self._cancel_requested.clear()
+        self._halt_actor = None
+        return True
+
+    def release_api_run(self) -> None:
+        """Under mutating_lock: release exclusive execution slot."""
+        self._run_audit = None
+        self._run_in_progress = False
+
+    def request_cancellation(self, actor: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Thread-safe cancel accept — must not require mutating_lock.
+
+        Sets cancel flag and aborts in-flight CTK subprocess if present.
+        """
+        if actor:
+            self._halt_actor = actor
+        self._cancel_requested.set()
+        self._suite_abort = True
+        outcome: Dict[str, Any] = {
+            "cancel_requested": True,
+            "ctk_aborted": False,
+            "halt_actor": self._halt_actor,
+        }
+        mod = self.get_module("chaos-toolkit")
+        if mod and (self._ctk_run_active or getattr(mod, "is_run_active", lambda: False)()):
+            if hasattr(mod, "abort_run"):
+                outcome["ctk_aborted"] = bool(mod.abort_run())
+                self.logger.warning("HALT: CTK subprocess abort requested (pre-lock)")
+        return outcome
+
+    def cancellation_requested(self) -> bool:
+        # MODIFIED: Test doubles and recovered legacy instances may be created
+        # without __init__; absence of the flag means no cancellation request.
+        flag = getattr(self, "_cancel_requested", None)
+        return bool(flag is not None and flag.is_set())
+
     def halt_active_experiment(self) -> Dict[str, Any]:
         """
         HALT / ABORT: stop in-flight CTK ``chaos run`` then legacy rollback + inject-gc.
 
         Phase 1 — kill orchestrator subprocess (Popen tree).
         Phase 2 — state-machine rollback (manifests + inject-gc).
-        """
-        outcome: Dict[str, Any] = {"ctk_aborted": False}
 
-        mod = self.get_module("chaos-toolkit")
-        if mod and (self._ctk_run_active or getattr(mod, "is_run_active", lambda: False)()):
-            if hasattr(mod, "abort_run"):
-                outcome["ctk_aborted"] = bool(mod.abort_run())
-                self.logger.warning("HALT: CTK subprocess abort requested")
+        Prefer request_cancellation() before acquiring mutating_lock so HALT is
+        accepted while a long approve/run holds no lock during injection.
+        """
+        outcome = self.request_cancellation(actor=self._halt_actor)
+        outcome["ctk_aborted"] = bool(outcome.get("ctk_aborted"))
 
         self.last_outcome = "ABORTED"
+        # MODIFIED: Stage 2c — clear Dashboard elapsed clock on HALT (do not wait for next run_id)
+        self._active_run_started_at = None
         try:
             self.trigger_rollback()
         except Exception as exc:
             self.logger.warning("HALT rollback transition failed: %s", exc)
 
+        if self._halt_actor:
+            self._audit_emit(
+                "halt",
+                path_used="api_halt",
+                notes=f"halt_actor={self._halt_actor}; cancel accepted",
+                outcome="aborted",
+            )
         return outcome
 
     def list_modules(self) -> List[str]:
@@ -657,7 +761,10 @@ class ChaosOrchestrator:
 
     def _audit_emit(self, event_type: str, **fields: Any) -> None:
         """Best-effort audit emit; a broken audit path never blocks chaos flow."""
-        actor = self._resolve_audit_actor()
+        run_audit = None
+        if event_type in ("approved", "inject_started", "inject_finished", "rollback", "verdict"):
+            run_audit = getattr(self, "_run_audit", None)
+        actor = (run_audit and run_audit[0]) or self._resolve_audit_actor()
         if not actor:
             if not self._audit_warned:
                 self._audit_warned = True
@@ -668,7 +775,7 @@ class ChaosOrchestrator:
                 )
             return
 
-        fields.setdefault("path_used", self._audit_path_override or self._audit_path)
+        fields.setdefault("path_used", (run_audit and run_audit[1]) or self._audit_path_override or self._audit_path)
         fields.setdefault("run_id", self._run_id)
         if "experiment_name" not in fields and self.current_experiment is not None:
             fields["experiment_name"] = self.current_experiment.name
@@ -681,6 +788,7 @@ class ChaosOrchestrator:
 
     def _audit_target_context(self):
         """Resolve where an inject is aimed — evidence for A5."""
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
         from chaosgen.storage.audit import TargetClusterContext
 
         inject = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
@@ -705,6 +813,7 @@ class ChaosOrchestrator:
             kube_namespace=namespace,
             docker_host=docker_host,
             environment_hint=environment_hint,
+            infra_id=resolve_infra_id_from_settings(self._cg_settings),
         )
 
     def _audit_blast_radius_ref(self, *, validation_ok: bool):
@@ -732,14 +841,21 @@ class ChaosOrchestrator:
         # inside _execute_injection already belong to the FSM inject chain.
         external = not self._injecting
         label = f"{module_name}.{action}"
+        action_run_id = f"act-{uuid.uuid4().hex[:8]}" if external else None
         if external:
             self._audit_emit(
-                "hatch_used", path_used="module_direct", notes=label
+                "hatch_used",
+                path_used="module_direct",
+                notes=label,
+                experiment_name=label,
+                run_id=action_run_id,
             )
             self._audit_emit(
                 "inject_started",
                 path_used="module_direct",
                 notes=label,
+                experiment_name=label,
+                run_id=action_run_id,
                 target_cluster_context=self._audit_target_context(),
             )
         try:
@@ -751,6 +867,8 @@ class ChaosOrchestrator:
                 "inject_finished",
                 path_used="module_direct",
                 notes=label,
+                experiment_name=label,
+                run_id=action_run_id,
                 outcome=self._outcome_from_result(result),
             )
         return result
@@ -772,23 +890,113 @@ class ChaosOrchestrator:
             self.active_manifests = []
             self.suite_manifests = []
             self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
             self.last_rollback_status = None
             self.last_outcome = None
+            self.last_hypothesis_outcome = None
+            self.last_recovery_status = None
         else:
             self.active_manifests = []
             self.last_outcome = None
         if not self._run_id:
             self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
         self.logger.info("Starting experiment: %s (run_id=%s)", experiment.name, self._run_id)
         # A2: direct run is an intentional operator hatch (no AI HITL gate).
         self._audit_path = "operator_direct"
         self._audit_emit("hatch_used", path_used="operator_direct")
-        self.start_experiment()
+        # --- START MODIFICATION ---
+        # A HALT can land between claiming the run slot and starting the state machine. The
+        # machine is then in rollback (or the cancel flag is set) and start_experiment would raise
+        # MachineError, which surfaced as an HTTP 500. Nothing was injected yet, so stop here.
+        blocked = None
+        if not self.cancellation_requested() and self.state == "idle":
+            blocked = self._direct_run_block_reason(experiment)
+        # checked after the gate: its cluster probes take seconds, and a HALT can land meanwhile
+        if self.cancellation_requested() or self.state != "idle":
+            self.last_outcome = "ABORTED"
+            self._active_run_started_at = None
+            self._audit_emit("inject_finished", path_used="operator_direct", outcome="aborted",
+                             notes="halted before injection started")
+            return {"ran": False, "outcome": "ABORTED", "experiment": experiment.name,
+                    "halted_before_start": True}
+        # --- END MODIFICATION ---
+        claimed = False
+        if blocked is None:
+            claimed, blocked = self._claim_mesh_run()
+        if blocked:
+            self.last_outcome = "BLOCKED"
+            self._active_run_started_at = None
+            self.logger.warning("Direct run blocked: %s", blocked)
+            self._audit_emit("inject_finished", path_used="operator_direct", outcome="blocked",
+                             notes=f"blocked before injection: {blocked}")
+            return {"ran": False, "outcome": "BLOCKED", "experiment": experiment.name, "reason": blocked}
+        try:
+            self.start_experiment()
+        finally:
+            if claimed:
+                self._mesh_lab_session.release_run_claim()
         return {
             "ran": True,
             "outcome": self.last_outcome,
             "experiment": experiment.name,
         }
+
+    def _direct_run_block_reason(self, experiment: ChaosExperiment) -> Optional[str]:
+        """The approval gates, plus a selector check because a direct caller writes the whole payload."""
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+        from chaosgen.evaluation.target_contract import target_verification_problem
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        settings = self._cg_settings
+        inject = getattr(settings, "inject", None)
+        target = experiment.target
+        # An empty namespace resolves differently in the gate, translator and manifest. Fix it before checking.
+        target.namespace = target.namespace or getattr(inject, "default_namespace", None) or "default"
+
+        label_key = getattr(inject, "label_key", None) or "app"
+        if target.selector and target.selector != {label_key: target.name}:
+            return f"selector must be empty or exactly {label_key}={target.name}"
+
+        if experiment.pinned_infra_id:
+            active = resolve_infra_id_from_settings(settings)
+            if experiment.pinned_infra_id != active:
+                return f"infra_id pin mismatch: pinned to {experiment.pinned_infra_id!r}, active is {active!r}"
+
+        if not experiment.steady_state_check and settings is not None:
+            experiment.steady_state_check = settings.evaluation.criteria_for(
+                namespace=target.namespace, name=target.name
+            )
+        annotate_experiments_readiness([experiment], settings=settings)
+        if experiment.readiness_state != "ready":
+            reasons = "; ".join(experiment.readiness_reasons) or "readiness not verified"
+            return f"readiness_state={experiment.readiness_state!r}. {reasons}"
+        problem = target_verification_problem(experiment.steady_state_check, target.name)
+        if problem:
+            return f"success check cannot verify the target: {problem}"
+        return None
+
+    def _claim_mesh_run(self) -> tuple[bool, Optional[str]]:
+        """Run claim against Prepare/End-lab, shared by approval and direct run: (claimed, block reason)."""
+        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        try:
+            from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
+
+            if mesh_gate is None and default_ledger_path().is_file():
+                rec = MeshSessionStore(default_ledger_path()).load()
+                if rec is not None and rec.state in ("preparing", "tearing_down"):
+                    return False, (
+                        f"lab Mesh session state={rec.state!r}; wait for Prepare/End-lab to finish"
+                    )
+            elif mesh_gate is not None:
+                if not mesh_gate.try_claim_run():
+                    return False, (
+                        "lab Mesh session refused run claim (preparing/tearing_down or active claim)"
+                    )
+                return True, None
+        except Exception as exc:
+            self.logger.debug("mesh session gate skipped: %s", exc)
+        return False, None
 
     def run_experiment_suite(
         self,
@@ -819,8 +1027,11 @@ class ChaosOrchestrator:
         self.suite_results = []
         self.active_manifests = []
         self._run_id = str(uuid.uuid4())
+        self._active_run_started_at = time.time()
         self.last_rollback_status = None
         self.last_outcome = None
+        self.last_hypothesis_outcome = None
+        self.last_recovery_status = None
 
         self.logger.info(
             "Starting experiment suite: %d target(s), run_id=%s, delay=%ss",
@@ -843,7 +1054,16 @@ class ChaosOrchestrator:
                     self.last_outcome = "PARTIAL"
                     break
                 if i > 0 and delay_seconds > 0:
-                    time.sleep(float(delay_seconds))
+                    # MODIFIED: interruptible suite pause (HALT sets _suite_abort / cancel)
+                    deadline = time.time() + float(delay_seconds)
+                    while time.time() < deadline:
+                        if self._suite_abort or self.cancellation_requested():
+                            break
+                        time.sleep(min(0.2, max(0.0, deadline - time.time())))
+                if self._suite_abort or self.cancellation_requested():
+                    self.logger.warning("Suite aborted before remaining targets")
+                    self.last_outcome = "ABORTED"
+                    break
                 try:
                     self.run_experiment(exp)
                     self.suite_results.append(
@@ -853,7 +1073,7 @@ class ChaosOrchestrator:
                             "outcome": self.last_outcome or "PASS",
                         }
                     )
-                    if self.last_outcome in ("INCONCLUSIVE", "ABANDONED"):
+                    if self.last_outcome in ("INCONCLUSIVE", "ABANDONED", "BLOCKED"):
                         self._suite_abort = True
                         break
                     if self.state not in ("idle",):
@@ -886,7 +1106,8 @@ class ChaosOrchestrator:
                     "ABANDONED",
                     "FAIL",
                 ):
-                    self.last_outcome = "PARTIAL"
+                    # MODIFIED: suite cleanup uncertainty cannot yield success.
+                    self.last_outcome = "INCONCLUSIVE"
             self._suite_abort = False
 
         return {
@@ -925,67 +1146,153 @@ class ChaosOrchestrator:
             }
         }
 
+    def _abort_steady_state(self) -> None:
+        """FAIL before inject: release anti-reapprove token so HITL re-review works."""
+        # --- START MODIFICATION ---
+        if self.current_experiment is not None:
+            self._consumed_approvals.discard(self.current_experiment.name)
+        self.check_failed()
+        # --- END MODIFICATION ---
+
     def _run_steady_state_check(self):
         """Verify system health before starting."""
-        self.logger.info("Running steady-state check...")
-        success = True
-        check = self.current_experiment.steady_state_check
-        if check is None:
-            check = self._default_steady_state()
-            self.current_experiment.steady_state_check = check or None
-
-        try:
-            # MODIFIED: inject-time blast-radius gate (G2) — also re-checked in _execute_injection
-            self.blast_radius_controller.validate_experiment(self.current_experiment)
-        except ValueError as e:
-            self.logger.error("Safety Policy Violation: %s", e)
-            self.last_outcome = "FAIL"
-            self.check_failed()
-            return
-
-        # Pod count vs blast radius (when kubectl-chaos available)
-        kube = self.get_module("kubectl-chaos")
-        if kube and self.current_experiment.target:
-            label_key = "app"
-            if self._cg_settings and self._cg_settings.inject:
-                label_key = self._cg_settings.inject.label_key
-            selector = self.current_experiment.target.selector or {
-                label_key: self.current_experiment.target.name
-            }
-            counted = kube.execute(
-                "count_pods_for_selector",
-                {
-                    "namespace": self.current_experiment.target.namespace
-                    or (self._cg_settings.inject.default_namespace if self._cg_settings else "default"),
-                    "label_selector": selector,
-                },
-            )
-            if counted.get("success") and self._cg_settings:
-                count = int(counted.get("count") or 0)
-                # Soft guard: absolute pod count vs max_affected_nodes * 5 heuristic
-                max_pods = max(1, self._cg_settings.safety.max_affected_nodes * 5)
-                if count > max_pods:
-                    self.logger.error(
-                        "Blast radius: %d pods match selector (cap ~%d)", count, max_pods
-                    )
-                    self.last_outcome = "FAIL"
-                    self.check_failed()
-                    return
-
-        if check:
-            success = self.validator.validate(check)
-
         # --- START MODIFICATION ---
-        # G3: always arm Dead Man's Switch before inject when steady-state path succeeds
-        if success:
-            self._start_dead_mans_switch()
-            self.logger.info("Steady-state check passed.")
-            self.check_passed()
-        else:
-            self.logger.error("Steady-state check failed. Aborting.")
-            self.last_outcome = "FAIL"
-            self.check_failed()
+        # entered_inject: unexpected exceptions before check_passed must not stick
+        # a name in _consumed_approvals forever (residual gap closed in Phase 1 plan).
+        entered_inject = False
+        self._abort_reason = None
+        self._inject_started_at = None
+        try:
+            self.logger.info("Running steady-state check...")
+            success = True
+            check = self.current_experiment.steady_state_check
+            if check is None:
+                check = self._default_steady_state()
+                self.current_experiment.steady_state_check = check or None
+
+            try:
+                # MODIFIED: inject-time blast-radius gate (G2) — also re-checked in _execute_injection
+                self.blast_radius_controller.validate_experiment(self.current_experiment)
+            except ValueError as e:
+                self.logger.error("Safety Policy Violation: %s", e)
+                self.last_outcome = "FAIL"
+                self._abort_steady_state()
+                return
+
+            # Pod count vs blast radius (when kubectl-chaos available)
+            kube = self.get_module("kubectl-chaos")
+            if kube and self.current_experiment.target:
+                label_key = "app"
+                if self._cg_settings and self._cg_settings.inject:
+                    label_key = self._cg_settings.inject.label_key
+                selector = self.current_experiment.target.selector or {
+                    label_key: self.current_experiment.target.name
+                }
+                counted = kube.execute(
+                    "count_pods_for_selector",
+                    {
+                        "namespace": self.current_experiment.target.namespace
+                        or (self._cg_settings.inject.default_namespace if self._cg_settings else "default"),
+                        "label_selector": selector,
+                    },
+                )
+                if counted.get("success") and self._cg_settings:
+                    count = int(counted.get("count") or 0)
+                    # Soft guard: absolute pod count vs max_affected_nodes * 5 heuristic
+                    max_pods = max(1, self._cg_settings.safety.max_affected_nodes * 5)
+                    if count > max_pods:
+                        self.logger.error(
+                            "Blast radius: %d pods match selector (cap ~%d)", count, max_pods
+                        )
+                        self.last_outcome = "FAIL"
+                        self._abort_steady_state()
+                        return
+
+            if check:
+                success = self.validator.validate(check)
+                # validator.validate only knows http_health and prometheus, and passes anything else
+                if success and check.get("expectations"):
+                    success = self._baseline_expectations_hold(check)
+                if success and check.get("abort_if") is not None:
+                    success = self._abort_condition_is_clear(check["abort_if"])
+
+            if success and self._parallel_peers:
+                success = self._peers_ready()
+
+            if self._run_aborted():
+                # HALT landed during the baseline. Nothing was injected.
+                self.last_outcome = "ABORTED"
+                if self.state == "steady_state_check":
+                    self._abort_steady_state()
+                return
+
+            # G3: always arm Dead Man's Switch before inject when steady-state path succeeds
+            if success:
+                self._start_dead_mans_switch()
+                self.logger.info("Steady-state check passed.")
+                entered_inject = True
+                self.check_passed()
+            else:
+                self.logger.error("Steady-state check failed. Aborting.")
+                self.last_outcome = "FAIL"
+                self._abort_steady_state()
+        except Exception:
+            if not entered_inject and self.current_experiment is not None:
+                self._consumed_approvals.discard(self.current_experiment.name)
+                self._save_queue()
+            raise
         # --- END MODIFICATION ---
+
+    def _peers_ready(self) -> bool:
+        """The baseline of every parallel step must hold before anything is injected."""
+        for peer in self._parallel_peers:
+            try:
+                self.blast_radius_controller.validate_experiment(peer)
+            except ValueError as e:
+                self.logger.error("Safety Policy Violation (parallel step %s): %s", peer.name, e)
+                return False
+            check = peer.steady_state_check or {}
+            if not check or not self.validator.validate(check):
+                self.logger.error("Parallel step %s: steady state does not hold", peer.name)
+                return False
+            if check.get("expectations") and not self._baseline_expectations_hold(check):
+                return False
+            if check.get("abort_if") is not None and not self._abort_condition_is_clear(check["abort_if"]):
+                return False
+        return True
+
+    def _abort_condition_is_clear(self, spec: Any) -> bool:
+        from chaosgen.safety.abort_guard import AbortGuard, abort_if_errors
+
+        errors = abort_if_errors(spec)
+        if errors:
+            self.logger.error("Invalid abort_if, nothing injected: %s", "; ".join(errors))
+            return False
+        guard = AbortGuard(spec)
+        if guard.breached():
+            self.logger.error("Abort condition already met, nothing injected: %s", guard.reason)
+            return False
+        return True
+
+    def _automatic_abort(self, reason: str) -> None:
+        if self.state not in ("steady_state_check", "injecting", "verifying"):
+            return
+        self._abort_reason = reason
+        self.last_outcome = "ABORTED"
+        self._audit_emit("halt", outcome="aborted", notes=f"automatic abort: {reason}")
+        self.trigger_rollback()
+
+    def _baseline_expectations_hold(self, check: Dict[str, Any]) -> bool:
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        report = evaluate_acceptance_detailed(
+            check, poll=False, prometheus_url=resolve_prometheus_url(self._cg_settings)
+        )
+        if report.verdict.value == "fail":
+            self.logger.error("Baseline does not hold, nothing injected: %s", report.rationale)
+            return False
+        return True
 
     def _start_dead_mans_switch(self):
         # --- START MODIFICATION ---
@@ -1002,15 +1309,43 @@ class ChaosOrchestrator:
                 "Dead man's switch not started: no steady-state check available"
             )
             return
+        from chaosgen.safety.abort_guard import AbortGuard, excluding_stage_targets
+
+        watched = [(None, check)] + [(peer.name, peer.steady_state_check or {}) for peer in self._parallel_peers]
+        stage = [step.target.name for step in [self.current_experiment, *self._parallel_peers]]
+        guards = [(name, spec, AbortGuard(excluding_stage_targets(spec["abort_if"], stage))
+                   if spec.get("abort_if") is not None else None)
+                  for name, spec in watched]
+        reason = ["safety check failed"]
+
+        def healthy() -> bool:
+            for name, spec, guard in guards:
+                if not self.validator.validate(spec):
+                    reason[0] = f"safety check failed{f' for {name}' if name else ''}"
+                    return False
+                if guard is not None and guard.tripped():
+                    reason[0] = guard.reason + (f" ({name})" if name else "")
+                    return False
+            return True
+
         self.dead_mans_switch = DeadMansSwitch(
-            check_fn=lambda: self.validator.validate(
-                self.current_experiment.steady_state_check
-            ),
-            trigger_fn=self.trigger_rollback,
+            check_fn=healthy,
+            trigger_fn=lambda: self._automatic_abort(reason[0]),
             interval=5,
         )
         self.dead_mans_switch.start()
         # --- END MODIFICATION ---
+
+    def _record_run_verbose(self, result: Dict[str, Any]) -> None:
+        """MS-Q2: stash CTK stdio/journal for the active-run log pane."""
+        if not isinstance(result, dict):
+            return
+        self._last_run_verbose = {
+            "run_id": self._run_id,
+            "journal_path": result.get("journal_path"),
+            "stdout": (result.get("stdout") or "")[-12000:],
+            "stderr": (result.get("stderr") or "")[-8000:],
+        }
 
     def _cleanup_safety(self):
         if self.dead_mans_switch:
@@ -1024,9 +1359,18 @@ class ChaosOrchestrator:
         Without this, a second Approve raises MachineError:
         can't trigger event approve_experiment from state idle.
         """
+        # MODIFIED: Stage 2c — idle entry clears Dashboard elapsed clock
+        self._active_run_started_at = None
         # --- START MODIFICATION ---
-        if self.pending_experiments and self.state == "idle":
-            remaining = len(self.pending_experiments)
+        with self._queue_lock:
+            waiting = self._awaiting_approval()
+            if self.pending_experiments and not waiting:
+                # cleared only when all have run, so a stale index can never select a different experiment
+                self.pending_experiments = []
+                self._experiment_db_ids = {}
+            self._save_queue()
+        if waiting and self.state == "idle":
+            remaining = len(waiting)
             self.logger.info(
                 "Returning to pending_approval (%d experiment(s) still queued).",
                 remaining,
@@ -1037,7 +1381,7 @@ class ChaosOrchestrator:
             self._audit_emit(
                 "queued",
                 path_used=self._audit_path_override or "ai_hitl",
-                experiment_name=self.pending_experiments[0].name,
+                experiment_name=waiting[0].name,
                 notes=(
                     f"requeue after prior run; {remaining} experiment(s) "
                     "still awaiting approval"
@@ -1049,16 +1393,72 @@ class ChaosOrchestrator:
 
     def _cleanup_and_requeue_pending(self) -> None:
         self._cleanup_safety()
+        # MODIFIED: Stage 2c — clear elapsed clock when run fully ends (idle path)
+        self._active_run_started_at = None
         self._requeue_pending_after_run()
+
+    # --- START MODIFICATION ---
+    # CR creation is only intent; report success after Chaos Mesh confirms effect.
+    def _await_chaos_injected(self, item: Dict[str, Any], *, timeout_s: float = 15.0) -> Dict[str, Any]:
+        kube = self.get_module("kubectl-chaos")
+        if kube is None:
+            return {"success": False, "error": "kubectl-chaos module unavailable"}
+        try:
+            native = getattr(kube, "_native", None) or kube._native_backend()
+        except Exception as exc:
+            return {"success": False, "error": f"Chaos Mesh status probe unavailable: {exc}"}
+        deadline = time.monotonic() + timeout_s
+        last_error = "Chaos Mesh did not confirm AllInjected"
+        while time.monotonic() < deadline:
+            try:
+                obj = native.get_chaos_object(
+                    str(item["kind"]), str(item["name"]), str(item["namespace"])
+                )
+            except Exception as exc:
+                return {"success": False, "error": f"Chaos Mesh status GET failed: {exc}"}
+            if obj is None:
+                return {"success": False, "error": "Chaos Mesh CR disappeared before injection"}
+            meta = obj.get("metadata") or {}
+            if str(meta.get("uid") or "") != str(item.get("uid") or ""):
+                return {"success": False, "error": "Chaos Mesh CR UID changed during injection"}
+            if not native.ownership_matches(obj, run_id=item.get("run_id")):
+                return {"success": False, "error": "Chaos Mesh CR ownership changed during injection"}
+            status = obj.get("status") or {}
+            conditions = {c.get("type"): c.get("status") for c in status.get("conditions") or []}
+            records = (status.get("experiment") or {}).get("containerRecords") or []
+            if conditions.get("AllInjected") == "True" and records and all(
+                int(rec.get("injectedCount") or 0) > 0 for rec in records
+            ):
+                pods = sorted({"/".join(str(rec.get("id") or "").split("/")[:2]) for rec in records} - {""})
+                return {"success": True, "injected_records": len(records), "injected_pods": pods}
+            for rec in records:
+                for event in rec.get("events") or []:
+                    if event.get("operation") == "Apply" and event.get("type") == "Failed":
+                        last_error = str(event.get("message") or "Chaos Mesh Apply failed")
+            if meta.get("deletionTimestamp") or (status.get("experiment") or {}).get("desiredPhase") == "Stop":
+                return {"success": False, "error": last_error}
+            time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+        return {"success": False, "timeout": True, "error": last_error}
+    # --- END MODIFICATION ---
 
     def _execute_injection(self):
         """Translate faults → ActionPlans → kubectl apply / delete_pod."""
         self.logger.info("Injecting faults...")
         # --- START MODIFICATION ---
+        # G2: honor cancel accepted outside mutating_lock before more inject work
+        if self.cancellation_requested():
+            self.logger.warning("Injection skipped: cancellation already requested")
+            self.last_outcome = "ABORTED"
+            self.trigger_rollback()
+            return
+        # --- END MODIFICATION ---
+        # --- START MODIFICATION ---
         # G2: defense-in-depth — re-validate blast radius immediately before inject
         try:
             if self.current_experiment is not None:
                 self.blast_radius_controller.validate_experiment(self.current_experiment)
+            for peer in self._parallel_peers:
+                self.blast_radius_controller.validate_experiment(peer)
         except ValueError as e:
             self.logger.error("Safety Policy Violation at inject: %s", e)
             self.last_outcome = "FAIL"
@@ -1138,15 +1538,24 @@ class ChaosOrchestrator:
             "inject_started",
             target_cluster_context=context,
             blast_radius_ref=self._audit_blast_radius_ref(validation_ok=True),
+            notes=(f"parallel with {', '.join(p.name for p in self._parallel_peers)}" if self._parallel_peers else None),
         )
         self._injecting = True
+        self._inject_started_at = time.time()
         finished_emitted = False
+        planning = True  # every step is planned before the first action: a planning error injected nothing
+        self._confirmed_pods: Dict[str, List[str]] = {}  # per step: the pods Chaos Mesh confirmed it injected
         try:
-            plans = self.translator.translate(self.current_experiment)
-            self.active_plans = plans
+            steps = [self.current_experiment] + list(self._parallel_peers)
+            planned = [(exp, plan) for exp in steps for plan in self.translator.translate(exp)]
+            planning = False
+            self.active_plans = [plan for _, plan in planned]
             writer = None
 
-            for plan in plans:
+            for exp, plan in planned:
+                if self._run_aborted():
+                    self._finish_aborted(context)
+                    return
                 params = dict(plan.params)
                 if plan.tool_name == "kubectl-chaos" and plan.action == "apply_manifest":
                     from chaosgen.advisor.manifest_writer import ManifestWriter
@@ -1154,9 +1563,9 @@ class ChaosOrchestrator:
                     if writer is None:
                         writer = ManifestWriter()
                     fault_idx = int(params.get("fault_index", 0))
-                    fault = self.current_experiment.faults[fault_idx]
+                    fault = exp.faults[fault_idx]
                     path = writer.write_chaosmesh_fault(
-                        self.current_experiment,
+                        exp,
                         fault,
                         run_id=self._run_id,
                         label_key=(inject.label_key if inject else "app"),
@@ -1169,24 +1578,68 @@ class ChaosOrchestrator:
                     )
                     import yaml as _yaml
 
+                    from chaosgen.modules.k8s_native import normalize_chaos_kind
+
                     doc = _yaml.safe_load(path.read_text(encoding="utf-8")) or {}
                     meta = doc.get("metadata") or {}
-                    kind = str(doc.get("kind") or writer.chaos_kind_for(fault)).lower()
+                    # --- START MODIFICATION ---
+                    # Lab Mesh PR1: pre-declare identity; track only after apply+ownership.
+                    raw_kind = str(doc.get("kind") or writer.chaos_kind_for(fault))
+                    kind = normalize_chaos_kind(raw_kind) or raw_kind
+                    api_version = str(doc.get("apiVersion") or "chaos-mesh.org/v1alpha1")
+                    declared = {
+                        "path": str(path),
+                        "api_version": api_version,
+                        "kind": kind,
+                        "name": meta.get("name") or path.stem,
+                        "namespace": meta.get("namespace")
+                        or params.get("namespace")
+                        or "default",
+                        "fault_type": fault.fault_type.value,
+                        "run_id": self._run_id,
+                        "ownership": "declared",
+                    }
                     params["manifest_path"] = str(path)
-                    self.active_manifests.append(
-                        {
-                            "path": str(path),
-                            "kind": kind,
-                            "name": meta.get("name") or path.stem,
-                            "namespace": meta.get("namespace")
-                            or params.get("namespace")
-                            or "default",
-                            "fault_type": fault.fault_type.value,
-                        }
-                    )
+                    params["run_id"] = self._run_id
+                    params["_declared_manifest"] = declared
+                    self.manifest_intents.append(dict(declared))
+                    # --- END MODIFICATION ---
 
                 self.logger.info("Executing: %s -> %s", plan.tool_name, plan.action)
                 result = self.execute_action(plan.tool_name, plan.action, params)
+                # --- START MODIFICATION ---
+                # MS-Q2: keep CTK verbose when inject path uses chaos-toolkit.
+                if plan.tool_name == "chaos-toolkit" and isinstance(result, dict):
+                    self._record_run_verbose(result)
+                # Lab Mesh PR1b: register owned CR only after ownership verified.
+                declared = params.get("_declared_manifest")
+                if (
+                    declared
+                    and plan.tool_name == "kubectl-chaos"
+                    and plan.action == "apply_manifest"
+                ):
+                    tracked = self._resolve_manifest_tracking(declared, result)
+                    self._update_manifest_intent(declared, tracked, result)
+                    if tracked and tracked.get("ownership") in (
+                        "apply_verified",
+                        "probe_owned",
+                    ):
+                        self.active_manifests.append(tracked)
+                        # MODIFIED: A successful API apply cannot stand in for a
+                        # confirmed Chaos Mesh fault on the selected container.
+                        if result.get("success") and not (inject and inject.dry_run):
+                            result = self._await_chaos_injected(tracked)
+                            if result.get("success"):
+                                self._confirmed_pods.setdefault(exp.name, []).extend(result.get("injected_pods") or [])
+                    elif result.get("success") and not (inject and inject.dry_run):
+                        result = {
+                            "success": False,
+                            "error": "Chaos Mesh CR ownership or UID could not be verified",
+                        }
+                # --- END MODIFICATION ---
+                if self._run_aborted():
+                    self._finish_aborted(context)
+                    return
                 if not result.get("success", False):
                     self.logger.error("Injection failed: %s", result)
                     # --- START MODIFICATION ---
@@ -1209,14 +1662,21 @@ class ChaosOrchestrator:
                             if self.last_outcome == "INCONCLUSIVE"
                             else "failure"
                         ),
-                        notes=f"{plan.tool_name}.{plan.action} failed",
+                        notes=(
+                            f"{plan.tool_name}.{plan.action} failed"
+                            + (
+                                f"; tracking={declared.get('ownership')}"
+                                if declared
+                                else ""
+                            )
+                        ),
                     )
                     self.trigger_rollback()
                     return
 
             # Honor longest fault duration (self-expiring CRs also tick on cluster)
             max_wait = 0
-            for fault in self.current_experiment.faults:
+            for fault in [f for exp in steps for f in exp.faults]:
                 from chaosgen.advisor.manifest_writer import _parse_duration_seconds
 
                 max_wait = max(max_wait, _parse_duration_seconds(fault.duration or "30s"))
@@ -1224,7 +1684,15 @@ class ChaosOrchestrator:
             wait_s = min(max_wait, 120)
             if wait_s > 0 and not (inject and inject.dry_run):
                 self.logger.info("Waiting %ss for chaos window...", wait_s)
-                time.sleep(wait_s)
+                deadline = time.monotonic() + wait_s
+                while not self._run_aborted():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(0.2, remaining))
+            if self._run_aborted():
+                self._finish_aborted(context)
+                return
 
             self._injecting = False
             self._audit_emit(
@@ -1237,7 +1705,7 @@ class ChaosOrchestrator:
 
         except Exception as e:
             self.logger.error("Injection error: %s", e)
-            self.last_outcome = "PARTIAL"
+            self.last_outcome = "BLOCKED" if planning else "PARTIAL"
             self._injecting = False
             # Verification runs inside injection_complete(); do not emit a
             # second terminal row if the inject itself already finished.
@@ -1246,7 +1714,7 @@ class ChaosOrchestrator:
                     "inject_finished",
                     target_cluster_context=context,
                     outcome="failure",
-                    notes=f"injection error: {e}",
+                    notes=f"{'nothing injected, planning refused' if planning else 'injection error'}: {e}",
                 )
             self.trigger_rollback()
         finally:
@@ -1258,9 +1726,24 @@ class ChaosOrchestrator:
 
         criteria = self.current_experiment.steady_state_check or {}
         report = None
-        success = True
+        # --- START MODIFICATION ---
+        # An empty check or the global operator liveness probe is not evidence
+        # for a target-specific resilience claim. Keep hypothesis and cleanup
+        # outcomes separate until both have been evaluated.
+        prom_query = str((criteria.get("prometheus") or {}).get("query") or "")
+        weak_default = (
+            prom_query.replace(" ", "") == 'up{job=~".+"}'
+            and not criteria.get("expectations")
+            and not criteria.get("http_health")
+        )
+        meaningful_criteria = bool(criteria) and not weak_default
+        self.last_hypothesis_outcome = None
+        self.last_recovery_status = None
+        injected_at = getattr(self, "_inject_started_at", None)
+        timing = {"since": injected_at} if injected_at is not None else {}
+        timing["should_stop"] = self._run_aborted  # rollback's own recovery check is never stopped
 
-        if criteria:
+        if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
             from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
@@ -1275,80 +1758,462 @@ class ChaosOrchestrator:
                     experiment_name=self.current_experiment.name,
                     poll=True,
                     prometheus_url=prom_url,
+                    **timing,
                 )
+                if self._run_aborted():
+                    self._finish_aborted(self._audit_target_context(), during="verification")
+                    return
                 self.last_verdict_report = report
-                success = report.verdict.value in ("pass", "partial")
-                self.last_outcome = report.verdict.value.upper()
+                self.last_hypothesis_outcome = report.verdict.value.upper()
+                if report.verdict.value == "partial" and any(
+                    getattr(c, "inconclusive", False) and c.required for c in getattr(report, "checks", None) or []
+                ):
+                    self.last_hypothesis_outcome = "INCONCLUSIVE"
+                self.last_outcome = self.last_hypothesis_outcome
                 if report.verdict.value == "pass":
                     self.logger.info("Verification PASS: %s", report.rationale)
-                    # MODIFIED: blunt depth note when criteria is the weak Prom default
-                    prom = (criteria or {}).get("prometheus") or {}
-                    q = str(prom.get("query") or "")
-                    if 'up{job=~".+"}' in q.replace(" ", "") or "up{job=~\".+\"}" in q:
-                        self.logger.info(
-                            "Verification depth: operator-side Prom default "
-                            'up{job=~".+"} (any series) — not target-health SLA.'
-                        )
                 elif report.verdict.value == "partial":
                     self.logger.warning("Verification PARTIAL: %s", report.rationale)
                 else:
                     self.logger.warning("Verification FAIL: %s", report.rationale)
-                    success = False
             except Exception as exc:
                 self.logger.error(
                     "Verification inconclusive (telemetry unreachable): %s", exc
                 )
                 self.last_outcome = "INCONCLUSIVE"
                 self.last_verdict_report = None
-                success = False
 
-            try:
-                from chaosgen.advisor.report_store import save_verdict_report
-
-                if report is not None:
-                    save_verdict_report(report)
-            except Exception as exc:
-                self.logger.debug("Could not persist verdict report: %s", exc)
         else:
             self.last_verdict_report = None
-            self.last_outcome = self.last_outcome or "PASS"
-            self.logger.info(
-                "No steady_state_check / expectations configured; "
-                "skipping probes (Verification PASS by absence of criteria)."
-            )
+            self.last_outcome = "INCONCLUSIVE"
+            self.logger.warning("Target-specific verification criteria unavailable; outcome INCONCLUSIVE")
 
-        if self.history_store and self._current_experiment_db_id is not None:
-            from datetime import datetime, timezone
-            from chaosgen.schemas.scenarios import ExperimentVerdict
-
-            if report is not None:
-                verdict = report.verdict
-                rationale = report.rationale
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
+        peers = [self._judge_peer(peer, timing) for peer in self._parallel_peers]
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
+        # Cleanup is part of the run result. A successful measurement cannot
+        # override an unverified or failed cleanup.
+        cleanup = "deferred"
+        if self._suite_mode:
+            # Defer delete until suite end so cascading faults stay active
+            self.suite_manifests.extend(self.active_manifests)
+            self.active_manifests = []
+            self.last_recovery_status = "deferred"
+        else:
+            cleanup = self._rollback_manifests(best_effort=True)
+            if cleanup != "pass":
+                self.last_recovery_status = "inconclusive"
+                self.last_outcome = "INCONCLUSIVE"
+            elif meaningful_criteria and report is not None:
+                try:
+                    recovery = evaluate_acceptance_detailed(
+                        criteria,
+                        experiment_name=self.current_experiment.name,
+                        poll=True,
+                        prometheus_url=prom_url,
+                        **timing,
+                    )
+                    self.last_recovery_status = recovery.verdict.value
+                    if recovery.verdict.value != "pass":
+                        self.last_outcome = "FAIL" if recovery.verdict.value == "fail" else "INCONCLUSIVE"
+                except Exception as exc:
+                    self.logger.error("Recovery verification inconclusive: %s", exc)
+                    self.last_recovery_status = "inconclusive"
+                    self.last_outcome = "INCONCLUSIVE"
             else:
-                verdict = ExperimentVerdict.PASS if success else ExperimentVerdict.FAIL
-                rationale = None
+                self.last_recovery_status = "inconclusive"
+
+        # MODIFIED: persist the overall run only after cleanup/recovery, with
+        # the measured hypothesis retained separately for diagnosis.
+        from chaosgen.schemas.scenarios import ExperimentVerdict
+
+        if report is None:
+            from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+            report = ExpectationVerdictReport(
+                claim=self.current_experiment.description or self.current_experiment.name,
+                verdict=ExperimentVerdict.PARTIAL,
+                rationale="Target-specific verification unavailable or inconclusive",
+                experiment_name=self.current_experiment.name,
+            )
+        effect = None
+        if injected_at is not None and not self._run_aborted():
+            effect = self._observed_effect(injected_at)
+            if effect["status"] != "observed" and self.last_outcome == "PASS":
+                # a fault with no visible effect has not tested the claim
+                self.last_outcome = "INCONCLUSIVE"
+            for row in peers:
+                self._finish_peer(row, injected_at, timing, cleanup)
+            self.last_outcome = _worst([self.last_outcome] + [row["outcome"] for row in peers])
+        if self._run_aborted():
+            self._finish_aborted(self._audit_target_context(), during="verification")
+            return
+        if hasattr(report, "metadata"):
+            report.metadata.update(
+                {
+                    "run_id": getattr(self, "_run_id", None),
+                    "effect": effect,
+                    "run_outcome": self.last_outcome,
+                    "hypothesis_outcome": self.last_hypothesis_outcome,
+                    "cleanup_status": self.last_rollback_status,
+                    "recovery_status": self.last_recovery_status,
+                    **({"peers": [{k: v for k, v in row.items() if k != "criteria"} for row in peers]} if peers else {}),
+                }
+            )
+        if self.last_outcome == "INCONCLUSIVE":
+            report.verdict = ExperimentVerdict.PARTIAL
+            report.rationale = f"{report.rationale}; run inconclusive after cleanup/recovery"
+        elif self.last_outcome == "FAIL":
+            report.verdict = ExperimentVerdict.FAIL
+        judged = str(self.last_outcome or "").lower()
+        if judged not in ("pass", "fail", "partial") or (judged == "pass" and not getattr(report, "checks", None)):
+            judged = "inconclusive"  # History may say PASS only for checks that were measured
+        inject = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
+        if not getattr(inject, "dry_run", False):  # a dry run injected nothing, so it judges nothing
+            self._audit_emit("verdict", outcome=judged, notes=f"run verdict: {judged}")
+        self.last_verdict_report = report
+        try:
+            from chaosgen.advisor.report_store import save_verdict_report
+
+            save_verdict_report(report)
+        except Exception as exc:
+            self.logger.debug("Could not persist verdict report: %s", exc)
+
+        if self.history_store and self._current_experiment_db_id is not None and report is not None:
+            from datetime import datetime, timezone
+
+            verdict = report.verdict
             try:
                 self.history_store.update_verdict(
                     self._current_experiment_db_id,
                     verdict,
                     datetime.now(timezone.utc),
-                    rationale=rationale,
+                    rationale=f"{report.rationale}; cleanup={self.last_rollback_status}; recovery={self.last_recovery_status}",
                 )
             except Exception as exc:
                 self.logger.warning("History update_verdict failed: %s", exc)
+        # --- END MODIFICATION ---
 
-        # Best-effort cleanup of remaining CRs after verify window
-        if self._suite_mode:
-            # Defer delete until suite end so cascading faults stay active
-            self.suite_manifests.extend(self.active_manifests)
-            self.active_manifests = []
-        elif self.active_manifests:
-            self._rollback_manifests(best_effort=True)
-
+        if self._run_aborted() and self.state != "verifying":
+            return  # the rollback already closed the run
         self.verification_complete()
+
+    def _run_aborted(self) -> bool:
+        return bool(getattr(self, "_abort_reason", None)) or self.cancellation_requested()
+
+    def _finish_aborted(self, context: Any, during: str = "injection") -> None:
+        """An aborted run is recorded as aborted, and replaces the previous run's verdict."""
+        phase = "injecting" if during == "injection" else "verifying"
+        self._injecting = False
+        reason = getattr(self, "_abort_reason", None) or f"HALT by {self._halt_actor or 'operator'}"
+        # whoever aborted owns the rollback; only take over if that transition never happens
+        deadline = time.monotonic() + 2
+        while self.state == phase and time.monotonic() < deadline:
+            time.sleep(0.05)
+        # injection already wrote its own finish when the abort lands during verification
+        event = "inject_finished" if during == "injection" else "verdict"
+        self._audit_emit(event, target_cluster_context=context, outcome="aborted",
+                         notes=f"aborted during {during}: {reason}")
+        if self.state == phase:
+            self.last_outcome = "ABORTED"
+            self.trigger_rollback()
+        deadline = time.monotonic() + 150
+        while self.state == "rollback" and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if self.active_manifests and self.state != "rollback":
+            self._rollback_manifests(best_effort=True)  # applied while the rollback was already sweeping
+        if self.last_outcome != "FAIL":
+            self.last_outcome = "ABORTED"
+
+        from chaosgen.advisor.report_store import save_verdict_report
+        from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+        from chaosgen.schemas.scenarios import ExperimentVerdict
+
+        exp = self.current_experiment
+        if exp is None:
+            return
+        report = ExpectationVerdictReport(
+            claim=(exp.steady_state_check or {}).get("claim") or exp.description or exp.name,
+            verdict=ExperimentVerdict.PARTIAL,
+            rationale=f"Run aborted ({reason}). The resilience claim was not tested.",
+            experiment_name=exp.name,
+            metadata={"run_id": self._run_id, "run_outcome": "ABORTED", "cleanup_status": self.last_rollback_status,
+                      "recovery_status": self.last_recovery_status},
+        )
+        self.last_verdict_report = report
+        try:
+            save_verdict_report(report)
+        except Exception as exc:
+            self.logger.warning("Could not persist the aborted verdict: %s", exc)
+
+    def _judge_peer(self, peer: ChaosExperiment, timing: Dict[str, Any]) -> Dict[str, Any]:
+        """Measure one parallel step's success check while its fault is still applied."""
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        criteria = peer.steady_state_check or {}
+        row = {"name": peer.name, "target": f"{peer.target.namespace or 'default'}/{peer.target.name}",
+               "criteria": criteria, "hypothesis": "INCONCLUSIVE", "outcome": "INCONCLUSIVE"}
+        try:
+            report = evaluate_acceptance_detailed(criteria, experiment_name=peer.name, poll=True,
+                                                  prometheus_url=resolve_prometheus_url(), **timing)
+            row["hypothesis"] = report.verdict.value.upper()
+            if report.verdict.value == "partial" and any(
+                    getattr(c, "inconclusive", False) and c.required for c in report.checks or []):
+                row["hypothesis"] = "INCONCLUSIVE"
+            row["rationale"] = report.rationale
+        except Exception as exc:
+            self.logger.error("Parallel step %s verification inconclusive: %s", peer.name, exc)
+        row["outcome"] = row["hypothesis"]
+        return row
+
+    def _finish_peer(self, row: Dict[str, Any], injected_at: float, timing: Dict[str, Any], cleanup: str) -> None:
+        """After the shared cleanup: the step's own recovery and observed effect."""
+        from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+
+        peer = next(p for p in self._parallel_peers if p.name == row["name"])
+        if cleanup != "pass":
+            row["recovery"], row["outcome"] = "inconclusive", "INCONCLUSIVE"
+        else:
+            try:
+                recovery = evaluate_acceptance_detailed(row["criteria"], experiment_name=peer.name, poll=True,
+                                                        prometheus_url=resolve_prometheus_url(), **timing)
+                row["recovery"] = recovery.verdict.value
+                if recovery.verdict.value != "pass":
+                    row["outcome"] = "FAIL" if recovery.verdict.value == "fail" else "INCONCLUSIVE"
+            except Exception as exc:
+                self.logger.error("Parallel step %s recovery inconclusive: %s", peer.name, exc)
+                row["recovery"], row["outcome"] = "inconclusive", "INCONCLUSIVE"
+        row["effect"] = self._observed_effect(injected_at, peer)
+        if row["effect"]["status"] != "observed" and row["outcome"] == "PASS":
+            row["outcome"] = "INCONCLUSIVE"
+
+    def _observed_effect(self, since: float, exp: Optional[ChaosExperiment] = None) -> Dict[str, Any]:
+        settings = self._cg_settings
+        inject = getattr(settings, "inject", None)
+        if inject is not None and inject.dry_run:
+            return {"status": "not_measured", "detail": "dry run, nothing was injected"}
+        try:
+            from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
+            from chaosgen.evaluation.observed_effect import measure_effect, partition_confirmed
+
+            exp = exp or self.current_experiment
+            namespace, faults = exp.target.namespace or "default", [fault.fault_type.value for fault in exp.faults]
+            url, until = resolve_prometheus_url(settings), time.time()
+            effect = measure_effect(url, namespace, exp.target.name, faults, since, until)
+            far = [f.partition_target for f in exp.faults if getattr(f, "partition_target", None)]
+            if far and effect.get("status") != "observed":
+                # a partition cuts both sides: the far side's traffic can show it when the target's does not
+                other = measure_effect(url, namespace, far[0], faults, since, until)
+                if other.get("status") == "observed":
+                    return {**other, "detail": f"{far[0]}: {other['detail']}"}
+                confirmed = partition_confirmed(namespace, exp.target.name, far[0],
+                                                getattr(self, "_confirmed_pods", {}).get(exp.name) or [])
+                if confirmed:
+                    return confirmed
+            return effect
+        except Exception as exc:
+            self.logger.warning("Effect measurement failed: %s", exc)
+            return {"status": "not_measured", "detail": "effect measurement failed"}
 
     def _orphan_path(self) -> Path:
         return Path(".chaosgen") / "orphan_resources.json"
+
+    # --- START MODIFICATION ---
+    # Lab Mesh PR1b: decide whether a declared CR is ours to clean up.
+    def _update_manifest_intent(
+        self,
+        declared: Dict[str, Any],
+        tracked: Optional[Dict[str, Any]],
+        apply_result: Dict[str, Any],
+    ) -> None:
+        """Keep intent ledger in sync for recovery (even when not in active_manifests)."""
+        key = (
+            declared.get("kind"),
+            declared.get("name"),
+            declared.get("namespace"),
+            declared.get("run_id"),
+        )
+        status = (tracked or {}).get("ownership") or apply_result.get("error_class") or "unknown"
+        record = {
+            **declared,
+            "ownership": status,
+            "uid": (tracked or {}).get("uid") or apply_result.get("uid"),
+            "error_class": apply_result.get("error_class"),
+            "apply_success": bool(apply_result.get("success")),
+        }
+        updated = False
+        for i, intent in enumerate(self.manifest_intents):
+            ik = (
+                intent.get("kind"),
+                intent.get("name"),
+                intent.get("namespace"),
+                intent.get("run_id"),
+            )
+            if ik == key:
+                self.manifest_intents[i] = {**intent, **record}
+                updated = True
+                break
+        if not updated:
+            self.manifest_intents.append(record)
+        # Persist non-clean intents for recovery when not actively tracked.
+        if status in (
+            "inconclusive",
+            "ownership_mismatch",
+            "uid_mismatch",
+            "api_resource_missing",
+            "timeout",
+            "declared",
+            "nothing_created",
+        ):
+            self._persist_orphans([{**record, "recovery": "manifest_intent"}])
+
+    def _resolve_manifest_tracking(
+        self, declared: Dict[str, Any], apply_result: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """
+        After apply: track only AIO-owned objects with verified UID.
+        Success path MUST GET+ownership — never trust apply_acked alone.
+        """
+        tracked = dict(declared)
+        success = bool(apply_result.get("success"))
+        error_class = str(apply_result.get("error_class") or "")
+        err = str(apply_result.get("error") or "")
+        err_l = err.lower()
+
+        def _native():
+            kube = self.get_module("kubectl-chaos")
+            native = getattr(kube, "_native", None) if kube else None
+            if native is None and kube is not None:
+                try:
+                    native = kube._native_backend()  # noqa: SLF001
+                except Exception:
+                    native = None
+            return native
+
+        # Explicit API/CRD missing — intent retained separately; nothing to delete.
+        if error_class == "api_resource_missing" or any(
+            s in err_l
+            for s in (
+                "404 page not found",
+                "the server could not find the requested resource",
+                "no matches for kind",
+            )
+        ):
+            tracked["ownership"] = "api_resource_missing"
+            self.logger.info(
+                "Apply failed: API/CRD missing for %s/%s — not in active_manifests",
+                declared.get("kind"),
+                declared.get("name"),
+            )
+            return tracked
+
+        if error_class == "ownership_conflict" or ("ownership" in err_l and "mismatch" in err_l):
+            tracked["ownership"] = "ownership_mismatch"
+            return tracked
+
+        native = _native()
+
+        # Success: require GET verification + run-id ownership + UID.
+        if success:
+            if native is None or not hasattr(native, "get_chaos_object"):
+                tracked["ownership"] = "inconclusive"
+                self.logger.warning(
+                    "Apply reported success but cannot GET-verify ownership; inconclusive"
+                )
+                return tracked
+            try:
+                obj = native.get_chaos_object(
+                    str(declared.get("kind")),
+                    str(declared.get("name")),
+                    str(declared.get("namespace") or "default"),
+                )
+            except Exception as exc:
+                self.logger.warning("POST-success ownership GET failed: %s", exc)
+                tracked["ownership"] = "inconclusive"
+                tracked["probe_error"] = str(exc)
+                return tracked
+            if obj is None:
+                # Apply claimed success but object absent — ambiguous.
+                tracked["ownership"] = "inconclusive"
+                return tracked
+            if not native.ownership_matches(obj, run_id=declared.get("run_id")):
+                tracked["ownership"] = "ownership_mismatch"
+                self.logger.error(
+                    "Success-path ownership mismatch for %s/%s",
+                    declared.get("kind"),
+                    declared.get("name"),
+                )
+                return tracked
+            meta = obj.get("metadata") or {}
+            uid = meta.get("uid")
+            reported = apply_result.get("uid")
+            if reported and uid and str(reported) != str(uid):
+                tracked["ownership"] = "uid_mismatch"
+                tracked["uid"] = uid
+                tracked["uid_reported"] = reported
+                return tracked
+            tracked["uid"] = uid
+            tracked["ownership"] = "apply_verified"
+            return tracked
+
+        if error_class == "timeout" or "timeout" in err_l:
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    obj = native.get_chaos_object(
+                        str(declared.get("kind")),
+                        str(declared.get("name")),
+                        str(declared.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    tracked["ownership"] = "inconclusive"
+                    tracked["probe_error"] = str(exc)
+                    return tracked
+                if obj is None:
+                    # Timeout with confirmed absence — still ambiguous for create races.
+                    tracked["ownership"] = "inconclusive"
+                    tracked["error_class"] = "timeout"
+                    return tracked
+                if native.ownership_matches(obj, run_id=declared.get("run_id")):
+                    tracked["uid"] = (obj.get("metadata") or {}).get("uid")
+                    tracked["ownership"] = "probe_owned"
+                    return tracked
+                tracked["ownership"] = "ownership_mismatch"
+                return tracked
+            tracked["ownership"] = "inconclusive"
+            return tracked
+
+        # Other failures: probe if possible (object 404 ≠ API resource missing).
+        if native is not None and hasattr(native, "get_chaos_object"):
+            try:
+                obj = native.get_chaos_object(
+                    str(declared.get("kind")),
+                    str(declared.get("name")),
+                    str(declared.get("namespace") or "default"),
+                )
+            except Exception as exc:
+                tracked["ownership"] = "inconclusive"
+                tracked["probe_error"] = str(exc)
+                return tracked
+            if obj is None:
+                tracked["ownership"] = "nothing_created"
+                tracked["error_class"] = "object_not_found"
+                return tracked
+            if native.ownership_matches(obj, run_id=declared.get("run_id")):
+                tracked["uid"] = (obj.get("metadata") or {}).get("uid")
+                tracked["ownership"] = "probe_owned"
+                return tracked
+            tracked["ownership"] = "ownership_mismatch"
+            return tracked
+
+        tracked["ownership"] = "inconclusive"
+        return tracked
+    # --- END MODIFICATION ---
 
     def _persist_orphans(self, entries: List[Dict[str, Any]]) -> None:
         path = self._orphan_path()
@@ -1363,9 +2228,56 @@ class ChaosOrchestrator:
         path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
         self.logger.critical("Orphan resources recorded at %s", path)
 
+    def _close_intent(self, item: Dict[str, Any]) -> None:
+        """The object is confirmed absent. Keep its identity, stop counting it as outstanding."""
+        key = ("kind", "name", "namespace", "run_id")
+        for intent in self.manifest_intents:
+            if all(intent.get(k) == item.get(k) for k in key):
+                intent["ownership"] = "cleaned"
+
     def _rollback_manifests(self, *, best_effort: bool = False) -> str:
-        """Delete all tracked manifests; return pass|partial|fail."""
+        """Delete tracked manifests; return pass|partial|fail|inconclusive."""
+        # --- START MODIFICATION ---
+        # Lab Mesh PR1b: never claim pass when intents are inconclusive / unverified.
+        pending_intents = [
+            i
+            for i in self.manifest_intents
+            if i.get("ownership")
+            in (
+                "inconclusive",
+                "uid_mismatch",
+                "timeout",
+                "declared",
+                "ambiguous_apply",
+            )
+        ]
+        # Terminal non-owned outcomes may leave the ledger but do not block pass.
+        clean_unowned = {
+            "cleaned",
+            "api_resource_missing",
+            "nothing_created",
+            "ownership_mismatch",
+        }
         if not self.active_manifests:
+            if pending_intents:
+                self.last_rollback_status = "inconclusive"
+                self._persist_orphans(
+                    [{**i, "recovery": "rollback_no_active"} for i in pending_intents]
+                )
+                return "inconclusive"
+            # Only intents that are explicitly nothing/api_missing/foreign → honest empty cleanup.
+            unresolved = [
+                i
+                for i in self.manifest_intents
+                if i.get("ownership") not in clean_unowned
+                and i.get("ownership") is not None
+            ]
+            if unresolved:
+                self.last_rollback_status = "inconclusive"
+                self._persist_orphans(
+                    [{**i, "recovery": "rollback_unresolved"} for i in unresolved]
+                )
+                return "inconclusive"
             self.last_rollback_status = "pass"
             return "pass"
 
@@ -1374,8 +2286,44 @@ class ChaosOrchestrator:
             self.last_rollback_status = "fail"
             return "fail"
 
+        native = getattr(kube, "_native", None)
+        if native is None:
+            try:
+                native = kube._native_backend()  # noqa: SLF001
+            except Exception:
+                native = None
+
         failures: List[Dict[str, Any]] = []
         for item in list(self.active_manifests):
+            # Verify ownership + UID before delete when possible.
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    obj = native.get_chaos_object(
+                        str(item.get("kind")),
+                        str(item.get("name")),
+                        str(item.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    failures.append({**item, "error": f"pre-delete GET failed: {exc}"})
+                    continue
+                if obj is None:
+                    # Already gone — treat as cleaned for this item.
+                    self._close_intent(item)
+                    continue
+                if not native.ownership_matches(obj, run_id=item.get("run_id")):
+                    failures.append({**item, "error": "pre-delete ownership mismatch"})
+                    continue
+                expected_uid = item.get("uid")
+                live_uid = (obj.get("metadata") or {}).get("uid")
+                if expected_uid and live_uid and str(expected_uid) != str(live_uid):
+                    failures.append(
+                        {
+                            **item,
+                            "error": f"pre-delete uid mismatch expected={expected_uid} live={live_uid}",
+                        }
+                    )
+                    continue
+
             result = kube.execute(
                 "delete_manifest",
                 {
@@ -1387,20 +2335,41 @@ class ChaosOrchestrator:
             )
             if not result.get("success"):
                 failures.append({**item, "error": result.get("error") or result.get("message")})
+                continue
 
-        if failures:
-            self._persist_orphans(failures)
-            # Label sweep fallback (works even without local state on next run)
-            kube.execute("gc_ephemeral", {})
-            status = "partial"
+            # POST-delete GET confirmation when native available.
+            if native is not None and hasattr(native, "get_chaos_object"):
+                try:
+                    gone = native.get_chaos_object(
+                        str(item.get("kind")),
+                        str(item.get("name")),
+                        str(item.get("namespace") or "default"),
+                    )
+                except Exception as exc:
+                    failures.append({**item, "error": f"post-delete GET failed: {exc}"})
+                    continue
+                if gone is not None:
+                    failures.append({**item, "error": "post-delete object still present"})
+                else:
+                    self._close_intent(item)
+
+        if failures or pending_intents:
+            self._persist_orphans(
+                failures
+                + [{**i, "recovery": "rollback_pending_intent"} for i in pending_intents]
+            )
+            if kube:
+                kube.execute("gc_ephemeral", {})
+            status = "inconclusive" if pending_intents and not failures else "partial"
+            if failures and not best_effort and not pending_intents:
+                status = "partial"
         else:
             status = "pass"
             self.active_manifests = []
 
         self.last_rollback_status = status
-        if not best_effort:
-            self.logger.info("Rollback status: %s", status)
         return status
+        # --- END MODIFICATION ---
 
     def _execute_rollback(self):
         """Rollback injected faults with timeout/force/orphan path."""
@@ -1423,8 +2392,36 @@ class ChaosOrchestrator:
             self.logger.warning("inject_gc during rollback: %s", exc)
 
         status = self._rollback_manifests(best_effort=False)
-        if status != "pass" and not self.last_outcome:
-            self.last_outcome = "PARTIAL"
+        # MODIFIED: a failed cleanup invalidates any apparent run success.
+        self.last_recovery_status = "inconclusive"
+        if status != "pass" and self.last_outcome in (None, "PASS", "PARTIAL"):
+            self.last_outcome = "INCONCLUSIVE"
+        elif status == "pass" and self.current_experiment is not None:
+            criteria = self.current_experiment.steady_state_check or {}
+            prom_query = str((criteria.get("prometheus") or {}).get("query") or "")
+            weak_default = (
+                prom_query.replace(" ", "") == 'up{job=~".+"}'
+                and not criteria.get("expectations")
+                and not criteria.get("http_health")
+            )
+            if criteria and not weak_default:
+                try:
+                    from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
+
+                    report = evaluate_acceptance_detailed(
+                        criteria,
+                        experiment_name=self.current_experiment.name,
+                        poll=True,
+                    )
+                    self.last_recovery_status = report.verdict.value
+                    if report.verdict.value == "fail":
+                        self.last_outcome = "FAIL"
+                    elif report.verdict.value != "pass" and self.last_outcome == "PASS":
+                        self.last_outcome = "INCONCLUSIVE"
+                except Exception as exc:
+                    self.logger.error("Rollback recovery verification inconclusive: %s", exc)
+                    if self.last_outcome == "PASS":
+                        self.last_outcome = "INCONCLUSIVE"
         self._audit_emit(
             "rollback",
             outcome="success" if status == "pass" else "failure",
@@ -1457,38 +2454,461 @@ class ChaosOrchestrator:
 
     # --- HITL Approval Gate ---
 
-    def run_ai_experiment(self, report: AdvisorReport) -> None:
+    def run_ai_experiment(
+        self,
+        report: AdvisorReport,
+        *,
+        review_drafts: bool = False,
+        approved: bool = False,
+        origin: Optional[str] = None,
+        replace: bool = False,
+    ) -> List[str]:
         """
-        Submit AI-generated experiments for human approval.
-        Experiments enter pending_approval state and require explicit
-        approve_experiment() or reject_experiment() to proceed.
+        Append scripts. AI scripts wait for approval; operator-authored ones
+        (``approved=True``) go to the pending queue. Neither is injected here.
+        ``replace`` is for the desktop GUI, which selects by the row of its latest report.
         """
         if not report.generated_experiments:
             self.logger.warning("AdvisorReport contains no generated experiments.")
-            return
+            return []
 
         self.pending_report = report
-        self.pending_experiments = list(report.generated_experiments)
-        self._experiment_db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
-        self.logger.info(
-            "Submitted %d AI-generated experiments for approval.",
-            len(self.pending_experiments),
-        )
+        # --- START MODIFICATION ---
+        # MS-Q0: pin Active Connect infra_id at enqueue (not at list/approve time).
+        pinned = None
+        try:
+            from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+            pinned = resolve_infra_id_from_settings(self._cg_settings)
+        except Exception:
+            pinned = None
+        stamped: List[ChaosExperiment] = []
+        for exp in report.generated_experiments:
+            # MODIFIED: reports loaded from disk get the same target contract as
+            # freshly generated scenarios before the HITL readiness probe.
+            if not review_drafts and not exp.steady_state_check and self._cg_settings is not None:
+                exp.steady_state_check = self._cg_settings.evaluation.criteria_for(
+                    namespace=exp.target.namespace or self._cg_settings.inject.default_namespace,
+                    name=exp.target.name,
+                )
+            if getattr(exp, "pinned_infra_id", None):
+                stamped.append(exp)
+            else:
+                stamped.append(exp.model_copy(update={"pinned_infra_id": pinned}))
+        # Lab Mesh PR2: ensure readiness tags before HITL list/Arm.
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        if review_drafts:
+            for draft in stamped:
+                draft.steady_state_check = None
+                draft.readiness_state = "requires_setup"
+                draft.readiness_reasons = ["Frozen Review draft; target and readiness require separate verification."]
+        else:
+            annotate_experiments_readiness(stamped, settings=self._cg_settings)
+        # --- END MODIFICATION ---
+        db_ids = dict(getattr(report, "experiment_db_ids", {}) or {})
+        names = self._enqueue(stamped, report, approved=approved and not review_drafts, origin=origin,
+                              replace=replace, db_ids=db_ids)
+        for submitted, name in zip(report.generated_experiments, names):
+            submitted.name = name  # a review links to the script by its identity in the queue
+        self.logger.info("Submitted %d experiment(s); approved=%s.", len(names), approved)
         # A1: AI-generated experiments only ever enter the queue here.
         self._audit_path = "ai_hitl"
         self._audit_emit(
             "queued",
             path_used=self._audit_path_override or "ai_hitl",
-            experiment_name=self.pending_experiments[0].name,
-            notes=f"{len(self.pending_experiments)} experiment(s) awaiting approval",
+            experiment_name=names[0],
+            run_id=None,
+            notes=(f"{len(names)} experiment(s) in the pending queue, operator-authored" if approved
+                   else f"{len(names)} experiment(s) awaiting approval"),
         )
-        self.submit_for_approval()
+        # Only transition idle -> pending_approval; appending preserves the state without MachineError.
+        if self.state == "idle":
+            self.submit_for_approval()
+        return names
 
-    def approve_and_run(self, experiment_index: int = 0) -> Dict[str, Any]:
+    def _enqueue(self, stamped: List[ChaosExperiment], report: AdvisorReport, *, approved: bool,
+                 origin: Optional[str], db_ids: Dict[str, Any], replace: bool = False) -> List[str]:
+        """Append. The same script staged again refreshes its entry instead of duplicating it."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, merge_key, queue_info, queue_stage, unique_name
+
+        scores = getattr(report, "sci_scores", None) or []
+        hypotheses = getattr(report, "hypotheses", None) or []
+        found = getattr(report, "anomalies_found", 0)
+        names = []
+        with self._queue_lock:
+            items = [] if replace else list(self.pending_experiments)
+            self._consumed_approvals &= {item.name for item in items}
+
+            def may_refresh(item, incoming) -> bool:
+                # a generated script can never edit or displace a script that was approved
+                return approved or queue_stage(item) != QUEUED or scenario_content_id(item) == scenario_content_id(
+                    incoming.model_copy(update={"name": item.name}))
+
+            for position, incoming in enumerate(stamped):
+                base = incoming.name
+                key = merge_key(incoming, base)
+                slot = None if replace else next((
+                    i for i, item in enumerate(items)
+                    if item.name not in self._consumed_approvals
+                    and merge_key(item, queue_info(item).get("base_name") or item.name) == key
+                    and may_refresh(item, incoming)
+                ), None)
+                name = items[slot].name if slot is not None else unique_name(base, {item.name for item in items})
+                exp = incoming if name == base else incoming.model_copy(update={"name": name})
+                hypothesis = hypotheses[position] if position < len(hypotheses) else None
+                score = scores[position] if position < len(scores) else None
+                info = {
+                    "base_name": base,
+                    "origin": origin or ("catalog" if found == 0 and not base.startswith("ai-") else "ai_advisor"),
+                    "confidence": getattr(hypothesis, "confidence", None),
+                    "hypothesis": getattr(hypothesis, "rationale", None) or exp.description,
+                    "sci_score": getattr(score, "weighted_score", None),
+                    "db_id": db_ids.get(base),
+                }
+                content_id = scenario_content_id(exp)
+                if approved or (slot is not None and queue_info(items[slot]).get("approved_id") == content_id):
+                    info["approved_id"] = content_id
+                exp._queue = info
+                if base in db_ids:
+                    self._experiment_db_ids[name] = db_ids[base]
+                if slot is None:
+                    items.append(exp)
+                else:
+                    items[slot] = exp
+                names.append(name)
+            self.pending_experiments = items
+            self._save_queue()
+        return names
+
+    def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]],
+                    gap_seconds: int = 30) -> List[str]:
+        """Append a checked batch as approved steps. Never injects.
+
+        ``steps`` holds each gated copy with its stage, position and mode. Sending the same batch
+        again replaces its earlier entries; a batch step never merges with a standalone script.
+        """
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import queue_info, unique_name
+
+        try:
+            pinned = resolve_infra_id_from_settings(self._cg_settings)
+        except Exception:
+            pinned = None
+        names = []
+        with self._queue_lock:
+            items = [item for item in self.pending_experiments
+                     if (queue_info(item).get("batch") or {}).get("content_id") != content_id]
+            taken = {item.name for item in items}
+            for row in steps:
+                exp = row["experiment"].model_copy(deep=True)
+                exp.name = unique_name(exp.name, taken)
+                taken.add(exp.name)
+                if not exp.pinned_infra_id:
+                    exp.pinned_infra_id = pinned
+                exp._queue = {
+                    "base_name": exp.name, "origin": "batch", "hypothesis": exp.description,
+                    "batch": {"name": name, "content_id": content_id, "stage": row["stage"],
+                              "step": row["step"], "mode": row["mode"], "steps_total": len(steps),
+                              "gap_seconds": gap_seconds},
+                    "approved_id": scenario_content_id(exp),
+                }
+                items.append(exp)
+                names.append(exp.name)
+            self.pending_experiments = items
+            self._save_queue()
+        self._audit_emit("script_approved", run_id=None, experiment_name=names[0],
+                         notes=(f"batch {name} approved into the pending queue: {len(names)} step(s), "
+                                f"content_id={content_id}; nothing injected"))
+        if self.state == "idle":
+            self.submit_for_approval()
+        return names
+
+    def _claim_peers(self, peers: List[ChaosExperiment]) -> Optional[str]:
+        """Gate the other steps of a parallel stage exactly as Arm gates the first, then mark them used."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import queue_stage, QUEUED
+
+        for peer in peers:
+            if queue_stage(peer) != QUEUED:
+                return f"{peer.name} changed since the batch was approved"
+            blocked = self._direct_run_block_reason(peer)
+            if blocked:
+                return f"{peer.name}: {blocked}"
+            peer._queue = {**peer._queue, "approved_id": scenario_content_id(peer)}  # the gate filled its check
+        with self._queue_lock:
+            for peer in peers:
+                self._consumed_approvals.add(peer.name)
+            if not self._save_queue():
+                for peer in peers:
+                    self._consumed_approvals.discard(peer.name)
+                return "the pending queue could not be saved"
+        return None
+
+    def _batch_steps(self, content_id: str) -> List[ChaosExperiment]:
+        from chaosgen.storage.run_queue import queue_info
+
+        with self._queue_lock:
+            steps = [exp for exp in self.pending_experiments
+                     if (queue_info(exp).get("batch") or {}).get("content_id") == content_id
+                     and exp.name not in self._consumed_approvals]
+        return sorted(steps, key=lambda exp: (queue_info(exp)["batch"]["stage"], queue_info(exp)["batch"]["step"]))
+
+    def _drop_batch_steps(self, steps: List[ChaosExperiment], reason: str) -> None:
+        with self._queue_lock:
+            self.pending_experiments = [exp for exp in self.pending_experiments
+                                        if all(exp is not gone for gone in steps)]
+            self._save_queue()
+        for exp in steps:
+            self._audit_emit("rejected", run_id=None, experiment_name=exp.name, notes=reason)
+        if self.state == "pending_approval" and not self._awaiting_approval():
+            self.reject_experiment()
+
+    def arm_batch(self, content_id: str) -> Dict[str, Any]:
+        """Run a queued batch: stages in order, each through the Arm gate, stopping at the first stage
+        that does not PASS or at HALT. Steps that did not run are removed: half a batch cannot be armed.
+        The caller holds the run claim, so a HALT stays visible here until the batch ends."""
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
+
+        steps = self._batch_steps(content_id)
+        if not steps:
+            return {"ran": False, "outcome": None, "reason": "No queued batch has this content_id."}
+        info = queue_info(steps[0])["batch"]
+        if len(steps) != info["steps_total"]:
+            return {"ran": False, "outcome": None,
+                    "reason": f"Batch {info['name']} is incomplete: {len(steps)} of {info['steps_total']} steps "
+                              "are in the queue. Send it again from the builder."}
+        if any(queue_stage(exp) != QUEUED for exp in steps):
+            return {"ran": False, "outcome": None, "reason": "A step changed since the batch was approved."}
+        gap = int(info.get("gap_seconds", 30))
+        stages: List[List[ChaosExperiment]] = []
+        for exp in steps:
+            if stages and queue_info(stages[-1][0])["batch"]["stage"] == queue_info(exp)["batch"]["stage"]:
+                stages[-1].append(exp)
+            else:
+                stages.append([exp])
+        results: List[Dict[str, Any]] = []
+        stopped = None
+        for number, group in enumerate(stages):
+            exp, peers = group[0], group[1:]
+            where = queue_info(exp)["batch"]
+            if number and gap:
+                deadline = time.time() + gap
+                while time.time() < deadline and not self.cancellation_requested():
+                    time.sleep(min(0.2, max(0.0, deadline - time.time())))
+            if self.cancellation_requested():
+                stopped = f"HALT before stage {where['stage']}"
+                break
+            index = next((i for i, item in enumerate(self.pending_experiments) if item is exp), None)
+            if index is None:
+                stopped = f"stage {where['stage']} was removed from the queue during the batch"
+                break
+            blocked = self._claim_peers(peers)
+            if blocked:
+                results.append({"stage": where["stage"], "step": 1, "name": exp.name, "target": _target(exp),
+                                "mode": where["mode"], "run_id": None, "outcome": "BLOCKED", "reason": blocked})
+                stopped = f"stage {where['stage']} ended BLOCKED"
+                break
+            self._parallel_peers = peers
+            try:
+                result = self.approve_and_run(index, expected_scenario_id=scenario_content_id(exp), batch_runner=True)
+            finally:
+                self._parallel_peers = []
+            outcome = result.get("outcome") if result.get("ran") else "BLOCKED"
+            meta = getattr(getattr(self, "last_verdict_report", None), "metadata", None) or {}
+            if not result.get("ran") or meta.get("run_id") != self._run_id:
+                meta = {}  # never show the evidence of an earlier stage
+            run_id = self._run_id if result.get("ran") else None
+            results.append({"stage": where["stage"], "step": where["step"], "name": exp.name, "target": _target(exp),
+                            "mode": where["mode"], "run_id": run_id,
+                            "outcome": outcome or "INCONCLUSIVE", "reason": result.get("reason"),
+                            "effect": (meta.get("effect") or {}).get("detail"),
+                            "recovery": meta.get("recovery_status"), "cleanup": meta.get("cleanup_status")})
+            judged = {row["name"]: row for row in meta.get("peers") or []}
+            for peer in peers:
+                row = judged.get(peer.name, {})
+                results.append({"stage": where["stage"], "step": queue_info(peer)["batch"]["step"], "name": peer.name,
+                                "target": _target(peer), "mode": where["mode"], "run_id": run_id,
+                                # a halted run is aborted for every step, not only the primary
+                                "outcome": "ABORTED" if outcome == "ABORTED" else (
+                                    row.get("outcome") or ("INCONCLUSIVE" if run_id else "BLOCKED")),
+                                "reason": None if run_id else result.get("reason"),
+                                "effect": (row.get("effect") or {}).get("detail"), "recovery": row.get("recovery"),
+                                "cleanup": meta.get("cleanup_status")})
+            if self.cancellation_requested():
+                stopped = f"HALT during stage {where['stage']}"
+                break
+            if outcome != "PASS":
+                stopped = f"stage {where['stage']} ended {outcome or 'INCONCLUSIVE'}"
+                break
+
+        ran = {r["name"] for r in results if r["run_id"]} | {
+            name for name in self._consumed_approvals if any(exp.name == name for exp in steps)}
+        left = [exp for exp in steps if exp.name not in ran]
+        if left:
+            self._drop_batch_steps(left, f"batch {info['name']} stopped ({stopped}); this step did not run")
+        if stopped is None:
+            overall = "PASS"
+        elif stopped.startswith("HALT"):
+            overall = "ABORTED"
+        else:
+            overall = next((r["outcome"] for r in results if r["outcome"] != "PASS"), "INCONCLUSIVE")
+        self.logger.info("Batch %s finished: %s (%s)", info["name"], overall, stopped or "all stages passed")
+        verdict = self._record_batch_verdict(info, content_id, overall, stopped, results, left)
+        return {"ran": bool(ran), "outcome": overall, "batch": info["name"], "stages": results,
+                "stopped": stopped, "not_run": [exp.name for exp in left], "verdict": verdict}
+
+    def _record_batch_verdict(self, info: Dict[str, Any], content_id: str, overall: str, stopped: Optional[str],
+                              results: List[Dict[str, Any]], left: List[ChaosExperiment]) -> Dict[str, Any]:
+        """Saved and audited, so the batch result outlives the browser tab that armed it."""
+        from datetime import datetime, timezone
+
+        from chaosgen.advisor.report_store import save_batch_verdict
+        from chaosgen.evaluation.batch_verdict import batch_verdict
+        from chaosgen.storage.run_queue import queue_info
+
+        not_run = [{"stage": queue_info(exp)["batch"]["stage"], "step": queue_info(exp)["batch"]["step"],
+                    "mode": queue_info(exp)["batch"]["mode"], "name": exp.name, "target": _target(exp)}
+                   for exp in left]
+        verdict = batch_verdict(name=info["name"], content_id=content_id, outcome=overall, stopped=stopped,
+                                rows=results, not_run=not_run)
+        verdict["finished_at"] = datetime.now(timezone.utc).isoformat()
+        verdict["armed_by"] = self._resolve_audit_actor()
+        try:
+            save_batch_verdict(verdict)
+        except Exception as exc:  # the run already happened; losing the summary file must not hide its result
+            self.logger.error("Could not save the batch verdict: %s", exc)
+            verdict["save_error"] = str(exc)
+        self._audit_emit("batch_verdict", run_id=None, experiment_name=info["name"],
+                         notes=f"batch {info['name']} content_id={content_id}: {verdict['headline']}")
+        return verdict
+
+    def enable_queue_persistence(self, path: Path) -> None:
+        """Restore what was waiting. Nothing runs or resumes: Arm checks everything again."""
+        from chaosgen.storage.run_queue import load_queue, queue_info
+
+        with self._queue_lock:
+            self.pending_experiments = load_queue(Path(path))
+            self._queue_path = Path(path)
+            for exp in self.pending_experiments:
+                if queue_info(exp).get("db_id") is not None:
+                    self._experiment_db_ids[exp.name] = queue_info(exp)["db_id"]
+        if self.pending_experiments and self.state == "idle":
+            self.submit_for_approval()
+
+    def _save_queue(self) -> bool:
+        path = getattr(self, "_queue_path", None)
+        if path is None:
+            return True
+        from chaosgen.storage.run_queue import save_queue
+
+        with self._queue_lock:
+            try:
+                save_queue(path, self._awaiting_approval())
+                return True
+            except Exception as exc:
+                self.logger.error("Could not save the pending queue: %s", exc)
+                return False
+
+    def _waiting_item(self, index: int, expected_scenario_id: str) -> tuple[Optional[ChaosExperiment], Optional[str]]:
+        from chaosgen.schemas.faults import scenario_content_id
+
+        items = self.pending_experiments
+        if not items:
+            return None, "no pending experiments"
+        if not 0 <= index < len(items):
+            return None, f"invalid experiment index {index}"
+        exp = items[index]
+        if exp.name in self._consumed_approvals:
+            return None, f"already approved this queue: {exp.name}"
+        if scenario_content_id(exp) != expected_scenario_id:
+            return None, "Scenario identity mismatch: the queue changed. Review the current scenario before confirming."
+        return exp, None
+
+    def approve_script(self, index: int, *, expected_scenario_id: str) -> Dict[str, Any]:
+        """Gate 1: the script makes sense. Never injects. On a queued item it only rechecks readiness."""
+        from chaosgen.evaluation.target_contract import has_target_verification
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        exp, error = self._waiting_item(index, expected_scenario_id)
+        if error:
+            return {"approved": False, "reason": error}
+        if any(reason.startswith("Frozen Review draft") for reason in exp.readiness_reasons):
+            return {"approved": False, "reason": "A Frozen Review draft is unvalidated and cannot be approved."}
+        settings = self._cg_settings
+        recheck = queue_stage(exp) == QUEUED
+        check = exp.steady_state_check
+        if not recheck and not check and settings is not None:
+            check = settings.evaluation.criteria_for(
+                namespace=exp.target.namespace or settings.inject.default_namespace, name=exp.target.name,
+            )
+        if not has_target_verification(check, exp.target.name):
+            return {"approved": False,
+                    "reason": "Set up this target's success check in the Catalog, then approve again."}
+        exp.steady_state_check = check
+        annotate_experiments_readiness([exp], settings=settings)
+        if not recheck:
+            exp._queue = {**queue_info(exp), "approved_id": scenario_content_id(exp)}
+            self._audit_emit("script_approved", run_id=None, experiment_name=exp.name,
+                             notes="script approved into the pending queue; nothing injected")
+        self._save_queue()
+        return {"approved": True, "injected": False, "scenario_id": scenario_content_id(exp)}
+
+    def arm_and_run(self, index: int, *, expected_scenario_id: str) -> Dict[str, Any]:
+        """Gate 2: run it now. Only content that was approved can be armed."""
+        from chaosgen.storage.run_queue import QUEUED, queue_stage
+
+        exp, error = self._waiting_item(index, expected_scenario_id)
+        if error:
+            return {"ran": False, "outcome": None, "reason": error}
+        if queue_stage(exp) != QUEUED:
+            return {"ran": False, "outcome": None,
+                    "reason": "Arm blocked: this script is not approved. Approve it in Analyze first."}
+        return self.approve_and_run(index, expected_scenario_id=expected_scenario_id)
+
+    def reject_stage(self, stage: str) -> int:
+        """Clear one gate's list and leave the other intact."""
+        from chaosgen.storage.run_queue import queue_stage
+
+        with self._queue_lock:
+            removed = [exp for exp in self._awaiting_approval() if queue_stage(exp) == stage]
+            self.pending_experiments = [
+                exp for exp in self.pending_experiments if all(exp is not gone for gone in removed)
+            ]
+            self._save_queue()
+        for exp in removed:
+            self._audit_emit("rejected", run_id=None, experiment_name=exp.name, notes=f"removed from {stage}")
+        if self.state == "pending_approval" and not self._awaiting_approval():
+            self.reject_experiment()
+        return len(removed)
+
+    def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None,
+                        batch_runner: bool = False) -> Dict[str, Any]:
         """Approve a specific pending experiment and execute it.
 
-        Returns a small outcome dict for GUI toast honesty (ran/outcome/reason).
+        Returns a small outcome dict for GUI toast honesty (ran/outcome/reason). A batch step runs
+        only from the batch runner, which keeps its stages in order.
         """
+        if not batch_runner and 0 <= experiment_index < len(self.pending_experiments):
+            from chaosgen.storage.run_queue import queue_info
+
+            batch = queue_info(self.pending_experiments[experiment_index]).get("batch")
+            if batch:
+                return {"ran": False, "outcome": None,
+                        "reason": f"This step belongs to batch {batch['name']}. Arm the batch, not one step."}
+        if expected_scenario_id is None:
+            self._audit_emit(
+                "approval_identity_unchecked",
+                path_used=self._audit_path_override or "ai_hitl",
+                run_id=None,
+                experiment_name=None,
+                notes=f"Legacy index-only approval requested; index={experiment_index}; fingerprint absent. Identity is not authorization.",
+            )
         if not self.pending_experiments:
             self.logger.warning("No pending experiments to approve.")
             return {"ran": False, "outcome": None, "reason": "no pending experiments"}
@@ -1518,27 +2938,120 @@ class ChaosOrchestrator:
             }
         # --- END MODIFICATION ---
 
-        # Clear stale PASS from a previous run before this approve cycle.
-        self.last_outcome = None
-        self.current_experiment = self.pending_experiments[experiment_index]
-        self._current_experiment_db_id = self._experiment_db_ids.get(
-            self.current_experiment.name
+        # --- START MODIFICATION ---
+        # MS-Q0: block if Active Connect infra_id ≠ pin stamped at stage.
+        candidate = self.pending_experiments[experiment_index]
+        if expected_scenario_id is not None:
+            from chaosgen.schemas.faults import scenario_content_id
+            if scenario_content_id(candidate) != expected_scenario_id:
+                return {"ran": False, "outcome": None,
+                        "reason": "Scenario identity mismatch: the queue changed. Review the current scenario before confirming."}
+        pinned = getattr(candidate, "pinned_infra_id", None)
+        if pinned:
+            try:
+                from chaosgen.config.infra_id import resolve_infra_id_from_settings
+
+                active = resolve_infra_id_from_settings(self._cg_settings)
+            except Exception:
+                active = None
+            if active != pinned:
+                reason = (
+                    f"infra_id pin mismatch: experiment pinned to {pinned!r} but "
+                    f"Active Connect is {active!r}. Switch Active back to the pinned "
+                    f"profile in Settings before approve (MS-Q0 block-only)."
+                )
+                self.logger.warning(reason)
+                return {"ran": False, "outcome": None, "reason": reason}
+        # --- END MODIFICATION ---
+
+        # MODIFIED: enforce the same target-specific baseline contract in the
+        # execution path as in GET /pending; direct callers cannot bypass UI.
+        from chaosgen.evaluation.target_contract import has_target_verification
+
+        if not has_target_verification(getattr(candidate, "steady_state_check", None), candidate.target.name):
+            reason = "Arm blocked: target-specific steady-state criteria missing"
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
+
+        # --- START MODIFICATION ---
+        # Lab Mesh PR2: recheck capability immediately before inject; refuse if not ready.
+        from chaosgen.ucal.capability import annotate_experiments_readiness
+
+        annotate_experiments_readiness(
+            [candidate],
+            settings=self._cg_settings,
         )
-        self.logger.info("Approved experiment: %s", self.current_experiment.name)
-        # A1/A4: the approval decision is its own audit row; inject events that
-        # follow carry the same run_id.
-        self._audit_path = "ai_hitl"
-        # Fresh run_id per Approve so multi-scenario HITL does not share one id.
-        self._run_id = str(uuid.uuid4())
-        self._audit_emit("approved")
-        self.approve_experiment()
-        return {
-            "ran": True,
-            "outcome": self.last_outcome,
-            "experiment": self.current_experiment.name
-            if self.current_experiment
-            else None,
-        }
+        state = getattr(candidate, "readiness_state", None) or "ready"
+        if state != "ready":
+            reasons = list(getattr(candidate, "readiness_reasons", None) or [])
+            reason = (
+                f"Arm blocked: readiness_state={state!r}. "
+                + ("; ".join(reasons) if reasons else "Prepare environment or wait for adapter.")
+            )
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
+        # Lab Mesh PR3: atomic run-claim vs tearing_down (shared session mutex).
+        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        claimed, mesh_block = self._claim_mesh_run()
+        if mesh_block:
+            reason = f"Arm blocked: {mesh_block}"
+            self.logger.warning(reason)
+            return {"ran": False, "outcome": None, "reason": reason}
+
+        try:
+            # Clear stale PASS from a previous run before this approve cycle.
+            self.last_outcome = None
+            self.current_experiment = candidate
+            self._current_experiment_db_id = self._experiment_db_ids.get(
+                self.current_experiment.name
+            )
+            # --- START MODIFICATION ---
+            # Anti-reapprove: consume experiment name before FSM inject path.
+            name = self.current_experiment.name
+            with self._queue_lock:
+                if name in self._consumed_approvals:
+                    self.logger.warning("Already approved this queue: %s", name)
+                    return {
+                        "ran": False,
+                        "outcome": None,
+                        "reason": f"already approved this queue: {name}",
+                    }
+                if all(item is not candidate for item in self.pending_experiments):
+                    # removed or refreshed while the readiness probes ran
+                    return {"ran": False, "outcome": None,
+                            "reason": "Scenario identity mismatch: the queue changed while it was being checked."}
+                self._consumed_approvals.add(name)
+                if not self._save_queue():
+                    # without this save a restart could offer an already injected run again
+                    self._consumed_approvals.discard(name)
+                    return {"ran": False, "outcome": None, "reason": "Arm blocked: the pending queue could not be saved"}
+            # --- END MODIFICATION ---
+            self.logger.info("Approved experiment: %s", self.current_experiment.name)
+            # A1/A4: the approval decision is its own audit row; inject events that
+            # follow carry the same run_id.
+            self._audit_path = "ai_hitl"
+            # Fresh run_id per Approve so multi-scenario HITL does not share one id.
+            # Lab runners (PR5 live) may pin run_id before apply for ownership cleanup.
+            lab_pinned = getattr(self, "_lab_pinned_run_id", None)
+            if lab_pinned:
+                self._run_id = str(lab_pinned)
+            else:
+                self._run_id = str(uuid.uuid4())
+            self._active_run_started_at = time.time()
+            # "approved" stays the permission to inject: attestation and lab admission read it.
+            self._audit_emit("approved")
+            self.approve_experiment()
+            return {
+                "ran": True,
+                "outcome": self.last_outcome,
+                "experiment": self.current_experiment.name
+                if self.current_experiment
+                else None,
+            }
+        finally:
+            if claimed and mesh_gate is not None:
+                mesh_gate.release_run_claim()
+        # --- END MODIFICATION ---
 
     def reject_all(self) -> None:
         """Reject all pending experiments and return to idle."""
@@ -1547,6 +3060,7 @@ class ChaosOrchestrator:
             self._audit_emit(
                 "rejected",
                 path_used=self._audit_path_override or "ai_hitl",
+                run_id=None,
                 experiment_name=(
                     self.pending_experiments[0].name
                     if self.pending_experiments
@@ -1556,12 +3070,54 @@ class ChaosOrchestrator:
             )
             self.reject_experiment()
 
+    def reject_pending_at(self, experiment_index: int = 0) -> bool:
+        """Reject a specific pending experiment from the queue.
+
+        If it was the last experiment in pending_experiments, transitions FSM to idle.
+        Returns True if removed, False if index invalid or queue empty.
+        """
+        if not self.pending_experiments:
+            self.logger.warning("No pending experiments to reject.")
+            return False
+
+        if experiment_index < 0 or experiment_index >= len(self.pending_experiments):
+            self.logger.error("Invalid experiment index to reject: %d", experiment_index)
+            return False
+
+        with self._queue_lock:
+            exp = self.pending_experiments.pop(experiment_index)
+            self._consumed_approvals.discard(exp.name)
+            self._experiment_db_ids.pop(exp.name, None)
+            self._save_queue()
+
+        self._audit_emit(
+            "rejected",
+            path_used=self._audit_path_override or "ai_hitl",
+            run_id=None,
+            experiment_name=exp.name,
+            notes=f"experiment '{exp.name}' rejected by operator",
+        )
+        self.logger.info("Rejected pending experiment [%d]: %s", experiment_index, exp.name)
+
+        if not self._awaiting_approval() and self.state == "pending_approval":
+            self.reject_experiment()
+        return True
+
+    def _awaiting_approval(self) -> List[ChaosExperiment]:
+        consumed = self._consumed_approvals
+        return [exp for exp in self.pending_experiments if exp.name not in consumed]
+
     def _clear_pending(self) -> None:
         """Clear the pending experiments queue."""
         self.pending_experiments = []
+        self._save_queue()
         self.pending_report = None
         self._current_experiment_db_id = None
         self._experiment_db_ids = {}
+        # MODIFIED: reject/clear queue also resets anti-reapprove tokens
+        self._consumed_approvals = set()
+        # MODIFIED: Stage 2c — reject→idle clears Dashboard elapsed clock
+        self._active_run_started_at = None
 
     def get_pending_experiments(self) -> List[ChaosExperiment]:
         """Return the list of experiments awaiting approval."""
@@ -1649,8 +3205,19 @@ class ChaosOrchestrator:
             refined = refined_experiments[0]
             # Preserve the original name to make HITL review traceable
             refined.name = f"{original.name} (refined)"
+            # --- START MODIFICATION ---
+            # MS-Q0: refinement must not drop the stage-time Connect pin.
+            pin = getattr(original, "pinned_infra_id", None)
+            if pin and not getattr(refined, "pinned_infra_id", None):
+                refined = refined.model_copy(update={"pinned_infra_id": pin})
+            # --- END MODIFICATION ---
 
+            from chaosgen.storage.run_queue import queue_info
+
+            # an edit always needs approval again
+            refined._queue = {**queue_info(original), "approved_id": None, "base_name": refined.name}
             self.pending_experiments[experiment_index] = refined
+            self._save_queue()
             self.logger.info("Refinement complete: '%s'", refined.name)
             return refined
 

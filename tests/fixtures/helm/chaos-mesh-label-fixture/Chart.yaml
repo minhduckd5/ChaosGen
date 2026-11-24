@@ -1,0 +1,7 @@
+# Minimal chart fixture to prove commonLabels render into workloads (no cluster).
+apiVersion: v2
+name: chaos-mesh-label-fixture
+description: PR3 fixture — commonLabels ownership markers
+type: application
+version: 0.0.1
+appVersion: "0.0.1"

@@ -138,7 +138,8 @@ def test_chaos_toolkit_run_passes_journal(tmp_path):
         }
         result = mod.execute(
             "run_experiment",
-            {"experiment_file": str(path), "dry_run": False, "journal_path": str(journal)},
+            {"experiment_file": str(path), "dry_run": False, "journal_path": str(journal),
+             "journal_dir": str(tmp_path)},
         )
     assert result["success"] is True
     assert result.get("journal_status") == "completed"

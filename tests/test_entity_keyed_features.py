@@ -93,6 +93,9 @@ class TestSignalAndEntityRules:
             ("pack__frontend_health", "frontend_health"),
             ("pack__log_error_rate", "log_error_rate"),
             ("pack__otel_request_rate", "otel_request_rate"),
+            ("pack__otel_latency_p95", "latency_p95"),
+            ("pack__otel_latency_p99", "latency_p99"),
+            ("pack__otel_latency_p95__guided__histogram", "latency_p95"),
             ("cpu_usage__sum(rate(container_cpu_usage_seconds_total[5m]))", "cpu_usage"),
             ("latency_p99__histogram_quantile(0.99, x)", "latency_p99"),
             ("infra__up__up", "infra_up"),
@@ -201,7 +204,13 @@ class TestSignalAndEntityRules:
             [2.0, 2.0, 2.0],
         )
         annotated = TelemetryCollector._annotate_pack_series([raw], query)
-        assert annotated[0].labels == {}
+        # MODIFIED: Pack normalization preserves provenance labels even when
+        # the signal is intentionally scoped to the synthetic _system entity.
+        assert annotated[0].labels == {
+            "deployment": "checkoutservice",
+            "namespace": "boutique",
+            "job": "ksm",
+        }
         assert resolve_entity_key(annotated[0].labels) == SYSTEM_ENTITY
 
     def test_frontend_health_lands_on_system_end_to_end(self):
@@ -357,7 +366,7 @@ class TestLayoutCompatibility:
         with pytest.raises(FeatureLayoutMismatchError):
             detector.detect(entity_features)
 
-    def test_analyze_dataset_refits_with_notice_instead_of_traceback(self, tmp_path):
+    def test_analyze_dataset_stops_on_incompatible_model(self, tmp_path, monkeypatch):
         from chaosgen.config.settings import ChaosGenSettings
 
         path = self._wide_model(tmp_path)
@@ -365,18 +374,11 @@ class TestLayoutCompatibility:
         settings.anomaly.contamination = 0.15
         notices: list[str] = []
 
-        clusters, summaries, rows = analyze_dataset(
-            _boutique_dataset(),
-            model_path=path,
-            settings=settings,
-            notice_cb=notices.append,
-        )
-
-        assert rows > 0
-        assert notices and "wide" in notices[0]
-        assert "train-model --live" in notices[0]
-        assert isinstance(clusters, list)
-        assert len(clusters) == len(summaries)
+        monkeypatch.setattr(AnomalyDetector, "fit", lambda *args: pytest.fail("Inference fitted"))
+        with pytest.raises(FeatureLayoutMismatchError, match="wide"):
+            analyze_dataset(_boutique_dataset(), model_path=path, settings=settings,
+                            notice_cb=notices.append)
+        assert not notices
 
     def test_entity_keyed_model_round_trips(self, tmp_path):
         features = FeatureEngineer(window_size=300, step=60).transform(
@@ -393,3 +395,21 @@ class TestLayoutCompatibility:
         assert reloaded.feature_layout == ENTITY_KEYED_LAYOUT
         assert reloaded._feature_names == ENTITY_FEATURE_COLUMNS
         assert isinstance(reloaded.detect(features), list)
+
+    @pytest.mark.parametrize("old_version", [None, 2])
+    def test_old_entity_semantics_require_refit(self, tmp_path, old_version):
+        # MODIFIED: equal columns are insufficient when Guided signal meaning changed.
+        import joblib
+
+        features = FeatureEngineer(window_size=300, step=60).transform(_boutique_dataset())
+        detector = AnomalyDetector(contamination=0.15).fit(features)
+        path = str(tmp_path / "old-guided.joblib")
+        detector.save_model(path)
+        state = joblib.load(path)
+        if old_version is None:
+            state.pop("feature_semantics_version")
+        else:
+            state["feature_semantics_version"] = old_version
+        joblib.dump(state, path)
+        with pytest.raises(FeatureLayoutMismatchError, match="semantics"):
+            AnomalyDetector().load_model(path, expected_layout=ENTITY_KEYED_LAYOUT)

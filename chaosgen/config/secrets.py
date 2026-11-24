@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 _CHAOSGEN_DIR = CONFIG_DIR
 _ENV_FILE = SECRETS_FILE
+INSPECTION_API_KEY = "CHAOSGEN_INSPECTION_API_KEY"
 
 _PROVIDER_API_KEYS: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
@@ -32,6 +33,7 @@ _PROVIDER_API_KEYS: dict[str, str] = {
 }
 
 _KNOWN_KEYS = {
+    INSPECTION_API_KEY,
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "ANTHROPIC_API_KEY",
@@ -79,6 +81,16 @@ def _parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def read_secrets_file() -> dict[str, str]:
+    """
+    Parse the on-disk .env only — no os.environ merge and no code defaults.
+
+    Used by ``GET /v1/secrets`` so ``OLLAMA_URL`` is_set is false when absent
+    from the file even though ``load_secrets()`` would inject localhost.
+    """
+    return _parse_env_file(_ENV_FILE)
+
+
 def load_secrets() -> dict[str, str | None]:
     """
     Load secrets from the XDG config .env file.
@@ -96,6 +108,7 @@ def load_secrets() -> dict[str, str | None]:
         return file_vals.get(name) or os.environ.get(name) or default
 
     return {
+        INSPECTION_API_KEY: _get(INSPECTION_API_KEY),
         "OPENAI_API_KEY":    _get("OPENAI_API_KEY"),
         "OPENAI_BASE_URL":   _get("OPENAI_BASE_URL"),
         "ANTHROPIC_API_KEY": _get("ANTHROPIC_API_KEY"),

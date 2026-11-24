@@ -1,0 +1,182 @@
+"""Batch check (read-only) and Send to queue (approves the checked batch). Neither injects."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, HTTPException, Path, Query
+from pydantic import BaseModel, Field
+
+from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
+from chaosgen.evaluation.batch_check import check_batch
+from chaosgen.storage import batch_templates
+
+router = APIRouter(prefix="/v1", tags=["batch"])
+
+
+@router.post(
+    "/batch/check",
+    summary="Check a batch and show what it would inject (read-only)",
+    description=(
+        "Runs every step through the same gate as Arm, on a copy, plus the batch rules. Returns all "
+        "problems at once, the planned order and timing, and a content_id that is set only when the "
+        "batch is valid. Read-only cluster probes; nothing is injected, queued or saved."
+    ),
+)
+def check(
+    payload: Any = Body(...),
+    orch: OrchestratorDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    return check_batch(payload, gate=orch._direct_run_block_reason,
+                       blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
+                       containers=_containers(orch), translate=orch.translator.translate)
+
+
+def _limits(orch):
+    return getattr(getattr(orch, "_cg_settings", None), "batch", None)
+
+
+def _containers(orch):
+    from chaosgen.api.routes.connect import active_profile_containers
+
+    settings = getattr(orch, "_cg_settings", None)
+    return active_profile_containers(settings) if settings is not None else None
+
+
+def _checked_again(body: "BatchQueueRequest", orch, gated: list | None = None) -> dict[str, Any]:
+    """The server never trusts a client's Check: run it again and require the id the operator saw."""
+    report = check_batch(body.batch, gate=orch._direct_run_block_reason,
+                         blast=orch.blast_radius_controller.validate_experiment, gated=gated, limits=_limits(orch),
+                         containers=_containers(orch), translate=orch.translator.translate)
+    if not report["valid"]:
+        raise HTTPException(422, {"message": "The batch no longer passes Check.", "report": report})
+    if report["content_id"] != body.expected_content_id:
+        raise HTTPException(409, "The batch changed since it was checked. Check it again first.")
+    return report
+
+
+class BatchQueueRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    batch: dict[str, Any]
+    expected_content_id: str = Field(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")
+
+
+@router.post(
+    "/batch/queue",
+    summary="Send a checked batch to the pending queue as approved (mutating, never injects)",
+    description=(
+        "Checks the batch again on the server and queues it only if it is valid and its content_id "
+        "equals the one the operator saw at Check (409 otherwise). Sending counts as the operator's "
+        "script approval; Arm stays a separate step. Sending the same batch again replaces it."
+    ),
+)
+def queue(
+    body: BatchQueueRequest,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        gated: list = []
+        report = _checked_again(body, orch, gated)
+        positions = [(stage["stage"], number, stage["mode"])
+                     for stage in report["plan"] for number, _step in enumerate(stage["steps"], 1)]
+        names = orch.queue_batch(
+            name=body.batch["name"], content_id=report["content_id"],
+            steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
+                   for exp, (stage, step, mode) in zip(gated, positions)],
+            gap_seconds=int(body.batch.get("gap_seconds", 30)),
+        )
+    return {"queued": True, "injected": False, "content_id": report["content_id"], "names": names}
+
+
+@router.post(
+    "/batch/arm",
+    summary="Arm a queued batch (HIGH risk: injects, stage by stage)",
+    description=(
+        "Runs the batch with this content_id: stages in order, each through the Arm gate, with the "
+        "batch gap between them. Stops at the first stage that does not PASS or at HALT, and removes "
+        "the steps that did not run. Refuses an incomplete or changed batch. The batch verdict is saved "
+        "and audited; read it again with GET /v1/batch/verdict."
+    ),
+)
+def arm(
+    orch: OrchestratorDep,
+    lock: MutatingLockDep,
+    operator: OperatorDep,
+    _: GatewaySecretDep,
+    content_id: str = Query(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        if not orch.claim_api_run():
+            raise HTTPException(409, "Cannot arm: another execution is already in progress")
+    try:
+        return orch.arm_batch(content_id)
+    finally:
+        with lock:
+            orch.release_api_run()
+
+
+@router.get("/batch/verdict", summary="The verdict of the last batch armed: per stage, per service and overall")
+def last_verdict() -> dict[str, Any]:
+    return _verdict(None)
+
+
+@router.get("/batch/verdict/{content_id}", summary="The verdict of one batch, by its checked content_id")
+def verdict_by_content(content_id: str = Path(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")) -> dict[str, Any]:
+    return _verdict(content_id)
+
+
+def _verdict(content_id: str | None) -> dict[str, Any]:
+    from chaosgen.advisor.report_store import load_batch_verdict
+
+    try:
+        return load_batch_verdict(content_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/batch/templates", summary="Batch templates saved to the Catalog (read-only)")
+def list_templates() -> dict[str, Any]:
+    templates = batch_templates.load()
+    return {"count": len(templates), "templates": templates}
+
+
+@router.post(
+    "/batch/templates",
+    summary="Save a checked batch to the Catalog as a template (mutating, never injects or queues)",
+    description=(
+        "Requires a passing Check: the batch is checked again and must carry the content_id the "
+        "operator saw. The template drops the profile pin and success checks, and is checked again "
+        "whenever it is used. A template with the same name is replaced."
+    ),
+)
+def save_template(
+    body: BatchQueueRequest,
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        report = _checked_again(body, orch)
+        record = batch_templates.save(body.batch, saved_by=operator, content_id=report["content_id"])
+    return {"saved": True, "name": record["name"]}
+
+
+@router.delete("/batch/templates/{name}", summary="Delete a batch template (mutating)")
+def delete_template(
+    name: str = Path(..., max_length=40),
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        if not batch_templates.delete(name):
+            raise HTTPException(404, f"No batch template named {name!r}")
+    return {"deleted": True, "name": name}

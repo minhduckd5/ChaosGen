@@ -60,16 +60,18 @@ class TestVerdictMatrix:
 
     def test_real_high_freq_high_severity(self):
         gk = IncidentGatekeeper()
-        # freq = 30/10 = 3.0/h (>=2.0, not > 4.0), severity HIGH=0.75 -> REAL
+        # Gatekeeper establishes eligibility; compiler owns the final REAL verdict.
         candidates, dropped = gk.filter([_cluster(sample_count=30, severity=AnomalySeverity.HIGH)], 10.0)
         assert dropped == 0
-        assert candidates[0].verdict == IncidentVerdict.REAL
+        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert candidates[0].metadata["provisional_chronic"] is False
 
     def test_chronic_very_high_freq_high_severity(self):
         gk = IncidentGatekeeper()
-        # freq = 50/10 = 5.0/h (> 4.0 = freq_high*2), severity CRITICAL -> CHRONIC
+        # Chronicity remains provisional until a runnable scenario compiles.
         candidates, dropped = gk.filter([_cluster(sample_count=50, severity=AnomalySeverity.CRITICAL)], 10.0)
-        assert candidates[0].verdict == IncidentVerdict.CHRONIC
+        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert candidates[0].metadata["provisional_chronic"] is True
 
 
 class TestStrictLogBoost:
@@ -85,7 +87,7 @@ class TestStrictLogBoost:
         gk = IncidentGatekeeper()
         summaries = [_summary(error_pattern="error: elevated http_error_rate (z=3.50)")]
         candidates, _ = gk.filter([self._high_freq_low_sev_cluster()], 10.0, summaries=summaries)
-        assert candidates[0].verdict == IncidentVerdict.REAL
+        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
         assert candidates[0].log_correlated is True
 
     def test_no_boost_for_warning_only_logs(self):
@@ -115,6 +117,27 @@ class TestStrictLogBoost:
         summaries = [_summary(error_pattern="error: elevated http_error_rate")]
         candidates, _ = gk.filter([self._high_freq_low_sev_cluster()], 10.0, summaries=summaries)
         assert candidates[0].verdict == IncidentVerdict.TRANSIENT
+
+    def test_log_volume_is_evidence_but_not_severe_error_correlation(self):
+        cluster = _cluster(
+            sample_count=30,
+            severity=AnomalySeverity.MEDIUM,
+            dominant_features=[("logline_volume__roc", 12.0)],
+        )
+        candidates, _ = IncidentGatekeeper().filter([cluster], 10.0)
+        assert candidates[0].log_correlated is False
+        assert candidates[0].metadata["log_derived_signal"] is True
+
+
+def test_two_sample_cluster_is_transient_for_insufficient_support():
+    cluster = _cluster(
+        sample_count=2,
+        severity=AnomalySeverity.CRITICAL,
+        dominant_features=[("logline_volume__roc", 48.0)],
+    )
+    candidates, _ = IncidentGatekeeper().filter([cluster], 24.0)
+    assert candidates[0].verdict == IncidentVerdict.TRANSIENT
+    assert "Insufficient cluster support" in candidates[0].rationale
 
 
 class TestEdgeCases:
@@ -189,3 +212,34 @@ class TestLookbackState:
             10.0,
         )
         assert candidates[0].frequency == pytest.approx(1.0)
+
+    def test_dense_samples_count_as_one_episode(self):
+        cluster = _cluster(sample_count=60, severity=AnomalySeverity.HIGH)
+        cluster.sample_timestamps = [1_700_000_000 + i * 60 for i in range(60)]
+        candidates, _ = IncidentGatekeeper().filter([cluster], 24.0)
+        assert candidates[0].frequency == pytest.approx(1 / 24, rel=1e-3)
+
+    def test_overlapping_rerun_does_not_double_count_episode(self):
+        store = InMemoryLookbackStateStore()
+        cluster = _cluster(sample_count=10, severity=AnomalySeverity.HIGH)
+        cluster.sample_timestamps = [1_700_000_000 + i * 60 for i in range(10)]
+        first, _ = IncidentGatekeeper().filter([cluster], 1.0, state_store=store)
+        second, _ = IncidentGatekeeper().filter([cluster], 1.0, state_store=store)
+        assert first[0].frequency == pytest.approx(1.0)
+        assert second[0].frequency == pytest.approx(1.0)
+
+    def test_same_service_different_signal_clusters_use_distinct_state(self):
+        store = InMemoryLookbackStateStore()
+        latency = _cluster(
+            cluster_id=1,
+            sample_count=10,
+            dominant_features=[("latency_p95__mean", 3.0)],
+        )
+        logs = _cluster(
+            cluster_id=2,
+            sample_count=10,
+            dominant_features=[("logline_volume__roc", 8.0)],
+        )
+        gk = IncidentGatekeeper()
+        gk.filter([latency, logs], 1.0, state_store=store)
+        assert len(store._data) == 2

@@ -620,9 +620,13 @@ class AdvisorView(QWidget):
 
         # --- Scenarios ---
         self._results_table = QTableWidget()
-        self._results_table.setColumnCount(4)
-        self._results_table.setHorizontalHeaderLabels(["Scenario", "SCI", "Confidence", "Action"])
+        self._results_table.setColumnCount(5)
+        self._results_table.setHorizontalHeaderLabels(["Scenario", "SCI", "Confidence", "Action", "Remove"])
         self._results_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self._results_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self._results_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self._results_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self._results_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
         self._results_table.verticalHeader().setVisible(False)
         self._style_table(self._results_table)
         self._results_table.currentCellChanged.connect(self._on_scenario_selected)
@@ -947,12 +951,12 @@ class AdvisorView(QWidget):
         self._analyze_btn.setEnabled(ok and not analyzing)
 
     def _refresh_ml_models(self):
+        # MODIFIED: use the same cwd-independent registry as the Web API.
+        from chaosgen.ml.model_registry import discover_ml_models
+
         self._ml_model_combo.clear()
-        self._ml_model_combo.addItem("None (Dynamic Fit)", "")
-        models_dir = Path("./models")
-        if models_dir.exists() and models_dir.is_dir():
-            for f in sorted(models_dir.glob("*.joblib")):
-                self._ml_model_combo.addItem(f.name, str(f.resolve()))
+        for model in discover_ml_models():
+            self._ml_model_combo.addItem(model["label"], model["path"])
 
     def _refresh_credential_status(self):
         from chaosgen.config.secrets import provider_credential_status
@@ -1326,7 +1330,7 @@ class AdvisorView(QWidget):
             placeholder = QTableWidgetItem(_EMPTY_SCENARIOS_MSG)
             placeholder.setFlags(Qt.ItemIsEnabled)
             self._results_table.setItem(0, 0, placeholder)
-            self._results_table.setSpan(0, 0, 1, 4)
+            self._results_table.setSpan(0, 0, 1, 5)
             return
 
         self._results_table.setRowCount(len(exps))
@@ -1340,10 +1344,15 @@ class AdvisorView(QWidget):
             self._results_table.setItem(i, 2, QTableWidgetItem(
                 f"{hyp.confidence:.2f}" if hyp else "—"
             ))
-            approve_btn = QPushButton("Approve")
+            approve_btn = QPushButton("Arm && run" if self._controller.is_script_approved(i) else "Approve")
             approve_btn.setObjectName("btnSuccess")
             approve_btn.clicked.connect(lambda _, idx=i: self._on_approve(idx))
             self._results_table.setCellWidget(i, 3, approve_btn)
+
+            remove_btn = QPushButton("Remove")
+            remove_btn.setObjectName("btnDanger")
+            remove_btn.clicked.connect(lambda _, idx=i: self._on_remove_scenario(idx))
+            self._results_table.setCellWidget(i, 4, remove_btn)
 
     def _fill_gatekeeper_table(self, report: AdvisorReport):
         rows = gatekeeper_rows(report)
@@ -1729,21 +1738,73 @@ class AdvisorView(QWidget):
         for row in range(self._results_table.rowCount()):
             widget = self._results_table.cellWidget(row, 3)
             if widget is not None:
-                widget.setEnabled(enabled)
+                if "Approved" in widget.text():
+                    widget.setEnabled(False)
+                else:
+                    widget.setEnabled(enabled)
+            rm_btn = self._results_table.cellWidget(row, 4)
+            if rm_btn is not None:
+                rm_btn.setEnabled(enabled)
+
+    def _on_remove_scenario(self, index: int):
+        self._controller.reject_pending_at(index)
+        if self._current_report:
+            exps = getattr(self._current_report, "generated_experiments", [])
+            if 0 <= index < len(exps):
+                exps.pop(index)
+            self._fill_scenario_table(self._current_report)
+        self._approve_outcome_label.setVisible(False)
+        self._approve_outcome_label.setText("")
+        self._controller.log_message.emit(f"Removed scenario index={index}")
 
     def _on_approve(self, index: int):
+        """Two gates, as on the web: Approve never injects; Arm & run injects after a confirmation."""
         self._refresh_execution_context()
         # MODIFIED: clear prior outcome so demo does not show stale PASS/FAIL
         self._approve_outcome_label.setVisible(False)
         self._approve_outcome_label.setText("")
-        self._set_approve_buttons_enabled(False)
-        if not self._controller.approve_and_run(index):
-            self._set_approve_buttons_enabled(True)
+        item = self._results_table.item(index, 0)
+        name = item.text() if item is not None else ""
+        btn = self._results_table.cellWidget(index, 3)
+        if not self._controller.is_script_approved(index):
+            ok, reason = self._controller.approve_script(index, name)
+            if not ok:
+                QMessageBox.warning(self, "Not approved", reason or "The script was not approved.")
+                return
+            if btn is not None:
+                btn.setText("Arm && run")
+            self._controller.log_message.emit(f"Script approved, nothing injected: {name}")
             return
-        self._controller.log_message.emit(f"Approved scenario index={index}")
+        answer = QMessageBox.question(
+            self, "Arm and run",
+            f"Inject '{name}' on the live target now? HALT stays available during the run.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._set_approve_buttons_enabled(False)
+        self._last_approved_index = index
+        if btn is not None:
+            btn.setText("Running...")
+        ok, reason = self._controller.arm_and_run(index, name)
+        if not ok:
+            self._set_approve_buttons_enabled(True)
+            if btn is not None:
+                btn.setText("Arm && run")
+            if reason:
+                QMessageBox.warning(self, "Not armed", reason)
+            return
+        self._controller.log_message.emit(f"Armed scenario: {name}")
 
     def _on_approve_experiment_finished(self, ok: bool, message: str) -> None:
         """Surface Approve PASS/FAIL on Step 3 (toast + bottom log alone are easy to miss)."""
+        idx = getattr(self, "_last_approved_index", None)
+        if idx is not None and idx < self._results_table.rowCount():
+            btn = self._results_table.cellWidget(idx, 3)
+            if btn is not None:
+                verdict = "PASS" if ok else "FAIL"
+                btn.setText(f"Approved ({verdict})")
+                btn.setEnabled(False)
         self._set_approve_buttons_enabled(True)
         if self._stack.currentIndex() != 2:
             return

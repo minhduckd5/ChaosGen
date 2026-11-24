@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal, Sequence
 
+from chaosgen.telemetry.log_signal_contract import build_loki_line_rate_query
 from chaosgen.telemetry.pack_loader import PackQuery, ResolvedPackQueries
 
 logger = logging.getLogger(__name__)
@@ -121,7 +122,34 @@ class DiscoveredQuery:
 
     @property
     def metric_name(self) -> str:
-        return f"pack__{self.id}"
+        # MODIFIED: retain raw query identity while mapping Guided Discovery
+        # into the fixed feature schema instead of pooling everything as other.
+        return f"pack__{guided_signal_stem(self)}__guided__{self.id}"
+
+
+def guided_signal_stem(query: DiscoveredQuery) -> str:
+    """Map a discovered query's declared bucket to an existing feature signal."""
+    if query.bucket == "traffic":
+        return "request_rate"
+    if query.bucket == "errors":
+        return "error_rate"
+    if query.bucket == "latency":
+        return "latency_p95"
+    if query.bucket == "logs":
+        return "log_error_rate" if re.search(r"error|fail|fatal|panic", query.metric, re.I) else "log_volume"
+    if query.bucket == "saturation":
+        name = query.metric.lower()
+        if "memory" in name or "working_set" in name:
+            return "memory_usage"
+        if "receive" in name or "network_rx" in name:
+            return "network_rx_bytes"
+        if "transmit" in name or "network_tx" in name:
+            return "network_tx_bytes"
+        if "throttl" in name or "cfs" in name:
+            return "saturation_cpu"
+        if "cpu" in name:
+            return "cpu_usage"
+    return "other"
 
 
 @dataclass
@@ -316,10 +344,18 @@ def wrap_loki_log_error(namespace: str, apps: Sequence[str]) -> str:
         selector = f'{{namespace="{ns}", app=~"{joined}"}}'
     else:
         selector = f'{{namespace="{ns}", app=~".+"}}'
-    return (
-        f"sum by (app) (rate({selector} "
-        f'|~ "(?i)error|fatal|panic|critical" [{RATE_WINDOW}]))'
-    )
+    return build_loki_line_rate_query(selector, errors_only=True)
+
+
+# MODIFIED: Guided Discovery exposes the same paired line-rate signals as the Loki pack.
+def wrap_loki_log_volume(namespace: str, apps: Sequence[str]) -> str:
+    ns = namespace or "default"
+    if apps:
+        joined = "|".join(re.escape(a) for a in list(apps)[:40])
+        selector = f'{{namespace="{ns}", app=~"{joined}"}}'
+    else:
+        selector = f'{{namespace="{ns}", app=~".+"}}'
+    return build_loki_line_rate_query(selector, errors_only=False)
 
 
 def build_catalog_from_names(
@@ -388,6 +424,16 @@ def build_catalog_from_names(
             display_name="Loki log error rate",
         )
         queries.append(loki_q)
+        queries.append(DiscoveredQuery(
+            id="log_volume",
+            bucket="logs",
+            metric="loki_log_volume",
+            query=wrap_loki_log_volume(namespace, apps),
+            source="loki",
+            suggested=True,
+            service_label="app",
+            display_name="Loki log volume",
+        ))
 
     queries = finalize_suggested(queries, max_suggested=_MAX_SUGGESTED)
 

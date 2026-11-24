@@ -1,6 +1,6 @@
 """
 Tests for multi-provider LLM advisor — build_provider(), provider selection,
-MissingAPIKeyError fallback, and context-aware prompt assembly.
+MissingAPIKeyError (no silent Ollama fallback), and context-aware prompt assembly.
 
 All actual LLM calls are mocked — no network access required.
 """
@@ -21,15 +21,17 @@ class TestBuildProvider:
         assert isinstance(provider, OllamaProvider)
 
     def test_openai_requires_api_key(self):
-        """OpenAI raises MissingAPIKeyError when key not configured."""
+        """OpenAI raises MissingAPIKeyError when key not configured (no Ollama fallback)."""
         from chaosgen.config.secrets import MissingAPIKeyError
 
-        with patch("chaosgen.advisor.llm_advisor.get_key", side_effect=MissingAPIKeyError("openai", "OPENAI_API_KEY")):
-            from chaosgen.advisor.llm_advisor import build_provider, OllamaProvider
-            # Should fall back to Ollama, not raise
-            with patch("chaosgen.advisor.llm_advisor.load_secrets", return_value={"OLLAMA_URL": "http://localhost:11434"}):
-                provider = build_provider("openai")
-            assert isinstance(provider, OllamaProvider)
+        with patch(
+            "chaosgen.advisor.llm_advisor.get_key",
+            side_effect=MissingAPIKeyError("openai", "OPENAI_API_KEY"),
+        ):
+            from chaosgen.advisor.llm_advisor import build_provider
+
+            with pytest.raises(MissingAPIKeyError):
+                build_provider("openai")
 
     def test_unknown_provider_raises(self):
         from chaosgen.advisor.llm_advisor import build_provider
@@ -163,8 +165,8 @@ class TestLLMAdvisor:
             rationale="Network saturation detected.",
             confidence=0.85,
             source_cluster_id=0,
-            suggested_duration="60s",
-            suggested_parameters={},
+            expected_effect="Latency rises on the attributed service",
+            sli_reference="service latency",
         )
 
         advisor = LLMAdvisor(provider=mock_provider)

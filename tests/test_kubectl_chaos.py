@@ -36,8 +36,8 @@ def _experiment(*faults) -> ChaosExperiment:
     )
 
 
-def test_manifest_requires_duration_when_self_expiring():
-    writer = ManifestWriter(output_dir=str(Path("scratch") / "test-manifests"))
+def test_manifest_requires_duration_when_self_expiring(tmp_path):
+    writer = ManifestWriter(output_dir=str(tmp_path / "test-manifests"))
     fault = ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="")
     with pytest.raises(ValueError, match="duration"):
         writer.write_chaosmesh_fault(

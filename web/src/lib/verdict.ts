@@ -1,0 +1,61 @@
+export interface VerdictCheck {
+  id: string;
+  check_type: string;
+  passed: boolean;
+  required: boolean;
+  observed?: number | null;
+  threshold?: number | null;
+  op?: string | null;
+  message: string;
+  inconclusive?: boolean;
+}
+
+export interface VerdictReport {
+  verdict?: string;
+  claim?: string;
+  rationale?: string;
+  checks?: VerdictCheck[];
+  experiment_name?: string | null;
+  evaluated_at?: string | null;
+  run_id?: string | null;
+  metadata?: Record<string, unknown>;
+  presentation?: {
+    status_label: string;
+    headline: string;
+    improvement_notes: string[];
+  };
+}
+
+export type VerdictTone = 'success' | 'warning' | 'danger' | 'neutral';
+
+// MODIFIED: resolve the persisted run outcome before assigning a semantic color.
+export function verdictDisplay(report: VerdictReport): { label: string; tone: VerdictTone } {
+  if (report.metadata?.run_outcome === 'INCONCLUSIVE') {
+    const effect = verdictEffect(report)?.status;
+    const label = effect === 'none' ? 'NO EFFECT OBSERVED' : effect === 'not_measured' ? 'EFFECT NOT MEASURED' : 'INCONCLUSIVE';
+    return { label, tone: 'warning' };
+  }
+  const verdict = report.verdict?.toUpperCase();
+  if (verdict === 'PASS') {
+    if (!report.checks?.length) {
+      return { label: 'UNVERIFIED', tone: 'warning' };
+    }
+    return { label: report.presentation?.status_label || 'PASSED', tone: 'success' };
+  }
+  if (verdict === 'PARTIAL') {
+    return { label: report.presentation?.status_label || 'NEEDS ATTENTION', tone: 'warning' };
+  }
+  if (verdict === 'FAIL') {
+    return { label: report.presentation?.status_label || 'FAILED — IMPROVE', tone: 'danger' };
+  }
+  return { label: 'UNKNOWN', tone: 'neutral' };
+}
+
+export function verdictEffect(report: VerdictReport): { status: string; detail: string } | null {
+  return (report.metadata?.effect as { status: string; detail: string } | null | undefined) ?? null;
+}
+
+export function verdictRunId(report: VerdictReport): string | null {
+  const candidate = report.run_id ?? report.metadata?.run_id;
+  return typeof candidate === 'string' && candidate.trim() ? candidate : null;
+}

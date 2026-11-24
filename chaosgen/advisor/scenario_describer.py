@@ -1,7 +1,7 @@
 """
 Scenario Describer (P2 — Unknown Describe Loop).
 
-Forces each gatekeeper-confirmed incident (verdict REAL or CHRONIC) through a
+Forces each gatekeeper-confirmed incident (state ELIGIBLE) through a
 structured describe step before any chaos experiment is generated. Output is a
 Pydantic-validated `UnknownScenarioDescription`.
 
@@ -38,7 +38,7 @@ DEFAULT_MAX_RETRIES = 2
 
 _SYSTEM_PROMPT = """\
 You are a Site Reliability Engineering incident analyst.
-A gatekeeper has already confirmed the incident below is REAL and worth acting on.
+A gatekeeper has marked the anomaly ELIGIBLE for hypothesis compilation.
 Produce a STRUCTURED description of this still-unknown incident so engineers can
 reproduce and reason about it BEFORE any chaos experiment is designed.
 
@@ -64,7 +64,7 @@ Rules:
 
 _USER_PROMPT_TEMPLATE = """\
 {context_block}
-=== CONFIRMED INCIDENT (gatekeeper verdict: {verdict}) ===
+=== ELIGIBLE ANOMALY (gatekeeper state: {verdict}) ===
 Incident id: {incident_id}
 Affected service: {service_target}
 Gatekeeper rationale: {rationale}
@@ -111,7 +111,7 @@ class ScenarioDescriber:
         context: Optional[ScenarioContext] = None,
     ) -> List[UnknownScenarioDescription]:
         """
-        Describe each REAL/CHRONIC candidate. A single LLM failure yields a
+        Describe each ELIGIBLE candidate. A single LLM failure yields a
         fallback description rather than aborting the batch.
         """
         summary_by_cluster = {s.source_cluster_id: s for s in summaries}
@@ -135,8 +135,8 @@ class ScenarioDescriber:
         """
         if not candidate.passes_downstream:
             raise ValueError(
-                f"Describer rejects verdict {candidate.verdict.value}: "
-                "only REAL/CHRONIC incidents are describable"
+                f"Describer rejects state {candidate.verdict.value}: "
+                "only ELIGIBLE anomalies are describable"
             )
 
         system_prompt = _SYSTEM_PROMPT.format(
@@ -147,14 +147,22 @@ class ScenarioDescriber:
 
         last_error = "no attempt made"
         for attempt in range(1, self.max_retries + 1):
+            retry_note = (
+                f"\n\nPrevious attempt failed validation: {last_error}\n"
+                "Fix the JSON and try again."
+                if attempt > 1
+                else ""
+            )
             try:
                 result = self._provider.complete(
                     system_prompt=system_prompt,
-                    user_prompt=user_prompt,
+                    user_prompt=user_prompt + retry_note,
                     response_model=UnknownScenarioDescription,
                 )
+                # MODIFIED: Reject an ungrounded blast-radius claim so the LLM
+                # cannot silently repair a target mismatch into a valid result.
                 self._validate_blast_radius(
-                    result.blast_radius_estimate, candidate.service_target
+                    result.blast_radius_estimate or "", candidate.service_target
                 )
                 result.source_incident_id = candidate.cluster_id
                 result.knowledge_state = ScenarioKnowledgeState.DESCRIBED

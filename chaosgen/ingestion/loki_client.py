@@ -20,6 +20,7 @@ class LokiClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.bearer_token = bearer_token
+        self.last_query_error: str | None = None
 
     def _headers(self) -> dict[str, str]:
         if not self.bearer_token:
@@ -55,6 +56,7 @@ class LokiClient:
         limit: int = 5000,
     ) -> List[LogStream]:
         """Execute a range LogQL query (log streams)."""
+        self.last_query_error = None
         try:
             resp = requests.get(
                 f"{self.base_url}/loki/api/v1/query_range",
@@ -71,11 +73,13 @@ class LokiClient:
             data = resp.json()
 
             if data.get("status") != "success":
-                logger.warning("Loki range query failed: %s", data.get("error", "unknown"))
+                self.last_query_error = str(data.get("error", "unknown"))
+                logger.warning("Loki range query failed: %s", self.last_query_error)
                 return []
 
             return self._parse_streams(data["data"]["result"])
         except requests.RequestException as e:
+            self.last_query_error = str(e)
             logger.error("Loki connection error: %s", e)
             return []
 
@@ -127,6 +131,7 @@ class LokiClient:
         ``start`` / ``end`` / ``step`` must match the Prometheus pack queries in the
         same collect call so FeatureEngineer joins align on timestamps.
         """
+        self.last_query_error = None
         try:
             resp = requests.get(
                 f"{self.base_url}/loki/api/v1/query_range",
@@ -143,8 +148,9 @@ class LokiClient:
             data = resp.json()
 
             if data.get("status") != "success":
+                self.last_query_error = str(data.get("error", "unknown"))
                 logger.warning(
-                    "Loki metric range query failed: %s", data.get("error", "unknown")
+                    "Loki metric range query failed: %s", self.last_query_error
                 )
                 return []
 
@@ -157,6 +163,7 @@ class LokiClient:
                 )
             return self._parse_metric_results(results, logql)
         except requests.RequestException as e:
+            self.last_query_error = str(e)
             logger.error("Loki metric connection error: %s", e)
             return []
     # --- END MODIFICATION ---

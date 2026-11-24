@@ -38,13 +38,13 @@ logger = logging.getLogger(__name__)
 _PLACEHOLDER_EMPTY_KEY = "Paste API key here…"
 _PLACEHOLDER_SAVED_KEY = "✓ Key saved on disk — leave empty to keep, paste to replace"
 
+# MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
 _ARCH_VALUES = (
     "monolith",
     "modular_monolith",
     "microservices",
     "event_driven",
     "client_server",
-    "serverless",
 )
 
 _ENV_VALUES = (
@@ -52,7 +52,6 @@ _ENV_VALUES = (
     "docker_compose",
     "bare_metal",
     "cloud_vm",
-    "serverless",
 )
 
 _BROKER_TYPES = ("kafka", "redpanda", "rabbitmq", "nats")
@@ -582,6 +581,28 @@ class SettingsView(QWidget):
 
             settings = load_settings()
             self._apply_form_to_settings(settings)
+
+            # --- START MODIFICATION ---
+            # MS-G4: same effective-env reject as PUT /v1/settings (shared apply path).
+            from chaosgen.config.connect_routing import (
+                UNSUPPORTED_EXECUTION_ENVIRONMENT,
+                is_unsupported_execution_environment,
+            )
+
+            if is_unsupported_execution_environment(settings):
+                QMessageBox.warning(
+                    self,
+                    "Unsupported execution environment",
+                    "Effective environment 'serverless' cannot be saved until UCAL "
+                    "supports it.\n\n"
+                    f"Code: {UNSUPPORTED_EXECUTION_ENVIRONMENT}",
+                )
+                self._status.setText(
+                    f"Save blocked: {UNSUPPORTED_EXECUTION_ENVIRONMENT}."
+                )
+                self._status.setStyleSheet(f"color: {Colors.DANGER};")
+                return
+            # --- END MODIFICATION ---
 
             validation = validate_profile_connect(settings)
             if not validation.ok:

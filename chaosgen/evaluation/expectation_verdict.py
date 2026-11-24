@@ -43,6 +43,7 @@ class ExpectationCheckResult(BaseModel):
     threshold: float | None = None
     op: str | None = None
     message: str
+    inconclusive: bool = False
 
 
 class ExpectationVerdictReport(BaseModel):
@@ -76,6 +77,8 @@ class ExpectationVerdictReport(BaseModel):
 
     def stakeholder_headline(self) -> str:
         """One-line outcome for business / non-tech readers."""
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return "Run was aborted, so the claim was not tested"
         mapping = {
             ExperimentVerdict.PASS: "System met the resilience claim",
             ExperimentVerdict.PARTIAL: "System partly met the claim — residual risk remains",
@@ -84,6 +87,8 @@ class ExpectationVerdictReport(BaseModel):
         return mapping.get(self.verdict, f"Outcome: {self.verdict.value}")
 
     def stakeholder_status_label(self) -> str:
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return "ABORTED"
         mapping = {
             ExperimentVerdict.PASS: "PASSED",
             ExperimentVerdict.PARTIAL: "NEEDS ATTENTION",
@@ -94,6 +99,8 @@ class ExpectationVerdictReport(BaseModel):
     def improvement_notes(self) -> list[str]:
         """Actionable, non-PromQL improvement bullets for stakeholders."""
         notes: list[str] = []
+        if self.metadata.get("run_outcome") == "ABORTED":
+            return ["Find out why the run was aborted, confirm recovery, then run it again."]
         if self.verdict == ExperimentVerdict.PASS:
             notes.append(
                 "No blocking gaps from this run. Keep monitoring under peak load "
@@ -188,7 +195,11 @@ class ExpectationVerdictEngine:
         *,
         experiment_name: str | None = None,
         poll: bool = True,
+        since: float | None = None,
+        should_stop: Any = None,
     ) -> ExpectationVerdictReport:
+        self._since = since
+        self._should_stop = should_stop
         criteria = criteria or {}
         claim = str(criteria.get("claim") or "").strip() or (
             "System meets stated steady-state / acceptance criteria after chaos"
@@ -208,6 +219,9 @@ class ExpectationVerdictEngine:
                 f"{claim} — no expectations defined; treated as PASS "
                 "(configure expectations for an operational verdict)."
             )
+        elif required_failed and all(r.inconclusive for r in required_failed):
+            verdict = ExperimentVerdict.PARTIAL
+            rationale = f"{claim} — INCONCLUSIVE. {required_failed[0].message}"
         elif required_failed:
             verdict = ExperimentVerdict.FAIL
             failed_ids = ", ".join(r.id for r in required_failed)
@@ -384,6 +398,28 @@ class ExpectationVerdictEngine:
                 message=f"unsupported op {op_s!r}",
             )
 
+        from chaosgen.evaluation.recovery_timing import measure, pause
+
+        stop = getattr(self, "_should_stop", None)
+        since = getattr(self, "_since", None)
+        if since is not None and poll and window > 0:
+            result = measure(
+                lambda start, end: self._query_prometheus_samples(str(url), str(query), start, end),
+                lambda value: _OPS[op_s](value, threshold),
+                since, window, interval, stop=stop,
+            )
+            return ExpectationCheckResult(
+                id=check_id,
+                check_type="prometheus_threshold",
+                passed=result.status == "pass",
+                inconclusive=result.status == "inconclusive",
+                required=required,
+                observed=result.observed,
+                threshold=threshold,
+                op=op_s,
+                message=f"{result.detail} (query={query})",
+            )
+
         deadline = time.monotonic() + max(window, 0)
         last_val: float | None = None
         passed = False
@@ -393,9 +429,9 @@ class ExpectationVerdictEngine:
             if last_val is not None and _OPS[op_s](last_val, threshold):
                 passed = True
                 break
-            if not poll or window <= 0 or time.monotonic() >= deadline:
+            if not poll or window <= 0 or time.monotonic() >= deadline or (stop is not None and stop()):
                 break
-            time.sleep(max(interval, 0.5))
+            pause(max(interval, 0.5), stop)
 
         if passed:
             msg = (
@@ -424,6 +460,23 @@ class ExpectationVerdictEngine:
             op=op_s,
             message=msg,
         )
+
+    def _query_prometheus_samples(
+        self, base_url: str, query: str, start: float, end: float
+    ) -> list[tuple[float, float]]:
+        try:
+            resp = self._session.get(
+                f"{base_url.rstrip('/')}/api/v1/query_range",
+                # a 1 s lookback returns only the instants that were really scraped
+                params={"query": query, "start": start, "end": end, "step": 1, "lookback_delta": "1s"},
+                timeout=self.http_timeout,
+            )
+            resp.raise_for_status()
+            series = resp.json()["data"]["result"]
+            return [(float(t), float(v)) for t, v in series[0]["values"]] if series else []
+        except Exception as exc:
+            logger.debug("Prometheus range query failed: %s", exc)
+            return []
 
     def _query_prometheus_scalar(self, base_url: str, query: str) -> float | None:
         try:

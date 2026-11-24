@@ -1,0 +1,50 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: {{ experiment_name | lower | replace(" ", "-") }}
+  namespace: {{ namespace | default("default") }}
+  labels:
+    app.kubernetes.io/managed-by: {{ managed_by | default("chaosgen") }}
+    chaosgen.io/ephemeral: "{{ ephemeral | default("true") }}"
+    chaosgen.io/experiment: {{ experiment_label | default("chaosgen") }}
+    chaosgen.io/owned-by: "aio"
+{% if run_id %}
+    chaosgen.io/run-id: "{{ run_id }}"
+{% endif %}
+{% if pinned_pod_uid %}
+    chaosgen.io/pinned-pod-uid: "{{ pinned_pod_uid }}"
+{% endif %}
+{% if pinned_pod_name or pinned_pod_ip %}
+  annotations:
+{% if pinned_pod_ip %}
+    chaosgen.io/pinned-pod-ip: "{{ pinned_pod_ip }}"
+{% endif %}
+{% if pinned_pod_name %}
+    chaosgen.io/pinned-pod-name: "{{ pinned_pod_name }}"
+{% endif %}
+{% endif %}
+spec:
+  mode: {{ mode | default("one") }}
+  selector:
+    namespaces:
+      - {{ namespace | default("default") }}
+{% if pinned_pod_name %}
+    pods:
+      {{ namespace | default("default") }}:
+        - {{ pinned_pod_name }}
+{% else %}
+    labelSelectors:
+      "{{ label_key | default("app") }}": "{{ target_name }}"
+{% endif %}
+  stressors:
+{% if stress_cpu_workers is defined and stress_cpu_workers %}
+    cpu:
+      workers: {{ stress_cpu_workers }}
+      load: {{ stress_cpu_load | default(100) }}
+{% endif %}
+{% if stress_memory_size is defined and stress_memory_size %}
+    memory:
+      workers: {{ stress_memory_workers | default(1) }}
+      size: "{{ stress_memory_size }}"
+{% endif %}
+  duration: "{{ duration }}"

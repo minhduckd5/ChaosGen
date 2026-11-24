@@ -12,11 +12,16 @@ from chaosgen.schemas.faults import (
     FaultType,
     NetworkFaultSpec,
     ProcessFaultSpec,
+    ResourceFaultSpec,
+    TargetType,
+    unsupported_dose_reason,
 )
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
+# The templates paste values as text, so these characters could add or replace YAML keys such as selector.
+_YAML_BREAKOUT = re.compile(r'["\\\x00-\x1f\x7f\x85\u2028\u2029]')
 
 LITMUS_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.PROCESS_KILL: "litmus_pod_delete.yaml.j2",
@@ -32,6 +37,22 @@ CHAOSMESH_TEMPLATE_MAP: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "chaosmesh_pod_kill.yaml.j2",
     FaultType.NETWORK_LATENCY: "chaosmesh_network.yaml.j2",
     FaultType.PACKET_LOSS: "chaosmesh_network.yaml.j2",
+    FaultType.PACKET_CORRUPT: "chaosmesh_network.yaml.j2",
+    FaultType.PACKET_DUPLICATE: "chaosmesh_network.yaml.j2",
+    FaultType.BANDWIDTH_LIMIT: "chaosmesh_network.yaml.j2",
+    FaultType.NETWORK_PARTITION: "chaosmesh_network.yaml.j2",
+    FaultType.POD_FAILURE: "chaosmesh_pod_kill.yaml.j2",
+    FaultType.CONTAINER_KILL: "chaosmesh_pod_kill.yaml.j2",
+    # --- START MODIFICATION ---
+    # PR5: RESOURCE_EXHAUSTION → StressChaos
+    FaultType.RESOURCE_EXHAUSTION: "chaosmesh_stress.yaml.j2",
+    # --- END MODIFICATION ---
+}
+
+NETWORK_ACTION: Dict[FaultType, str] = {
+    FaultType.NETWORK_LATENCY: "delay", FaultType.PACKET_LOSS: "loss", FaultType.PACKET_CORRUPT: "corrupt",
+    FaultType.PACKET_DUPLICATE: "duplicate", FaultType.BANDWIDTH_LIMIT: "bandwidth",
+    FaultType.NETWORK_PARTITION: "partition",
 }
 
 CHAOSMESH_KIND: Dict[FaultType, str] = {
@@ -40,6 +61,15 @@ CHAOSMESH_KIND: Dict[FaultType, str] = {
     FaultType.NODE_FAILURE: "podchaos",
     FaultType.NETWORK_LATENCY: "networkchaos",
     FaultType.PACKET_LOSS: "networkchaos",
+    FaultType.PACKET_CORRUPT: "networkchaos",
+    FaultType.PACKET_DUPLICATE: "networkchaos",
+    FaultType.BANDWIDTH_LIMIT: "networkchaos",
+    FaultType.NETWORK_PARTITION: "networkchaos",
+    FaultType.POD_FAILURE: "podchaos",
+    FaultType.CONTAINER_KILL: "podchaos",
+    # --- START MODIFICATION ---
+    FaultType.RESOURCE_EXHAUSTION: "stresschaos",
+    # --- END MODIFICATION ---
 }
 
 
@@ -152,6 +182,8 @@ class ManifestWriter:
         ephemeral: str = "true",
     ) -> Dict[str, Any]:
         """Build the Jinja2 template context from experiment + fault."""
+        if isinstance(fault, ResourceFaultSpec) and fault.cpu_cores is not None:
+            raise ValueError("Absolute CPU dose cannot be rendered as percentage stress; lab-helper bridge required")
         # Prefer selector label value when present
         target_name = experiment.target.name
         if experiment.target.selector and label_key in experiment.target.selector:
@@ -177,14 +209,65 @@ class ManifestWriter:
                 "jitter": fault.jitter or "0ms",
                 "jitter_ms": int(re.sub(r"\D", "", fault.jitter or "0") or "0"),
                 "loss_percent": fault.loss_percentage or 10,
-                "action": "loss" if fault.fault_type == FaultType.PACKET_LOSS else "delay",
+                "action": NETWORK_ACTION.get(fault.fault_type, "delay"),
                 "interface": fault.interface,
+                "corrupt_percent": fault.corrupt_percentage or 10,
+                "duplicate_percent": fault.duplicate_percentage or 10,
+                "rate": fault.rate or "1mbps",
             })
+            if fault.fault_type == FaultType.NETWORK_PARTITION:
+                if not fault.partition_target or fault.partition_target == target_name:
+                    raise ValueError("network_partition needs another service as partition_target")
+                ctx.update({"partition_target": fault.partition_target, "direction": fault.direction or "both"})
         elif isinstance(fault, ProcessFaultSpec):
             ctx.update({
                 "force": "true" if fault.signal == "SIGKILL" else "false",
                 "grace_period": fault.grace_period,
+                "pod_action": {FaultType.POD_FAILURE: "pod-failure",
+                               FaultType.CONTAINER_KILL: "container-kill"}.get(fault.fault_type, "pod-kill"),
             })
+            if fault.fault_type == FaultType.CONTAINER_KILL:
+                if not fault.container_names:
+                    raise ValueError("container_kill needs container_names")
+                ctx["container_names"] = list(fault.container_names)
+        # --- START MODIFICATION ---
+        # PR5: map ResourceFaultSpec → StressChaos stressors.
+        elif isinstance(fault, ResourceFaultSpec):
+            if unsupported_dose_reason(fault):
+                raise ValueError(unsupported_dose_reason(fault))
+            cpu = fault.cpu_percent
+            if cpu is not None:
+                ctx["stress_cpu_workers"] = 1
+                ctx["stress_cpu_load"] = int(cpu)
+            mem_size = (fault.memory_bytes or "").strip() or None
+            if mem_size:
+                ctx["stress_memory_workers"] = 1
+                ctx["stress_memory_size"] = mem_size
+            if "stress_cpu_workers" not in ctx and "stress_memory_size" not in ctx:
+                # Default CPU stress so emit never produces empty stressors.
+                ctx["stress_cpu_workers"] = 1
+                ctx["stress_cpu_load"] = 80
+        # --- END MODIFICATION ---
+
+        # --- START MODIFICATION ---
+        # PR4: pin NetworkChaos to a specific pod via selector.pods + mode=all.
+        # Prefer explicit selector keys so SERVICE/deploy targets stay resolvable
+        # for Arm readiness while inject still uses the pinned pod.
+        # PR5: same pin path for StressChaos.
+        sel = experiment.target.selector or {}
+        pinned_name = (
+            sel.get("pinned_pod")
+            or sel.get("pod_name")
+            or (experiment.target.name if experiment.target.type == TargetType.POD else None)
+        )
+        if pinned_name:
+            ctx["pinned_pod_name"] = pinned_name
+            ctx["pinned_pod_uid"] = sel.get("pod_uid") or sel.get("uid")
+            ctx["pinned_pod_ip"] = sel.get("pod_ip") or sel.get("ip")
+            ctx["mode"] = "all"
+            if isinstance(fault, NetworkFaultSpec):
+                ctx.setdefault("direction", "to")
+        # --- END MODIFICATION ---
 
         return ctx
 
@@ -192,6 +275,9 @@ class ManifestWriter:
         self, template_name: str, context: Dict[str, Any], prefix: str
     ) -> Path:
         """Render template and write to output directory."""
+        for key, value in context.items():
+            if isinstance(value, str) and _YAML_BREAKOUT.search(value):
+                raise ValueError(f"Unsafe characters in manifest value {key!r}")
         try:
             template = self.jinja_env.get_template(template_name)
         except TemplateNotFound:

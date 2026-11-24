@@ -20,8 +20,8 @@ class TestScenarioGenerator:
             rationale="High latency observed",
             confidence=confidence,
             source_cluster_id=0,
-            suggested_duration="30s",
-            suggested_parameters={"latency": "200ms", "jitter": "20ms"},
+            expected_effect="The target latency SLI degrades under injected delay",
+            sli_reference="target request latency",
         )
 
     def test_generate_from_hypothesis(self):
@@ -72,7 +72,7 @@ class TestScenarioGenerator:
         experiments = gen.generate([hyp])
         fault = experiments[0].faults[0]
         assert isinstance(fault, NetworkFaultSpec)
-        assert fault.latency == "200ms"
+        assert fault.latency == "100ms"
 
     def test_compute_sci(self):
         exp = ChaosExperiment(

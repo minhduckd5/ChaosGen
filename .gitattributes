@@ -1,0 +1,161 @@
+# Keep approved helper and rehearsal artifact hashes stable across checkouts.
+scripts/lab_resource_guard.py text eol=lf
+chaosgen/lab/error_safety.py text eol=lf
+scripts/export_gate_c_aggregates.py text eol=lf
+scripts/review_lab_calm_export.py text eol=lf
+scripts/prepare_gate_c_review.py text eol=lf
+tests/test_counter_error_safety.py text eol=lf
+tests/test_gate_c_export.py text eol=lf
+tests/test_gate_c_preparation.py text eol=lf
+tests/test_gate_c_amendment.py text eol=lf
+tests/test_session_failure_evidence.py text eol=lf
+tests/test_readonly_recovery.py text eol=lf
+scripts/attest_lab_recovery.py text eol=lf
+scripts/launch_frozen_lab_session.py text eol=lf
+tests/test_frozen_session_launcher.py text eol=lf
+models/lab-pod-resource-gate-c-20261031T1130/** -text whitespace=cr-at-eol
+docs/gate-c-preparation-20261031/** -text whitespace=cr-at-eol
+docs/gate-c-execution-20261031/** -text whitespace=cr-at-eol
+scratch/gate-c-start-20261031/** -text whitespace=cr-at-eol
+scripts/lab_safety_control.py text eol=lf
+scripts/lab_guard_maintenance.py text eol=lf
+scripts/install_lab_rehearsal_helper.ps1 text eol=lf
+scripts/admit_lab_doses.py text eol=lf
+scripts/run_lab_first_light.py text eol=lf
+scripts/train_lab_local_bundle.py text eol=lf
+scripts/rehearse_lab_resource_guard.py text eol=lf
+docs/lab-gate-b-20261025.json -text
+docs/lab-fault-label-schema-20261025.json -text
+docs/lab-evaluation-recipe-20261025.json -text
+docs/evidence/lab-calm-session-anchor-20261025T1003.json -text
+docs/evidence/lab-dose-admission-20261025T1003.json -text
+docs/evidence/lab-real-worker-preflight-final-20261024.json -text
+docs/lab-rehearsal-resources-20261024.json text eol=lf
+docs/evidence/lab-resource-preflight-20261023/*.json text eol=lf
+# Hash-pinned evidence must retain its exact original bytes.
+docs/evidence/lab-dose-preparation-20261025/* -text
+docs/evidence/lab-dose-rehearsal-20261025/** -text
+docs/lab-gate-b-identity-20261025.json -text
+docs/evidence/lab-gate-b-complete-20261025/** -text
+# Preserve hash-pinned generator evidence and criteria byte for byte.
+scratch/generator-only-baseline-20261027/** -text
+scratch/generator-after-review-20261027/** -text
+scratch/lab-cpu-after-20261027/** -text whitespace=cr-at-eol
+scratch/chain-review-20261027/** -text whitespace=cr-at-eol
+chaosgen/lab/approved_bridge.py text eol=lf
+chaosgen/advisor/lab_replay_adapter.py text eol=lf
+chaosgen/advisor/lab_cpu_profile.py text eol=lf
+chaosgen/evaluation/lab_model_selection.py text eol=lf
+chaosgen/evaluation/local_numeric.py text eol=lf
+chaosgen/ml/lab_local_bundle.py text eol=lf
+scripts/lab_chain_owner.py text eol=lf
+scripts/lab_replay_owner.py text eol=lf
+scripts/archive_lab_chain.py text eol=lf
+scripts/lab_one_advice_owner.py text eol=lf
+scratch/chain-review-20261028-r2/** -text whitespace=cr-at-eol
+scratch/chain-sheets-20261028-r3/** -text whitespace=cr-at-eol
+scratch/drill-stop-review-20261028-r4/** -text whitespace=cr-at-eol
+scratch/halt-drill-review-20261028-r5/** -text whitespace=cr-at-eol
+scratch/clock-measurement-review-20261028-r6/** -text whitespace=cr-at-eol
+scratch/halt-drill-review-20261029-r7/** -text whitespace=cr-at-eol
+scratch/halt-drill-review-20261029-r8/** -text whitespace=cr-at-eol
+scratch/offline-session-prep-20261029/** -text whitespace=cr-at-eol
+docs/evidence/lab-r8-live-sitting-20261029/** -text whitespace=cr-at-eol
+docs/evidence/lab-r8-live-sitting-20261029-backup.json -text whitespace=cr-at-eol
+chaosgen/lab/counted_admission.py text eol=lf
+chaosgen/lab/counted_session.py text eol=lf
+chaosgen/evaluation/lab_selection_review.py text eol=lf
+tests/test_counted_session.py text eol=lf
+tests/test_lab_selection_review.py text eol=lf
+tests/test_lab_preflight.py text eol=lf
+scripts/lab_drill_stop_owner.py text eol=lf
+tests/test_lab_drill_stop_owner.py text eol=lf
+tests/test_lab_chain_offline.py text eol=lf
+docs/lab-chain-pre-go-review-20261028.md -text whitespace=cr-at-eol
+docs/evidence/chain-pre-go-20261028/** -text whitespace=cr-at-eol
+# Preserve the reviewed CPU pilot and clock-v2 evidence exactly as hashed.
+scratch/cpu-pilot-review-20261030/** -text whitespace=cr-at-eol
+scratch/clock-contract-v2-20261030/** -text whitespace=cr-at-eol
+docs/lab-clock-contract-v2-20261030.json -text whitespace=cr-at-eol
+chaosgen/lab/clock_alignment.py text eol=lf
+chaosgen/lab/cpu_pilot.py text eol=lf
+scripts/probe_lab_clock_alignment.py text eol=lf
+scripts/lab_cpu_pilot_owner.py text eol=lf
+tests/test_lab_clock_alignment.py text eol=lf
+tests/test_lab_cpu_pilot.py text eol=lf
+docs/evidence/cpu-pilot-attempt-20261030/** -text whitespace=cr-at-eol
+# Preserve sealed launcher review bytes and source line endings.
+scratch/cpu-pilot-review-20261030-r2/** -text whitespace=cr-at-eol
+scripts/launch_lab_cpu_pilot.py text eol=lf
+tests/test_cpu_pilot_launcher.py text eol=lf
+# Preserve memory review/evidence bytes and reproducible source pins.
+scratch/memory-pilot-review-20261030/** -text whitespace=cr-at-eol
+scratch/memory-pilot-review-20261030-r2/** -text whitespace=cr-at-eol
+docs/lab-study-20261030/** -text whitespace=cr-at-eol
+docs/evidence/cpu-pilot-success-20261030-b96f3f1f/** -text whitespace=cr-at-eol
+chaosgen/lab/memory_pilot.py text eol=lf
+scripts/lab_memory_pilot_owner.py text eol=lf
+scripts/review_cpu_pilot_evidence.py text eol=lf
+tests/test_memory_pilot.py text eol=lf
+# Preserve failed memory evidence and read-only follow-up receipts byte-for-byte.
+docs/evidence/memory-pilot-failed-20261030-060e3234/** -text whitespace=cr-at-eol
+docs/lab-followup-20261030/** -text whitespace=cr-at-eol
+# Preserve reviewed memory cap correction and literal fixture provenance.
+scratch/memory-cap-fix-review-20261030/** -text whitespace=cr-at-eol
+tests/lab_kernel_readbacks_fixture.py text eol=lf
+scratch/memory-serial-review-20261030/** -text whitespace=cr-at-eol
+# Preserve closed shipping and remaining-chain review bytes.
+docs/evidence/memory-shipping-attempt02-20261030/** -text whitespace=cr-at-eol
+scratch/memory-recommendation-serial-20261030/** -text whitespace=cr-at-eol
+scratch/session-adapter-review-20261030/** -text whitespace=cr-at-eol
+docs/lab-counted-label-schema-v2-20261030.json -text whitespace=cr-at-eol
+chaosgen/lab/counted_executor.py text eol=lf
+chaosgen/lab/counted_session.py text eol=lf
+chaosgen/lab/counted_admission.py text eol=lf
+scripts/lab_session_owner.py text eol=lf
+scripts/archive_lab_pilot.py text eol=lf
+tests/test_counted_executor.py text eol=lf
+# Closed recommendation evidence and final rehearsal pins.
+docs/evidence/memory-recommendation-pilot-20261030/** -text whitespace=cr-at-eol
+scratch/session-rehearsal-live-20261030-r3/** -text whitespace=cr-at-eol
+chaosgen/lab/telemetry_export.py text eol=lf
+docs/evidence/session-no-load-stop-20261030/** -text whitespace=cr-at-eol
+scratch/session-rehearsal-live-20261030-r4/** -text whitespace=cr-at-eol
+docs/evidence/session-rehearsal-complete-20261030/** -text whitespace=cr-at-eol
+docs/lab-chain-final-20261030/** -text whitespace=cr-at-eol
+docs/gate-c-relaunch-20261031/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261031T1445/** -text whitespace=cr-at-eol
+scratch/gate-c-relaunch-20261031/** -text whitespace=cr-at-eol
+scratch/memory-standalone-20261031/** -text whitespace=cr-at-eol
+scratch/memory-counter-v3-20261031/** -text whitespace=cr-at-eol
+docs/gate-c-fresh-20261031T2045/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261031T2045/** -text whitespace=cr-at-eol
+scratch/gate-c-fresh-20261031T2045/** -text whitespace=cr-at-eol
+docs/gate-c-20261101T0825/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261101T0825/** -text whitespace=cr-at-eol
+scratch/gate-c-20261101T0825/** -text whitespace=cr-at-eol
+docs/gate-c-reliability-20261101/** -text whitespace=cr-at-eol
+scratch/gate-c-reliability-20261101/** -text whitespace=cr-at-eol
+chaosgen/lab/recovery_observer.py text eol=lf
+chaosgen/lab/stop_alert.py text eol=lf
+scripts/soak_recovery_observer.py text eol=lf
+scripts/replay_saved_followups.py text eol=lf
+tests/test_recovery_observer.py text eol=lf
+docs/gate-c-20261102T0800/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261102T0800/** -text whitespace=cr-at-eol
+scratch/gate-c-20261102T0800/** -text whitespace=cr-at-eol
+docs/gate-c-20261101T1530/** -text whitespace=cr-at-eol
+models/lab-pod-resource-gate-c-20261101T1530/** -text whitespace=cr-at-eol
+scratch/gate-c-20261101T1530/** -text whitespace=cr-at-eol
+scripts/score_frozen_gate_c.py text eol=lf
+tests/test_frozen_gate_c_scoring.py text eol=lf
+docs/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
+scratch/gate-c-scoring-20261101/** -text whitespace=cr-at-eol
+scratch/gate-c-scoring-20261101-v2/** -text whitespace=cr-at-eol
+chaosgen/evaluation/lab_model_selection.py text eol=lf
+scripts/review_gate_c_selection.py text eol=lf
+tests/test_frozen_model_selection.py text eol=lf
+docs/gate-d-preparation-20261101/** -text whitespace=cr-at-eol
+docs/advisor-update-draft-20261101.md -text whitespace=cr-at-eol
+docs/thesis-results-outline-draft-20261101.md -text whitespace=cr-at-eol
+docs/advisor-source-draft-20261101.txt -text whitespace=cr-at-eol

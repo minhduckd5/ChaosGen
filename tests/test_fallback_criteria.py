@@ -95,11 +95,11 @@ class TestEvaluateCtkRunUsesLabFallback:
         settings = _settings(prom_url="http://10.50.1.220:9090")
         with (
             patch(
-                "chaosgen.config.telemetry_endpoints.resolve_prometheus_url",
+                "chaosgen.evaluation.fallback_criteria.resolve_prometheus_url",
                 return_value="http://10.50.1.220:9090",
             ),
             patch(
-                "chaosgen.config.settings.load_settings",
+                "chaosgen.evaluation.fallback_criteria.load_settings",
                 return_value=settings,
             ),
             patch(

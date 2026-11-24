@@ -38,6 +38,17 @@ def execution_environment_from_settings(
     return mapping.get(env)
 
 
+# --- START MODIFICATION ---
+# MS-G4: Settings Save must not persist effective serverless (no UCAL map → fail-silent).
+UNSUPPORTED_EXECUTION_ENVIRONMENT = "unsupported_execution_environment"
+
+
+def is_unsupported_execution_environment(settings: ChaosGenSettings) -> bool:
+    """True when effective hints env has no ExecutionEnvironment mapping (serverless)."""
+    return resolve_effective_environment(settings) == EnvironmentType.SERVERLESS
+# --- END MODIFICATION ---
+
+
 def sync_inject_from_connect(settings: ChaosGenSettings) -> None:
     """Keep legacy inject.* paths aligned with connect.kubernetes (boutique compat)."""
     k = settings.connect.kubernetes

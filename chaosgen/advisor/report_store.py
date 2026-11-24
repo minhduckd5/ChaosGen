@@ -9,6 +9,7 @@ run without waiting for P5 SQLite.
 from __future__ import annotations
 
 import json
+import re
 import logging
 from pathlib import Path
 from typing import Optional
@@ -49,8 +50,52 @@ def save_verdict_report(report, path: Optional[Path | str] = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = report.model_dump(mode="json")
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    run_id = str((payload.get("metadata") or {}).get("run_id") or "")
+    if path is None and _RUN_ID.fullmatch(run_id):
+        # kept per run as well, so one batch stage does not overwrite the evidence of the last
+        per_run = run_verdict_path(run_id)
+        per_run.parent.mkdir(parents=True, exist_ok=True)
+        per_run.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     logger.info("Expectation verdict saved to %s", target)
     return target
+
+
+_RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def run_verdict_path(run_id: str) -> Path:
+    if not _RUN_ID.fullmatch(run_id):
+        raise ValueError("run_id must be a UUID")
+    return LAST_VERDICT_FILE.parent / "verdicts" / f"{run_id}.json"
+
+
+_CONTENT_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def batch_verdict_path(content_id: Optional[str] = None) -> Path:
+    """The verdict of one batch by its checked content_id, or of the last batch armed."""
+    folder = LAST_VERDICT_FILE.parent / "batch_verdicts"
+    if content_id is None:
+        return folder / "last.json"
+    if not _CONTENT_ID.fullmatch(content_id):
+        raise ValueError("content_id must be 64 lowercase hex characters")
+    return folder / f"{content_id}.json"
+
+
+def save_batch_verdict(verdict: dict) -> Path:
+    target = batch_verdict_path(verdict["content_id"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(verdict, indent=2)
+    target.write_text(text, encoding="utf-8")
+    batch_verdict_path().write_text(text, encoding="utf-8")
+    return target
+
+
+def load_batch_verdict(content_id: Optional[str] = None) -> dict:
+    target = batch_verdict_path(content_id)
+    if not target.exists():
+        raise FileNotFoundError("No batch verdict saved" + (f" for {content_id}" if content_id else ""))
+    return json.loads(target.read_text(encoding="utf-8"))
 
 
 def load_report(path: Optional[Path | str] = None) -> AdvisorReport:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
+from chaosgen.advisor.chaos_eligibility import is_chaos_blocked
 from chaosgen.schemas.incidents import IncidentVerdict
 from chaosgen.schemas.scenarios import (
     AdvisorReport,
@@ -18,6 +19,7 @@ from chaosgen.schemas.scenarios import (
 )
 
 _VERDICT_DOWNSTREAM = {
+    IncidentVerdict.ELIGIBLE: "→ describe/compile",
     IncidentVerdict.REAL: "→ chaos",
     IncidentVerdict.CHRONIC: "→ chaos",
     IncidentVerdict.TRANSIENT: "monitor only",
@@ -37,6 +39,19 @@ def _describe_status(report: AdvisorReport, cluster_id: int) -> str:
     return "—"
 
 
+def _downstream_label(cand) -> str:
+    if cand.verdict == IncidentVerdict.TRANSIENT:
+        return "monitor only"
+    if is_chaos_blocked(cand):
+        # MODIFIED: an unclassified workload needs target evidence; it is not
+        # equivalent to a known non-injectable infrastructure component.
+        reason = str((cand.metadata or {}).get("chaos_blocked_reason") or "")
+        if "no verified workload role" in reason:
+            return "needs target evidence"
+        return "monitor only (non-injectable)"
+    return _VERDICT_DOWNSTREAM.get(cand.verdict, "—")
+
+
 def gatekeeper_rows(report: AdvisorReport) -> List[Dict[str, str]]:
     """Map gatekeeper candidates to display rows (NOISE is summarized, not listed)."""
     rows: List[Dict[str, str]] = []
@@ -47,11 +62,18 @@ def gatekeeper_rows(report: AdvisorReport) -> List[Dict[str, str]]:
                 "verdict": cand.verdict.value.upper(),
                 "frequency": f"{cand.frequency:.1f}",
                 "severity": f"{cand.severity:.2f}",
-                "log": "yes" if cand.log_correlated else "no",
+                "log": (
+                    "correlated"
+                    if cand.log_correlated
+                    else "evidence-only"
+                    if (cand.metadata or {}).get("log_derived_signal")
+                    else "none"
+                ),
                 "service": cand.service_target or "—",
                 "describe": _describe_status(report, cand.cluster_id),
-                "downstream": _VERDICT_DOWNSTREAM.get(cand.verdict, "—"),
+                "downstream": _downstream_label(cand),
                 "rationale": cand.rationale,
+                "actionability_reason": str((cand.metadata or {}).get("chaos_blocked_reason") or ""),
             }
         )
     return rows

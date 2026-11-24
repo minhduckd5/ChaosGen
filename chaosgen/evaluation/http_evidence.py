@@ -1,0 +1,129 @@
+"""Corroborating user-facing evidence (errors, latency, traffic) for saved pod-resource captures.
+
+The file holds per-minute entry-point series. It is separate from the frozen pod-resource
+capture, whose fixed schema must stay unchanged. Impact is evaluated only against a
+supplied historical reference from the same source; without one the status is explicit.
+"""
+from __future__ import annotations
+
+import math
+from typing import Sequence
+
+import pandas as pd
+
+SCHEMA = "lab-http-evidence/1"
+MINUTE = 60
+MIN_BASELINE_SAMPLES = 60
+MIN_IMPACT_MINUTES = 2
+MIN_OBSERVED_FRACTION = 0.8
+MAX_SERVICES = 16
+MAX_POINTS = 11_000
+SIGNALS = ("request_rate", "error_rate", "latency_p95")
+IMPACT_SIGNALS = ("error_rate", "latency_p95")
+WORKLOAD_RATIO_LIMIT = 0.25
+# A rise must be material: at least this multiple of the reference p95 and this absolute amount.
+# Histogram quantiles are quantized, so a 1 ms step over the reference is not an impact.
+MATERIAL_RATIO = 1.5
+MATERIAL_FLOOR = {"error_rate": 10 / 60, "latency_p95": 0.02}   # errors/second, seconds
+_FIELDS = {"schema", "source_provenance", "support_start", "analysis_start", "analysis_end", "services"}
+
+
+def load(capture: dict) -> dict:
+    """Validate one evidence document and return {service: {signal: Series indexed by minute end}}."""
+    if not isinstance(capture, dict) or capture.get("schema") != SCHEMA or set(capture) != _FIELDS:
+        raise ValueError("HTTP evidence must match the supported schema")
+    provenance = capture["source_provenance"]
+    if not isinstance(provenance, str) or not provenance.strip():
+        raise ValueError("HTTP evidence source provenance is required")
+    start, analysis_start, end = (capture[k] for k in ("support_start", "analysis_start", "analysis_end"))
+    if any(type(v) is not int or v % MINUTE for v in (start, analysis_start, end)) or not start <= analysis_start < end:
+        raise ValueError("HTTP evidence needs ordered minute-aligned bounds")
+    services = capture["services"]
+    if not isinstance(services, dict) or not 1 <= len(services) <= MAX_SERVICES:
+        raise ValueError("HTTP evidence must name between one and 16 services")
+    parsed = {}
+    for name, signals in services.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(signals, dict) or not set(signals) <= set(SIGNALS):
+            raise ValueError("HTTP evidence service or signal names are invalid")
+        parsed[name] = {}
+        for signal, points in signals.items():
+            if not isinstance(points, list) or len(points) > MAX_POINTS:
+                raise ValueError("HTTP evidence series must be bounded lists")
+            ticks, values = [], []
+            for point in points:
+                if (not isinstance(point, list) or len(point) != 2 or type(point[0]) is not int
+                        or point[0] % MINUTE or not start < point[0] <= end
+                        or isinstance(point[1], bool) or not isinstance(point[1], (int, float))
+                        or not math.isfinite(point[1]) or point[1] < 0):
+                    raise ValueError("HTTP evidence points must be minute-aligned finite non-negative numbers")
+                ticks.append(point[0]); values.append(float(point[1]))
+            if len(set(ticks)) != len(ticks):
+                raise ValueError("HTTP evidence series contain a duplicate minute")
+            parsed[name][signal] = pd.Series(values, index=ticks, dtype=float).sort_index()
+    return {"provenance": provenance, "start": analysis_start, "end": end, "series": parsed}
+
+
+def _runs(minutes: list[int]) -> list[tuple[int, int]]:
+    runs = []
+    for tick in sorted(minutes):
+        if runs and tick == runs[-1][1] + MINUTE:
+            runs[-1] = (runs[-1][0], tick)
+        else:
+            runs.append((tick, tick))
+    return runs
+
+
+def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
+    """Return impact windows and a workload comparison. Statuses never imply a verdict."""
+    start, end = observation["start"], observation["end"]
+    if any(b["provenance"] != observation["provenance"] or b["end"] > start for b in baselines):
+        raise ValueError("HTTP baseline must share the source and end before the observation begins")
+    window = range(start + MINUTE, end + 1, MINUTE)
+    windows, evaluated, sparse = [], [], []
+    for service, signals in sorted(observation["series"].items()):
+        for signal in IMPACT_SIGNALS:
+            if signal not in signals:
+                continue
+            past = pd.concat([b["series"][service][signal] for b in baselines
+                              if signal in b["series"].get(service, {})]) if baselines else pd.Series(dtype=float)
+            if len(past) < MIN_BASELINE_SAMPLES:
+                continue
+            high = float(past.quantile(.95))
+            current = signals[signal].reindex(window)
+            # A silent or mostly missing window is unknown, never "no impact".
+            if current.notna().sum() < MIN_OBSERVED_FRACTION * len(window):
+                sparse.append(f"{service}:{signal}")
+                continue
+            limit = max(high * MATERIAL_RATIO, high + MATERIAL_FLOOR[signal])
+            outside = [int(t) for t, v in current.items() if pd.notna(v) and v > limit]
+            evaluated.append(f"{service}:{signal}")
+            for first, last in _runs(outside):
+                minutes = (last - first) // MINUTE + 1
+                if minutes >= MIN_IMPACT_MINUTES:
+                    windows.append({"service": service, "signal": signal, "first_minute_end": first,
+                                    "last_minute_end": last, "minutes": minutes,
+                                    "peak": float(current.loc[first:last].max()), "baseline_p95": high,
+                                    "material_limit": limit})
+    if evaluated:
+        status = "evaluated"
+    else:
+        status = "no_observations" if sparse else "no_baseline"
+    return {"status": status, "evaluated_signals": evaluated, "unobserved_signals": sparse,
+            "windows": windows, "workload": _workload(observation, baselines, window)}
+
+
+def _workload(observation: dict, baselines: Sequence[dict], window: range) -> dict:
+    rows = {}
+    for service, signals in sorted(observation["series"].items()):
+        past = [b["series"][service]["request_rate"] for b in baselines if "request_rate" in b["series"].get(service, {})]
+        now = signals.get("request_rate", pd.Series(dtype=float)).reindex(window).dropna()
+        if not past or len(pd.concat(past)) < MIN_BASELINE_SAMPLES or now.empty:
+            continue
+        before, current = float(pd.concat(past).median()), float(now.median())
+        ratio = current / before if before > 0 else None
+        rows[service] = {"baseline_median": before, "observed_median": current, "ratio": ratio,
+                         "status": "comparable" if ratio is not None and abs(ratio - 1) <= WORKLOAD_RATIO_LIMIT else "different"}
+    if not rows:
+        return {"status": "unknown", "services": {}}
+    return {"status": "comparable" if all(r["status"] == "comparable" for r in rows.values()) else "different",
+            "services": rows}

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>ChaosGen · Advisor tổng hợp</title>
+  <style>
+    :root { --paper:#faf9f5; --panel:#fff; --ink:#20201e; --muted:#595953; --line:#d4d0c4; --accent:#7d3828; --tint:#f6ebe6; --mono:Consolas,"Courier New",monospace; --display:Georgia,"Book Antiqua",serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.6 var(--display); }
+    main { max-width:1160px; margin:auto; padding:32px 28px 60px; }
+    header { display:flex; justify-content:space-between; gap:24px; border-bottom:2px solid var(--ink); padding-bottom:18px; align-items:center; }
+    .eyebrow,.mono,.tag,button,table,pre { font-family:var(--mono); }
+    .eyebrow { letter-spacing:.12em; text-transform:uppercase; font-size:12px; color:var(--muted); }
+    h1 { font-size:clamp(32px,5vw,58px); font-weight:normal; line-height:1.1; margin:30px 0 16px; }
+    h2 { font-size:23px; font-weight:normal; margin:0 0 16px; }
+    h3 { font-size:20px; margin:14px 0 8px; }
+    p { margin:10px 0; }
+    .scope { border-left:5px solid var(--accent); padding:14px 20px; background:var(--tint); }
+    .tag { display:inline-block; border:1px solid var(--accent); color:var(--accent); padding:3px 9px; font-size:12px; margin:3px 5px 3px 0; overflow-wrap:anywhere; }
+    .grid { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr); gap:30px; margin:32px 0; }
+    article,.side { padding:24px; border:1px solid var(--line); background:var(--panel); }
+    .side { border-top:4px solid var(--ink); }
+    .muted { color:var(--muted); }
+    .key { display:block; font:12px var(--mono); color:var(--muted); letter-spacing:.04em; margin-top:16px; }
+    button { border:1px solid var(--accent); color:var(--accent); background:var(--panel); padding:10px 14px; cursor:pointer; margin:5px 8px 5px 0; font-size:13px; }
+    button:hover { background:var(--tint); }
+    button:disabled { color:var(--muted); border-color:var(--line); cursor:default; }
+    :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+    section { margin-top:34px; }
+    .scroll { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
+    th,td { padding:14px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { font-weight:normal; color:var(--muted); }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; border:1px solid var(--line); padding:18px; max-height:360px; overflow:auto; background:var(--panel); }
+    footer { margin-top:35px; border-top:1px solid var(--line); padding-top:16px; font-size:13px; color:var(--muted); }
+    @media(max-width:740px) { main { padding:22px 18px; } .grid { grid-template-columns:1fr; gap:18px; } header { align-items:flex-start; flex-direction:column; gap:6px; } article,.side { padding:18px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><strong class="mono">CHAOSGEN / ADVISOR</strong><span class="eyebrow">Bản tổng hợp · Offline</span></header>
+  <h1>Từ giả thuyết<br>đến quyết định.</h1>
+  <div class="scope" role="note">
+    <strong>Advisor tổng hợp — demo, không phải số liệu đánh giá</strong><br>
+    <span class="tag">demo, gatekeeper bypassed</span><span class="tag">synthetic_fixture</span><span class="tag">execution_authorized=false</span>
+    <p>Nội dung dựng sẵn để trình bày luồng xem xét. Không phải đầu ra model hoặc LLM.</p>
+  </div>
+  <div class="grid">
+    <article aria-labelledby="candidate-title">
+      <span class="eyebrow">01 / Đề xuất tổng hợp</span>
+      <h2 id="candidate-title">CPU stress · frontend tổng hợp</h2>
+      <span class="tag">demo, gatekeeper bypassed</span><span class="tag">SANDBOX_READY</span><span class="tag">execution_authorized=false</span>
+      <span class="key">GIẢ THUYẾT</span>
+      <p>Áp lực CPU có thể làm tăng độ trễ ở frontend. So sánh đường độ trễ và mức bão hòa trong ví dụ dựng sẵn.</p>
+      <span class="key">NGỮ CẢNH</span>
+      <p>Inventory và capability là fixture. Mục tiêu frontend ở card này thuộc ví dụ phần mềm; phiên A1 đã chọn recommendationservice cần đăng ký riêng.</p>
+      <button id="enqueue" type="button">Thêm vào hàng đợi mô phỏng</button>
+      <p id="message" class="muted" role="status" aria-live="polite">Chưa có quyết định mô phỏng.</p>
+    </article>
+    <aside class="side" aria-labelledby="scope-title">
+      <span class="eyebrow">02 / Phạm vi trình bày</span>
+      <h2 id="scope-title">Luồng xem xét, thực thi tắt.</h2>
+      <p>Hàng đợi chỉ tồn tại trong bộ nhớ của trang. Tải lại trang sẽ xóa trạng thái.</p>
+      <span class="key">TELEMETRY THẬT</span>
+      <p>Chưa kết nối. Không có dữ liệu live, holdout hoặc kết quả A1 trong trang này.</p>
+      <span class="key">QUYẾT ĐỊNH MÔ PHỎNG</span>
+      <p>Chấp nhận hoặc từ chối chỉ đổi trạng thái hiển thị và ghi audit tổng hợp. Không có thao tác Arm hay bơm lỗi.</p>
+    </aside>
+  </div>
+  <section aria-labelledby="queue-title">
+    <h2 id="queue-title">Hàng đợi mô phỏng <span id="queue-count" class="tag">0</span></h2>
+    <div class="scroll"><table><thead><tr><th scope="col">Đề xuất / phạm vi</th><th scope="col">Trạng thái</th><th scope="col">Quyết định</th></tr></thead><tbody id="queue"></tbody></table></div>
+  </section>
+  <section aria-labelledby="audit-title">
+    <h2 id="audit-title">Audit tổng hợp</h2>
+    <p class="muted">Bản DTO giữ nhãn và cờ thực thi. Nội dung này không chứng minh phê duyệt hoặc hoạt động trên cluster.</p>
+    <button id="export" type="button">Lưu audit tổng hợp</button>
+    <pre id="audit" tabindex="0" aria-label="Nội dung audit tổng hợp"></pre>
+  </section>
+  <footer>Freeze và các chữ ký vận hành được quản lý riêng. Trang này không cấp quyền cho A1.</footer>
+</main>
+<script id="advisor-code">
+"use strict";
+(() => {
+  const SCOPE = Object.freeze({label:"demo, gatekeeper bypassed", origin:"synthetic_fixture", execution_authorized:false});
+  const clone = value => JSON.parse(JSON.stringify(value));
+  function createDemo() {
+    const candidate = Object.freeze({id:"synthetic-cpu-frontend", title:"CPU stress · frontend tổng hợp", status:"SANDBOX_READY", ...SCOPE});
+    const queue = [], audit = [];
+    const snapshot = () => clone({schema:"lab-domain-advisor-static-demo/1", ...SCOPE, candidate, queue, audit});
+    const log = action => audit.push({sequence:audit.length+1, action, candidate_id:candidate.id, ...SCOPE});
+    return Object.freeze({
+      snapshot,
+      enqueue() {
+        if (!queue.length) { queue.push({...candidate, decision:"PENDING_SIMULATION"}); log("enqueue_simulation"); }
+        return snapshot();
+      },
+      decide(id, decision) {
+        if (id !== candidate.id || !["APPROVED_SIMULATION","REJECTED_SIMULATION"].includes(decision) || !queue.length) throw new Error("Invalid simulation decision");
+        if (queue[0].decision === decision) return snapshot();
+        if (queue[0].decision !== "PENDING_SIMULATION") throw new Error("Simulation decision already final");
+        queue[0].decision = decision; log(decision.toLowerCase()); return snapshot();
+      }
+    });
+  }
+  globalThis.LabAdvisorDemo = Object.freeze({createDemo, scope:SCOPE});
+  if (typeof document === "undefined") return;
+  const demo = createDemo(), byId = id => document.getElementById(id);
+  function render() {
+    const state = demo.snapshot();
+    byId("queue").replaceChildren();
+    byId("queue-count").textContent = String(state.queue.length);
+    byId("enqueue").disabled = state.queue.length > 0;
+    for (const entry of state.queue) {
+      const row = document.createElement("tr"), name = document.createElement("td"), status = document.createElement("td"), actions = document.createElement("td");
+      name.textContent = entry.title + " · " + entry.label + " · " + entry.origin + " · execution_authorized=false";
+      status.textContent = entry.decision;
+      for (const [text, decision] of [["Chấp nhận mô phỏng","APPROVED_SIMULATION"],["Từ chối mô phỏng","REJECTED_SIMULATION"]]) {
+        const button = document.createElement("button"); button.type = "button"; button.textContent = text;
+        button.disabled = entry.decision !== "PENDING_SIMULATION";
+        button.addEventListener("click", () => { demo.decide(entry.id, decision); byId("message").textContent = "Đã ghi quyết định mô phỏng. Thực thi vẫn tắt."; render(); });
+        actions.append(button);
+      }
+      row.append(name, status, actions); byId("queue").append(row);
+    }
+    byId("audit").textContent = JSON.stringify(state, null, 2);
+  }
+  byId("enqueue").addEventListener("click", () => { demo.enqueue(); byId("message").textContent = "Đã thêm fixture vào hàng đợi mô phỏng."; render(); });
+  byId("export").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(demo.snapshot(), null, 2)], {type:"application/json"}));
+    const link = document.createElement("a"); link.href = url; link.download = "advisor-synthetic-audit.json";
+    link.click(); URL.revokeObjectURL(url);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
