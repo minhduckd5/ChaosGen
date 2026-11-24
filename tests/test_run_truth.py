@@ -60,6 +60,11 @@ def test_tool_calls_and_model_selection_are_not_runs():
     store.emit(actor="tester", event_type="inject_finished", outcome="success", run_id="tool-1",
                path_used="module_direct", notes="kubectl-chaos.list_contexts")
     store.emit(actor="tester", event_type="llm_resolve", outcome="success", path_used="api_hitl", notes="provider")
+    store.emit(actor="tester", event_type="model_selection", outcome="success", path_used="api_hitl",
+               notes="mode=frozen;reason=OWNER_PILOT_REFERENCE")
+    store.emit(actor="tester", event_type="model_selection", outcome="success", path_used="api_hitl",
+               run_id="earlier-run", notes="mode=selected")
+    assert [e.event_type for e in store.read_events()].count("model_selection") == 2
     assert resolve_run_history(audit_store=store) == []
 
 
