@@ -160,3 +160,17 @@ def test_per_fault_limits_from_settings(fault, limits, problem):
     assert not report["valid"] and problem in params["detail"]
     relaxed = BatchSettings(max_latency_ms=60000, max_loss_percent=100, max_cpu_percent=100)
     assert check_batch(batch, gate=gate, blast=lambda exp: None, limits=relaxed)["valid"]
+
+
+def test_check_refuses_a_fault_the_inject_backend_cannot_run():
+    translator = ChaosTranslator(ExecutionEnvironment.KUBERNETES,
+                                 inject_settings=SimpleNamespace(chaos_backend="delete_pod", default_namespace="default"))
+    batch = {"name": "wave", "stages": [{"steps": [{"name": "k", "target": {"type": "service", "name": "cart"},
+                                                     "faults": [KILL]}]}]}
+    known = lambda namespace, name: ["server"]
+    gate = lambda exp: setattr(exp, "steady_state_check", CHECK)
+    report = check_batch(batch, gate=gate, blast=lambda exp: None, containers=known, translate=translator.translate)
+    actuator = next(c for c in report["checks"] if c["check"] == "actuator")
+    assert not report["valid"] and "needs Chaos Mesh" in actuator["detail"] and "Inject backend" in actuator["detail"]
+    mesh = ChaosTranslator(ExecutionEnvironment.KUBERNETES)
+    assert check_batch(batch, gate=gate, blast=lambda exp: None, containers=known, translate=mesh.translate)["valid"]

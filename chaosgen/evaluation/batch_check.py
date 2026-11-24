@@ -137,7 +137,8 @@ def _check_containers(step: ChaosExperiment, fault: Any, where: str, containers:
 
 def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
                 gated: Optional[list], limits: BatchSettings,
-                containers: Optional[Containers] = None) -> tuple[Optional[int], dict]:
+                containers: Optional[Containers] = None,
+                translate: Optional[Callable[[ChaosExperiment], Any]] = None) -> tuple[Optional[int], dict]:
     planned = {"name": step.name, "target": f"{step.target.namespace or 'default'}/{step.target.name}"}
     if len(step.faults) != 1:
         add(where, "single_fault", False, f"a step has exactly one fault, this one has {len(step.faults)}")
@@ -158,7 +159,16 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     if kind in _NO_ACTUATOR:
         add(where, "actuator", False, _NO_ACTUATOR[kind])
     else:
-        add(where, "actuator", True, f"Chaos Mesh {_KIND[kind]}")
+        refused = None
+        try:
+            if translate is not None:
+                translate(step.model_copy(deep=True))  # plans only, as Arm will: the inject backend can refuse
+        except ValueError as exc:
+            refused = str(exc)
+        except Exception as exc:  # a planner that crashes must read as a failed check, not a pass
+            refused = f"could not be planned: {type(exc).__name__}: {exc}"
+        add(where, "actuator", refused is None,
+            f"Chaos Mesh {_KIND[kind]}" if refused is None else f"{refused} (Settings, Inject backend)")
     problem = _param_problem(fault, limits)
     add(where, "params", problem is None, problem or "within bounds")
     if problem is None and kind == FaultType.NETWORK_PARTITION:
@@ -188,7 +198,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
 
 
 def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list] = None,
-                limits: Optional[BatchSettings] = None, containers: Optional[Containers] = None) -> dict[str, Any]:
+                limits: Optional[BatchSettings] = None, containers: Optional[Containers] = None,
+                translate: Optional[Callable[[ChaosExperiment], Any]] = None) -> dict[str, Any]:
     """``gated`` receives each step as the gate left it (effective success check), in plan order.
     ``limits`` are the operator's settings.batch; the defaults apply when there are none."""
     limits = limits or BatchSettings()
@@ -211,7 +222,7 @@ def check_batch(payload: Any, *, gate: Gate, blast: Blast, gated: Optional[list]
         steps, longest = [], 0
         for position, step in enumerate(stage.steps, 1):
             seconds, planned = _check_step(step, f"stage {number} step {position}", gate, blast, add, gated, limits,
-                                         containers)
+                                         containers, translate)
             steps.append(planned)
             complete = complete and seconds is not None
             longest = max(longest, seconds or 0)

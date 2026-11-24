@@ -31,7 +31,7 @@ def check(
 ) -> dict[str, Any]:
     return check_batch(payload, gate=orch._direct_run_block_reason,
                        blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
-                       containers=_containers(orch))
+                       containers=_containers(orch), translate=orch.translator.translate)
 
 
 def _limits(orch):
@@ -49,7 +49,7 @@ def _checked_again(body: "BatchQueueRequest", orch, gated: list | None = None) -
     """The server never trusts a client's Check: run it again and require the id the operator saw."""
     report = check_batch(body.batch, gate=orch._direct_run_block_reason,
                          blast=orch.blast_radius_controller.validate_experiment, gated=gated, limits=_limits(orch),
-                         containers=_containers(orch))
+                         containers=_containers(orch), translate=orch.translator.translate)
     if not report["valid"]:
         raise HTTPException(422, {"message": "The batch no longer passes Check.", "report": report})
     if report["content_id"] != body.expected_content_id:
