@@ -5,23 +5,90 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Manual run always executes every job, ignoring earlier pass markers.
+  workflow_dispatch:
 
 permissions:
   contents: read
+  # Read pass-marker artifacts left by earlier runs of this workflow.
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # A job is skipped when a run from this repository already passed on the
+  # exact same input files. Markers are artifacts, not cache entries: a run on
+  # main cannot read caches saved by pull-request runs, but it can find their
+  # artifacts, so the rerun after merging an unchanged PR tree is skipped.
+  fingerprint:
+    name: fingerprint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      py_hash: ${{ steps.hash.outputs.py_hash }}
+      web_hash: ${{ steps.hash.outputs.web_hash }}
+      py_passed: ${{ steps.lookup.outputs.py_passed }}
+      web_passed: ${{ steps.lookup.outputs.web_passed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Hash the files each job depends on
+        id: hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Python tests read files across the repository (README, examples,
+          # text scans), so everything tracked except web/ counts.
+          py_hash=$(git ls-files -s -- . ':(exclude)web' | sha256sum | cut -c1-40)
+          web_hash=$(git ls-files -s -- web .github/workflows/ci.yml | sha256sum | cut -c1-40)
+          echo "py_hash=$py_hash" >> "$GITHUB_OUTPUT"
+          echo "web_hash=$web_hash" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an earlier pass on the same files
+        id: lookup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          EVENT: ${{ github.event_name }}
+          PY_HASH: ${{ steps.hash.outputs.py_hash }}
+          WEB_HASH: ${{ steps.hash.outputs.web_hash }}
+        run: |
+          set -euo pipefail
+          # Only markers produced by this repository's own runs count: a fork
+          # PR runs its own copy of this workflow and could upload any name.
+          passed() {
+            local count
+            count=$(gh api "repos/$REPO/actions/artifacts?name=$1&per_page=100" \
+              --jq "[.artifacts[] | select(.expired | not)
+                     | select(.workflow_run.head_repository_id == $REPO_ID)] | length" \
+              2>/dev/null) || count=0
+            if [ "${count:-0}" -gt 0 ]; then echo true; else echo false; fi
+          }
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            py=false; web=false
+          else
+            py=$(passed "pytest-pass-$PY_HASH")
+            web=$(passed "web-pass-$WEB_HASH")
+          fi
+          echo "py_passed=$py" >> "$GITHUB_OUTPUT"
+          echo "web_passed=$web" >> "$GITHUB_OUTPUT"
+          {
+            echo "| job | fingerprint | earlier pass |"
+            echo "|---|---|---|"
+            echo "| pytest | \`$PY_HASH\` | $py |"
+            echo "| web | \`$WEB_HASH\` | $web |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   test:
-    name: pytest (py${{ matrix.python-version }})
+    name: pytest (py3.12)
+    needs: fingerprint
+    if: needs.fingerprint.outputs.py_passed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12"]
     env:
       # PySide6 views are imported by the suite; no display on runners.
       QT_QPA_PLATFORM: offscreen
@@ -32,7 +99,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
           cache: pip
 
       - name: Install headless Qt runtime libraries
@@ -66,13 +133,25 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-py${{ matrix.python-version }}
+          name: coverage-py3.12
           path: coverage.xml
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Write pass marker
+        run: echo "${{ github.sha }} run ${{ github.run_id }}" > pass-marker.txt
+
+      - name: Upload pass marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-pass-${{ needs.fingerprint.outputs.py_hash }}
+          path: pass-marker.txt
+          retention-days: 30
+
   web:
     name: web (type check + vitest)
+    needs: fingerprint
+    if: needs.fingerprint.outputs.web_passed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -95,3 +174,13 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      - name: Write pass marker
+        run: echo "${{ github.sha }} run ${{ github.run_id }}" > pass-marker.txt
+
+      - name: Upload pass marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-pass-${{ needs.fingerprint.outputs.web_hash }}
+          path: web/pass-marker.txt
+          retention-days: 30
