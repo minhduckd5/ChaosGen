@@ -38,6 +38,7 @@ class PrometheusClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.bearer_token = bearer_token
+        self.last_query_error: str | None = None
 
     def _headers(self) -> dict[str, str]:
         if not self.bearer_token:
@@ -73,6 +74,7 @@ class PrometheusClient:
         step: str = "15s",
     ) -> List[TimeSeries]:
         """Execute a range PromQL query."""
+        self.last_query_error = None
         try:
             resp = requests.get(
                 f"{self.base_url}/api/v1/query_range",
@@ -89,11 +91,13 @@ class PrometheusClient:
             data = resp.json()
 
             if data.get("status") != "success":
-                logger.warning("Prometheus range query failed: %s", data.get("error", "unknown"))
+                self.last_query_error = str(data.get("error", "unknown"))
+                logger.warning("Prometheus range query failed: %s", self.last_query_error)
                 return []
 
             return self._parse_range_results(data["data"]["result"], promql)
         except requests.RequestException as e:
+            self.last_query_error = str(e)
             logger.error("Prometheus connection error: %s", e)
             return []
 

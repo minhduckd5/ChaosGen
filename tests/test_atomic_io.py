@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -127,6 +130,115 @@ def test_exclusive_lock_released_on_exception(tmp_path: Path):
     assert not lock_path.exists()
 
     with ExclusiveFileLock(lock_path, timeout=0.1):
+        pass
+
+
+# --- START MODIFICATION ---
+# Exercise real process death and legacy lock contention, not mocked PID liveness.
+@pytest.mark.skipif(os.name != "nt", reason="Windows kernel lock ownership")
+def test_windows_lock_released_after_writer_is_killed(tmp_path: Path):
+    lock_path = tmp_path / "capture.lock"
+    ready = tmp_path / "ready"
+    code = (
+        "import sys, time; from pathlib import Path; "
+        "from chaosgen.storage.atomic_io import ExclusiveFileLock; "
+        "lock = ExclusiveFileLock(Path(sys.argv[1])); lock.__enter__(); "
+        "Path(sys.argv[2]).write_text('ready'); time.sleep(60)"
+    )
+    command = [sys.executable, "-c", code, str(lock_path), str(ready)]
+    if getattr(sys, "_repository_synthetic_guard", False):
+        command = [sys.executable, "-I", "-S",
+                   str(Path(__file__).resolve().parents[1] / "scripts/verify_repository_synthetic.py"),
+                   "--lock-child", sys._repository_synthetic_run, str(lock_path), str(ready)]
+    process = subprocess.Popen(
+        command,
+        cwd=Path(__file__).resolve().parents[1],
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists() and time.monotonic() < deadline:
+            assert process.poll() is None, "lock owner exited before acquiring lock"
+            time.sleep(0.02)
+        assert ready.exists(), "lock owner did not start"
+        with pytest.raises(TimeoutError):
+            with ExclusiveFileLock(lock_path, timeout=0.1, poll=0.01):
+                pytest.fail("entered while another process held the lock")
+        process.kill()
+        process.wait(timeout=10)
+        with ExclusiveFileLock(lock_path, timeout=1):
+            pass
+        assert not lock_path.exists()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows kernel lock ownership")
+def test_windows_lock_recovers_abandoned_legacy_file_but_blocks_live_handle(tmp_path: Path):
+    lock_path = tmp_path / "legacy.lock"
+    lock_path.write_text(str(os.getpid()), encoding="ascii")
+    # The PID may belong to a live/reused process; an open handle establishes ownership.
+    with lock_path.open("r+b"):
+        with pytest.raises(TimeoutError):
+            with ExclusiveFileLock(lock_path, timeout=0.1, poll=0.01):
+                pytest.fail("entered while a legacy writer held the file open")
+    with ExclusiveFileLock(lock_path, timeout=1):
+        pass
+    assert not lock_path.exists()
+# --- END MODIFICATION ---
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-to-fd ownership")
+def test_windows_lock_descriptor_is_not_inheritable(tmp_path: Path):
+    with ExclusiveFileLock(tmp_path / "child.lock") as lock:
+        assert lock._fd is not None
+        assert not os.get_inheritable(lock._fd)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows handle-to-fd ownership")
+def test_windows_failed_fd_transfer_closes_kernel_handle(tmp_path: Path, monkeypatch):
+    import msvcrt
+
+    from chaosgen.storage.atomic_io import _open_windows_lock
+
+    target = tmp_path / "transfer.lock"
+    with monkeypatch.context() as patch:
+        def fail_transfer(handle, flags):
+            raise OSError("synthetic fd transfer failure")
+
+        patch.setattr(msvcrt, "open_osfhandle", fail_transfer)
+        with pytest.raises(OSError, match="fd transfer failure"):
+            _open_windows_lock(target)
+    with ExclusiveFileLock(target, timeout=1):
+        pass
+    assert not target.exists()
+
+
+def test_lock_initialization_write_failure_releases_ownership(tmp_path: Path, monkeypatch):
+    target = tmp_path / "disk-full.lock"
+    with monkeypatch.context() as patch:
+        def fail_write(fd, payload):
+            raise OSError(28, "synthetic disk full")
+
+        patch.setattr(os, "write", fail_write)
+        with pytest.raises(OSError, match="disk full"), ExclusiveFileLock(target, timeout=0.1):
+            pytest.fail("entered after failing initialization")
+    with ExclusiveFileLock(target, timeout=1):
+        pass
+
+
+def test_lock_initialization_truncate_failure_releases_ownership(tmp_path: Path, monkeypatch):
+    target = tmp_path / "truncate.lock"
+    with monkeypatch.context() as patch:
+        def fail_truncate(fd, length):
+            raise OSError(28, "synthetic truncate failure")
+
+        patch.setattr(os, "ftruncate", fail_truncate)
+        with pytest.raises(OSError, match="truncate failure"), ExclusiveFileLock(target, timeout=0.1):
+            pytest.fail("entered after failing initialization")
+    with ExclusiveFileLock(target, timeout=1):
         pass
 
 

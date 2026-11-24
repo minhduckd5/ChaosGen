@@ -117,6 +117,8 @@ class ChaosTranslator:
     def translate(self, experiment: ChaosExperiment) -> List[ActionPlan]:
         plans: List[ActionPlan] = []
         for idx, fault in enumerate(experiment.faults):
+            if getattr(fault, "cpu_cores", None) is not None:
+                raise ValueError("Absolute CPU dose requires the unimplemented lab-helper bridge")
             plan = self._map_fault_to_tool(
                 experiment.target.type, fault, experiment.target, fault_index=idx
             )
@@ -177,7 +179,17 @@ class ChaosTranslator:
             FaultType.SERVICE_FAILURE,
             FaultType.NODE_FAILURE,
         }
-        net_types = {FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS}
+        net_types = {FaultType.NETWORK_LATENCY, FaultType.PACKET_LOSS, FaultType.PACKET_CORRUPT,
+                     FaultType.PACKET_DUPLICATE, FaultType.BANDWIDTH_LIMIT, FaultType.NETWORK_PARTITION}
+        if fault.fault_type in (FaultType.POD_FAILURE, FaultType.CONTAINER_KILL):
+            if backend == "delete_pod":
+                raise ValueError(f"{fault.fault_type.value} needs Chaos Mesh; deleting the pod is a different fault")
+            return ActionPlan(
+                tool_name="kubectl-chaos",
+                action="apply_manifest",
+                params={"namespace": ns, "label_selector": selector, "fault_type": fault.fault_type.value,
+                        "fault_index": fault_index, "render": "chaosmesh"},
+            )
 
         if fault.fault_type in kill_types:
             if backend == "delete_pod":
@@ -214,6 +226,22 @@ class ChaosTranslator:
                     "render": "chaosmesh",
                 },
             )
+
+        # --- START MODIFICATION ---
+        # PR5: RESOURCE_EXHAUSTION → Chaos Mesh StressChaos via apply_manifest.
+        if fault.fault_type == FaultType.RESOURCE_EXHAUSTION:
+            return ActionPlan(
+                tool_name="kubectl-chaos",
+                action="apply_manifest",
+                params={
+                    "namespace": ns,
+                    "label_selector": selector,
+                    "fault_type": fault.fault_type.value,
+                    "fault_index": fault_index,
+                    "render": "chaosmesh",
+                },
+            )
+        # --- END MODIFICATION ---
 
         raise ValueError(f"Unsupported K8s fault type: {fault.fault_type}")
 

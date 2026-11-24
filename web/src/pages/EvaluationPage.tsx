@@ -1,0 +1,158 @@
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { RefreshCw, Scale } from 'lucide-react';
+import { api } from '../lib/api';
+import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
+import { QueryFeedback } from '../components/QueryFeedback';
+import { VerdictReport, VerdictTone, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+
+const toneClasses: Record<VerdictTone, string> = {
+  success: 'border-emerald-800 bg-emerald-950/30 text-emerald-300',
+  warning: 'border-amber-800 bg-amber-950/30 text-amber-300',
+  danger: 'border-rose-800 bg-rose-950/30 text-rose-300',
+  neutral: 'border-zinc-700 bg-zinc-900 text-zinc-300',
+};
+
+function detail(value: unknown): string {
+  return value === null || value === undefined || value === '' ? '—' : String(value);
+}
+
+// --- START MODIFICATION ---
+// Present the persisted operational verdict using the legacy GUI's stakeholder fields.
+export const EvaluationPage: React.FC = () => {
+  const query = useQuery({
+    queryKey: ['last-verdict'],
+    queryFn: api.getLastVerdict,
+    retry: false,
+    refetchInterval: 10000,
+  });
+
+  const { data, error, refetch, isFetching } = query;
+  const report = data as VerdictReport | undefined;
+  const display = report ? verdictDisplay(report) : null;
+  const runId = report ? verdictRunId(report) : null;
+  const effect = report ? verdictEffect(report) : null;
+  const checks = Array.isArray(report?.checks) ? report.checks : [];
+  const passed = checks.filter((check) => check.passed).length;
+  const missingReport = (error as Error & { status?: number } | null)?.status === 404;
+
+  return (
+    <div id="operational-verdict" className="space-y-4">
+      <Panel className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
+            <Scale className="h-5 w-5 text-blue-400" /> Operational verdict
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            After a chaos test: did the system meet its resilience claim, and where should it improve?
+          </p>
+        </div>
+        <Button
+          type="button"
+          onClick={() => void refetch()}
+          disabled={isFetching}
+          className="flex items-center gap-2 rounded border border-industrial-700 px-3 py-2 text-xs text-zinc-200 hover:bg-industrial-800 disabled:opacity-50"
+        >
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh outcome
+        </Button>
+      </Panel>
+
+      {!(missingReport && !report) && <QueryFeedback label="Operational verdict" query={query} />}
+      {missingReport && !report && <StateBlock title="No chaos outcome yet.">Run an experiment with expectations, then refresh this page.</StateBlock>}
+      {report && display ? (
+        <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className={`inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[display.tone]}`} data-testid="verdict-status">
+                {display.label}
+              </div>
+              <h2 className="mt-3 text-lg font-semibold text-zinc-100">
+                {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
+              </h2>
+            </div>
+            <div className="space-y-1 text-xs text-zinc-400">
+              <div>Experiment: {detail(report.experiment_name)}</div>
+              <div>Evaluated: {detail(report.evaluated_at)}</div>
+              <div>Checks: {passed} passed / {checks.length - passed} missed</div>
+              <div>run_id: {runId || 'unavailable'}</div>
+            </div>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
+              <h3 className="text-xs font-semibold text-zinc-400">What we claimed</h3>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-100">{detail(report.claim)}</p>
+            </div>
+            <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
+              <h3 className="text-xs font-semibold text-zinc-400">Why this outcome</h3>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-100">{detail(report.rationale)}</p>
+            </div>
+          </div>
+
+          <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
+            <h3 className="text-xs font-semibold text-zinc-400">Where to improve</h3>
+            {report.presentation?.improvement_notes?.length ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-zinc-200">
+                {report.presentation.improvement_notes.map((note) => <li key={note}>{note}</li>)}
+              </ul>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-500">No improvement guidance was saved with this verdict.</p>
+            )}
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-zinc-400">Verification checks</h3>
+            {checks.length ? (
+              <ul className="space-y-2">
+                {checks.map((check, index) => (
+                  <li key={`${check.id}-${index}`} className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={check.passed ? 'font-bold text-emerald-400' : check.inconclusive ? 'font-bold text-amber-400' : 'font-bold text-rose-400'}>
+                        {check.passed ? 'PASS' : check.inconclusive ? 'INCONCLUSIVE' : 'FAIL'}
+                      </span>
+                      <span className="text-zinc-100">{check.id}</span>
+                      <span className="text-zinc-500">{check.required ? 'required' : 'optional'} · {check.check_type}</span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-zinc-300">{check.message}</p>
+                    {(check.observed != null || check.threshold != null) && (
+                      <p className="mt-1 text-zinc-500">
+                        observed {detail(check.observed)} · target {detail(check.op)} {detail(check.threshold)}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-amber-300">No verification checks were recorded for this outcome.</p>
+            )}
+          </div>
+
+          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300">
+            Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
+          </p>
+          <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
+            <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
+            <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>
+            <div>Cleanup: {detail(report.metadata?.cleanup_status)}</div>
+            <div>Recovery: {detail(report.metadata?.recovery_status)}</div>
+          </div>
+          {report.metadata?.journal_path != null && (
+            <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
+          )}
+
+          <p className="rounded border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">
+            AI anomaly alignment is not included in this verdict record. Historical alignment artifacts are not paired to this run without matching run evidence.
+          </p>
+
+          <details className="text-xs text-zinc-400">
+            <summary className="cursor-pointer">Raw verdict record</summary>
+            <pre className="mt-2 max-h-96 overflow-auto rounded border border-industrial-800 bg-industrial-950 p-4 text-zinc-300">
+              {JSON.stringify(report, null, 2)}
+            </pre>
+          </details>
+        </section>
+      ) : null}
+    </div>
+  );
+};
+// --- END MODIFICATION ---

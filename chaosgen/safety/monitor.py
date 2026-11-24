@@ -1,5 +1,4 @@
 import threading
-import time
 import logging
 from typing import Callable, Optional
 
@@ -36,10 +35,13 @@ class DeadMansSwitch:
         self.logger.info("Dead Man's Switch activated.")
 
     def stop(self):
-        """Stop the background monitoring thread."""
+        """Stop the background monitoring thread (never self-join)."""
         self.stop_event.set()
-        if self.thread:
+        # --- START MODIFICATION ---
+        # G2: trigger_rollback → stop from the monitor thread must not join self
+        if self.thread and self.thread is not threading.current_thread():
             self.thread.join(timeout=2.0)
+        # --- END MODIFICATION ---
         self.logger.info("Dead Man's Switch deactivated.")
 
     def _monitor_loop(self):
@@ -47,19 +49,23 @@ class DeadMansSwitch:
         while not self.stop_event.is_set():
             try:
                 is_healthy = self.check_fn()
+                if self.stop_event.is_set():
+                    return  # the run ended during the check; never roll back the next one
                 if not is_healthy:
                     self.logger.critical("Health check failed! Triggering emergency rollback.")
                     self.trigger_fn()
                     self.stop_event.set() # Stop monitoring after triggering
                     return
             except Exception as e:
+                if self.stop_event.is_set():
+                    return
                 self.logger.error(f"Error in Dead Man's Switch check: {e}")
                 # Optional: Decide if exception counts as failure. For safety, usually yes.
                 self.trigger_fn()
                 self.stop_event.set()
                 return
 
-            time.sleep(self.interval)
+            self.stop_event.wait(self.interval)
 
 
 

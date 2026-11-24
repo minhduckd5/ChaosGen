@@ -58,8 +58,14 @@ class TestScenarioCatalog:
 
     def test_all_entries_buildable(self, catalog):
         for entry in catalog._entries:
-            exp = entry.build()
-            assert isinstance(exp, ChaosExperiment)
+            if entry.unavailable_reason is None:
+                assert isinstance(entry.build(), ChaosExperiment)
+
+    def test_disk_fill_cannot_build_memory_fault(self, catalog):
+        entry, = catalog.search("Disk fill to 95%")
+        assert entry.unavailable_reason
+        with pytest.raises(ValueError, match="no disk actuator"):
+            entry.build()
 
     def test_get_modular_monolith_returns_entries(self, catalog):
         entries = catalog.get(ArchitectureType.MODULAR_MONOLITH)

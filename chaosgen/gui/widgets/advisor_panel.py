@@ -190,7 +190,7 @@ class AdvisorPanel(QWidget):
                 "--- LLM Hypothesis ---",
                 f"Confidence: {hyp.confidence:.2f}",
                 f"Rationale: {hyp.rationale}",
-                f"Suggested params: {hyp.suggested_parameters}",
+                f"Expected effect: {hyp.expected_effect or '—'}",
             ])
 
         if sci:

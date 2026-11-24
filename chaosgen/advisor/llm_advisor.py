@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from chaosgen.advisor.context_builder import ScenarioContext
-from chaosgen.config.secrets import MissingAPIKeyError, get_key, load_secrets
+from chaosgen.config.secrets import get_key, load_secrets
 from chaosgen.schemas.discovery import ArchitectureType
 from chaosgen.schemas.faults import FaultType
 from chaosgen.schemas.scenarios import AnomalySummary, FaultHypothesis, UnknownScenarioDescription
@@ -65,7 +65,7 @@ _ARCH_PROMPT_SUFFIXES: dict[ArchitectureType, str] = {
     ArchitectureType.MICROSERVICES: (
         "This is a MICROSERVICES architecture. Prioritize: cascading failure scenarios, "
         "upstream dependency timeouts, circuit breaker validation, retry storm amplification, "
-        "partial network partitions between services, and DNS resolution failures."
+        "and partial network partitions between services."
     ),
     ArchitectureType.MONOLITH: (
         "This is a MONOLITH architecture. Prioritize: resource exhaustion (CPU, memory, disk), "
@@ -108,9 +108,13 @@ You must respond with valid JSON matching this exact schema:
   "rationale": "1-2 sentence explanation of why this fault matches the context",
   "confidence": float between 0.0 and 1.0,
   "source_cluster_id": integer matching the input cluster ID (use 0 if no cluster),
-  "suggested_duration": "duration string e.g. 30s, 1m, 5m",
-  "suggested_parameters": {{"key": "value"}}
+  "expected_effect": "falsifiable effect expected in the target SLI",
+  "sli_reference": "logical SLI name without query or threshold",
+  "rollback_intent": "logical recovery intent without commands or manifests"
 }}
+
+Do not emit selectors, UIDs, namespaces, manifests, actions, RBAC claims,
+durations, executable thresholds, or fault parameters. Those belong to the compiler.
 
 Confidence calibration:
 - 0.9-1.0: Clear causal link between anomaly pattern and fault type
@@ -329,7 +333,11 @@ class OpenAIProvider(LLMProvider):
         if effective_base:
             client_kwargs["base_url"] = effective_base.rstrip("/")
         self._openai = OpenAI(**client_kwargs)
-        self._client = instructor.from_openai(self._openai)
+        # --- START MODIFICATION ---
+        # JSON mode avoids "Instructor does not support multiple tool calls" from
+        # reasoning/OpenAI-compatible routers that emit parallel tool_calls.
+        self._client = instructor.from_openai(self._openai, mode=instructor.Mode.JSON)
+        # --- END MODIFICATION ---
         self.model = model
         self.temperature = temperature
         self.base_url = effective_base
@@ -381,15 +389,26 @@ class OpenAIProvider(LLMProvider):
         return False, detail
 
     def complete(self, system_prompt: str, user_prompt: str, response_model: type) -> Any:
+        # --- START MODIFICATION ---
+        # Reasoning/OpenAI-compatible routers often emit <think> then truncate before JSON.
         return self._client.chat.completions.create(
             model=self.model,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
+                {
+                    "role": "user",
+                    "content": (
+                        f"{user_prompt}\n\n"
+                        "Respond with a single JSON object only. "
+                        "Do not include <think> tags, markdown fences, or prose."
+                    ),
+                },
             ],
             response_model=response_model,
             temperature=self.temperature,
+            max_tokens=4096,
         )
+        # --- END MODIFICATION ---
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +468,9 @@ class GroqProvider(LLMProvider):
 _PROVIDER_NAMES = ("ollama", "openai", "anthropic", "groq")
 
 
+# --- START MODIFICATION ---
+# MS-LLM-SOT: MissingAPIKeyError propagates — no silent Ollama fallback.
+# --- END MODIFICATION ---
 def build_provider(
     provider: str = "ollama",
     model: str | None = None,
@@ -456,24 +478,21 @@ def build_provider(
 ) -> LLMProvider:
     """
     Instantiate the requested provider.
-    Falls back to OllamaProvider on MissingAPIKeyError for cloud providers.
+
+    Raises :class:`~chaosgen.config.secrets.MissingAPIKeyError` when a cloud
+    provider key is absent. Callers must surface a clear error (HTTP 4xx /
+    ClickException) — never substitute another provider under a false name.
     """
     provider = provider.lower()
-    try:
-        if provider == "ollama":
-            return OllamaProvider(model=model or "llama3.2:3b", **kwargs)
-        if provider == "openai":
-            return OpenAIProvider(model=model or "gpt-4o", **kwargs)
-        if provider == "anthropic":
-            return AnthropicProvider(model=model or "claude-haiku-4-5", **kwargs)
-        if provider == "groq":
-            return GroqProvider(model=model or "llama3-8b-8192", **kwargs)
-        raise ValueError(f"Unknown provider '{provider}'. Choose from: {_PROVIDER_NAMES}")
-    except MissingAPIKeyError:
-        logger.warning(
-            "API key missing for provider '%s'. Falling back to OllamaProvider.", provider
-        )
-        return OllamaProvider(model=model or "llama3.2:3b")
+    if provider == "ollama":
+        return OllamaProvider(model=model or "llama3.2:3b", **kwargs)
+    if provider == "openai":
+        return OpenAIProvider(model=model or "gpt-4o", **kwargs)
+    if provider == "anthropic":
+        return AnthropicProvider(model=model or "claude-haiku-4-5", **kwargs)
+    if provider == "groq":
+        return GroqProvider(model=model or "llama3-8b-8192", **kwargs)
+    raise ValueError(f"Unknown provider '{provider}'. Choose from: {_PROVIDER_NAMES}")
 
 
 # ---------------------------------------------------------------------------
@@ -494,6 +513,22 @@ class LLMAdvisor:
         model: str | None = None,
     ) -> None:
         self._provider = provider or build_provider(provider_name, model=model)
+        self.grounding_audits: list[dict] = []
+
+    def review_evidence(self, summary: AnomalySummary) -> dict:
+        """One bounded call, checked before use; an honest abstention is success."""
+        from chaosgen.advisor.grounding import EvidenceAdvice, SYSTEM_PROMPT, check_advice
+
+        if not summary.evidence:
+            raise ValueError("Measured evidence is required")
+        advice = self._provider.complete(
+            system_prompt=SYSTEM_PROMPT, user_prompt=summary.to_prompt_block(),
+            response_model=EvidenceAdvice)
+        advice = EvidenceAdvice.model_validate(advice)
+        audit = check_advice(summary, advice)
+        audit["provider_output"] = advice.model_dump(mode="json")
+        self.grounding_audits.append(audit)
+        return audit
 
     def interpret_anomalies(
         self,
@@ -512,6 +547,17 @@ class LLMAdvisor:
 
         hypotheses: list[FaultHypothesis] = []
         for summary in summaries:
+            if summary.evidence:
+                audit = self.review_evidence(summary)
+                if audit["passed"] and not audit["insufficient_data"] and audit["proposed_fault"]:
+                    hypotheses.append(FaultHypothesis(
+                        fault_type=audit["proposed_fault"], target_hint=summary.service_name,
+                        rationale="Prospective experiment only. Measured observations: " +
+                                  json.dumps(audit["observations"], allow_nan=False) +
+                                  ". Cause and incident impact are not established.",
+                        confidence=0.5, source_cluster_id=summary.source_cluster_id,
+                        expected_effect="Unknown; measure during a separately authorized experiment."))
+                continue
             desc_block = ""
             if summary.source_cluster_id in desc_map:
                 desc_block = _description_prompt_block(desc_map[summary.source_cluster_id])

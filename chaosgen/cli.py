@@ -570,14 +570,11 @@ def plot_anomalies(export_path, model_path, output_path, config_path):
 
     click.echo(f"[ChaosGen] Loading pre-trained model from: {model_path}")
     detector = AnomalyDetector()
-    # MODIFIED: legacy wide-layout models cannot score entity-keyed features;
-    # report it plainly and refit on this export instead of raising.
+    # A selected model must load successfully; plotting never trains.
     try:
         detector.load_model(model_path, expected_layout=fe.layout)
     except FeatureLayoutMismatchError as exc:
-        click.secho(f"[ChaosGen] {exc}", fg="yellow")
-        detector = AnomalyDetector()
-        detector.fit(features)
+        raise click.ClickException(str(exc)) from exc
 
     click.echo(f"[ChaosGen] Generating timeline plot at: {output_path}")
     detector.plot_timeline(features, output_path)
@@ -703,17 +700,25 @@ def _generate_from_analysis(
         click.secho("  WARNING: --skip-gatekeeper enabled (debug only)", fg="yellow")
 
     report_path = save_report_path or str(default_report_path())
-    report = run_advisor_pipeline(
-        clusters,
-        summaries,
-        settings=settings,
-        lookback_hours=lookback_hours,
-        context=ctx,
-        skip_gatekeeper=skip_gatekeeper,
-        generate_chaos=True,
-        report_path=report_path,
-        confidence_threshold=confidence_threshold,
-    )
+    # --- START MODIFICATION ---
+    # MS-LLM-SOT: missing cloud key → clear ClickException (not traceback / silent Ollama)
+    from chaosgen.config.secrets import MissingAPIKeyError
+
+    try:
+        report = run_advisor_pipeline(
+            clusters,
+            summaries,
+            settings=settings,
+            lookback_hours=lookback_hours,
+            context=ctx,
+            skip_gatekeeper=skip_gatekeeper,
+            generate_chaos=True,
+            report_path=report_path,
+            confidence_threshold=confidence_threshold,
+        )
+    except MissingAPIKeyError as exc:
+        raise click.ClickException(str(exc)) from exc
+    # --- END MODIFICATION ---
     _print_gatekeeper_table(report, show_transient=show_transient)
 
     written = save_report(report, save_report_path)
@@ -944,16 +949,24 @@ def generate(
             click.secho("No anomalies detected.", fg="yellow")
             return
 
-        advisor_report = run_advisor_pipeline(
-            clusters,
-            anomaly_summaries,
-            settings=settings,
-            lookback_hours=float(window.lookback_hours),
-            context=ctx,
-            skip_gatekeeper=skip_gatekeeper,
-            generate_chaos=True,
-            confidence_threshold=confidence_threshold,
-        )
+        # --- START MODIFICATION ---
+        # MS-LLM-SOT: missing cloud key → clear ClickException
+        from chaosgen.config.secrets import MissingAPIKeyError
+
+        try:
+            advisor_report = run_advisor_pipeline(
+                clusters,
+                anomaly_summaries,
+                settings=settings,
+                lookback_hours=float(window.lookback_hours),
+                context=ctx,
+                skip_gatekeeper=skip_gatekeeper,
+                generate_chaos=True,
+                confidence_threshold=confidence_threshold,
+            )
+        except MissingAPIKeyError as exc:
+            raise click.ClickException(str(exc)) from exc
+        # --- END MODIFICATION ---
         _print_gatekeeper_table(advisor_report, show_transient=show_transient)
         written = save_report(advisor_report, save_report_path)
         click.echo(f"\n  Report saved to {written if save_report_path else default_report_path()}")
@@ -1286,17 +1299,31 @@ def run(dry_run, approve_all, force, config):
         path_used="cli_approve_all_force" if (approve_all and force) else None,
     )
 
-    for i, exp in enumerate(orchestrator.pending_experiments):
-        if approve_all and force:
-            do_run = True
-        else:
-            do_run = click.confirm(f"Approve and run '{exp.name}'?", default=False)
+    from chaosgen.schemas.faults import scenario_content_id
+    from chaosgen.storage.run_queue import QUEUED, queue_stage
 
-        if do_run:
-            click.echo(f"Running: {exp.name}")
-            orchestrator.approve_and_run(i)
-        else:
-            click.echo(f"Skipped: {exp.name}")
+    unattended = approve_all and force
+    # Two gates, as on the web: approving a script never injects; arming it does.
+    for exp in list(orchestrator.pending_experiments):
+        if not any(item is exp for item in orchestrator.pending_experiments):
+            continue  # removed by an earlier run
+        index = next(i for i, item in enumerate(orchestrator.pending_experiments) if item is exp)
+        if queue_stage(exp) != QUEUED:
+            if not (unattended or click.confirm(f"Approve script '{exp.name}'? (nothing is injected)", default=False)):
+                click.echo(f"Skipped: {exp.name}")
+                continue
+            approved = orchestrator.approve_script(index, expected_scenario_id=scenario_content_id(exp))
+            if not approved.get("approved"):
+                click.secho(f"Not approved: {exp.name}: {approved.get('reason')}", fg="yellow")
+                continue
+            click.echo(f"Approved, nothing injected: {exp.name}")
+        if not (unattended or click.confirm(f"Arm and run '{exp.name}' on the live target now?", default=False)):
+            click.echo(f"Approved, not armed: {exp.name}")
+            continue
+        click.echo(f"Running: {exp.name}")
+        result = orchestrator.arm_and_run(index, expected_scenario_id=scenario_content_id(exp))
+        if not result.get("ran"):
+            click.secho(f"Not run: {exp.name}: {result.get('reason')}", fg="yellow")
 
 
 # ---------------------------------------------------------------------------
@@ -1706,6 +1733,31 @@ def status(module, config):
         color = "green" if ok else "red"
         mark = "OK" if ok else "FAIL"
         click.secho(f"  {mark}  {name}", fg=color)
+
+
+# ---------------------------------------------------------------------------
+# api (Phase 1 additive FastAPI sidecar)
+# ---------------------------------------------------------------------------
+
+
+@main.command("api")
+@click.option("--host", default="127.0.0.1", show_default=True, help="Bind address.")
+@click.option("--port", default=8765, show_default=True, type=int, help="Bind port.")
+def api_server(host: str, port: int) -> None:
+    """Run the local HTTP API sidecar (do not dual-inject with the GUI)."""
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise click.ClickException(
+            "API extras not installed. Run: pip install -e \".[api]\""
+        ) from exc
+
+    click.secho(
+        f"Starting ChaosGen API on http://{host}:{port} "
+        "(mutating routes need X-Operator-Name; do not dual-inject with GUI)",
+        fg="yellow",
+    )
+    uvicorn.run("chaosgen.api.app:app", host=host, port=port, log_level="info")
 
 
 # ---------------------------------------------------------------------------

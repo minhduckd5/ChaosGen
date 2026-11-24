@@ -108,7 +108,12 @@ def validate_acceptance_criteria(criteria: Optional[Dict[str, Any]]) -> List[str
                         if item.get("op") not in (None, ">=", "<=", ">", "<", "==", "!="):
                             errors.append(f"expectations[{i}].op invalid")
 
-    known = {"http_health", "prometheus", "expectations", "claim"}
+    if criteria.get("abort_if") is not None:
+        from chaosgen.safety.abort_guard import abort_if_errors
+
+        errors.extend(abort_if_errors(criteria["abort_if"]))
+
+    known = {"http_health", "prometheus", "expectations", "claim", "abort_if"}
     for key in criteria:
         if key not in known:
             logger.warning("Unknown acceptance_criteria key %r — kept but unvalidated", key)
@@ -157,13 +162,18 @@ def evaluate_acceptance_detailed(
     experiment_name: str | None = None,
     poll: bool = True,
     prometheus_url: str | None = None,
+    since: float | None = None,
+    should_stop: Any = None,
 ):
-    """Return full ExpectationVerdictReport for CLI / orchestrator."""
+    """Return full ExpectationVerdictReport for CLI / orchestrator.
+
+    With ``since`` (injection time), recovery windows are timed from injection.
+    """
     from chaosgen.evaluation.expectation_verdict import ExpectationVerdictEngine
 
     engine = ExpectationVerdictEngine(default_prometheus_url=prometheus_url)
     return engine.evaluate(
-        criteria or {}, experiment_name=experiment_name, poll=poll
+        criteria or {}, experiment_name=experiment_name, poll=poll, since=since, should_stop=should_stop
     )
 
 

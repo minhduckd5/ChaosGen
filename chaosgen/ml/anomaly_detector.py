@@ -1,4 +1,5 @@
 import logging
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -9,6 +10,7 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
+from chaosgen.ml.feature_contract import FeatureQualityError
 
 from chaosgen.ml.canonical_features import (
     align_features_to_model,
@@ -16,6 +18,7 @@ from chaosgen.ml.canonical_features import (
     is_concrete_service,
 )
 from chaosgen.ml.feature_engineering import (
+    ENTITY_FEATURE_SEMANTICS_VERSION,
     SERVICE_LEVEL,
     SYSTEM_ENTITY,
     TIMESTAMP_LEVEL,
@@ -81,6 +84,7 @@ class AnomalyDetector:
         self._is_fitted = False
         self._feature_names: List[str] = []
         self.canonical_schema_version: Optional[str] = None
+        self.feature_contract: Optional[dict] = None
         # MODIFIED: layout of the matrix this detector was fitted/loaded on
         self.feature_layout: Optional[str] = None
         # MODIFIED: P7/P0 — last K chosen during detect (auto or fixed)
@@ -126,18 +130,50 @@ class AnomalyDetector:
         """Train IsolationForest on baseline feature matrix."""
         if features.empty:
             raise ValueError("Cannot fit on empty feature matrix.")
+        self._validate_values(features)
 
+        self._is_fitted = False
+        self.kmeans = None
         self._feature_names = list(features.columns)
         self.feature_layout = detect_feature_layout(features)
+        self.feature_contract = deepcopy(features.attrs.get("feature_contract"))
         scaled = self.scaler.fit_transform(features.values)
         self.iso_forest.fit(scaled)
+        baseline_anomalies = scaled[self.iso_forest.predict(scaled) == -1]
+        if len(baseline_anomalies) > 1:
+            k = (min(self.n_clusters, len(baseline_anomalies)) if self.clustering_mode == "fixed"
+                 else self._choose_k_silhouette(baseline_anomalies))
+            self.kmeans = KMeans(n_clusters=k, random_state=self.random_state, n_init=10)
+            self.kmeans.fit(baseline_anomalies)
         self._is_fitted = True
         logger.info("IsolationForest fitted on %d samples, %d features (layout=%s)",
                      scaled.shape[0], scaled.shape[1], self.feature_layout)
         return self
 
+    @staticmethod
+    def _validate_values(features: pd.DataFrame) -> None:
+        if any(str(column).endswith("__missing") for column in features.columns):
+            raise FeatureQualityError("project value columns first; missingness masks are not predictors")
+        if not np.isfinite(features.to_numpy(dtype=float)).all():
+            raise FeatureQualityError("missing or malformed required model input")
+
+    def _prepare_inference(self, features: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+        if not self._is_fitted:
+            raise RuntimeError("AnomalyDetector must be fitted before scoring; inference never fits.")
+        features = self._align_for_inference(features)
+        self._validate_values(features)
+        for estimator in (self.scaler, self.iso_forest, self.kmeans):
+            expected = getattr(estimator, "n_features_in_", None)
+            if expected is not None and expected != features.shape[1]:
+                raise FeatureLayoutMismatchError("Fitted estimator feature count mismatch; inference stopped.")
+        return features, self.scaler.transform(features.values)
+
     def _align_for_inference(self, features: pd.DataFrame) -> pd.DataFrame:
         """Reindex live features to the trained schema before scaler/IF."""
+        if any(str(column).endswith("__missing") for column in features.columns):
+            raise FeatureQualityError("project required inputs and quality masks before inference")
+        if self.feature_contract is not None and features.attrs.get("feature_contract") != self.feature_contract:
+            raise FeatureLayoutMismatchError("Feature contract mismatch (units/window/projection); inference stopped.")
         # MODIFIED: never zero-pad across layouts — column names mean different
         # things in wide vs entity-keyed, so alignment would be silently wrong.
         live_layout = detect_feature_layout(features)
@@ -145,9 +181,12 @@ class AnomalyDetector:
             raise FeatureLayoutMismatchError(
                 f"Loaded model was trained on feature layout "
                 f"'{self.feature_layout}' but the live matrix is '{live_layout}'. "
-                "Refit on this window or run 'chaosgen train-model --live'."
+                "Train a compatible replacement in a separate operation."
             )
         if self._feature_names:
+            if set(self._feature_names) - set(features.columns):
+                raise FeatureLayoutMismatchError("Required trained features are missing; inference stopped.")
+            self._validate_values(features[self._feature_names])
             return align_features_to_model(features, self._feature_names)
         return features
 
@@ -156,31 +195,9 @@ class AnomalyDetector:
         Identify anomalies in *features* using fitted IsolationForest,
         then cluster anomalous windows using KMeans.
         """
-        if self._is_fitted and self._feature_names:
-            features = self._align_for_inference(features)
-
-        expected_scaler_features = getattr(self.scaler, "n_features_in_", None)
-        if not self._is_fitted or (expected_scaler_features is not None and features.shape[1] != expected_scaler_features):
-            if self._is_fitted:
-                logger.warning(
-                    "Feature count mismatch: model expects %d features, but got %d. Falling back to dynamic refit.",
-                    expected_scaler_features, features.shape[1]
-                )
-            self.scaler = StandardScaler()
-            scaled = self.scaler.fit_transform(features.values)
-            self.iso_forest = IsolationForest(
-                contamination=self.contamination,
-                random_state=self.random_state,
-                n_jobs=-1,
-            )
-            self.iso_forest.fit(scaled)
-            labels = self.iso_forest.predict(scaled)
-            scores = self.iso_forest.decision_function(scaled)
-            self.kmeans = None  # Reset KMeans to force dynamic fit on the new scaled features
-        else:
-            scaled = self.scaler.transform(features.values)
-            labels = self.iso_forest.predict(scaled)
-            scores = self.iso_forest.decision_function(scaled)
+        features, scaled = self._prepare_inference(features)
+        labels = self.iso_forest.predict(scaled)
+        scores = self.iso_forest.decision_function(scaled)
 
         anomaly_mask = labels == -1
         anomaly_count = anomaly_mask.sum()
@@ -201,43 +218,14 @@ class AnomalyDetector:
             entity_values[anomaly_mask] if entity_values is not None else None
         )
 
-        # Check if pre-trained KMeans model is already loaded
+        # Context is trained only in fit(). Missing context is one unclustered
+        # group, never permission to train on inference rows.
         if self.kmeans is not None:
-            expected_features = getattr(self.kmeans, "n_features_in_", None)
-            if expected_features is not None and anomaly_features.shape[1] != expected_features:
-                logger.warning(
-                    "Feature dimension mismatch: model expects %d, got %d. Falling back to dynamic fit.",
-                    expected_features, anomaly_features.shape[1]
-                )
-                if self.clustering_mode == "fixed":
-                    actual_k = min(self.n_clusters, anomaly_count)
-                else:
-                    actual_k = self._choose_k_silhouette(anomaly_features)
-
-                if anomaly_count == 1:
-                    cluster_labels = np.zeros(1, dtype=int)
-                    actual_k = 1
-                else:
-                    self.kmeans = KMeans(n_clusters=actual_k, random_state=self.random_state, n_init=10)
-                    cluster_labels = self.kmeans.fit_predict(anomaly_features)
-                self.last_chosen_k = int(actual_k)
-            else:
-                cluster_labels = self.kmeans.predict(anomaly_features)
-                self.last_chosen_k = int(getattr(self.kmeans, "n_clusters", len(set(cluster_labels))))
+            cluster_labels = self.kmeans.predict(anomaly_features)
+            self.last_chosen_k = int(self.kmeans.n_clusters)
         else:
-            # Dynamic Fit Mode
-            if self.clustering_mode == "fixed":
-                actual_k = min(self.n_clusters, anomaly_count)
-            else:
-                actual_k = self._choose_k_silhouette(anomaly_features)
-
-            if anomaly_count == 1:
-                cluster_labels = np.zeros(1, dtype=int)
-                actual_k = 1
-            else:
-                self.kmeans = KMeans(n_clusters=actual_k, random_state=self.random_state, n_init=10)
-                cluster_labels = self.kmeans.fit_predict(anomaly_features)
-            self.last_chosen_k = int(actual_k)
+            cluster_labels = np.zeros(anomaly_count, dtype=int)
+            self.last_chosen_k = 1
 
         return self._build_clusters(
             anomaly_features, anomaly_scores, anomaly_indices,
@@ -269,9 +257,13 @@ class AnomalyDetector:
             "contamination": self.contamination,
             "n_clusters": self.n_clusters,
             "canonical_schema_version": self.canonical_schema_version,
+            "feature_contract": self.feature_contract,
             # MODIFIED: persist the feature layout so a wide-layout model can
             # never be silently zero-aligned onto entity-keyed features.
             "feature_layout": self.feature_layout or WIDE_LAYOUT,
+            # MODIFIED: unchanged column names can still hide changed signal
+            # meanings; reject old entity models instead of silently scoring.
+            "feature_semantics_version": ENTITY_FEATURE_SEMANTICS_VERSION,
         }
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(state, path)
@@ -289,8 +281,16 @@ class AnomalyDetector:
             raise FeatureLayoutMismatchError(
                 f"Model {path} was trained on feature layout '{saved_layout}' "
                 f"but this run builds '{expected_layout}' features. "
-                "Refitting on the current window; run "
+                "Analysis stopped; explicitly train a compatible model with "
                 "'chaosgen train-model --live' to persist a compatible baseline."
+            )
+        # MODIFIED: Guided Discovery formerly pooled every raw metric under
+        # other__*. Persisted models from that encoding are incompatible.
+        if int(state.get("feature_semantics_version", 1)) < ENTITY_FEATURE_SEMANTICS_VERSION:
+            raise FeatureLayoutMismatchError(
+                f"Model {path} uses outdated feature semantics; analysis stopped. "
+                "Explicitly run 'chaosgen train-model --live' to persist "
+                "a compatible baseline."
             )
         self.scaler = state["scaler"]
         self.iso_forest = state["iso_forest"]
@@ -299,6 +299,7 @@ class AnomalyDetector:
         self.contamination = state["contamination"]
         self.n_clusters = state["n_clusters"]
         self.canonical_schema_version = state.get("canonical_schema_version")
+        self.feature_contract = state.get("feature_contract")
         self.feature_layout = saved_layout
         self._is_fitted = True
         logger.info("Model loaded from %s (layout=%s)", path, saved_layout)
@@ -309,33 +310,9 @@ class AnomalyDetector:
         Computes the normalized anomaly scores and assigns KMeans cluster labels
         to anomalous windows. Returns a DataFrame with columns ['score', 'anomaly_cluster'].
         """
-        if not self._is_fitted:
-            raise RuntimeError("AnomalyDetector must be fitted before scoring.")
-
-        if self._feature_names:
-            features = self._align_for_inference(features)
-
-        expected_features = getattr(self.scaler, "n_features_in_", None)
-        if expected_features is not None and features.shape[1] != expected_features:
-            logger.warning(
-                "Feature count mismatch: model expects %d features, but got %d. "
-                "Falling back to dynamic fit (unsupervised mode).",
-                expected_features, features.shape[1]
-            )
-            scaler = StandardScaler()
-            scaled = scaler.fit_transform(features.values)
-            iso_forest = IsolationForest(
-                contamination=self.contamination,
-                random_state=self.random_state,
-                n_jobs=-1,
-            )
-            iso_forest.fit(scaled)
-            scores = iso_forest.decision_function(scaled)
-            labels = iso_forest.predict(scaled)
-        else:
-            scaled = self.scaler.transform(features.values)
-            scores = self.iso_forest.decision_function(scaled)
-            labels = self.iso_forest.predict(scaled)
+        features, scaled = self._prepare_inference(features)
+        scores = self.iso_forest.decision_function(scaled)
+        labels = self.iso_forest.predict(scaled)
 
         anomaly_mask = labels == -1
         anomaly_count = anomaly_mask.sum()
@@ -358,9 +335,7 @@ class AnomalyDetector:
             if self.kmeans is not None and getattr(self.kmeans, "n_features_in_", None) == anomaly_features.shape[1]:
                 cluster_labels = self.kmeans.predict(anomaly_features)
             else:
-                actual_k = min(self.n_clusters, anomaly_count)
-                temp_kmeans = KMeans(n_clusters=actual_k, random_state=self.random_state, n_init=10)
-                cluster_labels = temp_kmeans.fit_predict(anomaly_features)
+                cluster_labels = np.zeros(anomaly_count, dtype=int)
             cluster_column[anomaly_mask] = np.asarray(cluster_labels, dtype=int)
 
         timeline = pd.DataFrame(

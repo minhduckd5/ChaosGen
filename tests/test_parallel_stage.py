@@ -1,0 +1,165 @@
+"""A parallel batch stage: one run injects every step, judges each, and cleans up together. All fakes."""
+
+from __future__ import annotations
+
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from chaosgen.advisor import report_store
+from chaosgen.config.settings import ChaosGenSettings
+from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, ExpectationVerdictReport
+from chaosgen.orchestrator import ChaosOrchestrator, _worst
+from chaosgen.schemas.faults import ChaosExperiment
+from chaosgen.schemas.scenarios import ExperimentVerdict
+from chaosgen.storage.audit import TargetClusterContext
+from chaosgen.ucal.translator import ActionPlan
+
+
+def _step(name, target):
+    return ChaosExperiment(name=name, target={"type": "service", "name": target, "namespace": "default"},
+                           faults=[{"fault_type": "process_kill", "duration": "1s"}],
+                           steady_state_check={"claim": f"{target} recovers", "abort_if": {"query": "q"},
+                                               "expectations": [{"type": "prometheus_threshold", "query": target,
+                                                                 "threshold": 1}]})
+
+
+def _report(verdict):
+    check = ExpectationCheckResult(id="ready", check_type="prometheus_threshold", passed=verdict == "pass", message=verdict)
+    return ExpectationVerdictReport(claim="c", verdict=ExperimentVerdict(verdict), rationale=verdict, checks=[check])
+
+
+@pytest.fixture
+def run(monkeypatch):
+    orch = ChaosOrchestrator()
+    settings = ChaosGenSettings()
+    settings.inject.dry_run = False
+    settings.inject.kubeconfig = None
+    orch._cg_settings = settings
+    orch._direct_run_block_reason = lambda experiment: None
+    orch._claim_mesh_run = lambda: (False, None)
+    orch.get_module = lambda name: None
+    orch._audit_target_context = lambda: TargetClusterContext(
+        kube_context="fake", kube_namespace="default", environment_hint="kubernetes")
+    translated = []
+    orch.translator.translate = lambda exp: translated.append(exp.name) or [ActionPlan("fake", "noop", {})]
+    orch.validator.validate = lambda check: True
+    orch._baseline_expectations_hold = lambda check: True
+    orch._abort_condition_is_clear = lambda spec: True
+    orch._start_dead_mans_switch = lambda: None
+    orch.inject_gc = lambda: None
+    rollbacks = []
+    orch._rollback_manifests = lambda **kwargs: rollbacks.append(1) or "pass"
+    verdicts = {"cart": "pass", "checkout": "pass", "ads": "pass"}
+    effects = {"cart": "observed", "checkout": "observed", "ads": "observed"}
+
+    def evaluate(criteria, **kwargs):
+        return _report(verdicts[criteria["expectations"][0]["query"]])
+    monkeypatch.setattr("chaosgen.advisor.catalog_promoter.evaluate_acceptance_detailed", evaluate)
+    orch._observed_effect = lambda since, exp=None: {
+        "status": effects[(exp or orch.current_experiment).target.name], "detail": f"effect on {(exp or orch.current_experiment).target.name}"}
+    executed = []
+    orch.execute_action = lambda *args: executed.append(args) or {"success": True}
+    monkeypatch.setattr(report_store, "save_verdict_report", lambda report, *a, **k: None)
+
+    def start(peers):
+        orch._parallel_peers = peers
+        orch.claim_api_run()
+        try:
+            return orch.run_experiment(_step("primary", "cart"))
+        finally:
+            orch._parallel_peers = []
+            orch.release_api_run()
+    return orch, start, SimpleNamespace(translated=translated, executed=executed, rollbacks=rollbacks,
+                                        verdicts=verdicts, effects=effects)
+
+
+def test_every_step_is_injected_in_one_run_and_judged_on_its_own(run):
+    orch, start, seen = run
+    result = start([_step("peer-a", "checkout"), _step("peer-b", "ads")])
+    assert seen.translated == ["primary", "peer-a", "peer-b"] and len(seen.executed) == 3
+    assert result["outcome"] == "PASS" and len(seen.rollbacks) == 1  # one shared cleanup
+    peers = orch.last_verdict_report.metadata["peers"]
+    assert [(p["name"], p["outcome"], p["effect"]["detail"]) for p in peers] == [
+        ("peer-a", "PASS", "effect on checkout"), ("peer-b", "PASS", "effect on ads")]
+    assert "criteria" not in peers[0]
+
+
+@pytest.mark.parametrize("change, outcome", [
+    ({"verdicts": {"ads": "fail"}}, "FAIL"),
+    ({"effects": {"checkout": "none"}}, "INCONCLUSIVE"),
+])
+def test_the_stage_is_only_as_good_as_its_worst_step(run, change, outcome):
+    orch, start, seen = run
+    for field, values in change.items():
+        getattr(seen, field).update(values)
+    result = start([_step("peer-a", "checkout"), _step("peer-b", "ads")])
+    assert result["outcome"] == outcome
+
+
+def test_a_peer_whose_baseline_fails_means_nothing_is_injected(run):
+    orch, start, seen = run
+    orch.validator.validate = lambda check: "checkout" not in str(check)
+    result = start([_step("peer-a", "checkout")])
+    assert result["outcome"] == "FAIL" and seen.executed == []
+
+
+def test_the_abort_guard_watches_every_parallel_step(monkeypatch):
+    orch = ChaosOrchestrator()
+    orch.current_experiment = _step("primary", "cart")
+    orch._parallel_peers = [_step("peer-a", "checkout")]
+    monkeypatch.setattr("chaosgen.safety.abort_guard.AbortGuard.tripped", lambda self: False)
+    started = []
+    monkeypatch.setattr("chaosgen.orchestrator.DeadMansSwitch", lambda **kw: SimpleNamespace(
+        start=lambda: started.append(kw), **kw))
+    orch.validator.validate = lambda check: "checkout" not in str(check)
+    orch._start_dead_mans_switch()
+    assert started and started[0]["check_fn"]() is False  # the peer's check failing trips the guard
+
+
+def test_worst_outcome_order():
+    assert _worst(["PASS", "INCONCLUSIVE", "PASS"]) == "INCONCLUSIVE"
+    assert _worst(["PASS", "FAIL", "INCONCLUSIVE"]) == "FAIL"
+    assert _worst(["ABORTED", "FAIL"]) == "ABORTED"
+    assert _worst([None, "PASS"]) == "PASS"
+
+
+def test_stage_targets_are_not_another_deployment_for_each_other():
+    from chaosgen.api.routes.settings import _others_unready_query
+    from chaosgen.safety.abort_guard import excluding_stage_targets
+
+    spec = {"query": _others_unready_query("default", "cart"), "op": ">", "threshold": 0}
+    query = excluding_stage_targets(spec, ["cart", "check.out"])["query"]
+    assert query.count(r'deployment!~"cart|check\\.out"') == 2 and 'deployment!="' not in query
+    assert excluding_stage_targets(spec, ["cart"])["query"].count('deployment!~"cart"') == 2
+    custom = {"query": 'up{job="x"}'}
+    assert excluding_stage_targets(custom, ["cart", "ads"]) is custom
+
+
+def test_the_abort_guard_of_a_parallel_stage_ignores_its_own_targets(monkeypatch):
+    from chaosgen.api.routes.settings import _others_unready_query
+
+    orch = ChaosOrchestrator()
+    orch.current_experiment, orch._parallel_peers = _step("primary", "cart"), [_step("peer-a", "checkout")]
+    for step in (orch.current_experiment, *orch._parallel_peers):
+        step.steady_state_check["abort_if"] = {"url": "http://p", "query": _others_unready_query("default", step.target.name),
+                                               "op": ">", "threshold": 0, "for_seconds": 5}
+    queries = []
+    monkeypatch.setattr("chaosgen.orchestrator.DeadMansSwitch", lambda **kw: SimpleNamespace(start=lambda: None, **kw))
+    monkeypatch.setattr("chaosgen.safety.abort_guard.AbortGuard.tripped", lambda self: queries.append(self.spec["query"]))
+    orch.validator.validate = lambda check: True
+    orch._start_dead_mans_switch()
+    assert orch.dead_mans_switch.check_fn() is True
+    assert len(queries) == 2 and all('deployment!~"cart|checkout"' in q or 'deployment!~"checkout|cart"' in q
+                                     for q in queries)
+
+
+def test_a_step_the_backend_refuses_to_plan_is_blocked_not_partial(run):
+    orch, start, seen = run
+
+    def refuse(exp):
+        raise ValueError("container_kill needs Chaos Mesh; deleting the pod is a different fault")
+    orch.translator.translate = refuse
+    result = start([])
+    assert result["outcome"] == "BLOCKED" and seen.executed == []

@@ -20,18 +20,26 @@ from chaosgen.storage.audit import AuditStore
 ACTOR = "sre-anh"
 
 
-def _experiment(name: str = "checkout-latency", namespace: str = "lab") -> ChaosExperiment:
+def _experiment(name: str = "checkout-latency", namespace: str = "lab", with_baseline: bool = False) -> ChaosExperiment:
     return ChaosExperiment(
         name=name,
         target=TargetSpec(type=TargetType.SERVICE, name="checkout", namespace=namespace),
+        # MODIFIED: AI approval tests opt into the baseline; operator-direct
+        # outcome tests retain their original no-criteria semantics.
+        steady_state_check=(
+            {"http_health": {"url": "http://checkout.lab/health"}}
+            if with_baseline else None
+        ),
         faults=[ProcessFaultSpec(fault_type=FaultType.PROCESS_KILL, duration="10s")],
     )
 
 
 @pytest.fixture
-def orch(tmp_path: Path) -> ChaosOrchestrator:
+def orch(tmp_path: Path, monkeypatch) -> ChaosOrchestrator:
     """Orchestrator wired to a temp audit log with inject stubbed out."""
     orchestrator = ChaosOrchestrator()
+    orchestrator._direct_run_block_reason = lambda experiment: None  # see test_direct_run_gate.py
+    orchestrator._claim_mesh_run = lambda: (False, None)
     store = AuditStore(tmp_path / "audit_events.jsonl")
     orchestrator.set_audit_context(actor=ACTOR, audit_store=store)
 
@@ -40,6 +48,21 @@ def orch(tmp_path: Path) -> ChaosOrchestrator:
     orchestrator.translator.translate = lambda _exp: []
     orchestrator._start_dead_mans_switch = lambda: None
     orchestrator.inject_gc = lambda: {"success": True}
+    kube = orchestrator.get_module("kubectl-chaos")
+    kubeconfig = tmp_path / "invented-kubeconfig.yaml"
+    kubeconfig.write_text("apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n", encoding="utf-8")
+    kube.kubeconfig = str(kubeconfig)  # Existence precondition only; never loaded.
+    kube.execute = lambda action, params: {"success": True, "count": 1}
+    monkeypatch.chdir(tmp_path)
+    # MODIFIED: These audit sequence tests assume an injectable target; isolate
+    # the audit FSM from the independent live readiness probe.
+    monkeypatch.setattr(
+        "chaosgen.ucal.capability.annotate_experiments_readiness",
+        lambda experiments, **_kwargs: [
+            setattr(experiment, "readiness_state", "ready")
+            for experiment in experiments
+        ],
+    )
     if orchestrator._cg_settings is not None:
         orchestrator._cg_settings.inject.dry_run = True
         orchestrator._cg_settings.inject.context = "kind-lab"
@@ -56,12 +79,14 @@ def _sequence(orchestrator: ChaosOrchestrator):
 class TestA1AiHitl:
     def test_queue_approve_inject_sequence(self, orch: ChaosOrchestrator):
         orch.run_ai_experiment(
-            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment()])
+            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment(with_baseline=True)])
         )
         orch.approve_and_run(0)
 
+        # No trailing queued: the only item ran, so nothing awaits approval.
         assert _sequence(orch) == [
             ("queued", "ai_hitl", None),
+            ("approval_identity_unchecked", "ai_hitl", None),
             ("approved", "ai_hitl", None),
             ("inject_started", "ai_hitl", None),
             ("inject_finished", "ai_hitl", "dry_run"),
@@ -69,12 +94,12 @@ class TestA1AiHitl:
 
     def test_inject_events_share_run_id_with_approval(self, orch: ChaosOrchestrator):
         orch.run_ai_experiment(
-            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment()])
+            AdvisorReport(anomalies_found=1, generated_experiments=[_experiment(with_baseline=True)])
         )
         orch.approve_and_run(0)
 
         events = [
-            e for e in orch.audit_store.read_events() if e.event_type != "queued"
+            e for e in orch.audit_store.read_events() if e.event_type not in {"queued", "approval_identity_unchecked"}
         ]
         run_ids = {e.run_id for e in events}
         assert len(run_ids) == 1 and None not in run_ids
@@ -108,7 +133,10 @@ class TestA2OperatorDirect:
 
         events = _sequence(orch)
         assert events[0] == ("hatch_used", "operator_direct", None)
-        assert events.count(("inject_finished", "operator_direct", "dry_run")) == 2
+        # MODIFIED: no target-specific criteria leaves the first member
+        # inconclusive, so the suite stops before injecting another target.
+        assert events.count(("inject_finished", "operator_direct", "dry_run")) == 1
+        assert orch.suite_results[0]["outcome"] == "INCONCLUSIVE"
 
 
 class TestA4ApproveAllForce:
@@ -324,19 +352,27 @@ class TestCtkOperatorPath:
         names = {e.experiment_name for e in orch.audit_store.read_events()}
         assert names == {"ctk-lab-run"}
 
-    def test_aborted_ctk_run_records_aborted_outcome(
-        self, orch: ChaosOrchestrator, tmp_path: Path, monkeypatch
+    @pytest.mark.parametrize("dry_run", [False, None])
+    def test_live_ctk_run_is_refused_before_execution(
+        self, orch: ChaosOrchestrator, tmp_path: Path, monkeypatch, dry_run
     ):
         monkeypatch.chdir(tmp_path)
-        self._stub_ctk(orch, {"success": False, "aborted": True})
+        if orch._cg_settings is not None:
+            monkeypatch.setattr(orch._cg_settings.inject, "dry_run", False)
+        orch.get_module("chaos-toolkit").execute = lambda action, params: pytest.fail("chaos run was reached")
 
-        orch.run_ctk_experiment(
-            title="ctk-halted",
+        result = orch.run_ctk_experiment(
+            title="ctk-live",
             targets=[{"service": "checkout", "namespace": "lab"}],
-            dry_run=False,
+            dry_run=dry_run,
         )
 
-        assert _sequence(orch)[-1] == ("inject_finished", "operator_direct", "aborted")
+        assert (result["ran"], result["outcome"]) == (False, "BLOCKED")
+        assert _sequence(orch) == [("inject_finished", "operator_direct", "blocked")]
+        assert not (tmp_path / "scratch").exists()
+
+    def test_aborted_ctk_result_maps_to_aborted(self, orch: ChaosOrchestrator):
+        assert orch._outcome_from_result({"success": False, "aborted": True}) == "aborted"
 
     def test_ctk_requires_targets_or_faults(self, orch: ChaosOrchestrator):
         with pytest.raises(ValueError):
@@ -347,6 +383,8 @@ class TestCtkOperatorPath:
 class TestActorMissingIsNonFatal:
     def test_flow_continues_without_operator_name(self, tmp_path: Path, caplog):
         orchestrator = ChaosOrchestrator()
+        orchestrator._direct_run_block_reason = lambda experiment: None  # see test_direct_run_gate.py
+        orchestrator._claim_mesh_run = lambda: (False, None)
         orchestrator.audit_store = AuditStore(tmp_path / "audit_events.jsonl")
         orchestrator._audit_actor = None
         if orchestrator._cg_settings is not None:

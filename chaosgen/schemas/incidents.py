@@ -1,9 +1,8 @@
 """
 Incident gatekeeper schemas (P1 — Gatekeeper Real Filter).
 
-These models formalize the advisor's `?? real ??` gate: an anomaly cluster is
-classified by a frequency x severity matrix (with strict log correlation) into
-one of four verdicts. Only REAL / CHRONIC proceed downstream to describe/chaos.
+Gatekeeper eligibility and final incident verdict share one serialized field for
+backward-compatible reports, but only the compiler may emit REAL / CHRONIC.
 """
 
 from __future__ import annotations
@@ -17,8 +16,9 @@ from pydantic import BaseModel, Field
 class IncidentVerdict(str, Enum):
     NOISE = "noise"           # low freq + low severity -> discard
     TRANSIENT = "transient"   # monitor only, no auto chaos
-    REAL = "real"             # proceed to describe/chaos
-    CHRONIC = "chronic"       # high freq -> predictive maintenance candidate
+    ELIGIBLE = "eligible"     # may enter describe/compile; not a final verdict
+    REAL = "real"             # finalized only after a runnable scenario exists
+    CHRONIC = "chronic"       # finalized after compile with recurrence evidence
 
 
 class IncidentCandidate(BaseModel):
@@ -43,5 +43,11 @@ class IncidentCandidate(BaseModel):
 
     @property
     def passes_downstream(self) -> bool:
-        """REAL and CHRONIC proceed; TRANSIENT is monitor-only; NOISE is dropped."""
-        return self.verdict in (IncidentVerdict.REAL, IncidentVerdict.CHRONIC)
+        """Only compiler-eligible candidates proceed to declarative describe."""
+        if (self.metadata or {}).get("chaos_blocked"):
+            return False
+        return self.verdict in (
+            IncidentVerdict.ELIGIBLE,
+            IncidentVerdict.REAL,
+            IncidentVerdict.CHRONIC,
+        )

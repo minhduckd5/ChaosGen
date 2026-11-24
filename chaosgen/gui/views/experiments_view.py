@@ -418,7 +418,7 @@ class ExperimentsView(QWidget):
         except Exception:
             pass
         if env == "kubernetes" and executor == "ctk":
-            self._executor_badge.setText("Executor: Chaos Toolkit (ctk) — fault → targets[] → method[]")
+            self._executor_badge.setText("Executor: Chaos Toolkit (ctk), dry-run only. Live runs: use the web UI")
         elif env == "kubernetes":
             self._executor_badge.setText("Executor: kubectl-chaos (legacy)")
         elif env in _DOCKER_ENVS:

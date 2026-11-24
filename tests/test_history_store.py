@@ -191,7 +191,11 @@ class TestLookbackStateStore:
         lookback = SqliteLookbackStateStore(store)
         lookback.put("payments", {"samples": 10.0, "window_hours": 2.0})
         state = lookback.get("payments")
-        assert state == {"samples": 10.0, "window_hours": 2.0}
+        assert state == {
+            "samples": 10.0,
+            "window_hours": 2.0,
+            "latest_timestamp": 0.0,
+        }
 
 
 class TestConcurrentWrites:

@@ -1,0 +1,99 @@
+"""Target setup. No cluster, Prometheus or real settings file is used."""
+
+import threading
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from chaosgen.api.routes import settings as routes
+from chaosgen.api.routes.pending import _pending_summary
+from chaosgen.config.settings import ChaosGenSettings, KubernetesConnectProfile
+from chaosgen.evaluation.target_contract import has_target_verification
+from chaosgen.schemas.faults import ChaosExperiment
+
+PROFILE = "connect-kubernetes:aaaaaaaaaaaa"
+
+
+@pytest.fixture
+def setup(monkeypatch):
+    settings = ChaosGenSettings()
+    settings.connect.kubernetes_profiles = [
+        KubernetesConnectProfile(profile_id="aaaaaaaaaaaa", profile_name="synthetic", kubeconfig="unused", context="fake")]
+    settings.connect.active_kubernetes_profile_id = "aaaaaaaaaaaa"
+    saved = []
+    monkeypatch.setattr(routes, "load_settings", lambda: settings)
+    monkeypatch.setattr(routes, "save_settings", saved.append)
+    monkeypatch.setattr(routes, "resolve_prometheus_url", lambda s: "http://prometheus.invalid")
+    orch = SimpleNamespace(state="pending_approval", reload_cg_settings=lambda: None, set_audit_context=lambda **k: None)
+
+    def call(**body):
+        request = routes.TargetSetup(**{"profile": PROFILE, "namespace": "default", "name": "cart", **body})
+        return routes.set_up_target(request, orch, threading.Lock(), "tester", None)
+
+    return call, settings, saved, orch
+
+
+def test_setup_writes_a_scoped_role_and_a_check_that_passes_the_gate(setup):
+    call, settings, saved, _ = setup
+    assert call(role="application", min_ready=2)["has_check"] is True
+    assert settings.safety.target_roles[f"{PROFILE}|default/cart"] == "application"
+    check = settings.evaluation.criteria_for(namespace="default", name="cart")
+    assert has_target_verification(check)
+    assert check["expectations"][0]["threshold"] == 2
+    ChaosGenSettings.model_validate(settings.model_dump(mode="json"))
+    assert saved == [settings]
+
+
+def test_protective_role_gets_no_check(setup):
+    call, settings, _, _ = setup
+    assert call(name="loadgen", role="traffic_source")["has_check"] is False
+    assert settings.evaluation.target_criteria == {}
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"role": "application", "profile": "connect-kubernetes:other"},
+    {"role": "application", "namespace": "kube-system"}, {"role": "application", "name": "coredns"},
+    {"role": "application", "name": "database-master"},
+])
+def test_setup_refuses_unsafe_requests(setup, body):
+    call, _, saved, _ = setup
+    with pytest.raises(HTTPException) as caught:
+        call(**body)
+    assert (caught.value.status_code, saved) == (422, [])
+
+
+def test_setup_cannot_turn_a_protected_role_into_a_target(setup):
+    call, settings, saved, _ = setup
+    settings.safety.target_roles[f"{PROFILE}|default/cart"] = "traffic_source"
+    with pytest.raises(HTTPException):
+        call(role="application")
+    assert saved == []
+
+
+def test_setup_is_refused_during_a_run(setup):
+    call, _, saved, orch = setup
+    orch.state = "injecting"
+    with pytest.raises(HTTPException) as caught:
+        call(role="application")
+    assert (caught.value.status_code, saved) == (409, [])
+
+
+def test_promql_injection_is_rejected(setup):
+    call, _, _, _ = setup
+    with pytest.raises(ValidationError):
+        call(role="application", name='cart"} or vector(1) #')
+
+
+def _experiment(check=None):
+    return ChaosExperiment(name="baseline", target={"type": "service", "name": "cart", "namespace": "default"},
+                           faults=[{"fault_type": "process_kill"}], steady_state_check=check)
+
+
+def test_approvals_list_both_blockers_at_once():
+    experiment = _experiment()
+    experiment.readiness_state = "requires_setup"
+    experiment.readiness_reasons = ["no verified workload role"]
+    reasons = _pending_summary(SimpleNamespace(get_pending_experiments=lambda: [experiment]))[0]["readiness_reasons"]
+    assert len(reasons) == 2 and "criteria missing" in reasons[1]

@@ -32,22 +32,39 @@ AUDIT_FILENAME = "audit_events.jsonl"
 AUDIT_PATH_ENV = "CHAOSGEN_AUDIT_LOG"
 
 EventType = Literal[
+    "approval_identity_unchecked",
     "queued",
     "approved",
+    # gate 1: the script joins the pending queue. "approved" remains the permission to inject.
+    "script_approved",
     "rejected",
     "inject_started",
     "inject_finished",
     "rollback",
     "hatch_used",
+    "orphan_sweep",
+    # MODIFIED: MS-LLM-SOT — record executed LLM provider after successful resolve/build
+    "llm_resolve",
+    # MODIFIED: MS-SSH Phase A — host SSH action / privilege / halt
+    "ssh_host_action",
+    # Operator HALT accepted (orchestrator.halt_active_experiment). Was emitted but rejected by this list.
+    "halt",
+    # the judged result of a run. inject_finished only says that the injection ended.
+    "verdict",
+    # the summary of a whole batch. Not counted as a run verdict: each stage already has its own.
+    "batch_verdict",
 ]
 PathUsed = Literal[
     "ai_hitl",
+    "api_hitl",
+    "api_halt",
+    "api_config",
     "operator_direct",
     "skip_gatekeeper",
     "cli_approve_all_force",
     "module_direct",
 ]
-Outcome = Literal["success", "failure", "aborted", "dry_run", "blocked"]
+Outcome = Literal["success", "failure", "aborted", "dry_run", "blocked", "pass", "fail", "partial", "inconclusive"]
 
 
 class AuditActorRequired(RuntimeError):
@@ -78,6 +95,8 @@ class TargetClusterContext(BaseModel):
     kube_namespace: Optional[str] = None
     docker_host: Optional[str] = None
     environment_hint: Optional[str] = None
+    # MODIFIED: MS-D2 — display tag aligned with web connectedEnvironments ids (G2=A unchanged)
+    infra_id: Optional[str] = None
 
     def is_resolvable(self) -> bool:
         return any(

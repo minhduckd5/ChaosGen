@@ -19,6 +19,8 @@ setup(
     author_email="minhduckd5@users.noreply.github.com",
     url="https://github.com/minhduckd5/ChaosGen",
     packages=find_packages(exclude=["aio_chaos_tool*"]),
+    package_data={"chaosgen.lab": ["assets/*.tgz"]},
+    include_package_data=True,
     install_requires=[
         "PyYAML>=6.0",
         "pydantic>=2.0.0",
@@ -49,6 +51,19 @@ setup(
         "gui": [
             "PySide6>=6.5.0",
             "PySide6-Fluent-Widgets>=1.5.0",
+        ],
+        "api": [
+            "fastapi>=0.110",
+            "uvicorn[standard]>=0.27",
+        ],
+        "inspection": [
+            "httpx>=0.27,<1",
+            "tiktoken==0.12.0",
+        ],
+        # Lab evidence scripts (scripts/extract_clean_live.py and the clean-live pipeline).
+        "lab": [
+            "psutil>=5.9",
+            "pyarrow>=14",
         ],
         "dev": [
             "pytest>=7.0",

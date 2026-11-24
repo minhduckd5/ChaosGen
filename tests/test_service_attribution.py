@@ -54,7 +54,8 @@ def test_gatekeeper_service_error_boost():
     candidates, dropped = gk.filter([cluster], 1.0, summaries=[summary])
     assert dropped == 0
     assert len(candidates) == 1
-    assert candidates[0].verdict == IncidentVerdict.REAL
+    # MODIFIED: Gatekeeper emits eligibility; compiler owns REAL/CHRONIC.
+    assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
     assert candidates[0].service_target == "frontend"
 
 

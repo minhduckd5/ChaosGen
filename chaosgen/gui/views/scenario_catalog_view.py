@@ -275,7 +275,7 @@ class ScenarioCatalogView(QWidget):
         except Exception as exc:
             self._detail_experiment.setPlainText(f"Error building experiment: {exc}")
 
-        self._queue_btn.setEnabled(True)
+        self._queue_btn.setEnabled(not entry.unavailable_reason)
         is_promoted = src == "promoted"
         self._edit_btn.setEnabled(is_promoted)
         self._delete_btn.setEnabled(is_promoted)

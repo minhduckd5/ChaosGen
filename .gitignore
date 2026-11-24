@@ -69,7 +69,15 @@ instance/
 .scrapy
 
 # Local knowledge base (thesis drafts, lab notes, personal/academic) — publish when complete
-docs/
+docs/*
+!docs/assets/
+
+# Architecture brainstorms / stage evidence (local operator notes — not published)
+architecture/
+
+# Web Playwright artifacts
+web/playwright-report/
+web/test-results/
 
 # PyBuilder
 .pybuilder/
@@ -201,7 +209,8 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 .cursor/
-
+data/
+web/.vitest/
 # Marimo
 marimo/_static/
 marimo/_lsp/
@@ -280,6 +289,7 @@ Desktop.ini
 *.code-workspace
 
 # Local AI / agent tooling (never publish)
+.codex/
 .claude/
 .agent/
 .agents/
@@ -290,6 +300,8 @@ Desktop.ini
 chaostoolkit.log
 journal.json
 experiment.json
+discovery.json
+generated_scenarios/
 
 # Generated diagram visual-check screenshots & harness
 **/visual-check*.png
