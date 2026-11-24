@@ -394,16 +394,19 @@ async def analyze_capture_upload(
     try:
         with tempfile.TemporaryDirectory(prefix="chaosgen-capture-") as directory:
             path = Path(directory) / "capture.json"
-            size = 0
+
+            async def receive() -> None:
+                size = 0
+                with path.open("xb") as stream:
+                    async for chunk in request.stream():
+                        size += len(chunk)
+                        if size > MAX_CAPTURE_UPLOAD_BYTES:
+                            raise HTTPException(413, "Capture exceeds the 16 MiB upload limit")
+                        await run_in_threadpool(stream.write, chunk)
             try:
-                async with asyncio.timeout(30):
-                    with path.open("xb") as stream:
-                        async for chunk in request.stream():
-                            size += len(chunk)
-                            if size > MAX_CAPTURE_UPLOAD_BYTES:
-                                raise HTTPException(413, "Capture exceeds the 16 MiB upload limit")
-                            await run_in_threadpool(stream.write, chunk)
-            except TimeoutError as exc:
+                # wait_for, not asyncio.timeout: the package supports Python 3.10
+                await asyncio.wait_for(receive(), timeout=30)
+            except (TimeoutError, asyncio.TimeoutError) as exc:
                 raise HTTPException(408, "Capture upload timed out") from exc
             try:
                 capture = await run_in_threadpool(lambda: json.loads(path.read_bytes()))
