@@ -32,7 +32,7 @@ export interface PendingExperiment {
   readiness_state?: string | null;
   readiness_reasons?: string[];
   arm_allowed?: boolean;
-  batch?: { name: string; content_id: string; stage: number; step: number; mode: 'chain' | 'parallel'; steps_total: number; gap_seconds?: number } | null;
+  batch?: { name: string; content_id: string; queue_id?: string; stage: number; step: number; mode: 'chain' | 'parallel'; steps_total: number; gap_seconds?: number } | null;
 }
 
 export interface PendingResponse {

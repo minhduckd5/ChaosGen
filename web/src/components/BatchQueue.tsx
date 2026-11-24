@@ -1,22 +1,24 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Layers, Play } from 'lucide-react';
+import { Layers, Play, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 
-interface Group { contentId: string; name: string; total: number; gap: number; steps: PendingExperiment[] }
+interface Group { queueId: string; contentId: string; name: string; total: number; gap: number; steps: PendingExperiment[] }
 
 export function batchGroups(rows: PendingExperiment[]): Group[] {
   const groups = new Map<string, Group>();
   for (const row of rows) {
     if (!row.batch || row.consumed) continue;
-    const group = groups.get(row.batch.content_id) ?? {
-      contentId: row.batch.content_id, name: row.batch.name, total: row.batch.steps_total,
+    // each Send to queue is its own copy; entries queued before queue_id existed fall back to content_id
+    const queueId = row.batch.queue_id || row.batch.content_id;
+    const group = groups.get(queueId) ?? {
+      queueId, contentId: row.batch.content_id, name: row.batch.name, total: row.batch.steps_total,
       gap: row.batch.gap_seconds ?? 30, steps: [],
     };
     group.steps.push(row);
-    groups.set(group.contentId, group);
+    groups.set(queueId, group);
   }
   for (const group of groups.values())
     group.steps.sort((a, b) => a.batch!.stage - b.batch!.stage || a.batch!.step - b.batch!.step);
@@ -79,16 +81,23 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   const queryClient = useQueryClient();
   const groups = batchGroups(rows);
   const [selected, setSelected] = useState<Group | null>(null);
+  const [removing, setRemoving] = useState<Group | null>(null);
   const [result, setResult] = useState<BatchArmResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const arm = useMutation({
-    mutationFn: (group: Group) => { setSelected(null); setResult(null); setError(null); return api.armBatch(group.contentId); },
+    mutationFn: (group: Group) => { setSelected(null); setResult(null); setError(null); return api.armBatch(group.queueId); },
     onSuccess: res => {
       if (!res.ran && res.reason) setError(res.reason); else setResult(res);
       for (const key of ['pending', 'status', 'history', 'audit', 'batch-verdict']) queryClient.invalidateQueries({ queryKey: [key] });
     },
     onError: (err: Error) => setError(err.message),
   });
+  const remove = useMutation({
+    mutationFn: (group: Group) => { setRemoving(null); setError(null); return api.removeBatch(group.queueId); },
+    onSuccess: () => { for (const key of ['pending', 'status', 'audit']) queryClient.invalidateQueries({ queryKey: [key] }); },
+    onError: (err: Error) => setError(err.message),
+  });
+  const copies = (name: string) => groups.filter(g => g.name === name).length;
   const last = useQuery({ queryKey: ['batch-verdict'], retry: false,
     queryFn: async () => (await api.getBatchVerdict().catch(() => null)) ?? null });
   const saved = result?.verdict ?? last.data ?? null;
@@ -115,12 +124,18 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
       {groups.map(group => {
         const reason = blocker(group);
         return (
-          <div key={group.contentId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
+          <div key={group.queueId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-zinc-100">{group.name}</span>
-              <span className="text-zinc-500">{group.total} fault(s) in {new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}</span>
+              <span className="text-zinc-500">{group.total} fault(s) in {new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}
+                {copies(group.name) > 1 ? ` · copy ${group.queueId.slice(0, 6)}` : ''}</span>
+              <button type="button" disabled={arm.isPending || remove.isPending} onClick={() => setRemoving(group)}
+                className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
+                aria-label={`Remove ${group.name} from the queue`}>
+                <Trash2 className="w-3.5 h-3.5" /> Remove
+              </button>
               <button type="button" disabled={!!reason || arm.isPending} onClick={() => setSelected(group)}
-                className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-40">
+                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-40">
                 <Play className="w-3.5 h-3.5" /> Arm batch
               </button>
             </div>
@@ -147,6 +162,16 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
         confirmDisabled={arm.isPending}
         onCancel={() => setSelected(null)}
         onConfirm={() => selected && arm.mutate(selected)}
+      />
+      <ConfirmDialog
+        open={!!removing}
+        title={`Remove batch ${removing?.name ?? ''}`}
+        description={removing ? `Takes this copy's ${removing.steps.length} waiting step(s) out of the queue. Nothing is injected; send it again from Run to queue it again.` : ''}
+        confirmLabel="Remove from queue"
+        requireArm={false}
+        confirmDisabled={remove.isPending}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => removing && remove.mutate(removing)}
       />
     </div>
   );

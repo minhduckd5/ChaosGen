@@ -232,8 +232,13 @@ export const api = {
   deleteBatchTemplate: (name: string) =>
     request<{ deleted: boolean; name: string }>(`/v1/batch/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   // HIGH risk: injects stage by stage; stops at the first stage that does not PASS or at HALT.
-  armBatch: (contentId: string) =>
-    request<BatchArmResult>(`/v1/batch/arm?content_id=${contentId}`, { method: 'POST' }),
+  // Arms one queued copy: every Send to queue is its own copy with its own queue_id.
+  armBatch: (queueId: string) =>
+    request<BatchArmResult>(`/v1/batch/arm?queue_id=${encodeURIComponent(queueId)}`, { method: 'POST' }),
+  // Takes one queued copy out of the queue. Never injects; refused while that copy is running.
+  removeBatch: (queueId: string) =>
+    request<{ removed: boolean; batch: string; queue_id: string; names: string[] }>(
+      `/v1/batch/queue/${encodeURIComponent(queueId)}`, { method: 'DELETE' }),
   // The saved verdict of the last batch armed. 404 when none has run.
   getBatchVerdict: () => request<BatchVerdict>('/v1/batch/verdict'),
 

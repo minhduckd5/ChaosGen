@@ -13,7 +13,7 @@ vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
   getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
-  checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
+  checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), removeBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
   listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
 } }));
 
@@ -284,4 +284,37 @@ it('keeps HALT enabled in the gap between batch stages', async () => {
   vi.mocked(api.getStatus).mockResolvedValue({ state: 'pending_approval', pending_count: 1, run_in_progress: true });
   setup('run');
   await waitFor(() => expect(screen.getByRole('button', { name: 'EMERGENCY HALT' })).toBeEnabled());
+});
+
+
+const copy = (queueId: string, stage: number, target: string) => {
+  const row = step(stage, 1, 'chain', target);
+  return { ...row, name: `${row.name}-${queueId}`, scenario_id: `${queueId}${stage}`.padEnd(64, 'c'),
+    batch: { ...row.batch, queue_id: queueId } };
+};
+
+it('shows each copy of a batch as its own card, armed by its queue_id', async () => {
+  queue = [copy('aaa111', 1, 'cart'), copy('aaa111', 2, 'checkout'), copy('bbb222', 1, 'cart'), copy('bbb222', 2, 'checkout')];
+  vi.mocked(api.armBatch).mockResolvedValue({ ran: true, outcome: 'PASS', batch: 'checkout-chain', stopped: null, not_run: [], stages: [] });
+  setup('queue');
+  const cards = await screen.findAllByTestId('batch-checkout-chain');
+  expect(cards).toHaveLength(2);
+  expect(within(cards[1]).getByText(/copy bbb222/)).toBeInTheDocument();
+  await userEvent.click(within(cards[1]).getByRole('button', { name: /Arm batch/ }));
+  await userEvent.click(screen.getByLabelText(/I verify every target/));
+  await userEvent.click(screen.getByRole('button', { name: /CONFIRM & INJECT/ }));
+  await waitFor(() => expect(api.armBatch).toHaveBeenCalledWith('bbb222'));
+});
+
+it('removes one queued copy after confirmation without injecting', async () => {
+  queue = [copy('aaa111', 1, 'cart'), copy('aaa111', 2, 'checkout')];
+  vi.mocked(api.removeBatch).mockResolvedValue({ removed: true, batch: 'checkout-chain', queue_id: 'aaa111', names: [] });
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
+  await userEvent.click(within(card).getByRole('button', { name: /Remove checkout-chain from the queue/ }));
+  expect(api.removeBatch).not.toHaveBeenCalled();
+  expect(screen.getByText(/Nothing is injected/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /Remove from queue/ }));
+  await waitFor(() => expect(api.removeBatch).toHaveBeenCalledWith('aaa111'));
+  expect(api.armBatch).not.toHaveBeenCalled();
 });
