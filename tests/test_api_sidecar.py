@@ -659,10 +659,13 @@ class TestApiBatchCheck:
         refused = orch.arm_and_run(0, expected_scenario_id=rows[0]["scenario_id"])
         assert refused["ran"] is False and "Arm the batch" in refused["reason"]
 
-    def test_sending_again_replaces_instead_of_duplicating(self, client, orch, monkeypatch):
-        self._send(client, orch, monkeypatch)
-        self._send(client, orch, monkeypatch)
-        assert [e.name for e in orch.pending_experiments] == ["a", "b"]
+    def test_sending_again_queues_a_second_copy_with_its_own_queue_id(self, client, orch, monkeypatch):
+        first = self._send(client, orch, monkeypatch).json()
+        second = self._send(client, orch, monkeypatch).json()
+        # a copy waiting (or running) is never replaced: the same batch can run again later
+        assert first["queue_id"] != second["queue_id"] and first["content_id"] == second["content_id"]
+        assert len(orch.pending_experiments) == 4
+        assert first["names"] == ["a", "b"] and not set(second["names"]) & {"a", "b"}
 
     def test_a_batch_changed_since_check_is_refused(self, client, orch, monkeypatch):
         resp = self._send(client, orch, monkeypatch, expected="0" * 64)

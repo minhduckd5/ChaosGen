@@ -69,7 +69,8 @@ class BatchQueueRequest(BaseModel):
     description=(
         "Checks the batch again on the server and queues it only if it is valid and its content_id "
         "equals the one the operator saw at Check (409 otherwise). Sending counts as the operator's "
-        "script approval; Arm stays a separate step. Sending the same batch again replaces it."
+        "script approval; Arm stays a separate step. Every send is its own copy with its own queue_id, so "
+        "the same batch can wait in the queue while another copy of it runs."
     ),
 )
 def queue(
@@ -85,20 +86,22 @@ def queue(
         report = _checked_again(body, orch, gated)
         positions = [(stage["stage"], number, stage["mode"])
                      for stage in report["plan"] for number, _step in enumerate(stage["steps"], 1)]
-        names = orch.queue_batch(
+        queued = orch.queue_batch(
             name=body.batch["name"], content_id=report["content_id"],
             steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
                    for exp, (stage, step, mode) in zip(gated, positions)],
             gap_seconds=int(body.batch.get("gap_seconds", 30)),
         )
-    return {"queued": True, "injected": False, "content_id": report["content_id"], "names": names}
+    return {"queued": True, "injected": False, "content_id": report["content_id"],
+            "queue_id": queued["queue_id"], "names": queued["names"]}
 
 
 @router.post(
     "/batch/arm",
     summary="Arm a queued batch (HIGH risk: injects, stage by stage)",
     description=(
-        "Runs the batch with this content_id: stages in order, each through the Arm gate, with the "
+        "Runs one queued copy of a batch, chosen by queue_id (or by content_id when only one copy is "
+        "queued): stages in order, each through the Arm gate, with the "
         "batch gap between them. Stops at the first stage that does not PASS or at HALT, and removes "
         "the steps that did not run. Refuses an incomplete or changed batch. The batch verdict is saved "
         "and audited; read it again with GET /v1/batch/verdict."
@@ -109,17 +112,41 @@ def arm(
     lock: MutatingLockDep,
     operator: OperatorDep,
     _: GatewaySecretDep,
-    content_id: str = Query(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
+    content_id: str | None = Query(None, min_length=64, max_length=64, pattern="^[a-f0-9]+$"),
+    queue_id: str | None = Query(None, min_length=1, max_length=64, pattern="^[a-f0-9]+$"),
 ) -> dict[str, Any]:
+    if not (content_id or queue_id):
+        raise HTTPException(422, "Give the queue_id of the queued batch to arm.")
     with lock:
         orch.set_audit_context(actor=operator, path_used="api_hitl")
         if not orch.claim_api_run():
             raise HTTPException(409, "Cannot arm: another execution is already in progress")
     try:
-        return orch.arm_batch(content_id)
+        return orch.arm_batch(content_id=content_id, queue_id=queue_id)
     finally:
         with lock:
             orch.release_api_run()
+
+
+@router.delete(
+    "/batch/queue/{queue_id}",
+    summary="Remove one queued copy of a batch (mutating, never injects)",
+    description="Takes every waiting step of that copy out of the queue and audits it as rejected. "
+                "Refused (409) while that copy is running: HALT it instead.",
+)
+def remove(
+    queue_id: str = Path(..., min_length=1, max_length=64, pattern="^[a-f0-9]+$"),
+    orch: OrchestratorDep = None,
+    lock: MutatingLockDep = None,
+    operator: OperatorDep = None,
+    _: GatewaySecretDep = None,
+) -> dict[str, Any]:
+    with lock:
+        orch.set_audit_context(actor=operator, path_used="api_hitl")
+        result = orch.remove_batch(queue_id)
+    if not result["removed"]:
+        raise HTTPException(409 if "running" in result["reason"] else 404, result["reason"])
+    return result
 
 
 @router.get("/batch/verdict", summary="The verdict of the last batch armed: per stage, per service and overall")

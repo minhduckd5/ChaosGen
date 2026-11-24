@@ -2628,12 +2628,15 @@ class ChaosOrchestrator:
         return names
 
     def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]],
-                    gap_seconds: int = 30) -> List[str]:
+                    gap_seconds: int = 30) -> Dict[str, Any]:
         """Append a checked batch as approved steps. Never injects.
 
-        ``steps`` holds each gated copy with its stage, position and mode. Sending the same batch
-        again replaces its earlier entries; a batch step never merges with a standalone script.
+        ``steps`` holds each gated copy with its stage, position and mode. Every send is its own copy with
+        its own ``queue_id``: sending a batch again queues another run of it and never touches a copy that
+        is waiting or running. A batch step never merges with a standalone script.
         """
+        import uuid
+
         from chaosgen.config.infra_id import resolve_infra_id_from_settings
         from chaosgen.schemas.faults import scenario_content_id
         from chaosgen.storage.run_queue import queue_info, unique_name
@@ -2644,8 +2647,8 @@ class ChaosOrchestrator:
             pinned = None
         names = []
         with self._queue_lock:
-            items = [item for item in self.pending_experiments
-                     if (queue_info(item).get("batch") or {}).get("content_id") != content_id]
+            queue_id = uuid.uuid4().hex[:12]
+            items = list(self.pending_experiments)
             taken = {item.name for item in items}
             for row in steps:
                 exp = row["experiment"].model_copy(deep=True)
@@ -2655,7 +2658,7 @@ class ChaosOrchestrator:
                     exp.pinned_infra_id = pinned
                 exp._queue = {
                     "base_name": exp.name, "origin": "batch", "hypothesis": exp.description,
-                    "batch": {"name": name, "content_id": content_id, "stage": row["stage"],
+                    "batch": {"name": name, "content_id": content_id, "queue_id": queue_id, "stage": row["stage"],
                               "step": row["step"], "mode": row["mode"], "steps_total": len(steps),
                               "gap_seconds": gap_seconds},
                     "approved_id": scenario_content_id(exp),
@@ -2666,10 +2669,10 @@ class ChaosOrchestrator:
             self._save_queue()
         self._audit_emit("script_approved", run_id=None, experiment_name=names[0],
                          notes=(f"batch {name} approved into the pending queue: {len(names)} step(s), "
-                                f"content_id={content_id}; nothing injected"))
+                                f"content_id={content_id}, queue_id={queue_id}; nothing injected"))
         if self.state == "idle":
             self.submit_for_approval()
-        return names
+        return {"names": names, "queue_id": queue_id}
 
     def _claim_peers(self, peers: List[ChaosExperiment]) -> Optional[str]:
         """Gate the other steps of a parallel stage exactly as Arm gates the first, then mark them used."""
@@ -2692,14 +2695,51 @@ class ChaosOrchestrator:
                 return "the pending queue could not be saved"
         return None
 
-    def _batch_steps(self, content_id: str) -> List[ChaosExperiment]:
+    @staticmethod
+    def _queue_id(exp: ChaosExperiment) -> Optional[str]:
+        """Which send of a batch a step belongs to. Entries queued before queue_id existed use the content_id."""
+        from chaosgen.storage.run_queue import queue_info
+
+        batch = queue_info(exp).get("batch") or {}
+        return batch.get("queue_id") or batch.get("content_id")
+
+    def _batch_steps(self, queue_id: str) -> List[ChaosExperiment]:
         from chaosgen.storage.run_queue import queue_info
 
         with self._queue_lock:
             steps = [exp for exp in self.pending_experiments
-                     if (queue_info(exp).get("batch") or {}).get("content_id") == content_id
-                     and exp.name not in self._consumed_approvals]
+                     if self._queue_id(exp) == queue_id and exp.name not in self._consumed_approvals]
         return sorted(steps, key=lambda exp: (queue_info(exp)["batch"]["stage"], queue_info(exp)["batch"]["step"]))
+
+    def _resolve_batch_copy(self, content_id: Optional[str], queue_id: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+        """The one queued copy to act on, or why none can be chosen."""
+        from chaosgen.storage.run_queue import queue_info
+
+        with self._queue_lock:
+            copies = {self._queue_id(exp) for exp in self.pending_experiments
+                      if (queue_info(exp).get("batch") or {}).get("content_id") == content_id
+                      or self._queue_id(exp) == queue_id} - {None}
+        if queue_id:
+            return (queue_id, None) if queue_id in copies else (None, "No queued batch has this queue_id.")
+        if not copies:
+            return None, "No queued batch has this content_id."
+        if len(copies) > 1:
+            return None, f"{len(copies)} copies of this batch are queued; choose one by its queue_id."
+        return copies.pop(), None
+
+    def remove_batch(self, queue_id: str) -> Dict[str, Any]:
+        """Take one queued copy of a batch out of the queue. Never injects; refused while that copy runs."""
+        if queue_id == getattr(self, "_running_batch", None):
+            return {"removed": False, "reason": "This batch is running. HALT it, or wait for it to finish."}
+        steps = self._batch_steps(queue_id)
+        if not steps:
+            return {"removed": False, "reason": "No queued batch has this queue_id."}
+        from chaosgen.storage.run_queue import queue_info
+
+        name = queue_info(steps[0])["batch"]["name"]
+        self._drop_batch_steps(steps, f"batch {name} (queue_id={queue_id}) removed from the queue by the operator; "
+                                      "nothing injected")
+        return {"removed": True, "batch": name, "queue_id": queue_id, "names": [exp.name for exp in steps]}
 
     def _drop_batch_steps(self, steps: List[ChaosExperiment], reason: str) -> None:
         with self._queue_lock:
@@ -2711,17 +2751,31 @@ class ChaosOrchestrator:
         if self.state == "pending_approval" and not self._awaiting_approval():
             self.reject_experiment()
 
-    def arm_batch(self, content_id: str) -> Dict[str, Any]:
+    def arm_batch(self, content_id: Optional[str] = None, queue_id: Optional[str] = None) -> Dict[str, Any]:
         """Run a queued batch: stages in order, each through the Arm gate, stopping at the first stage
         that does not PASS or at HALT. Steps that did not run are removed: half a batch cannot be armed.
         The caller holds the run claim, so a HALT stays visible here until the batch ends."""
         from chaosgen.schemas.faults import scenario_content_id
         from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
 
-        steps = self._batch_steps(content_id)
+        queue_id, problem = self._resolve_batch_copy(content_id, queue_id)
+        if problem:
+            return {"ran": False, "outcome": None, "reason": problem}
+        steps = self._batch_steps(queue_id)
         if not steps:
-            return {"ran": False, "outcome": None, "reason": "No queued batch has this content_id."}
+            return {"ran": False, "outcome": None, "reason": "No queued batch has this queue_id."}
         info = queue_info(steps[0])["batch"]
+        content_id = info["content_id"]
+        self._running_batch = queue_id  # Remove refuses this copy until the batch ends
+        try:
+            return self._run_batch(steps, info, content_id)
+        finally:
+            self._running_batch = None
+
+    def _run_batch(self, steps: List[ChaosExperiment], info: Dict[str, Any], content_id: str) -> Dict[str, Any]:
+        from chaosgen.schemas.faults import scenario_content_id
+        from chaosgen.storage.run_queue import QUEUED, queue_info, queue_stage
+
         if len(steps) != info["steps_total"]:
             return {"ran": False, "outcome": None,
                     "reason": f"Batch {info['name']} is incomplete: {len(steps)} of {info['steps_total']} steps "

@@ -270,3 +270,48 @@ def test_a_step_that_fails_to_inject_is_error_and_its_peers_did_not_run(orch, cl
     assert result["outcome"] == "ERROR" and result["not_run"] == ["c"]
     stage1 = result["verdict"]["stages"][0]
     assert stage1["outcome"] == "ERROR" and "stage 1 ended ERROR" in result["verdict"]["headline"]
+
+
+def _queue_copy(client, batch=THREE):
+    content_id = client.post("/v1/batch/check", json=batch).json()["content_id"]
+    body = client.post("/v1/batch/queue", json={"batch": batch, "expected_content_id": content_id}).json()
+    return content_id, body["queue_id"]
+
+
+def test_two_copies_of_one_batch_are_armed_by_queue_id_and_run_separately(orch, client):
+    content_id, first = _queue_copy(client)
+    _, second = _queue_copy(client)
+    refused = _arm(client, content_id)  # the content_id alone no longer says which copy
+    assert not refused["ran"] and "2 copies" in refused["reason"] and orch.injected == []
+
+    result = client.post("/v1/batch/arm", params={"queue_id": first}).json()
+    assert result["outcome"] == "PASS" and len(orch.injected) == 3
+    left = {orch._queue_id(exp) for exp in orch.pending_experiments if exp.name not in orch._consumed_approvals}
+    assert left == {second}  # the other copy is untouched and can still run
+    assert client.post("/v1/batch/arm", params={"queue_id": second}).json()["outcome"] == "PASS"
+    assert len(orch.injected) == 6
+
+
+def test_remove_takes_one_copy_out_and_never_injects(orch, client):
+    _, first = _queue_copy(client)
+    _, second = _queue_copy(client)
+    gone = client.delete(f"/v1/batch/queue/{first}")
+    assert gone.status_code == 200 and gone.json()["removed"] and len(gone.json()["names"]) == 3
+    assert {orch._queue_id(exp) for exp in orch.pending_experiments} == {second} and orch.injected == []
+    rejected = [e for e in orch.audit_store.read_events() if e.event_type == "rejected"]
+    assert len(rejected) == 3 and all("removed from the queue by the operator" in e.notes for e in rejected)
+    assert client.delete(f"/v1/batch/queue/{first}").status_code == 404
+
+
+def test_a_running_copy_cannot_be_removed(orch, client, monkeypatch):
+    _, queue_id = _queue_copy(client)
+    seen = {}
+    original = orch.approve_experiment
+
+    def try_remove_while_running():
+        seen["during"] = orch.remove_batch(queue_id)
+        original()
+    orch.approve_experiment = try_remove_while_running
+    result = client.post("/v1/batch/arm", params={"queue_id": queue_id}).json()
+    assert seen["during"] == {"removed": False, "reason": "This batch is running. HALT it, or wait for it to finish."}
+    assert result["outcome"] == "PASS" and orch._running_batch is None
