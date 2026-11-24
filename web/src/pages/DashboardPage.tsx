@@ -172,7 +172,7 @@ export const DashboardPage: React.FC = () => {
             </h1>
           </div>
           <p className="mt-1 max-w-2xl text-zinc-400">
-            Review operational health, recent outcomes and the latest verdict. Web approval and HALT are not qualified for the real lab; use the command-line workflow.
+            Review operational health, recent outcomes and the latest verdict.
           </p>
         </div>
         <button

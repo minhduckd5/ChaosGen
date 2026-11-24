@@ -153,7 +153,7 @@ export const ExperimentsPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Arm scripts from the pending queue, monitor a run and inspect its outcome. Web arming and HALT are not qualified for the real lab; use the command-line workflow.
+            Arm scripts from the pending queue, monitor a run and inspect its outcome.
           </p>
         </div>
 
@@ -496,7 +496,7 @@ export const ExperimentsPage: React.FC = () => {
 
       <ConfirmDialog open={pendingDirect !== null} mode="danger" title="Confirm direct execution" confirmLabel="Confirm & run" requireArm
         armLabel="I reviewed the execution profile, target, blast radius and rollback settings."
-        description={hatchError || 'Direct execution skips the approval queue. The server still checks role, readiness, success check and selector. Confirm only after checking this payload and the selected execution profile. Web execution is not qualified for the real lab.'}
+        description={hatchError || 'Direct execution skips the approval queue. The server still checks role, readiness, success check and selector. Confirm only after checking this payload and the selected execution profile.'}
         confirmDisabled={directRunMutation.isPending} onCancel={() => setPendingDirect(null)}
         onConfirm={async () => {
           if (!pendingDirect) return;
