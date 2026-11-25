@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
@@ -43,6 +43,17 @@ export const EvaluationPage: React.FC = () => {
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
   const latest = history.data?.runs?.[0];
   const newerRun = report && latest && latest.run_id !== runId ? latest : null;
+  // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
+  // fetched yet, fetch it now instead of waiting for the next poll
+  const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
+  const verdictPending = !!newerRun && JUDGED.includes(runOutcome(newerRun));
+  const newerId = newerRun?.run_id;
+  useEffect(() => {
+    if (!verdictPending) return;
+    void refetch();
+    const retry = window.setInterval(() => void refetch(), 2000); // until the newer verdict is the one shown
+    return () => window.clearInterval(retry);
+  }, [verdictPending, newerId, refetch]);
 
   return (
     <div id="operational-verdict" className="space-y-4">
@@ -73,7 +84,9 @@ export const EvaluationPage: React.FC = () => {
             <p className="rounded border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300" data-testid="verdict-newer-run">
               {runOutcome(newerRun) === 'running'
                 ? `Latest run ${newerRun.name} is still running. `
-                : `Latest run ${newerRun.name} ended ${outcomeLabel(runOutcome(newerRun)).toUpperCase()} and saved no verdict of its own. `}
+                : verdictPending
+                  ? `Latest run ${newerRun.name} ended ${outcomeLabel(runOutcome(newerRun)).toUpperCase()}; loading its verdict. `
+                  : `Latest run ${newerRun.name} ended ${outcomeLabel(runOutcome(newerRun)).toUpperCase()} and saved no verdict of its own. `}
               Showing the last saved verdict, from {detail(report.experiment_name)} (earlier).
             </p>
           )}

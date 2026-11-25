@@ -327,3 +327,22 @@ describe('DashboardPage during a batch and with inconclusive runs', () => {
     expect(peers).toHaveTextContent('INCONCLUSIVE · s1b on default/email · no change in callers latency · recovery pass');
   });
 });
+
+it('fetches the verdict of a judged newer run instead of saying it saved none', async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {}, hints: {} } });
+  vi.mocked(api.getStatus).mockResolvedValue({ state: 'idle', pending_count: 0 });
+  vi.mocked(api.getHealth).mockResolvedValue({ status: 'ok' });
+  vi.mocked(api.getTelemetryReady).mockResolvedValue({ prometheus_configured: true, loki_configured: true, ready: true });
+  vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'idle' });
+  vi.mocked(api.getHistory).mockResolvedValue({ count: 2, runs: [
+    { run_id: 'new', name: 'new', actor: 'a', path_used: 'api_hitl', started_at: 't', outcome: 'PASS', status: 'COMPLETED', infra_id: 'x', halted: false },
+    { run_id: 'old', name: 'old', actor: 'a', path_used: 'api_hitl', started_at: 't', outcome: 'PASS', status: 'COMPLETED', infra_id: 'x', halted: false }] });
+  const older = { verdict: 'pass', run_id: 'old', experiment_name: 'old', metadata: { run_id: 'old' },
+    checks: [{ id: 'c', check_type: 'prometheus_threshold', passed: true, required: true, message: 'ok' }] };
+  vi.mocked(api.getLastVerdict).mockReset().mockResolvedValueOnce(older).mockResolvedValueOnce(older)
+    .mockResolvedValue({ ...older, run_id: 'new', experiment_name: 'new', metadata: { run_id: 'new' } });
+  renderDash();
+  expect(await screen.findByTestId('verdict-newer-run')).toHaveTextContent('Latest run new ended PASS; loading its verdict.');
+  await waitFor(() => expect(screen.queryByTestId('verdict-newer-run')).not.toBeInTheDocument(), { timeout: 5000 });
+  expect(vi.mocked(api.getLastVerdict).mock.calls.length).toBeGreaterThan(1);
+});

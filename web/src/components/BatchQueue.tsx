@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 
-interface Group { queueId: string; contentId: string; name: string; total: number; gap: number; steps: PendingExperiment[] }
+interface Group { queueId: string; contentId: string; name: string; total: number; stages?: number; gap: number; steps: PendingExperiment[] }
 
 export function batchGroups(rows: PendingExperiment[]): Group[] {
   const groups = new Map<string, Group>();
@@ -15,6 +15,7 @@ export function batchGroups(rows: PendingExperiment[]): Group[] {
     const queueId = row.batch.queue_id || row.batch.content_id;
     const group = groups.get(queueId) ?? {
       queueId, contentId: row.batch.content_id, name: row.batch.name, total: row.batch.steps_total,
+      stages: row.batch.stages_total,
       gap: row.batch.gap_seconds ?? 30, steps: [],
     };
     group.steps.push(row);
@@ -131,7 +132,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
           <div key={group.queueId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-zinc-100">{group.name}</span>
-              <span className="text-zinc-500">{group.total} fault(s) in {new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}
+              <span className="text-zinc-500">{group.total} fault(s) in {group.stages ?? new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}
                 {copies(group.name) > 1 ? ` · copy ${group.queueId.slice(0, 6)}` : ''}</span>
               <button type="button" disabled={isRunning || arm.isPending || remove.isPending} onClick={() => setRemoving(group)}
                 title={isRunning ? 'This batch is running. HALT it instead.' : undefined}

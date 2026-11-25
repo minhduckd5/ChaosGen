@@ -2684,6 +2684,7 @@ class ChaosOrchestrator:
                     "base_name": exp.name, "origin": "batch", "hypothesis": exp.description,
                     "batch": {"name": name, "content_id": content_id, "queue_id": queue_id, "stage": row["stage"],
                               "step": row["step"], "mode": row["mode"], "steps_total": len(steps),
+                              "stages_total": len({r["stage"] for r in steps}),
                               "gap_seconds": gap_seconds},
                     "approved_id": scenario_content_id(exp),
                 }
