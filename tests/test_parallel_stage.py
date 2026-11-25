@@ -310,3 +310,19 @@ def test_the_effect_names_the_pods_chaos_mesh_confirmed_it_killed(monkeypatch):
     orch._kill_counts = {}
     orch._confirmed_pods = {"kill": ["default/cart-abc12-xyz34"]}
     assert orch._observed_effect(0.0, kill)["detail"] == "Chaos Mesh killed default/cart-abc12-xyz34; the pod was replaced"
+
+
+def test_a_container_kill_names_the_container_not_the_whole_pod(monkeypatch):
+    import chaosgen.config.telemetry_endpoints as endpoints
+    import chaosgen.evaluation.observed_effect as observed
+
+    monkeypatch.setattr(endpoints, "resolve_prometheus_url", lambda *a: "http://prometheus.invalid")
+    monkeypatch.setattr(observed, "measure_effect", lambda *a, **k: {"status": "observed",
+                                                                    "detail": "container restarts rose from 5 to 6"})
+    orch = ChaosOrchestrator()
+    orch._cg_settings = ChaosGenSettings()
+    orch._cg_settings.inject.dry_run = False
+    step = _kill("ck", "email", fault_type="container_kill", container_names=["server"])
+    orch._confirmed_pods, orch._kill_counts = {"ck": ["default/email-77f99-84hs5"]}, {}
+    assert orch._observed_effect(0.0, step)["detail"] == (
+        "Chaos Mesh killed container server in default/email-77f99-84hs5; container restarts rose from 5 to 6")

@@ -100,7 +100,9 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
     mutationFn: (group: Group) => {
       setSelected(null); setResult(null); setError(null);
       // Arm answers when the whole batch ends; refresh the queue as soon as the first stage has started
-      window.setTimeout(() => { for (const key of ['pending', 'status']) queryClient.invalidateQueries({ queryKey: [key] }); }, 1500);
+      // and again once status names the active run, so the card says which stage is running
+      for (const delay of [1500, 4000])
+        window.setTimeout(() => { for (const key of ['pending', 'status']) queryClient.invalidateQueries({ queryKey: [key] }); }, delay);
       return api.armBatch(group.queueId);
     },
     onSuccess: res => {

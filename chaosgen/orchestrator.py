@@ -2115,7 +2115,14 @@ class ChaosOrchestrator:
             killed = sorted(set(getattr(self, "_confirmed_pods", {}).get(exp.name) or []))
             if killed and set(faults) & {"process_kill", "container_kill", "pod_failure"}:
                 count = getattr(self, "_kill_counts", {}).get(exp.name, 1)
-                what = "made unavailable" if "pod_failure" in faults else "killed"
+                containers = sorted({name for f in exp.faults for name in (getattr(f, "container_names", None) or [])})
+                if "pod_failure" in faults:
+                    what = "made unavailable"
+                elif "container_kill" in faults and containers:
+                    # only that container restarts; the pod itself stays
+                    what = f"killed container {', '.join(containers)} in"
+                else:
+                    what = "killed"
                 times = f" ({count} times)" if count > 1 else ""
                 effect = {**effect, "detail": f"Chaos Mesh {what} {', '.join(killed)}{times}; {effect.get('detail', '')}"
                           .rstrip("; ")}
