@@ -68,6 +68,7 @@ setup(
         "dev": [
             "pytest>=7.0",
             "pytest-cov>=4.0",
+            "pytest-xdist>=3.5,<4",  # pytest -n auto: the suite runs about 2.6x faster
             "locust>=2.20.0",
         ],
     },
