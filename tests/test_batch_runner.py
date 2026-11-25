@@ -350,3 +350,22 @@ def test_a_template_is_filed_with_architecture_tags_and_hypothesis(orch, client)
     assert plain.status_code == 200  # filing details are optional
     [template] = client.get("/v1/batch/templates").json()["templates"]
     assert (template["architecture"], template["tags"], template["hypothesis"]) == ("unknown", [], None)
+
+
+def test_status_names_the_running_batch_copy_and_history_shows_a_verifying_run_as_running(orch, client):
+    _, queue_id = _queue_copy(client)
+    seen = {}
+    original = orch.approve_experiment
+
+    def look_while_running():
+        original()
+        seen["status"] = client.get("/v1/status").json()["running_batch"]
+        orch.state = "verifying"  # the audit already says inject_finished; the verdict is not in yet
+        orch._audit_emit("inject_finished", outcome="success")
+        seen["history"] = next(r for r in client.get("/v1/experiments/history").json()["runs"] if r["run_id"] == orch._run_id)
+        orch.state = "idle"
+    orch.approve_experiment = look_while_running
+    client.post("/v1/batch/arm", params={"queue_id": queue_id})
+    assert seen["status"] == queue_id
+    assert (seen["history"]["status"], seen["history"]["outcome"]) == ("RUNNING", None)
+    assert client.get("/v1/status").json()["running_batch"] is None

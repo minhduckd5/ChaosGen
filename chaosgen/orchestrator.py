@@ -33,6 +33,24 @@ def _target(exp: "ChaosExperiment") -> str:
     return f"{exp.target.namespace or 'default'}/{exp.target.name}"
 
 
+def _inconclusive_reasons(effect: Optional[Dict[str, Any]], peers: List[Dict[str, Any]],
+                          cleanup: Optional[str], recovery: Optional[str]) -> List[str]:
+    """What kept a run from a verdict, most specific first. Each reason names the step it belongs to."""
+    reasons = []
+    if cleanup not in (None, "pass", "deferred"):
+        reasons.append(f"cleanup was {cleanup}")
+    if recovery not in (None, "pass", "deferred"):
+        reasons.append(f"recovery was {recovery}")
+    if effect and effect.get("status") != "observed":
+        reasons.append(f"the fault had no visible effect ({effect.get('detail')})")
+    for row in peers:
+        if row.get("outcome") != "PASS":
+            detail = (row.get("effect") or {}).get("detail")
+            reasons.append(f"parallel step {row['name']} on {row['target']} was {row.get('outcome')}"
+                           + (f" ({detail})" if detail else ""))
+    return reasons or ["telemetry could not verify the claim"]
+
+
 def _clip(text: str, limit: int = 400) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[: limit - 3] + "..."
@@ -1913,8 +1931,11 @@ class ChaosOrchestrator:
                 }
             )
         if self.last_outcome == "INCONCLUSIVE":
+            reasons = _inconclusive_reasons(effect, peers, self.last_rollback_status, self.last_recovery_status)
+            if hasattr(report, "metadata"):
+                report.metadata["inconclusive_reasons"] = reasons
             report.verdict = ExperimentVerdict.PARTIAL
-            report.rationale = f"{report.rationale}; run inconclusive after cleanup/recovery"
+            report.rationale = f"{report.rationale}; run inconclusive: {'; '.join(reasons)}"
         elif self.last_outcome == "FAIL":
             report.verdict = ExperimentVerdict.FAIL
         judged = str(self.last_outcome or "").lower()

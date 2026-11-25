@@ -199,3 +199,38 @@ def test_active_run_log_lists_every_parallel_step():
     with TestClient(app) as client:
         lines = client.get("/v1/runs/active/log").json()["lines"]
     assert "target: service default/emailservice" in lines and not any("parallel" in line for line in lines)
+
+
+def test_inconclusive_verdict_names_its_reasons_in_the_card_and_the_log(tmp_path, monkeypatch):
+    import json
+
+    from chaosgen.advisor import report_store
+    from chaosgen.api.routes.verdict import _presented
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    run_id = "78e55144-c979-4983-9da2-3108dbb106ff"
+    monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
+    reason = "parallel step s2b on default/emailservice was INCONCLUSIVE (no change in callers' latency)"
+    body = {"claim": "cart ready", "verdict": "partial", "rationale": f"held; run inconclusive: {reason}", "checks": [],
+            "metadata": {"run_id": run_id, "run_outcome": "INCONCLUSIVE", "cleanup_status": "pass",
+                         "recovery_status": "pass", "effect": {"status": "observed", "detail": "pod replaced"},
+                         "inconclusive_reasons": [reason],
+                         "peers": [{"name": "s2b", "target": "default/emailservice", "outcome": "INCONCLUSIVE",
+                                    "hypothesis": "PASS", "recovery": "pass",
+                                    "effect": {"status": "none", "detail": "no change in callers' latency"}}]}}
+    notes = _presented(ExpectationVerdictReport.model_validate(body))["presentation"]["improvement_notes"]
+    assert notes == [f"{reason[0].upper()}{reason[1:]}.",
+                     "Address these and repeat the run before accepting the resilience claim."]
+    path = report_store.run_verdict_path(run_id)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+    orch = ChaosOrchestrator()
+    orch._run_id = run_id
+    app = create_app(orchestrator=orch, mutating_lock=threading.Lock())
+    with TestClient(app) as client:
+        lines = client.get("/v1/runs/active/log").json()["lines"]
+    assert ("parallel step s2b on default/emailservice: INCONCLUSIVE | hypothesis PASS | recovery pass"
+            " | effect: no change in callers' latency") in lines
+    assert f"inconclusive because: {reason}" in lines

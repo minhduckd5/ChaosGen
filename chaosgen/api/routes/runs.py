@@ -161,6 +161,13 @@ def _verdict_lines(run_id: Optional[str]) -> list[str]:
     if effect:
         lines.append(f"effect: {effect.get('status', '-')} - {effect.get('detail', '')}".rstrip(" -"))
     lines.append(f"cleanup: {meta.get('cleanup_status', '-')} | recovery: {meta.get('recovery_status', '-')}")
+    for row in meta.get("peers") or []:
+        detail = (row.get("effect") or {}).get("detail")
+        lines.append(f"parallel step {row.get('name')} on {row.get('target')}: {row.get('outcome')}"
+                     f" | hypothesis {row.get('hypothesis', '-')} | recovery {row.get('recovery', '-')}"
+                     + (f" | effect: {detail}" if detail else ""))
+    for reason in meta.get("inconclusive_reasons") or []:
+        lines.append(f"inconclusive because: {reason}")
     for check in report.checks:
         mark = "INCONCLUSIVE" if check.inconclusive else ("PASS" if check.passed else "FAIL")
         measured = ""

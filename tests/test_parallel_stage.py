@@ -192,3 +192,23 @@ def test_the_main_step_keeps_its_own_outcome_when_a_peer_is_worse(run):
     assert result["outcome"] == "INCONCLUSIVE" and meta["run_outcome"] == "INCONCLUSIVE"
     assert meta["main_outcome"] == "PASS"  # the main step itself passed
     assert {p["name"]: p["outcome"] for p in meta["peers"]} == {"peer-a": "INCONCLUSIVE", "peer-b": "PASS"}
+
+
+def test_an_inconclusive_parallel_stage_names_the_step_that_made_it_so(run):
+    orch, start, seen = run
+    seen.effects["checkout"] = "none"
+    start([_step("peer-a", "checkout"), _step("peer-b", "ads")])
+    report = orch.last_verdict_report
+    assert report.metadata["inconclusive_reasons"] == [
+        "parallel step peer-a on default/checkout was INCONCLUSIVE (effect on checkout)"]
+    assert report.rationale.endswith("; run inconclusive: parallel step peer-a on default/checkout was INCONCLUSIVE "
+                                     "(effect on checkout)")
+    assert "cleanup/recovery" not in report.rationale  # cleanup and recovery passed
+
+
+def test_the_main_steps_own_missing_effect_is_named_too(run):
+    orch, start, seen = run
+    seen.effects["cart"] = "none"
+    start([_step("peer-a", "checkout")])
+    assert orch.last_verdict_report.metadata["inconclusive_reasons"] == [
+        "the fault had no visible effect (effect on cart)"]

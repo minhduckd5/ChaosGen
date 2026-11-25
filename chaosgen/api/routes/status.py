@@ -81,6 +81,8 @@ def get_status(orch: OrchestratorDep) -> dict:
         "active_run": _active_run_payload(orch),
         # true for a whole batch, gaps included, when the state alone reads pending_approval or idle
         "run_in_progress": bool(getattr(orch, "_run_in_progress", False)),
+        # the queue_id of the batch copy being run, or None; its waiting stages stay in the queue
+        "running_batch": getattr(orch, "_running_batch", None),
         # MODIFIED: expose independent evidence states to avoid a misleading PASS.
         "last_outcome": getattr(orch, "last_outcome", None),
         "last_hypothesis_outcome": getattr(orch, "last_hypothesis_outcome", None),

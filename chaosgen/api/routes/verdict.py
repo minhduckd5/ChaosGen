@@ -50,10 +50,13 @@ def _presented(report) -> dict[str, Any]:
             ],
         }
     if report.metadata.get("run_outcome") == "INCONCLUSIVE":
+        reasons = report.metadata.get("inconclusive_reasons") or []
         presentation = {
             "status_label": "INCONCLUSIVE",
             "headline": "Run outcome could not be verified",
-            "improvement_notes": [
+            # verdicts saved before reasons were recorded keep the old, general advice
+            "improvement_notes": [f"{r[0].upper()}{r[1:]}." for r in reasons]
+            + ["Address these and repeat the run before accepting the resilience claim."] if reasons else [
                 "Review cleanup and recovery evidence, then repeat verification before accepting the resilience claim."
             ],
         }

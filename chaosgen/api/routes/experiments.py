@@ -11,6 +11,7 @@ from chaosgen.schemas.scenarios import ChaosExperiment
 from chaosgen.storage.run_resolver import resolve_run_history
 
 router = APIRouter(prefix="/v1", tags=["experiments"])
+_ACTIVE_STATES = frozenset({"steady_state_check", "injecting", "verifying", "rollback"})
 
 
 @router.get(
@@ -27,6 +28,11 @@ def get_experiment_history(
     audit_store = getattr(orch, "audit_store", None)
     history_store = getattr(orch, "history_store", None)
     runs = resolve_run_history(audit_store=audit_store, history_store=history_store)
+    active = getattr(orch, "_run_id", None) if getattr(orch, "state", "idle") in _ACTIVE_STATES else None
+    for run in runs:
+        if active and run.get("run_id") == active and run.get("outcome") in (None, "NOT_JUDGED", "UNKNOWN"):
+            # the audit shows the injection ended, but verification is still deciding the outcome
+            run["status"], run["outcome"] = "RUNNING", None
     return {
         "count": len(runs),
         "runs": runs,
