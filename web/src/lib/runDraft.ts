@@ -19,6 +19,8 @@ export interface Step {
   partner?: string; direction?: 'to' | 'from' | 'both';
   /** container kill: comma-separated container names */
   containers?: string;
+  /** pod or container kill: kill again every N seconds of the window ('' = once, at the start) */
+  repeat?: string;
 }
 export interface Stage { id: number; steps: Step[] }
 /** How a draft is filed when it is saved to the Catalog. None of it changes what the batch injects. */
@@ -35,7 +37,7 @@ export const newId = () => nextId++;
 export function newStep(patch: Partial<Step> = {}): Step {
   return { id: newId(), target: '', namespace: 'default', fault: 'process_kill', duration: '30s',
     latency: '100ms', jitter: '0ms', loss: '10', cpu: '20', corrupt: '10', duplicate: '10', rate: '1mbps',
-    memory: '256Mi', partner: '', direction: 'both', containers: '', ...patch };
+    memory: '256Mi', partner: '', direction: 'both', containers: '', repeat: '', ...patch };
 }
 
 export const emptyDraft = (): Draft => ({ name: 'my-batch', description: '', gap: 30, profile: '', pristine: true,
@@ -91,6 +93,7 @@ export function draftFromBatch(batch: BatchBody, filing?: Partial<Filing> | null
         ...(fault.partition_target != null ? { partner: String(fault.partition_target) } : {}),
         ...(fault.direction === 'to' || fault.direction === 'from' || fault.direction === 'both' ? { direction: fault.direction } : {}),
         ...(Array.isArray(fault.container_names) ? { containers: fault.container_names.join(', ') } : {}),
+        ...(fault.repeat_every != null ? { repeat: String(fault.repeat_every) } : {}),
       });
     }) })),
   };

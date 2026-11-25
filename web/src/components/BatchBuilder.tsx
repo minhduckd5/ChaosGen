@@ -16,6 +16,9 @@ type Drag = { kind: 'stage'; stage: number } | { kind: 'step'; stage: number; st
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
 const SETUP_FIXES = ['no verified workload role', 'no abort condition', 'success check cannot verify the target'];
 
+/** Chaos Mesh kills once and never again on its own: the duration of a kill is how long ChaosGen watches. */
+const isKill = (fault: Fault) => fault === 'process_kill' || fault === 'container_kill';
+
 function faultBody(step: Step): Record<string, unknown> {
   const body: Record<string, unknown> = { fault_type: serverFault(step.fault), duration: step.duration.trim() };
   if (step.fault === 'network_latency') Object.assign(body, { latency: step.latency.trim(), jitter: step.jitter.trim() || undefined });
@@ -27,6 +30,7 @@ function faultBody(step: Step): Record<string, unknown> {
   if (step.fault === 'memory_stress') body.memory_bytes = (step.memory || '').trim();
   if (step.fault === 'network_partition') Object.assign(body, { partition_target: (step.partner || '').trim(), direction: step.direction || 'both' });
   if (step.fault === 'container_kill') body.container_names = (step.containers || '').split(',').map(n => n.trim()).filter(Boolean);
+  if (isKill(step.fault) && (step.repeat || '').trim()) body.repeat_every = (step.repeat || '').trim();
   return body;
 }
 
@@ -312,10 +316,19 @@ export function BatchBuilder() {
                     })}
                   </select>
                 </label>
-                <label className="text-zinc-500 w-20">Duration
+                <label className="text-zinc-500 w-24" title={isKill(step.fault)
+                  ? 'A kill happens once. This is how long ChaosGen watches the target afterwards.' : undefined}>
+                  {isKill(step.fault) ? 'Watch window' : 'Duration'}
                   <input aria-label={`Stage ${s + 1} step ${i + 1} duration`} className={field} value={step.duration}
                     onChange={e => setStep(s, i, { duration: e.target.value })} />
                 </label>
+                {isKill(step.fault) && (
+                  <label className="text-zinc-500 w-24" title="Kill again every N seconds of the window. Empty: one kill at the start.">
+                    Repeat every
+                    <input aria-label={`Stage ${s + 1} step ${i + 1} repeat`} className={field} value={step.repeat || ''}
+                      placeholder="once" onChange={e => setStep(s, i, { repeat: e.target.value })} />
+                  </label>
+                )}
                 {step.fault === 'network_latency' && <>
                   <label className="text-zinc-500 w-24">Latency<input className={field} value={step.latency} onChange={e => setStep(s, i, { latency: e.target.value })} /></label>
                   <label className="text-zinc-500 w-20">Jitter<input className={field} value={step.jitter} onChange={e => setStep(s, i, { jitter: e.target.value })} /></label>
@@ -476,7 +489,8 @@ export function BatchBuilder() {
             <tr key={`${stage.stage}-${i}`} className="text-zinc-300">
               <td>{stage.stage}{stage.mode === 'parallel' ? String.fromCharCode(97 + i) : ''}</td>
               <td>+{stage.starts_at_seconds}s</td><td>{step.target}</td><td>{step.fault}</td>
-              <td>{step.kind}</td><td>{step.duration_seconds != null ? `${step.duration_seconds}s` : '—'}</td>
+              <td>{step.kind}{step.kill_plan && <span className="block text-zinc-500">{step.kill_plan}</span>}</td>
+              <td>{step.duration_seconds != null ? `${step.duration_seconds}s` : '—'}</td>
             </tr>)))}
           </tbody>
           {report.estimated_seconds != null && <tfoot><tr><td colSpan={6} className="text-zinc-500">Total about {report.estimated_seconds}s</td></tr></tfoot>}

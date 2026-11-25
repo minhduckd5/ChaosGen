@@ -166,3 +166,19 @@ it('exports the draft with its filing and imports one back, asking before it rep
   await userEvent.upload(screen.getByLabelText('Import draft file'), new File(['[]'], 'bad.json'));
   expect(await screen.findByText(/Import failed: The batch has no name/)).toBeInTheDocument();
 });
+
+it('calls a kill duration a watch window and sends a repeat only when one is set', async () => {
+  renderBuilder();
+  await screen.findByLabelText('Stage 1 step 1 fault');  // pod kill is the default fault
+  expect(screen.getByText('Watch window')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'process_kill', duration: '30s' }));
+  await userEvent.type(screen.getByLabelText('Stage 1 step 1 repeat'), '10s');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'process_kill', duration: '30s', repeat_every: '10s' }));
+  await userEvent.selectOptions(screen.getByLabelText('Stage 1 step 1 fault'), 'pod_failure');
+  expect(screen.queryByLabelText('Stage 1 step 1 repeat')).not.toBeInTheDocument();  // pod failure already holds
+  expect(screen.queryByText('Watch window')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'pod_failure', duration: '30s' }));
+});

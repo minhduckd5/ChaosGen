@@ -183,6 +183,8 @@ export interface BatchPlanStep {
   kind?: string | null;
   params?: Record<string, unknown>;
   duration_seconds?: number | null;
+  /** how a kill behaves over its window: once at the start, or N kills */
+  kill_plan?: string | null;
 }
 
 export interface BatchCheckReport {
