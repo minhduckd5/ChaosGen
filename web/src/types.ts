@@ -163,6 +163,8 @@ export interface StatusResponse {
   current_phase?: string | null;
   pending_count?: number;
   run_in_progress?: boolean;
+  /** queue_id of the batch copy being run; its later stages wait in the queue */
+  running_batch?: string | null;
   active_run?: ActiveRunInfo | null;
   modules?: Record<string, unknown>;
 }

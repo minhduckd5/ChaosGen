@@ -324,3 +324,16 @@ it('removes one queued copy after confirmation without injecting', async () => {
   await waitFor(() => expect(api.removeBatch).toHaveBeenCalledWith('aaa111'));
   expect(api.armBatch).not.toHaveBeenCalled();
 });
+
+it('marks the copy the batch runner is running, without Remove, Arm or an "incomplete" warning', async () => {
+  queue = [copy('aaa111', 2, 'checkout')];  // stage 1 already taken by the run; stage 2 waits
+  vi.mocked(api.getStatus).mockResolvedValue({ state: 'pending_approval', pending_count: 1, run_in_progress: true,
+    running_batch: 'aaa111' } as never);
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
+  expect(await within(card).findByTestId('batch-running')).toHaveTextContent('Running. 1 of 2 step(s) started; stage 2 waits');
+  expect(within(card).queryByText(/Incomplete/)).not.toBeInTheDocument();
+  expect(within(card).getByRole('button', { name: /Remove checkout-chain/ })).toBeDisabled();
+  expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /EMERGENCY HALT/i })).toBeEnabled();
+});

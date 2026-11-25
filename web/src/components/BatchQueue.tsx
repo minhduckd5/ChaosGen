@@ -98,6 +98,8 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
     onError: (err: Error) => setError(err.message),
   });
   const copies = (name: string) => groups.filter(g => g.name === name).length;
+  const status = useQuery({ queryKey: ['status'], queryFn: api.getStatus, refetchInterval: 3000 });
+  const running = status.data?.running_batch ?? null;
   const last = useQuery({ queryKey: ['batch-verdict'], retry: false,
     queryFn: async () => (await api.getBatchVerdict().catch(() => null)) ?? null });
   const saved = result?.verdict ?? last.data ?? null;
@@ -122,19 +124,22 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
       )}
       {saved && <div role={result ? 'status' : undefined}><BatchVerdictView verdict={saved} title={result ? 'Batch' : 'Last batch'} /></div>}
       {groups.map(group => {
-        const reason = blocker(group);
+        const isRunning = group.queueId === running;
+        const reason = isRunning ? null : blocker(group);
+        const waiting = [...new Set(group.steps.map(s => s.batch!.stage))];
         return (
           <div key={group.queueId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-zinc-100">{group.name}</span>
               <span className="text-zinc-500">{group.total} fault(s) in {new Set(group.steps.map(s => s.batch!.stage)).size} stage(s) · {group.gap}s gaps · {group.contentId.slice(0, 8)}
                 {copies(group.name) > 1 ? ` · copy ${group.queueId.slice(0, 6)}` : ''}</span>
-              <button type="button" disabled={arm.isPending || remove.isPending} onClick={() => setRemoving(group)}
+              <button type="button" disabled={isRunning || arm.isPending || remove.isPending} onClick={() => setRemoving(group)}
+                title={isRunning ? 'This batch is running. HALT it instead.' : undefined}
                 className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
                 aria-label={`Remove ${group.name} from the queue`}>
                 <Trash2 className="w-3.5 h-3.5" /> Remove
               </button>
-              <button type="button" disabled={!!reason || arm.isPending} onClick={() => setSelected(group)}
+              <button type="button" disabled={isRunning || !!reason || arm.isPending} onClick={() => setSelected(group)}
                 className="inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-40">
                 <Play className="w-3.5 h-3.5" /> Arm batch
               </button>
@@ -147,6 +152,9 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
                 </li>
               ))}
             </ol>
+            {isRunning && <p role="status" className="mt-2 text-cyan-300" data-testid="batch-running">
+              Running. {group.total - group.steps.length} of {group.total} step(s) started; stage {waiting.join(', ')} waits
+              for the earlier stage to pass. HALT stops the whole batch.</p>}
             {reason && <p className="mt-2 text-amber-300">{reason}</p>}
           </div>
         );

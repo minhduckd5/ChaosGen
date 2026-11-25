@@ -37,6 +37,8 @@ export const EvaluationPage: React.FC = () => {
   const runId = report ? verdictRunId(report) : null;
   const effect = report ? verdictEffect(report) : null;
   const checks = Array.isArray(report?.checks) ? report.checks : [];
+  type Peer = { name: string; target: string; outcome?: string; recovery?: string; effect?: { detail?: string } };
+  const peers = (Array.isArray(report?.metadata?.peers) ? report!.metadata!.peers : []) as Peer[];
   const passed = checks.filter((check) => check.passed).length;
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
   const latest = history.data?.runs?.[0];
@@ -144,6 +146,24 @@ export const EvaluationPage: React.FC = () => {
           <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300">
             Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
           </p>
+          {peers.length > 0 && (
+            <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
+              <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>
+              <p className="mt-1 text-zinc-500">
+                Main step ({detail(report.experiment_name)}): {detail(report.metadata?.main_outcome)}. The run is only as
+                good as its worst step.
+              </p>
+              <ul className="mt-2 space-y-1 text-zinc-300">
+                {peers.map((peer) => (
+                  <li key={peer.name}>
+                    <span className="font-semibold">{detail(peer.outcome)}</span> · {peer.name} on {peer.target}
+                    {peer.effect?.detail ? ` · ${peer.effect.detail}` : ''}
+                    {peer.recovery ? ` · recovery ${peer.recovery}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
             <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
             <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>

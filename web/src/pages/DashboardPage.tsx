@@ -55,6 +55,7 @@ const OUTCOME_TONES: { outcome: RunOutcome; label: string; tone: string }[] = [
   { outcome: 'fail', label: 'fail', tone: 'bg-rose-500' },
   { outcome: 'error', label: 'error', tone: 'bg-purple-600' },
   { outcome: 'partial', label: 'partial', tone: 'bg-yellow-400' },
+  { outcome: 'inconclusive', label: 'inconclusive', tone: 'bg-indigo-400' },
   { outcome: 'halted', label: 'halted', tone: 'bg-orange-500' },
   { outcome: 'running', label: 'running', tone: 'bg-sky-500' },
   { outcome: 'unjudged', label: 'not judged', tone: 'bg-zinc-400' },
@@ -149,7 +150,8 @@ export const DashboardPage: React.FC = () => {
   const pendingCount = pending.length;
 
   const outcomeCounts = countRunOutcomes(filteredRuns);
-  const { pass: passCount, fail: failCount, halted: haltCount, error: errorCount, partial: partialCount } = outcomeCounts;
+  const { pass: passCount, fail: failCount, halted: haltCount, error: errorCount, partial: partialCount,
+    inconclusive: inconclusiveCount } = outcomeCounts;
   const sparkSource = filteredRuns.slice(0, 12).reverse();
   const aliasedBareCount =
     activeTarget.isLegacySingleton && activeTarget.bareInfraId
@@ -160,7 +162,8 @@ export const DashboardPage: React.FC = () => {
     !active || filterId === 'all' || matchesInfraFilter(active.infra_id, activeTarget);
   const showActiveDetail = showActive && activeMatches;
 
-  const isActiveNonIdle = state !== 'unknown' && state !== 'idle' && state !== 'pending_approval';
+  // a batch is still running between its stages, when the state alone reads pending_approval
+  const isActiveNonIdle = !!status?.run_in_progress || (state !== 'unknown' && state !== 'idle' && state !== 'pending_approval');
   const configuredOnly = connectedTargets.filter((t) => t.id !== 'all');
   const scopeLabel = filterId === 'all' ? 'all connected' : activeTarget.label;
 
@@ -278,7 +281,7 @@ export const DashboardPage: React.FC = () => {
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">
           Run outcomes · scope: {scopeLabel}
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
           <div>
             <div className="text-[10px] text-zinc-500">PASS</div>
             <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
@@ -301,6 +304,12 @@ export const DashboardPage: React.FC = () => {
             <div className="text-[10px] text-zinc-500">PARTIAL</div>
             <div className="text-xl font-bold text-yellow-500" data-testid="kpi-partial">
               {historyData ? partialCount : '—'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-zinc-500">INCONCLUSIVE</div>
+            <div className="text-xl font-bold text-indigo-400" data-testid="kpi-inconclusive">
+              {historyData ? inconclusiveCount : '—'}
             </div>
           </div>
           <div>

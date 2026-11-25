@@ -32,7 +32,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
         <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
           Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
         </span>
-        <span className="topbar-history">Last outcome: {history?.runs?.[0]?.outcome ? words(outcomeLabel(runOutcome(history.runs[0]))) : history ? (history.runs?.length ? 'Unknown' : 'No runs') : 'Unavailable'}</span>
+        <span className="topbar-history">Last outcome: {(() => {
+          if (!history) return 'Unavailable';
+          const finished = (history.runs || []).find(run => runOutcome(run) !== 'running');
+          return finished ? words(outcomeLabel(runOutcome(finished))) : history.runs?.length ? 'Running' : 'No runs';
+        })()}</span>
       </div>
     </div>
     <div className="topbar-actions">

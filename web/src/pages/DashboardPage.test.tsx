@@ -292,3 +292,38 @@ describe('DashboardPage outcome colors and newer-run notice', () => {
     expect(note).toHaveTextContent('Showing the last saved verdict, from s1a (earlier).');
   });
 });
+
+describe('DashboardPage during a batch and with inconclusive runs', () => {
+  const run = (run_id: string, outcome: string | null, status: string) => ({ run_id, name: run_id, actor: 'sre',
+    path_used: 'api_hitl', started_at: '2026-11-25T02:00:00Z', outcome, status, infra_id: 'connect-kubernetes', halted: false });
+  beforeEach(() => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {}, hints: {} } });
+    vi.mocked(api.getHealth).mockResolvedValue({ status: 'ok' });
+    vi.mocked(api.getTelemetryReady).mockResolvedValue({ prometheus_configured: true, loki_configured: true, ready: true });
+    vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'pending_approval' });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs: [run('s2', null, 'RUNNING'), run('s1', 'INCONCLUSIVE', 'COMPLETED')], count: 2 });
+    vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'partial', run_id: 's1', experiment_name: 's1',
+      metadata: { run_id: 's1', run_outcome: 'INCONCLUSIVE', main_outcome: 'PASS', peers: [
+        { name: 's1b', target: 'default/email', outcome: 'INCONCLUSIVE', recovery: 'pass', effect: { detail: 'no change in callers latency' } }] },
+      checks: [{ id: 'ready', check_type: 'prometheus_threshold', passed: true, required: true, message: 'ok' }] });
+  });
+
+  it('keeps HALT available in the gap between stages', async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ state: 'pending_approval', pending_count: 1, run_in_progress: true } as never);
+    renderDash();
+    await waitFor(() => expect(screen.getByRole('button', { name: /EMERGENCY HALT/i })).toBeEnabled());
+  });
+
+  it('counts and colors inconclusive runs, and says a verifying run is still running', async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ state: 'verifying', pending_count: 0 });
+    renderDash();
+    const spark = await screen.findByTestId('ops-sparkline');
+    await waitFor(() => expect(spark.querySelector('[title="s1: inconclusive"]')?.className).toContain('bg-indigo-400'));
+    expect(screen.getByTestId('kpi-inconclusive')).toHaveTextContent('1');
+    expect(screen.getByTestId('ops-sparkline-legend')).toHaveTextContent('inconclusive (1)');
+    expect(await screen.findByTestId('verdict-newer-run')).toHaveTextContent('Latest run s2 is still running.');
+    const peers = await screen.findByTestId('verdict-peers');
+    expect(peers).toHaveTextContent('Main step (s1): PASS');
+    expect(peers).toHaveTextContent('INCONCLUSIVE · s1b on default/email · no change in callers latency · recovery pass');
+  });
+});
