@@ -175,7 +175,7 @@ def resolve_helm_executable(
 def _default_helm_candidates() -> list[str]:
     local = os.environ.get("LOCALAPPDATA", "")
     program = os.environ.get("ProgramFiles", r"C:\Program Files")
-    # Same binary label_render uses for the PR3 chart contract and live Prepare.
+    # Repo-local helm binary used by live Prepare.
     repo_helm = Path(__file__).resolve().parents[2] / "scratch" / "helm-tools" / "windows-amd64" / "helm.exe"
     return [
         str(repo_helm),

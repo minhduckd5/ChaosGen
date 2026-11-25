@@ -54,10 +54,6 @@ class SyntheticBoundary:
             "tests/fixtures/advisor/eligible-synthetic.json",
             "tests/fixtures/helm/official/chaos-mesh-2.6.3.tgz",
             "chaosgen/lab/assets/chaos-mesh-2.6.3.tgz",
-            "architecture/phase2/pr4-cart.proto",
-            "tests/fixtures/helm/chaos-mesh-label-fixture/Chart.yaml",
-            "tests/fixtures/helm/chaos-mesh-label-fixture/values.yaml",
-            "tests/fixtures/helm/chaos-mesh-label-fixture/templates/ownership-configmap.yaml",
         }
         return path.relative_to(self.root).as_posix() in fixed
 

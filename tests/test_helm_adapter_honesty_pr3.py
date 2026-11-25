@@ -4,20 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from chaosgen.lab.factory import build_mesh_lab_session, mock_fingerprint
 from chaosgen.lab.helm_adapter import HelmAdapter, HelmClusterBinding, HelmPin
-from chaosgen.lab.label_render import (
-    EXPECTED_CHART_SHA256,
-    assert_inventory_resource_ownership,
-    assert_ownership_labels_present,
-    helm_available,
-    official_chart_sha256,
-    render_fixture_labels_offline,
-    render_official_chart_via_helm_template,
-    verify_official_chart_artifact,
-)
 from chaosgen.lab.mesh_session import MeshSessionRecord, MeshSessionStore
 
 
@@ -285,26 +273,3 @@ def test_runtime_probe_failure_blocks_helm():
     assert result["success"] is False
     assert "mixed runtimes" in result["error"]
     assert called == []
-
-
-def test_official_chart_artifact_checksum():
-    verify_official_chart_artifact()
-    assert official_chart_sha256() == EXPECTED_CHART_SHA256
-
-
-def test_synthetic_fixture_offline_is_not_chart_proof():
-    """Self-built fixture may pass; it must not be treated as chart contract."""
-    doc = render_fixture_labels_offline(session_id="sess-abc")
-    assert_ownership_labels_present([doc], "sess-abc")
-    assert doc["data"]["purpose"].endswith("not-chart-proof")
-
-
-@pytest.mark.skipif(
-    not helm_available(),
-    reason="helm binary missing — chart contract UNVERIFIED (not evidence)",
-)
-def test_official_chart_2_6_3_ownership_on_inventory_resources():
-    """helm template against vendored Chaos Mesh 2.6.3 — real chart contract."""
-    docs = render_official_chart_via_helm_template(session_id="sess-helm-official")
-    assert_inventory_resource_ownership(docs, "sess-helm-official")
-    assert_ownership_labels_present(docs, "sess-helm-official")

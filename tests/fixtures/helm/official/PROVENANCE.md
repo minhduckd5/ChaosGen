@@ -26,6 +26,3 @@ Inventory-relevant rendered objects (must carry those labels):
 - `Deployment` / `chaos-controller-manager` (controller health / ownership scan)
 - `DaemonSet` / `chaos-daemon` (node agent)
 
-## Non-proof
-
-The sibling tree `tests/fixtures/helm/chaos-mesh-label-fixture/` is a **self-built** chart used only for offline YAML shape checks. It is **not** evidence that the pinned upstream chart honors label keys.
