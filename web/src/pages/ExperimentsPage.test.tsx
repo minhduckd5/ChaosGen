@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -349,4 +349,24 @@ it('names the stage being run even before the queue has refreshed after Arm', as
   const card = await screen.findByTestId('batch-checkout-chain');
   expect(await within(card).findByTestId('batch-running')).toHaveTextContent(
     'Running stage 1. 1 of 2 step(s) started; stage 2 waits for the earlier stage to pass.');
+});
+
+it('clears the last batch summary from the page until a newer batch finishes', async () => {
+  localStorage.clear();
+  vi.mocked(api.getBatchVerdict).mockResolvedValue(VERDICT);
+  setup('queue');
+  const view = await screen.findByTestId('batch-verdict');
+  await userEvent.click(within(view).getByRole('button', { name: /Clear/ }));
+  expect(screen.queryByTestId('batch-verdict')).not.toBeInTheDocument();
+  cleanup();
+
+  setup('queue');  // a reload keeps it cleared
+  await screen.findByText(/Pending queue is empty/);
+  expect(screen.queryByTestId('batch-verdict')).not.toBeInTheDocument();
+  cleanup();
+
+  vi.mocked(api.getBatchVerdict).mockResolvedValue({ ...VERDICT, finished_at: '2026-11-25T09:00:00Z' });
+  setup('queue');  // the next batch's summary shows again
+  expect(await screen.findByTestId('batch-verdict')).toBeInTheDocument();
+  localStorage.clear();
 });

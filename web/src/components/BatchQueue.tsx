@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Layers, Play, Trash2 } from 'lucide-react';
+import { Layers, Play, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -45,9 +45,20 @@ const tone = (outcome: string) => outcome === 'PASS' ? 'text-emerald-300'
   : outcome === 'FAIL' || outcome === 'ABORTED' || outcome === 'ERROR' ? 'text-rose-300' : 'text-amber-300';
 
 /** The saved verdict of a batch: overall, then each stage with its steps, then each service. */
-export function BatchVerdictView({ verdict, title }: { verdict: BatchVerdict; title: string }) {
+/** Which batch summary the operator cleared from this page. The verdict itself stays saved and audited. */
+const CLEARED_KEY = 'chaosgen.cleared-batch-verdict';
+const verdictKey = (v: BatchVerdict) => `${v.content_id}|${v.finished_at ?? ''}`;
+const clearedVerdict = () => { try { return localStorage.getItem(CLEARED_KEY); } catch { return null; } };
+
+export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVerdict; title: string; onClear?: () => void }) {
   return (
     <div className="rounded border border-industrial-800 p-3 space-y-2" data-testid="batch-verdict">
+      {onClear && (
+        <button type="button" onClick={onClear} title="Hide this summary here. The verdict stays in Audit, History and Verdict."
+          className="float-right ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded border border-industrial-700 text-zinc-400 hover:text-zinc-200">
+          <X className="w-3 h-3" /> Clear
+        </button>
+      )}
       <div className={tone(verdict.outcome)}>
         <span className="text-zinc-500">{title}</span>{' '}
         <span className="font-semibold">{verdict.batch}: {verdict.headline}</span>
@@ -108,7 +119,15 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   const running = status.data?.running_batch ?? null;
   const last = useQuery({ queryKey: ['batch-verdict'], retry: false,
     queryFn: async () => (await api.getBatchVerdict().catch(() => null)) ?? null });
-  const saved = result?.verdict ?? last.data ?? null;
+  const [cleared, setCleared] = useState<string | null>(clearedVerdict);
+  const latest = result?.verdict ?? last.data ?? null;
+  const saved = latest && verdictKey(latest) !== cleared ? latest : null;  // a newer batch shows again
+  const clear = () => {
+    if (!latest) return;
+    try { localStorage.setItem(CLEARED_KEY, verdictKey(latest)); } catch { /* still hidden for this visit */ }
+    setCleared(verdictKey(latest));
+    setResult(null);
+  };
   if (groups.length === 0 && !result && !error && !saved) return null;
 
   return (
@@ -128,7 +147,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
           {result.not_run && result.not_run.length > 0 && <div className="text-zinc-500">Not run, removed from the queue: {result.not_run.join(', ')}</div>}
         </div>
       )}
-      {saved && <div role={result ? 'status' : undefined}><BatchVerdictView verdict={saved} title={result ? 'Batch' : 'Last batch'} /></div>}
+      {saved && <div role={result ? 'status' : undefined}><BatchVerdictView verdict={saved} title={result ? 'Batch' : 'Last batch'} onClear={clear} /></div>}
       {groups.map(group => {
         const isRunning = group.queueId === running;
         const reason = isRunning ? null : blocker(group);
