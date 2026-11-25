@@ -212,3 +212,101 @@ def test_the_main_steps_own_missing_effect_is_named_too(run):
     start([_step("peer-a", "checkout")])
     assert orch.last_verdict_report.metadata["inconclusive_reasons"] == [
         "the fault had no visible effect (effect on cart)"]
+
+
+class _FakeClock:
+    """The watch window passes instantly: sleep advances the monotonic clock."""
+
+    def __init__(self):
+        import time as real
+        self._real, self.now = real, 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def time(self):
+        return self._real.time()
+
+
+def _kill(name, target, **fault):
+    step = _step(name, target)
+    step.faults = [type(step.faults[0]).model_validate({"fault_type": "process_kill", "duration": "30s", **fault})]
+    return step
+
+
+def test_a_repeated_kill_is_applied_again_every_interval_of_the_window(run, monkeypatch):
+    import chaosgen.orchestrator as module
+
+    orch, start, seen = run
+    monkeypatch.setattr(module, "time", _FakeClock())
+    audited = []
+    orch._audit_emit = lambda event, **fields: audited.append((event, fields.get("notes")))
+    orch.claim_api_run()
+    try:
+        orch.run_experiment(_kill("kill", "cart", repeat_every="10s"))
+    finally:
+        orch.release_api_run()
+    assert len(seen.executed) == 3  # at 0 s, 10 s and 20 s of the 30 s window
+    assert orch._kill_counts == {"kill": 3}
+    assert ("inject_finished", "kill: 3 kill(s)") in audited
+
+
+def test_a_kill_without_repeat_happens_once_and_pod_failure_never_repeats(run, monkeypatch):
+    import chaosgen.orchestrator as module
+
+    orch, start, seen = run
+    monkeypatch.setattr(module, "time", _FakeClock())
+    orch.claim_api_run()
+    try:
+        orch.run_experiment(_kill("once", "cart"))
+    finally:
+        orch.release_api_run()
+    assert len(seen.executed) == 1 and orch._kill_counts == {}
+    failure = _step("down", "cart")
+    failure.faults = [type(failure.faults[0]).model_validate(
+        {"fault_type": "pod_failure", "duration": "30s", "repeat_every": "10s"})]  # bypassing Check
+    orch.claim_api_run()
+    try:
+        orch.run_experiment(failure)
+    finally:
+        orch.release_api_run()
+    assert len(seen.executed) == 2  # one more apply, no repeats
+
+
+def test_a_failed_repeat_stops_the_run_as_an_error_and_rolls_back(run, monkeypatch):
+    import chaosgen.orchestrator as module
+
+    orch, start, seen = run
+    monkeypatch.setattr(module, "time", _FakeClock())
+    answers = iter([{"success": True}, {"success": False, "error": "admission denied"}])
+    orch.execute_action = lambda *args: seen.executed.append(args) or next(answers)
+    orch.claim_api_run()
+    try:
+        orch.run_experiment(_kill("kill", "cart", repeat_every="10s"))
+    finally:
+        orch.release_api_run()
+    assert orch.last_outcome == "ERROR"
+    assert orch._inject_failure["error"] == "repeat kill 2 failed: admission denied"
+    assert seen.rollbacks  # everything applied so far is cleaned up
+
+
+def test_the_effect_names_the_pods_chaos_mesh_confirmed_it_killed(monkeypatch):
+    import chaosgen.config.telemetry_endpoints as endpoints
+    import chaosgen.evaluation.observed_effect as observed
+
+    monkeypatch.setattr(endpoints, "resolve_prometheus_url", lambda *a: "http://prometheus.invalid")
+    monkeypatch.setattr(observed, "measure_effect", lambda *a, **k: {"status": "observed", "detail": "the pod was replaced"})
+    orch = ChaosOrchestrator()
+    orch._cg_settings = ChaosGenSettings()
+    orch._cg_settings.inject.dry_run = False
+    kill = _kill("kill", "cart", repeat_every="10s")
+    orch._confirmed_pods = {"kill": ["default/cart-abc12-xyz34", "default/cart-def56-uvw78", "default/cart-abc12-xyz34"]}
+    orch._kill_counts = {"kill": 3}
+    assert orch._observed_effect(0.0, kill)["detail"] == (
+        "Chaos Mesh killed default/cart-abc12-xyz34, default/cart-def56-uvw78 (3 times); the pod was replaced")
+    orch._kill_counts = {}
+    orch._confirmed_pods = {"kill": ["default/cart-abc12-xyz34"]}
+    assert orch._observed_effect(0.0, kill)["detail"] == "Chaos Mesh killed default/cart-abc12-xyz34; the pod was replaced"

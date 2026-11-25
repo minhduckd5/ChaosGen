@@ -75,6 +75,8 @@ def unsupported_dose_reason(fault: Any) -> Optional[str]:
 class ProcessFaultSpec(FaultSpec):
     """Specification for process-level faults."""
     signal: str = Field("SIGKILL", description="Signal to send to the process")
+    repeat_every: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,2}s$",
+                                        description="Kill again every N seconds of the window (pod and container kill)")
     grace_period: int = Field(0, description="Grace period before force kill")
     container_names: Optional[List[Annotated[str, Field(pattern=r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")]]] = Field(
         None, min_length=1, max_length=5, description="Containers to kill (container kill only)")

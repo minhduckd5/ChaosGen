@@ -191,3 +191,21 @@ def test_only_latency_faults_ask_for_the_call_rate():
     asked = []
     check_batch(_batch([_step("cart")]), gate=_gate(), blast=_blast, call_rate=lambda name: asked.append(name) or 1.0)
     assert asked == []
+
+
+@pytest.mark.parametrize("fault, problem", [
+    ({"fault_type": "process_kill", "duration": "30s", "repeat_every": "3s"}, "too often; at least 5s"),
+    ({"fault_type": "process_kill", "duration": "30s", "repeat_every": "30s"}, "never repeats inside a 30s window"),
+    ({"fault_type": "process_kill", "duration": "120s", "repeat_every": "5s"}, "24 kills is over the limit of 12"),
+    ({"fault_type": "pod_failure", "duration": "30s", "repeat_every": "10s"}, "repeat_every is for pod and container kill"),
+])
+def test_a_repeat_interval_is_refused_when_it_would_not_do_what_it_says(fault, problem):
+    report = _run(_batch([_step("cart", fault)]))
+    assert not report["valid"] and any(problem in c["detail"] for c in report["checks"] if c["check"] == "params")
+
+
+def test_the_plan_says_how_often_a_kill_really_happens():
+    once = _run(_batch([_step("cart", {"fault_type": "process_kill", "duration": "30s"})]))
+    assert once["plan"][0]["steps"][0]["kill_plan"] == "one pod kill at the start, then 30s of watching"
+    again = _run(_batch([_step("cart", {"fault_type": "process_kill", "duration": "30s", "repeat_every": "10s"})]))
+    assert again["valid"] and again["plan"][0]["steps"][0]["kill_plan"] == "3 pod kills, every 10s over 30s"

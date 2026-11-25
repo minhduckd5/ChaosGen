@@ -24,7 +24,7 @@ from .ucal.translator import ChaosTranslator, ExecutionEnvironment
 from .ucal.validation import SteadyStateValidator
 from .safety.monitor import DeadMansSwitch
 from .safety.governance import BlastRadiusController, SafetyPolicy
-from .schemas.faults import ChaosExperiment
+from .schemas.faults import ChaosExperiment, FaultType
 from .schemas.scenarios import AdvisorReport
 from .evaluation.batch_verdict import worst as _worst  # a parallel stage is only as good as its worst step
 
@@ -49,6 +49,14 @@ def _inconclusive_reasons(effect: Optional[Dict[str, Any]], peers: List[Dict[str
             reasons.append(f"parallel step {row['name']} on {row['target']} was {row.get('outcome')}"
                            + (f" ({detail})" if detail else ""))
     return reasons or ["telemetry could not verify the claim"]
+
+
+def _parse_duration_seconds_safe(value: Optional[str]) -> Optional[int]:
+    if not value:
+        return None
+    from chaosgen.advisor.manifest_writer import _parse_duration_seconds
+
+    return _parse_duration_seconds(value)
 
 
 def _clip(text: str, limit: int = 400) -> str:
@@ -1598,130 +1606,18 @@ class ChaosOrchestrator:
             self.active_plans = [plan for _, plan in planned]
             writer = None
 
+            writer_box: List[Any] = []
             for exp, plan in planned:
                 if self._run_aborted():
                     self._finish_aborted(context)
                     return
-                params = dict(plan.params)
-                if plan.tool_name == "kubectl-chaos" and plan.action == "apply_manifest":
-                    from chaosgen.advisor.manifest_writer import ManifestWriter
-
-                    if writer is None:
-                        writer = ManifestWriter()
-                    fault_idx = int(params.get("fault_index", 0))
-                    fault = exp.faults[fault_idx]
-                    path = writer.write_chaosmesh_fault(
-                        exp,
-                        fault,
-                        run_id=self._run_id,
-                        label_key=(inject.label_key if inject else "app"),
-                        managed_by=(inject.managed_by_label if inject else "chaosgen"),
-                        ephemeral=(inject.ephemeral_label if inject else "true"),
-                        prefer_self_expiring=(
-                            inject.prefer_self_expiring_chaos if inject else True
-                        ),
-                        suffix=str(fault_idx),
-                    )
-                    import yaml as _yaml
-
-                    from chaosgen.modules.k8s_native import normalize_chaos_kind
-
-                    doc = _yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-                    meta = doc.get("metadata") or {}
-                    # --- START MODIFICATION ---
-                    # Lab Mesh PR1: pre-declare identity; track only after apply+ownership.
-                    raw_kind = str(doc.get("kind") or writer.chaos_kind_for(fault))
-                    kind = normalize_chaos_kind(raw_kind) or raw_kind
-                    api_version = str(doc.get("apiVersion") or "chaos-mesh.org/v1alpha1")
-                    declared = {
-                        "path": str(path),
-                        "api_version": api_version,
-                        "kind": kind,
-                        "name": meta.get("name") or path.stem,
-                        "namespace": meta.get("namespace")
-                        or params.get("namespace")
-                        or "default",
-                        "fault_type": fault.fault_type.value,
-                        "run_id": self._run_id,
-                        "ownership": "declared",
-                    }
-                    params["manifest_path"] = str(path)
-                    params["run_id"] = self._run_id
-                    params["_declared_manifest"] = declared
-                    self.manifest_intents.append(dict(declared))
-                    # --- END MODIFICATION ---
-
-                self.logger.info("Executing: %s -> %s", plan.tool_name, plan.action)
-                result = self.execute_action(plan.tool_name, plan.action, params)
-                # --- START MODIFICATION ---
-                # MS-Q2: keep CTK verbose when inject path uses chaos-toolkit.
-                if plan.tool_name == "chaos-toolkit" and isinstance(result, dict):
-                    self._record_run_verbose(result)
-                # Lab Mesh PR1b: register owned CR only after ownership verified.
-                declared = params.get("_declared_manifest")
-                if (
-                    declared
-                    and plan.tool_name == "kubectl-chaos"
-                    and plan.action == "apply_manifest"
-                ):
-                    tracked = self._resolve_manifest_tracking(declared, result)
-                    self._update_manifest_intent(declared, tracked, result)
-                    if tracked and tracked.get("ownership") in (
-                        "apply_verified",
-                        "probe_owned",
-                    ):
-                        self.active_manifests.append(tracked)
-                        # MODIFIED: A successful API apply cannot stand in for a
-                        # confirmed Chaos Mesh fault on the selected container.
-                        if result.get("success") and not (inject and inject.dry_run):
-                            result = self._await_chaos_injected(tracked)
-                            if result.get("success"):
-                                self._confirmed_pods.setdefault(exp.name, []).extend(result.get("injected_pods") or [])
-                    elif result.get("success") and not (inject and inject.dry_run):
-                        result = {
-                            "success": False,
-                            "error": "Chaos Mesh CR ownership or UID could not be verified",
-                        }
-                # --- END MODIFICATION ---
+                result, declared = self._apply_plan(exp, plan, inject, writer_box,
+                                                    suffix=str(int(plan.params.get("fault_index", 0))))
                 if self._run_aborted():
                     self._finish_aborted(context)
                     return
                 if not result.get("success", False):
-                    self.logger.error("Injection failed: %s", result)
-                    # --- START MODIFICATION ---
-                    # P0: zero-pod / missing target is a false resilience claim if
-                    # collapsed into PASS (via weak verify) or vague PARTIAL.
-                    err = str(result.get("error") or "").lower()
-                    if result.get("no_target") or "nothing injected" in err:
-                        self.last_outcome = "NO_TARGET"
-                    elif result.get("timeout") or "timeout" in err:
-                        self.last_outcome = "INCONCLUSIVE"
-                    else:
-                        # the fault never took effect, so nothing about the claim was measured
-                        self.last_outcome = "ERROR"
-                    # --- END MODIFICATION ---
-                    reason = _failure_text(result)
-                    self._inject_failure = {"run_id": self._run_id, "step": exp.name, "error": reason}
-                    self._injecting = False
-                    self._audit_emit(
-                        "inject_finished",
-                        target_cluster_context=context,
-                        outcome=(
-                            "aborted"
-                            if self.last_outcome == "INCONCLUSIVE"
-                            else "failure"
-                        ),
-                        notes=(
-                            f"{exp.name}: {plan.tool_name}.{plan.action} failed"
-                            + (
-                                f"; tracking={declared.get('ownership')}"
-                                if declared
-                                else ""
-                            )
-                            + f"; error: {reason}"
-                        ),
-                    )
-                    self.trigger_rollback()
+                    self._fail_injection(exp, plan, result, declared, context)
                     return
 
             # Honor longest fault duration (self-expiring CRs also tick on cluster)
@@ -1732,14 +1628,39 @@ class ChaosOrchestrator:
                 max_wait = max(max_wait, _parse_duration_seconds(fault.duration or "30s"))
             # Cap sleep for responsiveness; CR duration still applies in-cluster
             wait_s = min(max_wait, 120)
+            # A kill is one-shot in Chaos Mesh. With repeat_every, ChaosGen applies a fresh one-shot kill
+            # every N seconds of the window itself: if ChaosGen stops, the kills stop (fail-safe), unlike a
+            # Chaos Mesh Schedule, which has no end time and keeps killing until something deletes it.
+            repeats = [{"exp": exp, "plan": plan, "every": _parse_duration_seconds_safe(fault.repeat_every), "n": 1}
+                       for exp, plan in planned
+                       for fault in [exp.faults[int(plan.params.get("fault_index", 0))]]
+                       # the same limits as Check, for runs that never went through it (direct, Advanced JSON)
+                       if getattr(fault, "repeat_every", None)
+                       and fault.fault_type in (FaultType.PROCESS_KILL, FaultType.CONTAINER_KILL)
+                       and (_parse_duration_seconds_safe(fault.repeat_every) or 0) >= 5]
+            self._kill_counts = {row["exp"].name: 1 for row in repeats}
             if wait_s > 0 and not (inject and inject.dry_run):
                 self.logger.info("Waiting %ss for chaos window...", wait_s)
-                deadline = time.monotonic() + wait_s
+                begun = time.monotonic()
+                deadline = begun + wait_s
                 while not self._run_aborted():
-                    remaining = deadline - time.monotonic()
+                    now = time.monotonic()
+                    remaining = deadline - now
                     if remaining <= 0:
                         break
-                    time.sleep(min(0.2, remaining))
+                    for row in repeats:
+                        if row["every"] and now - begun >= row["n"] * row["every"] and remaining > 1:
+                            result, declared = self._apply_plan(row["exp"], row["plan"], inject, writer_box,
+                                                                suffix=f"{int(row['plan'].params.get('fault_index', 0))}r{row['n']}")
+                            if self._run_aborted():
+                                break
+                            if not result.get("success", False):
+                                self._fail_injection(row["exp"], row["plan"], result, declared, context,
+                                                     repeat=row["n"] + 1)
+                                return
+                            row["n"] += 1
+                            self._kill_counts[row["exp"].name] = row["n"]
+                    time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
             if self._run_aborted():
                 self._finish_aborted(context)
                 return
@@ -1749,6 +1670,8 @@ class ChaosOrchestrator:
                 "inject_finished",
                 target_cluster_context=context,
                 outcome="dry_run" if (inject and inject.dry_run) else "success",
+                notes=("; ".join(f"{name}: {count} kill(s)" for name, count in self._kill_counts.items())
+                       if self._kill_counts else None),
             )
             finished_emitted = True
             self.injection_complete()
@@ -1771,6 +1694,101 @@ class ChaosOrchestrator:
             self.trigger_rollback()
         finally:
             self._injecting = False
+
+    def _apply_plan(self, exp: ChaosExperiment, plan: Any, inject: Any, writer_box: List[Any],
+                    *, suffix: str) -> tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+        """Apply one planned action: write and declare the manifest, apply it, track it only once its
+        ownership is verified, and wait for Chaos Mesh to confirm the injection on a container."""
+        params = dict(plan.params)
+        if plan.tool_name == "kubectl-chaos" and plan.action == "apply_manifest":
+            from chaosgen.advisor.manifest_writer import ManifestWriter
+
+            if not writer_box:
+                writer_box.append(ManifestWriter())
+            writer = writer_box[0]
+            fault = exp.faults[int(params.get("fault_index", 0))]
+            path = writer.write_chaosmesh_fault(
+                exp,
+                fault,
+                run_id=self._run_id,
+                label_key=(inject.label_key if inject else "app"),
+                managed_by=(inject.managed_by_label if inject else "chaosgen"),
+                ephemeral=(inject.ephemeral_label if inject else "true"),
+                prefer_self_expiring=(inject.prefer_self_expiring_chaos if inject else True),
+                suffix=suffix,
+            )
+            import yaml as _yaml
+
+            from chaosgen.modules.k8s_native import normalize_chaos_kind
+
+            doc = _yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            meta = doc.get("metadata") or {}
+            # Lab Mesh PR1: pre-declare identity; track only after apply+ownership.
+            raw_kind = str(doc.get("kind") or writer.chaos_kind_for(fault))
+            kind = normalize_chaos_kind(raw_kind) or raw_kind
+            declared = {
+                "path": str(path),
+                "api_version": str(doc.get("apiVersion") or "chaos-mesh.org/v1alpha1"),
+                "kind": kind,
+                "name": meta.get("name") or path.stem,
+                "namespace": meta.get("namespace") or params.get("namespace") or "default",
+                "fault_type": fault.fault_type.value,
+                "run_id": self._run_id,
+                "ownership": "declared",
+            }
+            params["manifest_path"] = str(path)
+            params["run_id"] = self._run_id
+            params["_declared_manifest"] = declared
+            self.manifest_intents.append(dict(declared))
+
+        self.logger.info("Executing: %s -> %s", plan.tool_name, plan.action)
+        result = self.execute_action(plan.tool_name, plan.action, params)
+        # MS-Q2: keep CTK verbose when inject path uses chaos-toolkit.
+        if plan.tool_name == "chaos-toolkit" and isinstance(result, dict):
+            self._record_run_verbose(result)
+        # Lab Mesh PR1b: register owned CR only after ownership verified.
+        declared = params.get("_declared_manifest")
+        if declared and plan.tool_name == "kubectl-chaos" and plan.action == "apply_manifest":
+            tracked = self._resolve_manifest_tracking(declared, result)
+            self._update_manifest_intent(declared, tracked, result)
+            if tracked and tracked.get("ownership") in ("apply_verified", "probe_owned"):
+                self.active_manifests.append(tracked)
+                # A successful API apply cannot stand in for a confirmed Chaos Mesh fault on the selected container.
+                if result.get("success") and not (inject and inject.dry_run):
+                    result = self._await_chaos_injected(tracked)
+                    if result.get("success"):
+                        self._confirmed_pods.setdefault(exp.name, []).extend(result.get("injected_pods") or [])
+            elif result.get("success") and not (inject and inject.dry_run):
+                result = {"success": False, "error": "Chaos Mesh CR ownership or UID could not be verified"}
+        return result, declared
+
+    def _fail_injection(self, exp: ChaosExperiment, plan: Any, result: Dict[str, Any],
+                        declared: Optional[Dict[str, Any]], context: Any, *, repeat: Optional[int] = None) -> None:
+        """A step that did not take effect: record why, audit it and roll everything back."""
+        self.logger.error("Injection failed: %s", result)
+        # P0: zero-pod / missing target is a false resilience claim if collapsed into PASS or vague PARTIAL.
+        err = str(result.get("error") or "").lower()
+        if result.get("no_target") or "nothing injected" in err:
+            self.last_outcome = "NO_TARGET"
+        elif result.get("timeout") or "timeout" in err:
+            self.last_outcome = "INCONCLUSIVE"
+        else:
+            # the fault never took effect, so nothing about the claim was measured
+            self.last_outcome = "ERROR"
+        reason = _failure_text(result)
+        if repeat:
+            reason = f"repeat kill {repeat} failed: {reason}"
+        self._inject_failure = {"run_id": self._run_id, "step": exp.name, "error": reason}
+        self._injecting = False
+        self._audit_emit(
+            "inject_finished",
+            target_cluster_context=context,
+            outcome="aborted" if self.last_outcome == "INCONCLUSIVE" else "failure",
+            notes=(f"{exp.name}: {plan.tool_name}.{plan.action} failed"
+                   + (f"; tracking={declared.get('ownership')}" if declared else "")
+                   + f"; error: {reason}"),
+        )
+        self.trigger_rollback()
 
     def _run_verification(self):
         """Verify expectations after chaos — operational verdict (P0-B)."""
@@ -2085,6 +2103,13 @@ class ChaosOrchestrator:
                                                 getattr(self, "_confirmed_pods", {}).get(exp.name) or [])
                 if confirmed:
                     return confirmed
+            killed = sorted(set(getattr(self, "_confirmed_pods", {}).get(exp.name) or []))
+            if killed and set(faults) & {"process_kill", "container_kill", "pod_failure"}:
+                count = getattr(self, "_kill_counts", {}).get(exp.name, 1)
+                what = "made unavailable" if "pod_failure" in faults else "killed"
+                times = f" ({count} times)" if count > 1 else ""
+                effect = {**effect, "detail": f"Chaos Mesh {what} {', '.join(killed)}{times}; {effect.get('detail', '')}"
+                          .rstrip("; ")}
             return effect
         except Exception as exc:
             self.logger.warning("Effect measurement failed: %s", exc)

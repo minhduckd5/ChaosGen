@@ -51,7 +51,8 @@ def _seconds(duration: str) -> Optional[int]:
 
 def _params(fault: Any) -> dict[str, Any]:
     keys = ("latency", "jitter", "loss_percentage", "corrupt_percentage", "duplicate_percentage", "rate",
-            "cpu_percent", "cpu_cores", "memory_bytes", "signal", "partition_target", "direction", "container_names")
+            "cpu_percent", "cpu_cores", "memory_bytes", "signal", "partition_target", "direction", "container_names",
+            "repeat_every")
     return {key: getattr(fault, key) for key in keys if getattr(fault, key, None) is not None}
 
 
@@ -70,6 +71,42 @@ def _limit_problem(fault: Any, limits: BatchSettings) -> Optional[str]:
     cpu = getattr(fault, "cpu_percent", None)
     if cpu is not None and cpu > limits.max_cpu_percent:
         return f"CPU {cpu}% is over the {limits.max_cpu_percent}% limit (Settings, Batches)"
+    return None
+
+
+KILLS = (FaultType.PROCESS_KILL, FaultType.CONTAINER_KILL)
+MIN_REPEAT_SECONDS = 5  # a replacement pod needs a few seconds to be scheduled before it can be killed again
+MAX_KILLS = 12
+
+
+def kill_plan(fault: Any, seconds: Optional[int]) -> Optional[str]:
+    """How a kill behaves over its window, for the plan: Chaos Mesh kills once and never again on its own."""
+    if fault.fault_type not in KILLS or seconds is None:
+        return None
+    what = "pod" if fault.fault_type == FaultType.PROCESS_KILL else "container"
+    every = _seconds(getattr(fault, "repeat_every", None) or "")
+    if not every:
+        return f"one {what} kill at the start, then {seconds}s of watching"
+    kills = 1 + (seconds - 1) // every
+    return f"{kills} {what} kills, every {every}s over {seconds}s"
+
+
+def _repeat_problem(fault: Any, seconds: Optional[int]) -> Optional[str]:
+    every_text = getattr(fault, "repeat_every", None)
+    if not every_text:
+        return None
+    if fault.fault_type not in KILLS:
+        return ("repeat_every is for pod and container kill; pod failure already keeps the pod down for the "
+                "whole duration")
+    every = _seconds(every_text)
+    if every is None or seconds is None:
+        return f"repeat_every {every_text!r} must look like 10s"
+    if every < MIN_REPEAT_SECONDS:
+        return f"repeat every {every}s is too often; at least {MIN_REPEAT_SECONDS}s, so a replacement can start"
+    if every >= seconds:
+        return f"repeat every {every}s never repeats inside a {seconds}s window"
+    if 1 + (seconds - 1) // every > MAX_KILLS:
+        return f"{1 + (seconds - 1) // every} kills is over the limit of {MAX_KILLS}; repeat less often"
     return None
 
 
@@ -185,6 +222,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
     else:
         add(where, "duration", True, f"{seconds}s")
     planned["duration_seconds"] = seconds
+    if kill_plan(fault, seconds):
+        planned["kill_plan"] = kill_plan(fault, seconds)
 
     if kind in _NO_ACTUATOR:
         add(where, "actuator", False, _NO_ACTUATOR[kind])
@@ -201,7 +240,7 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         add(where, "actuator", refused is None,
             (f"Chaos Mesh {planned['kind']}" if planned["kind"] == _KIND[kind] else planned["kind"])
             if refused is None else f"{refused} (Settings, Inject backend)")
-    problem = _param_problem(fault, limits)
+    problem = _param_problem(fault, limits) or _repeat_problem(fault, seconds)
     add(where, "params", problem is None, problem or "within bounds")
     if problem is None and kind == FaultType.NETWORK_PARTITION:
         _check_partition(step, fault, where, gate, blast, add)
