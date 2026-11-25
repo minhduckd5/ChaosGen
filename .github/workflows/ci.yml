@@ -90,8 +90,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      # PySide6 views are imported by the suite; no display on runners.
-      QT_QPA_PLATFORM: offscreen
       # Keep the audit trail out of the runner's home config dir.
       CHAOSGEN_AUDIT_LOG: ${{ github.workspace }}/.ci-artifacts/audit_events.jsonl
     steps:
@@ -102,16 +100,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install headless Qt runtime libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3
-
       - name: Install package with every extra the tests import
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,gui,api,lab,inspection]"
+          pip install -e ".[dev,api,lab,inspection]"
 
       - name: Run test suite
         # Coverage floor (--cov-fail-under=70) comes from pytest.ini; a drop

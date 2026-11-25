@@ -13,7 +13,7 @@ from chaosgen.advisor import frozen_review, pipeline, scenario_describer
 from chaosgen.advisor.grounding import EvidenceAdvice
 from chaosgen.api.routes import catalog, pending, telemetry
 from chaosgen.config.settings import ChaosGenSettings
-from chaosgen.gui.analysis_pipeline import AnalysisResult
+from chaosgen.analysis.pipeline import AnalysisResult
 from chaosgen.orchestrator import ChaosOrchestrator
 from chaosgen.schemas.faults import FaultType, scenario_content_id
 from chaosgen.schemas.scenarios import AdvisorReport

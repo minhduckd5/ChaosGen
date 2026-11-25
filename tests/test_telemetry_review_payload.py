@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from chaosgen.api.telemetry_review import build_review_payload
-from chaosgen.gui.analysis_pipeline import AnalysisResult
+from chaosgen.analysis.pipeline import AnalysisResult
 from chaosgen.schemas.scenarios import (
     AdvisorReport,
     AnomalyCluster,

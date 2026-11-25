@@ -226,7 +226,7 @@ def analyze_inventory_capture(capture: dict, *, directory: Path, manifest_sha256
 
 
 def _analyze_capture(capture, admit, *, clustering_mode, n_clusters):
-    from chaosgen.gui.analysis_pipeline import AnalysisResult
+    from chaosgen.analysis.pipeline import AnalysisResult
 
     try:
         data = capture_matrices(capture)

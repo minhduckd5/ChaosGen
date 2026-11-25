@@ -56,12 +56,6 @@ cd ChaosGen
 pip install -e ".[dev]"
 ```
 
-For the desktop GUI:
-
-```bash
-pip install -e ".[gui]"
-```
-
 ## Quick Start
 
 ### Telemetry: 3 ways (priority order)
@@ -219,8 +213,8 @@ chaosgen/
 ├── evaluation/               # KPI tracker + A/B comparator
 ├── config/
 │   └── secrets.py            # .env-based API key management
-├── ucal/                     # Universal Chaos Abstraction Layer
-└── gui/                      # PySide6 desktop application
+├── analysis/                 # Telemetry analysis pipeline used by the API
+└── ucal/                     # Universal Chaos Abstraction Layer
 ```
 
 ## Docker

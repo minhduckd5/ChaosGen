@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from chaosgen.config.settings import ChaosGenSettings, IngestSettings
-from chaosgen.gui.analysis_pipeline import AnalysisRequest, run_gui_analysis_pipeline
+from chaosgen.analysis.pipeline import AnalysisRequest, run_gui_analysis_pipeline
 from chaosgen.ml.feature_engineering import resolve_signal_stem
 from chaosgen.schemas.telemetry import TelemetryDataset
 from chaosgen.telemetry.guided_discovery import (
@@ -248,10 +248,10 @@ def test_pipeline_custom_mode_passes_pack_override(monkeypatch):
         return _C()
 
     monkeypatch.setattr(
-        "chaosgen.gui.analysis_pipeline.build_telemetry_collector", fake_build
+        "chaosgen.analysis.pipeline.build_telemetry_collector", fake_build
     )
     monkeypatch.setattr(
-        "chaosgen.gui.analysis_pipeline.load_settings",
+        "chaosgen.analysis.pipeline.load_settings",
         lambda _path=None: ChaosGenSettings(
             ingest=IngestSettings(
                 telemetry_profile="boutique",
@@ -288,7 +288,7 @@ def test_pipeline_custom_mode_passes_pack_override(monkeypatch):
 
 def test_pipeline_custom_mode_rejects_empty(monkeypatch):
     monkeypatch.setattr(
-        "chaosgen.gui.analysis_pipeline.load_settings",
+        "chaosgen.analysis.pipeline.load_settings",
         lambda _path=None: ChaosGenSettings(),
     )
     req = AnalysisRequest(
@@ -331,7 +331,7 @@ def test_factory_pack_queries_override():
 
 
 def test_probe_guided_catalog_endpoints_ok(monkeypatch):
-    from chaosgen.gui.analysis_pipeline import probe_guided_catalog_endpoints
+    from chaosgen.analysis.pipeline import probe_guided_catalog_endpoints
     from chaosgen.telemetry.guided_discovery import GuidedCatalog, DiscoveredQuery
 
     class FakeProm:

@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from chaosgen.gui.ctk_form import build_experiment_intent, intent_to_json
 from chaosgen.modules.chaos_toolkit import ChaosToolkitModule, _kill_process_tree
 from chaosgen.schemas.chaos_intent import CtkExperimentIntent, CtkFaultIntent, CtkTargetRef
 from chaosgen.schemas.ctk_experiment import CtkExperiment
@@ -181,27 +180,6 @@ def test_builder_network_rollbacks_when_enabled():
     exp = build_experiment_from_intent(intent)
     assert exp.rollbacks and len(exp.rollbacks) == 1
     assert exp.rollbacks[0].provider["func"] == "delete_network_fault"
-
-
-def test_ctk_form_build_fault_rows():
-    intent = build_experiment_intent(
-        title="t",
-        description="d",
-        fault_rows=[
-            {
-                "ftype": "process_kill",
-                "duration": "30s",
-                "latency": "100ms",
-                "loss_percentage": 10,
-                "signal": "SIGKILL",
-                "services": ["frontend", "checkout"],
-            }
-        ],
-        action_pause_seconds=2,
-        max_actions=3,
-    )
-    dumped = json.loads(intent_to_json(intent))
-    assert len(dumped["method"]) == 2
 
 
 def test_chaos_toolkit_abort_run_kills_active_proc():

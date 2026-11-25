@@ -152,21 +152,6 @@ def test_gui_replace_keeps_rows_aligned_with_indices(orch):
     assert [exp.name for exp in orch.pending_experiments] == ["first", "first-2", "third"]
 
 
-def test_gui_controller_never_appends(monkeypatch):
-    controller = pytest.importorskip("chaosgen.gui.controller")
-    calls = []
-    fake = SimpleNamespace(
-        orchestrator=SimpleNamespace(pending_experiments=[], run_ai_experiment=lambda *a, **k: calls.append(k)),
-        state="idle", logger=SimpleNamespace(warning=lambda *a: None),
-        state_changed=SimpleNamespace(emit=lambda *a: None), advisor_finished=SimpleNamespace(emit=lambda *a: None),
-    )
-    report = AdvisorReport(anomalies_found=1, generated_experiments=[script()])
-    controller.AppController._on_advisor_done(fake, report)
-    controller.AppController._on_telemetry_analysis_done(fake, SimpleNamespace(report=report))
-    controller.AppController.submit_catalog_experiment(fake, script())
-    assert [call.get("replace") for call in calls] == [True, True, True]
-
-
 def test_restart_restores_the_queue_without_running(orch, tmp_path):
     path = tmp_path / "queue.json"
     orch.enable_queue_persistence(path)

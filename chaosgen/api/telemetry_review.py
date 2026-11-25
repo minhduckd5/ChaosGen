@@ -6,8 +6,8 @@ from typing import Any
 
 import pandas as pd
 
-from chaosgen.gui.advisor_presenter import gatekeeper_rows, gatekeeper_summary
-from chaosgen.gui.analysis_pipeline import AnalysisResult
+from chaosgen.analysis.advisor_presenter import gatekeeper_rows, gatekeeper_summary
+from chaosgen.analysis.pipeline import AnalysisResult
 from chaosgen.schemas.scenarios import AdvisorReport
 
 

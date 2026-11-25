@@ -10,7 +10,7 @@ from chaosgen.advisor.chaos_eligibility import (
 from chaosgen.advisor.pipeline import run_advisor_pipeline
 from chaosgen.advisor.scenario_describer import ScenarioDescriber
 from chaosgen.config.settings import ChaosGenSettings
-from chaosgen.gui.advisor_presenter import gatekeeper_rows
+from chaosgen.analysis.advisor_presenter import gatekeeper_rows
 from chaosgen.schemas.incidents import IncidentCandidate, IncidentVerdict
 from chaosgen.schemas.scenarios import (
     AdvisorReport,

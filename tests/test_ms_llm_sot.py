@@ -13,7 +13,7 @@ from chaosgen.api.app import create_app
 from chaosgen.config.llm_resolve import LLMProviderUnresolved, resolve_llm_provider
 from chaosgen.config.secrets import MissingAPIKeyError
 from chaosgen.config.settings import ChaosGenSettings
-from chaosgen.gui.analysis_pipeline import AnalysisResult
+from chaosgen.analysis.pipeline import AnalysisResult
 from chaosgen.orchestrator import ChaosOrchestrator
 from chaosgen.schemas.scenarios import AdvisorReport
 

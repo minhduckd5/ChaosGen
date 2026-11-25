@@ -43,9 +43,9 @@ from chaosgen.telemetry.guided_discovery import GuidedCatalog, resolve_scope_nam
 # They load on first use instead of at API start. The names stay module attributes, so
 # tests can still patch them (for example ``routes.telemetry.run_gui_analysis_pipeline``).
 _HEAVY = {
-    "AnalysisRequest": "chaosgen.gui.analysis_pipeline",
-    "probe_guided_catalog_endpoints": "chaosgen.gui.analysis_pipeline",
-    "run_gui_analysis_pipeline": "chaosgen.gui.analysis_pipeline",
+    "AnalysisRequest": "chaosgen.analysis.pipeline",
+    "probe_guided_catalog_endpoints": "chaosgen.analysis.pipeline",
+    "run_gui_analysis_pipeline": "chaosgen.analysis.pipeline",
     "build_review_payload": "chaosgen.api.telemetry_review",
 }
 

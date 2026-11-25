@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from chaosgen.gui.analysis_pipeline import AnalysisRequest, run_analysis
-from chaosgen.gui import analysis_pipeline as pipeline
+from chaosgen.analysis.pipeline import AnalysisRequest, run_analysis
+from chaosgen.analysis import pipeline as pipeline
 from chaosgen.config.settings import ChaosGenSettings
 from chaosgen.ml.feature_engineering import FeatureLayoutMismatchError
 

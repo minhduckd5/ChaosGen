@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from chaosgen.gui import analysis_pipeline as pipeline
+from chaosgen.analysis import pipeline as pipeline
 from chaosgen.config.settings import ChaosGenSettings
 from chaosgen.ingestion import lab_domain_bundle as b
 from chaosgen.ingestion.lab_candidate_smoke import sequence_windows, plan_queries, TOTAL_SUPPORT

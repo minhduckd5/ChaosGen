@@ -236,7 +236,7 @@ def test_analysis_request_session_override_applied(monkeypatch):
     """Pipeline honors Telemetry-tab ingest fields without disk save."""
     from datetime import datetime, timezone
 
-    from chaosgen.gui.analysis_pipeline import AnalysisRequest, run_gui_analysis_pipeline
+    from chaosgen.analysis.pipeline import AnalysisRequest, run_gui_analysis_pipeline
     from chaosgen.schemas.telemetry import TelemetryDataset
 
     captured: dict = {}
@@ -256,10 +256,10 @@ def test_analysis_request_session_override_applied(monkeypatch):
         return _C()
 
     monkeypatch.setattr(
-        "chaosgen.gui.analysis_pipeline.build_telemetry_collector", fake_build
+        "chaosgen.analysis.pipeline.build_telemetry_collector", fake_build
     )
     monkeypatch.setattr(
-        "chaosgen.gui.analysis_pipeline.load_settings",
+        "chaosgen.analysis.pipeline.load_settings",
         lambda _path=None: ChaosGenSettings(
             ingest=IngestSettings(
                 telemetry_profile="boutique",

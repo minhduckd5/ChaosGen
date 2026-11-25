@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from chaosgen.advisor import report_store
 from chaosgen.api.routes import telemetry
-from chaosgen.gui import analysis_pipeline as pipeline
+from chaosgen.analysis import pipeline as pipeline
 from chaosgen.ml import frozen_capture as capture
 from chaosgen.ml import frozen_pilot as pilot
 from chaosgen.ml import lab_local_bundle as lab

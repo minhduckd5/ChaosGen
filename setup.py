@@ -30,8 +30,7 @@ setup(
         "pandas>=2.0.0",
         "numpy>=1.24.0",
         "joblib>=1.3.0",
-        # MODIFIED: required by AnomalyDetector.plot_timeline (CI installs
-        # .[dev,gui], which previously omitted matplotlib despite requirements.txt).
+        # required by AnomalyDetector.plot_timeline
         "matplotlib>=3.7.0",
         "ollama>=0.3.0",
         "instructor>=1.0.0",
@@ -48,10 +47,6 @@ setup(
         "python-dotenv>=1.0.0",
     ],
     extras_require={
-        "gui": [
-            "PySide6>=6.5.0",
-            "PySide6-Fluent-Widgets>=1.5.0",
-        ],
         "api": [
             "fastapi>=0.110",
             "uvicorn[standard]>=0.27",

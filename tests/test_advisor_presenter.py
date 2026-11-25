@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from chaosgen.gui.advisor_presenter import (
+from chaosgen.analysis.advisor_presenter import (
     description_rows,
     gatekeeper_rows,
     gatekeeper_summary,

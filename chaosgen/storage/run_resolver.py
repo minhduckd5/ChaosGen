@@ -29,7 +29,7 @@ def resolve_run_history(
     """
     Resolve and group audit events into coherent run records.
 
-    Solves the PySide6 orphan `[STARTED]` bug by tracking lifecycle transitions
+    Solves the orphan `[STARTED]` bug by tracking lifecycle transitions
     by `run_id`, associating start, execution, and terminal events (PASS/FAIL/PARTIAL/HALT)
     into single unified records.
 

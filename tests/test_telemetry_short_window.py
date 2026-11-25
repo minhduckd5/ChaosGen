@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from chaosgen.api.routes import telemetry as route
 from chaosgen.config.settings import ChaosGenSettings
-from chaosgen.gui.analysis_pipeline import AnalysisResult
+from chaosgen.analysis.pipeline import AnalysisResult
 
 
 def test_short_window_is_forwarded_to_analysis(monkeypatch, tmp_path):

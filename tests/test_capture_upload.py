@@ -240,7 +240,7 @@ def test_selected_upload_refuses_an_unconfigured_or_incompatible_model_before_an
 
 
 def test_selected_upload_reaches_the_existing_selected_capture_pipeline_without_llm_or_fit(client, monkeypatch, tmp_path):
-    from chaosgen.gui import analysis_pipeline as pipeline
+    from chaosgen.analysis import pipeline as pipeline
     from chaosgen.ml import lab_candidate_analysis
     model = tmp_path / "synthetic-current.json"
     model.write_text(json.dumps({"schema": "lab-domain-fitted-validation-artifact/1"}), encoding="utf-8")

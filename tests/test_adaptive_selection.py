@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from chaosgen.config.settings import ChaosGenSettings
-from chaosgen.gui import analysis_pipeline as pipeline
+from chaosgen.analysis import pipeline as pipeline
 from chaosgen.ml import adaptive_selection as selection
 from tests.test_lab_domain_candidate import artifacts, candidate
 

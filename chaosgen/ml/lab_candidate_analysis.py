@@ -80,7 +80,7 @@ def analyze_capture(request, *, progress_cb=None):
     Advisor remains a separate step so that model/data quality can be reviewed
     before any provider receives aggregates. Nothing is staged or executed.
     """
-    from chaosgen.gui.analysis_pipeline import AnalysisResult
+    from chaosgen.analysis.pipeline import AnalysisResult
 
     if request.source != "export" or not request.export_path or not request.model_path:
         raise ValueError("Candidate requires explicit manifest and numeric capture export")
