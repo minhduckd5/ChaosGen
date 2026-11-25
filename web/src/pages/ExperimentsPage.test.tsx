@@ -339,3 +339,14 @@ it('marks the copy the batch runner is running, without Remove, Arm or an "incom
   expect(within(card).getByRole('button', { name: /Arm batch/ })).toBeDisabled();
   expect(screen.getByRole('button', { name: /EMERGENCY HALT/i })).toBeEnabled();
 });
+
+it('names the stage being run even before the queue has refreshed after Arm', async () => {
+  const first = copy('aaa111', 1, 'cart');
+  queue = [first, copy('aaa111', 2, 'checkout')];  // stage 1 rows not yet gone: the queue polls behind
+  vi.mocked(api.getStatus).mockResolvedValue({ state: 'injecting', pending_count: 2, run_in_progress: true,
+    running_batch: 'aaa111', active_run: { name: first.name } } as never);
+  setup('queue');
+  const card = await screen.findByTestId('batch-checkout-chain');
+  expect(await within(card).findByTestId('batch-running')).toHaveTextContent(
+    'Running stage 1. 1 of 2 step(s) started; stage 2 waits for the earlier stage to pass.');
+});

@@ -86,7 +86,12 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   const [result, setResult] = useState<BatchArmResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const arm = useMutation({
-    mutationFn: (group: Group) => { setSelected(null); setResult(null); setError(null); return api.armBatch(group.queueId); },
+    mutationFn: (group: Group) => {
+      setSelected(null); setResult(null); setError(null);
+      // Arm answers when the whole batch ends; refresh the queue as soon as the first stage has started
+      window.setTimeout(() => { for (const key of ['pending', 'status']) queryClient.invalidateQueries({ queryKey: [key] }); }, 1500);
+      return api.armBatch(group.queueId);
+    },
     onSuccess: res => {
       if (!res.ran && res.reason) setError(res.reason); else setResult(res);
       for (const key of ['pending', 'status', 'history', 'audit', 'batch-verdict']) queryClient.invalidateQueries({ queryKey: [key] });
@@ -127,7 +132,11 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
       {groups.map(group => {
         const isRunning = group.queueId === running;
         const reason = isRunning ? null : blocker(group);
-        const waiting = [...new Set(group.steps.map(s => s.batch!.stage))];
+        // the stage being run is the one holding the active run's step; the stages after it wait for it to pass
+        const activeName = status.data?.active_run?.name;
+        const runningStage = group.steps.find(s => s.name === activeName)?.batch!.stage;
+        const waiting = [...new Set(group.steps.map(s => s.batch!.stage))].filter(stage => stage !== runningStage);
+        const started = group.steps.filter(s => s.batch!.stage !== runningStage).length;
         return (
           <div key={group.queueId} className="rounded border border-industrial-800 p-3" data-testid={`batch-${group.name}`}>
             <div className="flex flex-wrap items-center gap-2">
@@ -154,8 +163,8 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
               ))}
             </ol>
             {isRunning && <p role="status" className="mt-2 text-cyan-300" data-testid="batch-running">
-              Running. {group.total - group.steps.length} of {group.total} step(s) started; stage {waiting.join(', ')} waits
-              for the earlier stage to pass. HALT stops the whole batch.</p>}
+              Running{runningStage ? ` stage ${runningStage}` : ''}. {group.total - started} of {group.total} step(s) started
+              {waiting.length ? `; stage ${waiting.join(', ')} waits for the earlier stage to pass` : ''}. HALT stops the whole batch.</p>}
             {reason && <p className="mt-2 text-amber-300">{reason}</p>}
           </div>
         );
