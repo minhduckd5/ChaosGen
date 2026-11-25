@@ -229,6 +229,24 @@ def get_active_run_log(orch: OrchestratorDep) -> dict[str, Any]:
     sources: list[str] = []
     exp = getattr(orch, "current_experiment", None)
 
+    # A batch runs one run per stage: show the stages before this one first, so the log covers the batch.
+    batch = getattr(orch, "_batch_log", None) or {}
+    stage_ids = [row["run_id"] for row in batch.get("stages", [])]
+    in_batch = bool(run_id) and (run_id in stage_ids or batch.get("running"))
+    earlier = batch["stages"][:stage_ids.index(run_id)] if run_id in stage_ids else batch.get("stages", [])
+    if in_batch:
+        sources.append("batch")
+        for row in earlier:
+            steps = row.get("steps") or []
+            lines.append(f"=== batch {batch['name']}: stage {row['stage']} of {batch.get('stages_total', '?')}"
+                         f" (run {row['run_id'][:8]}) ===")
+            lines.extend(_experiment_lines(steps[0] if steps else None, steps))
+            lines.extend(_audit_lines_for_run(row["run_id"]))
+            lines.extend(_verdict_lines(row["run_id"]))
+        current = len(earlier) + 1
+        lines.append(f"=== batch {batch['name']}: stage {current} of {batch.get('stages_total', '?')}"
+                     f" (run {run_id[:8]}){' - in progress' if state in _ACTIVE_STATES else ''} ===")
+
     exp_lines = _experiment_lines(exp, getattr(orch, "_run_steps", None))
     if exp_lines:
         sources.append("experiment")

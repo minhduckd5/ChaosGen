@@ -2830,11 +2830,16 @@ class ChaosOrchestrator:
         content_id = info["content_id"]
         self._running_batch = queue_id  # Remove refuses this copy until the batch ends
         self._running_batch_names = {exp.name for exp in steps}
+        # every stage is its own run; the run log shows them all, during the batch and after it
+        self._batch_log = {"name": info["name"], "queue_id": queue_id, "running": True,
+                           "stages_total": info.get("stages_total") or len({queue_info(e)["batch"]["stage"] for e in steps}),
+                           "stages": []}
         try:
             return self._run_batch(steps, info, content_id)
         finally:
             self._running_batch = None
             self._running_batch_names = set()
+            self._batch_log["running"] = False
 
     def _run_batch(self, steps: List[ChaosExperiment], info: Dict[str, Any], content_id: str) -> Dict[str, Any]:
         from chaosgen.schemas.faults import scenario_content_id
@@ -2885,6 +2890,9 @@ class ChaosOrchestrator:
             if not result.get("ran") or meta.get("run_id") != self._run_id:
                 meta = {}  # never show the evidence of an earlier stage
             run_id = self._run_id if result.get("ran") else None
+            if run_id:
+                self._batch_log["stages"].append({"stage": where["stage"], "run_id": run_id,
+                                                  "steps": list(getattr(self, "_run_steps", None) or [exp])})
             failure = getattr(self, "_inject_failure", None) or {}
             if not run_id or failure.get("run_id") != run_id:
                 failure = {}

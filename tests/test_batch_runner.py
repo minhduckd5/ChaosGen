@@ -399,3 +399,27 @@ def test_halt_with_nothing_running_stops_nothing_and_leaves_the_last_run_alone(o
     assert halt.run_id is None and "nothing was running" in halt.notes
     assert all(not (e.run_id == last_run and e.event_type in ("halt", "rollback"))
                for e in orch.audit_store.read_events())
+
+
+def test_the_run_log_covers_every_stage_of_the_batch_in_order(orch, client):
+    seen = {}
+    original = orch.approve_experiment
+
+    def look_during_stage_two():
+        original()
+        if orch.current_experiment.name == "b":
+            orch.state = "injecting"
+            seen["during"] = client.get("/v1/runs/active/log").json()["lines"]
+            orch.state = "idle"
+    orch.approve_experiment = look_during_stage_two
+    result = _arm(client, _queue(client))
+    runs = [s["run_id"] for s in result["stages"]]
+    headers = [line for line in seen["during"] if line.startswith("=== batch")]
+    assert headers == [f"=== batch chain: stage 1 of 3 (run {runs[0][:8]}) ===",
+                       f"=== batch chain: stage 2 of 3 (run {runs[1][:8]}) - in progress ==="]
+    body = client.get("/v1/runs/active/log").json()
+    after = [line for line in body["lines"] if line.startswith("=== batch")]
+    assert after == [f"=== batch chain: stage {n} of 3 (run {runs[n - 1][:8]}) ===" for n in (1, 2, 3)]
+    assert "batch" in body["sources"]
+    stage_one = body["lines"][body["lines"].index(after[0]) + 1:body["lines"].index(after[1])]
+    assert "target: service ns/cart" in stage_one and any("[approved]" in line for line in stage_one)
