@@ -369,3 +369,33 @@ def test_status_names_the_running_batch_copy_and_history_shows_a_verifying_run_a
     assert seen["status"] == queue_id
     assert (seen["history"]["status"], seen["history"]["outcome"]) == ("RUNNING", None)
     assert client.get("/v1/status").json()["running_batch"] is None
+
+
+def test_a_batch_sent_again_after_its_run_finished_is_queued_visibly_and_runs(orch, client):
+    one = _batch([("solo", "cart")])
+    _, first = _queue_copy(client, one)
+    assert client.post("/v1/batch/arm", params={"queue_id": first}).json()["outcome"] == "PASS"
+    # as live: the finished step has left the queue, but its name is still remembered as consumed
+    orch.pending_experiments = [e for e in orch.pending_experiments if e.name not in orch._consumed_approvals]
+    assert "solo" in orch._consumed_approvals
+    _, second = _queue_copy(client, one)  # live: this copy was invisible and Arm said "no queued batch"
+    pending = client.get("/v1/pending").json()["pending"]
+    assert [row["batch"]["queue_id"] for row in pending] == [second]
+    assert pending[0]["name"] == "solo" and "solo" not in orch._consumed_approvals  # shown, and Arm finds it
+    assert client.post("/v1/batch/arm", params={"queue_id": second}).json()["outcome"] == "PASS"
+    assert len(orch.injected) == 2  # both sends ran
+
+
+def test_halt_with_nothing_running_stops_nothing_and_leaves_the_last_run_alone(orch, client):
+    _, queue_id = _queue_copy(client, _batch([("solo", "cart")]))
+    client.post("/v1/batch/arm", params={"queue_id": queue_id})
+    last_run, rolled = orch._run_id, []
+    orch.trigger_rollback = lambda: rolled.append(1)
+    orch.last_outcome, orch.state = "PASS", "idle"
+    orch._halt_actor = "batch-tester"
+    result = orch.halt_active_experiment()
+    assert result["stopped"] is False and rolled == [] and orch.last_outcome == "PASS"
+    halt = [e for e in orch.audit_store.read_events() if e.event_type == "halt"][-1]
+    assert halt.run_id is None and "nothing was running" in halt.notes
+    assert all(not (e.run_id == last_run and e.event_type in ("halt", "rollback"))
+               for e in orch.audit_store.read_events())

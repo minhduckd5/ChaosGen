@@ -739,8 +739,17 @@ class ChaosOrchestrator:
         Prefer request_cancellation() before acquiring mutating_lock so HALT is
         accepted while a long approve/run holds no lock during injection.
         """
+        running = bool(getattr(self, "_run_in_progress", False)) or self.state != "idle"
         outcome = self.request_cancellation(actor=self._halt_actor)
         outcome["ctk_aborted"] = bool(outcome.get("ctk_aborted"))
+        if not running:
+            # nothing to stop: do not roll back or mark the last, finished run as halted
+            outcome["stopped"] = False
+            if self._halt_actor:
+                self._audit_emit("halt", path_used="api_halt", run_id=None, outcome="aborted",
+                                 notes=f"halt_actor={self._halt_actor}; nothing was running, so nothing was stopped")
+            return outcome
+        outcome["stopped"] = True
 
         self.last_outcome = "ABORTED"
         # MODIFIED: Stage 2c — clear Dashboard elapsed clock on HALT (do not wait for next run_id)
@@ -2698,7 +2707,10 @@ class ChaosOrchestrator:
         with self._queue_lock:
             queue_id = uuid.uuid4().hex[:12]
             items = list(self.pending_experiments)
-            taken = {item.name for item in items}
+            # A finished step's name stays consumed; queued again under that name it would be hidden from the
+            # queue and from Arm. Forget the names of steps that are gone, but not those of a batch still running.
+            self._consumed_approvals &= {item.name for item in items} | set(getattr(self, "_running_batch_names", ()))
+            taken = {item.name for item in items} | self._consumed_approvals
             for row in steps:
                 exp = row["experiment"].model_copy(deep=True)
                 exp.name = unique_name(exp.name, taken)
@@ -2817,10 +2829,12 @@ class ChaosOrchestrator:
         info = queue_info(steps[0])["batch"]
         content_id = info["content_id"]
         self._running_batch = queue_id  # Remove refuses this copy until the batch ends
+        self._running_batch_names = {exp.name for exp in steps}
         try:
             return self._run_batch(steps, info, content_id)
         finally:
             self._running_batch = None
+            self._running_batch_names = set()
 
     def _run_batch(self, steps: List[ChaosExperiment], info: Dict[str, Any], content_id: str) -> Dict[str, Any]:
         from chaosgen.schemas.faults import scenario_content_id
