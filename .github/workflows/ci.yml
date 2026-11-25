@@ -108,18 +108,8 @@ jobs:
       - name: Run test suite
         # Coverage floor (--cov-fail-under=70) comes from pytest.ini; a drop
         # below it fails the job.
-        # These modules refuse to run outside the owner's isolated synthetic
-        # harness (scripts/verify_repository_synthetic.py) by design, so plain
-        # pytest fails them on any OS. They run there, not here.
         run: >-
           pytest -n auto --cov-report=xml --cov-report=term-missing
-          --ignore=tests/test_lab_domain_admission.py
-          --ignore=tests/test_lab_domain_frozen_demo.py
-          --ignore=tests/test_lab_domain_operator_import.py
-          --ignore=tests/test_lab_domain_reader_deadline.py
-          --ignore=tests/test_lab_domain_reader_runtime.py
-          --ignore=tests/test_lab_vm_bridge.py
-          --ignore=tests/test_lab_vm_stdlib.py
 
       - name: Upload coverage report
         if: always()

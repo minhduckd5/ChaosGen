@@ -82,7 +82,6 @@ sys.dont_write_bytecode = True
 import pytest
 
 TARGETS = (
-    "test_lab_domain_demo_consumer.py",
     "test_lab_domain_nar.py",
     "test_lab_domain_observer.py",
     "test_lab_domain_source.py",
