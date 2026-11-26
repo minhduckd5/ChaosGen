@@ -27,6 +27,9 @@ export type UserImpact = {
   workload: { status: 'comparable' | 'different' | 'unknown' };
   baseline_screen?: { rule: string; error_floor: number; excluded_minutes: number };
 };
+export type PodEvent = { kind: 'restart' | 'replacement'; minute_end: number; pod: string; count?: number };
+type PodLifecycle = { status: 'evaluated' | 'not_collected'; pods_seen?: number; events?: PodEvent[];
+  event_count?: number; baseline_event_count?: number };
 type EvidenceTriage = {
   verdict: 'noise' | 'transient' | 'eligible' | 'unknown';
   reason: 'comparable_samples_within_range' | 'deviation_needs_corroboration' | 'incomplete_comparison'
@@ -61,7 +64,8 @@ export type EvidenceResult = {
     unavailable_inputs: string[];
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
-    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage })[];
+    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage;
+      pod_lifecycle?: PodLifecycle })[];
   };
   inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';
   inspection: { services: InspectionService[]; usage: { requests: number; reserved_tokens: number } } | null;

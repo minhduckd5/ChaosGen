@@ -4,6 +4,8 @@ collect_resources: a lab-pod-resource-capture/1 file for the 12 Online Boutique 
 to services through kube-state-metrics (Ready pod -> ReplicaSet -> Deployment) and to a pod-level cgroup.
 Identity is read before and after the range queries, and the capture is refused if it changed.
 
+collect_lifecycle: a lab-pod-lifecycle/1 file of every pod per service and its container restarts.
+
 collect_http: a lab-http-evidence/1 file (request rate, error rate, p95 latency) for the frontend HTTP
 and checkoutservice RPC entry points.
 
@@ -18,6 +20,7 @@ import urllib.parse
 import urllib.request
 
 from chaosgen.evaluation.http_evidence import MAX_POINTS, MINUTE, SCHEMA as HTTP_SCHEMA, load as load_http
+from chaosgen.evaluation.pod_lifecycle import SCHEMA as LIFECYCLE_SCHEMA
 from chaosgen.ml.frozen_capture import MAX_BINS, METRICS, SCHEMA
 
 PROVENANCE = "verified-synthetic-lab-live-aggregate"
@@ -170,6 +173,39 @@ LATENCY = (f"(histogram_quantile(0.95, sum by (service_name, le) (rate({HB}{{{HT
            f" or histogram_quantile(0.95, sum by (service_name, le) (rate({RB}{{{RPC}}}[{RATE_WINDOW}]))))")
 QUERIES = {"request_rate": REQUEST, "error_rate": ERRORS, "latency_p95": LATENCY}
 MAX_HTTP_RESPONSE = 4 * 1024 * 1024
+
+
+def collect_lifecycle(prom: Prometheus, start: int, end: int, roster=ROSTER) -> dict:
+    """Every pod of each service seen in (start, end] and the minutes its containers restarted.
+
+    collect_resources pins the pod running now, so a pod replaced earlier in the window is otherwise unseen.
+    """
+    if start % MINUTE or end % MINUTE or not 0 < end - start or (end - start) // MINUTE > MAX_POINTS:
+        raise ValueError("Use a minute-aligned window within the bounded point count")
+    pods = "^(" + "|".join(map(re.escape, roster)) + ")-[a-z0-9]+-[a-z0-9]+$"
+    flt = f'namespace="{NAMESPACE}",pod=~{json.dumps(pods)}'
+    service_of = lambda pod: re.match(pods, pod).group(1)
+    query = lambda expr: prom.get("/api/v1/query_range", {"query": expr, "start": start + MINUTE, "end": end,
+                                                          "step": MINUTE})["data"]["result"]
+    services = {name: {"pods": [], "restarts": []} for name in roster}
+    for row in query(f"max by(pod,uid)(kube_pod_info{{{flt}}})"):
+        ticks = [int(float(t)) for t, _ in row["values"] if int(float(t)) % MINUTE == 0]
+        if ticks:
+            services[service_of(row["metric"]["pod"])]["pods"].append(
+                {"pod": row["metric"]["pod"], "uid": row["metric"]["uid"],
+                 "first_minute_end": min(ticks), "last_minute_end": max(ticks)})
+    for row in query(f"max by(pod,container)(kube_pod_container_status_restarts_total{{{flt}}})"):
+        values = [(int(float(t)), float(v)) for t, v in row["values"]]
+        for (_, before), (tick, now) in zip(values, values[1:]):
+            if now > before and tick % MINUTE == 0:
+                services[service_of(row["metric"]["pod"])]["restarts"].append(
+                    {"pod": row["metric"]["pod"], "container": row["metric"].get("container", ""),
+                     "minute_end": tick, "count": int(now - before)})
+    for row in services.values():
+        row["pods"].sort(key=lambda p: (p["first_minute_end"], p["pod"]))
+        row["restarts"].sort(key=lambda e: (e["minute_end"], e["pod"]))
+    return {"schema": LIFECYCLE_SCHEMA, "source_provenance": PROVENANCE, "start": start, "end": end,
+            "services": services}
 
 
 def collect_http(origin: str, start: int, end: int, provenance: str = PROVENANCE, *, opener=None) -> dict:

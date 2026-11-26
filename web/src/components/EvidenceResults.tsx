@@ -93,11 +93,16 @@ function ServiceDetail({ row, title, review, start, end }: {
       {triage.attribution === 'temporal_overlap_only' && <p>Overlap in time only. The cause is not established.</p>}
       {triage.common_cause_suspected && <p>This deviation appeared on many services together.</p>}
       {triage.baseline_pod_binding !== 'same_pod' && <p>Reference pod match is unverified.</p>}
+      {!!row.pod_lifecycle?.baseline_event_count &&
+        <p>The baseline had {plural(row.pod_lifecycle.baseline_event_count, 'pod event')} (restarts or replacements), so its ranges may not be normal.</p>}
       {(triage.deviations.length > 0 || !!triage.corroborating_impact?.length || !!triage.isolated_excursions?.length) &&
         <ul className="evidence-findings">
           {triage.deviations.map(deviation => <li key={deviation.signal}>
-            {label(deviation.signal)}: {deviation.outside_minutes} min outside range, {plural(deviation.episodes, 'episode')},
-            longest {deviation.longest_episode_minutes} min
+            {deviation.signal === 'pod_lifecycle'
+              ? <>Pod lifecycle: {(row.pod_lifecycle?.events ?? []).map(e =>
+                  `${e.kind} at ${clock(e.minute_end)}`).join(', ') || plural(deviation.episodes, 'event')}</>
+              : <>{label(deviation.signal)}: {deviation.outside_minutes} min outside range, {plural(deviation.episodes, 'episode')},
+                longest {deviation.longest_episode_minutes} min</>}
           </li>)}
           {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
             {window.service} {label(window.signal)}: {window.minutes} min above range from {clock(window.first_minute_end)}, peak {window.peak}

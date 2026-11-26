@@ -230,6 +230,8 @@ class EvidenceCaptureUpload(BaseModel):
     # Optional entry-point error, latency and traffic evidence (schema lab-http-evidence/1).
     http: dict[str, Any] | None = None
     http_baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
+    # Optional pod restarts and replacements covering baseline and observation (schema lab-pod-lifecycle/1).
+    lifecycle: dict[str, Any] | None = None
 
 
 def _prepare_evidence_upload(payload, directory: Path):
@@ -245,7 +247,8 @@ def _prepare_evidence_upload(payload, directory: Path):
                 json.dump(capture, dest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             paths.append(path)
         groups.append(paths)
-    return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline)
+    return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline,
+                                  lifecycle=captures.lifecycle)
 
 
 async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool, flagged_only: bool = False) -> dict:
@@ -327,7 +330,8 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int,
     payload = {"observations": [live.collect_resources(prom, start, end)],
                "baseline": [live.collect_resources(prom, base_start, start)],
                "http": live.collect_http(origin, start, end),
-               "http_baseline": [live.collect_http(origin, base_start, start)]}
+               "http_baseline": [live.collect_http(origin, base_start, start)],
+               "lifecycle": live.collect_lifecycle(prom, base_start, end)}
     window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
               "baseline_end": start, "source": "approved lab Prometheus", "mode": "read-only queries",
               "window_kind": "lookback" if observation_start is None else "specific"}

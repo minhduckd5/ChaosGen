@@ -10,7 +10,7 @@ from typing import Sequence
 import pandas as pd
 import numpy as np
 
-from chaosgen.evaluation import http_evidence
+from chaosgen.evaluation import http_evidence, pod_lifecycle
 from chaosgen.ml.frozen_capture import capture_matrices, physical_channels, read_capture
 
 
@@ -224,12 +224,16 @@ IMPACT_LAG = 5 * MINUTE     # or follow it, as in the five-minute confirmation w
 
 def _overlapping_impact(deviations: list[dict], impact: dict) -> list[dict]:
     """Impact windows that overlap any resource deviation. Overlap in time is not attribution."""
+    # A lifecycle deviation spans its first to last event; each event is checked on its own minute.
+    spans = [(t, t) for d in deviations for t in d.get("event_minutes", ())] + [
+        (d["first_minute_end"], d["last_minute_end"]) for d in deviations if "event_minutes" not in d]
     return [w for w in impact["windows"] if any(
-        w["first_minute_end"] <= d["last_minute_end"] + IMPACT_LAG
-        and w["last_minute_end"] >= d["first_minute_end"] - IMPACT_LEAD for d in deviations)]
+        w["first_minute_end"] <= last + IMPACT_LAG and w["last_minute_end"] >= first - IMPACT_LEAD
+        for first, last in spans)]
 
 
-def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None) -> dict:
+def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
+                    lifecycle: dict | None = None) -> dict:
     """Classify numeric evidence for operator review without requiring a cluster."""
     comparable = {
         name: row for name, row in signals.items()
@@ -252,6 +256,8 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None)
             "unit": row["unit"],
         }
         (deviations if entry["longest_episode_minutes"] >= MIN_PERSISTENCE else isolated).append(entry)
+    if lifecycle is not None:
+        deviations.append(lifecycle)
     corroborating, observed_impact = [], "unknown"
     if deviations:
         verdict, reason = "transient", "deviation_needs_corroboration"
@@ -297,8 +303,12 @@ def _correlated(services: list[dict]) -> dict:
 
 
 # MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
-def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = ()) -> dict:
+def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = (),
+                         lifecycle: dict | None = None) -> dict:
     start, end = _observation_bounds(windows)
+    if lifecycle is not None and (lifecycle["provenance"] != windows[0][2] or lifecycle["end"] < end
+                                  or lifecycle["start"] > (reference[0][0] if reference else start)):
+        raise ValueError("Pod lifecycle evidence must share the source and cover the baseline and observation")
     capture_hashes = [window[3] for window in windows]
     if reference and (reference[0][2] != windows[0][2] or reference[-1][1] > start):
         raise ValueError("Baseline must come from the same source and end before observation minutes begin")
@@ -309,10 +319,15 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
         namespace, service = identity
         signals = {}
         historical = history.get(identity)
+        bound_uid = next(iter(frame["pod_uid"].dropna()), None)
+        replaced = pod_lifecycle.other_pod_minutes(lifecycle, service, bound_uid) if lifecycle else set()
         for name, unit in UNITS.items():
             samples = frame[name]
             valid = samples.dropna()
-            gaps = _runs(samples.isna().map({True: "unusable", False: ""}))
+            states = pd.Series(np.where(samples.isna(), "unusable", ""), index=samples.index)
+            # A minute served by another pod of the service is a replacement, not missing telemetry.
+            states.loc[states.index.isin(replaced) & (states == "unusable")] = "pod_replaced"
+            gaps = _runs(states)
             daily = []
             for day, group in samples.groupby((samples.index - MINUTE) // 86400 * 86400):
                 daily.append({"utc_day_start": int(day), "expected_minutes": len(group),
@@ -325,13 +340,17 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
                 "baseline_comparison": _compare(samples, past, frame["pod_uid"]),
             }
         observed_pods = set(frame["pod_uid"].dropna())
-        reference_pods = set(historical["pod_uid"].dropna()) if historical is not None else set()
+        # The bound UID is stamped on every captured row; only rows with samples prove the reference pod.
+        reference_pods = set(historical.loc[historical[list(UNITS)].notna().any(axis=1), "pod_uid"].dropna()
+                             ) if historical is not None else set()
         if len(observed_pods) == 1 and observed_pods == reference_pods:
             pod_binding = "same_pod"
         else:
             pod_binding = "different_or_unverified"
-        services.append({"namespace": namespace, "service": service, "signals": signals,
-                         "triage": _triage_service(signals, pod_binding, impact)})
+        life = pod_lifecycle.summary(lifecycle, service, start, end)
+        events = pod_lifecycle.events(lifecycle, service, start, end) if lifecycle else []
+        services.append({"namespace": namespace, "service": service, "signals": signals, "pod_lifecycle": life,
+                         "triage": _triage_service(signals, pod_binding, impact, pod_lifecycle.deviation(events))})
     correlated = _correlated(services)
     for row in services:
         row["triage"]["common_cause_suspected"] = any(
@@ -366,10 +385,11 @@ def _excluded(http_baseline: Sequence[dict]) -> list[int]:
 
 
 def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
-                 http: dict | None = None, http_baseline: Sequence[dict] = ()) -> dict:
+                 http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None) -> dict:
     windows = _load_windows(observations)
     reference = _load_windows(baseline) if baseline else []
-    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline), _excluded(http_baseline))
+    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline), _excluded(http_baseline),
+                                pod_lifecycle.load(lifecycle) if lifecycle is not None else None)
 
 
 def main():
@@ -379,6 +399,7 @@ def main():
     parser.add_argument("--http", type=Path, help="Entry-point error, latency and traffic evidence for the observation")
     parser.add_argument("--http-baseline", action="append", default=[], type=Path,
                         help="Earlier entry-point evidence from the same source")
+    parser.add_argument("--lifecycle", type=Path, help="Pod restarts and replacements covering baseline and observation")
     parser.add_argument("--detail", nargs=5, metavar=("NAMESPACE", "SERVICE", "SIGNAL", "START", "END"),
                         help="Read up to 60 minutes of one signal between UTC epoch-second bounds")
     args = parser.parse_args()
@@ -387,7 +408,8 @@ def main():
             read = lambda path: json.loads(Path(path).read_bytes())
             report = build_report(args.capture, args.baseline,
                                   http=read(args.http) if args.http else None,
-                                  http_baseline=[read(path) for path in args.http_baseline])
+                                  http_baseline=[read(path) for path in args.http_baseline],
+                                  lifecycle=read(args.lifecycle) if args.lifecycle else None)
         else:
             if args.baseline:
                 parser.error("--detail uses observation captures only")
