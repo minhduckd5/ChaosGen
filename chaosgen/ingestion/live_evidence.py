@@ -58,25 +58,30 @@ class Prometheus:
             raise ValueError("Prometheus query failed or warned")
         return body
 
-    def vector(self, expression: str) -> list:
-        data = self.get("/api/v1/query", {"query": expression}, 1 << 20)["data"]
+    def vector(self, expression: str, at: int | None = None) -> list:
+        params = {"query": expression} if at is None else {"query": expression, "time": at}
+        data = self.get("/api/v1/query", params, 1 << 20)["data"]
         if data["resultType"] != "vector":
             raise ValueError("Expected a vector result")
         return data["result"]
 
 
-def inventory(prom: Prometheus, roster=ROSTER) -> dict:
-    """Ready pods bound to exactly one service and one pod-level cgroup. Ambiguity is an error."""
+def inventory(prom: Prometheus, roster=ROSTER, at: int | None = None) -> dict:
+    """Ready pods bound to exactly one service and one pod-level cgroup at `at` (default now).
+
+    Ambiguity is an error. A past window must be bound at its own end: binding today's pod left services
+    replaced since then with no samples (12d, 2026-11-26: 143 unknown verdicts in 30 quiet windows).
+    """
     pods = "^(" + "|".join(map(re.escape, roster)) + ")-[a-z0-9]+-[a-z0-9]+$"
     flt = f'namespace="{NAMESPACE}",pod=~{json.dumps(pods)}'
     deployments = "^(" + "|".join(map(re.escape, roster)) + ")$"
     kube = prom.vector(f'max by(namespace,pod,uid,node)(kube_pod_info{{{flt}}}) and on(namespace,pod) '
-                       f'(max by(namespace,pod)(kube_pod_status_ready{{{flt},condition="true"}}) == 1)')
-    owners = prom.vector(f'max by(namespace,pod,owner_name)(kube_pod_owner{{{flt},owner_kind="ReplicaSet",owner_is_controller="true"}})')
+                       f'(max by(namespace,pod)(kube_pod_status_ready{{{flt},condition="true"}}) == 1)', at)
+    owners = prom.vector(f'max by(namespace,pod,owner_name)(kube_pod_owner{{{flt},owner_kind="ReplicaSet",owner_is_controller="true"}})', at)
     controllers = prom.vector('max by(namespace,replicaset,owner_name)(kube_replicaset_owner{namespace="%s",'
-                              'owner_kind="Deployment",owner_is_controller="true",owner_name=~%s})' % (NAMESPACE, json.dumps(deployments)))
+                              'owner_kind="Deployment",owner_is_controller="true",owner_name=~%s})' % (NAMESPACE, json.dumps(deployments)), at)
     roots = prom.vector(f'max by(namespace,pod,node,id)(container_memory_working_set_bytes{{{flt},container="",'
-                        'job=~"k3s-cadvisor.*",id=~".*pod[^/]+[.]slice"})')
+                        'job=~"k3s-cadvisor.*",id=~".*pod[^/]+[.]slice"})', at)
     bindings = {}
     for row in kube:
         label = row["metric"]
@@ -126,7 +131,7 @@ def _network_expression(metric: str, bindings: dict, clock: bool) -> str:
 def collect_resources(prom: Prometheus, start: int, end: int, roster=ROSTER) -> dict:
     if start % 60 or end % 60 or not 0 < end - start <= MAX_BINS * 60:
         raise ValueError("Use a minute-aligned window of at most 24 hours per capture")
-    before = inventory(prom, roster)
+    before = inventory(prom, roster, at=end)
     missing = sorted(set(roster) - set(before))
     if missing:
         raise ValueError("Ready identity missing for: " + ", ".join(missing))
@@ -149,7 +154,7 @@ def collect_resources(prom: Prometheus, start: int, end: int, roster=ROSTER) -> 
                         raise ValueError("Series cgroup differs from the bound pod")
                     row["metric"] = keep
                 items.append({"role": role + ("_clock" if clock else ""), "response": body})
-    if inventory(prom, roster) != before:
+    if inventory(prom, roster, at=end) != before:
         raise ValueError("Pod identity changed during the capture. Nothing was written.")
     return {"schema": SCHEMA, "bindings": before, "source_provenance": PROVENANCE,
             "support_start": start - 360, "analysis_start": start, "analysis_end": end, "items": items}

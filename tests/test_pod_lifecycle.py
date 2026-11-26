@@ -139,3 +139,31 @@ def test_collector_lists_pods_and_restart_minutes():
     assert [(p["uid"], p["first_minute_end"], p["last_minute_end"]) for p in cart["pods"]] == [("u1", 600, 660), ("u2", 720, 780)]
     assert cart["restarts"] == [{"pod": "cartservice-776d548597-g4xll", "container": "server", "minute_end": 660, "count": 1}]
     assert all(q.startswith("max by(pod,") for q in prom.queries)
+
+
+def test_inventory_is_read_at_the_window_end_not_now():
+    calls = []
+
+    class Recording(live_evidence.Prometheus):
+        def vector(self, expression, at=None):
+            calls.append(at)
+            return []
+
+    assert live_evidence.inventory(Recording("http://prom"), at=1794733800) == {}
+    assert calls and set(calls) == {1794733800}
+
+
+def test_vector_sends_the_evaluation_time():
+    import io, json as _json, urllib.parse
+
+    seen = []
+
+    class Opener:
+        def open(self, url, timeout):
+            seen.append(urllib.parse.parse_qs(urllib.parse.urlparse(url).query))
+            return io.BytesIO(_json.dumps({"status": "success", "data": {"resultType": "vector", "result": []}}).encode())
+
+    prom = live_evidence.Prometheus("http://prom", opener=Opener())
+    prom.vector("up", 1794733800)
+    prom.vector("up")
+    assert seen[0]["time"] == ["1794733800"] and "time" not in seen[1]
