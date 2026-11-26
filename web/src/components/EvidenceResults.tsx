@@ -1,0 +1,229 @@
+import { useState } from 'react';
+import { Button } from './AnalyzePrimitives';
+import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
+import type { CitedMeasurement, EvidenceResult } from '../lib/analyzeEvidence';
+
+type ServiceRow = EvidenceResult['report']['services'][number];
+type Verdict = NonNullable<ServiceRow['triage']>['verdict'];
+type InspectionRow = NonNullable<EvidenceResult['inspection']>['services'][number];
+
+const utc = (value: number) => new Date(value * 1000).toISOString();
+const clock = (value: number) => `${utc(value).slice(11, 16)} UTC`;
+const label = (value: string) => value.replace(/_/g, ' ');
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}/${row.service}`;
+
+const verdicts: Record<Verdict | 'none', { label: string; tone: string; rank: number; count: (n: number) => string }> = {
+  eligible: { label: 'Eligible to draft', tone: 'attention', rank: 0, count: n => `${n} eligible to draft an experiment` },
+  transient: { label: 'Needs review', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
+  unknown: { label: 'Incomplete', tone: 'neutral', rank: 2, count: n => `${n} incomplete` },
+  noise: { label: 'Within range', tone: 'quiet', rank: 3, count: n => `${n} within range` },
+  none: { label: 'Not triaged', tone: 'neutral', rank: 4, count: n => `${n} not triaged` },
+};
+const verdictOf = (row: ServiceRow) => verdicts[row.triage?.verdict ?? 'none'];
+
+const triageReason = {
+  comparable_samples_within_range: 'The comparable samples stayed within the reference range.',
+  deviation_needs_corroboration: 'A deviation needs review. Service impact is unverified.',
+  incomplete_comparison: 'The comparison needs more evidence or a matching pod reference.',
+  deviation_with_user_impact: 'A deviation overlaps a user-facing error or latency rise. Eligible to draft an experiment for review.',
+  deviation_without_user_impact: 'A deviation needs review. No user-facing error or latency rise overlapped it.',
+  isolated_excursions_only: 'Only single-minute excursions were seen. They are listed below and not treated as a deviation.',
+};
+const impactLabel = {
+  evaluated: 'Entry-point errors and latency were compared with the reference.',
+  no_baseline: 'Entry-point evidence was supplied without enough history to compare.',
+  no_observations: 'Entry-point evidence had too few samples in the window. Impact is unknown.',
+};
+const impactCell = { observed: 'Observed', none_observed: 'None observed', unknown: 'Unknown' };
+const inspectionLabel: Record<EvidenceResult['inspection_status'], string> = {
+  not_requested: 'Model inspection was not requested.',
+  unconfigured: 'Model inspection requires a server provider and gateway authentication.',
+  unavailable: 'The configured model provider was unavailable.',
+  complete: 'Model inspection completed.',
+  partial: 'Model inspection was partial. See each service for its status.',
+  no_services: 'The capture contained no services to inspect.',
+};
+
+function Measurements({ points }: { points: CitedMeasurement[] }) {
+  return <ul className="evidence-measurements">
+    {points.map(point => <li key={point.evidence_id}>
+      {label(point.signal)}: {formatValue(point.value, point.unit)} at {utc(point.minute_end)}, {point.historical_position} historical range
+    </li>)}
+  </ul>;
+}
+
+function download(result: EvidenceResult) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'chaosgen-evidence.json';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function modelCell(review?: InspectionRow) {
+  if (!review) return '—';
+  return review.rejected_assessment ? 'Assessment rejected' : label(review.assessment ?? review.status);
+}
+
+function Pill({ row }: { row: ServiceRow }) {
+  const verdict = verdictOf(row);
+  return <span className="verdict-pill" data-tone={verdict.tone}>{verdict.label}</span>;
+}
+
+function ServiceDetail({ row, title, review, start, end }: {
+  row: ServiceRow; title: string; review?: InspectionRow; start: number; end: number;
+}) {
+  const triage = row.triage;
+  const charted = Object.entries(row.signals).filter(([, signal]) => signal.series && signal.usable_minutes > 0);
+  const preferred = triage?.deviations[0]?.signal ?? triage?.isolated_excursions?.[0]?.signal;
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const active = charted.find(([name]) => name === chosen) ?? charted.find(([name]) => name === preferred) ?? charted[0];
+  const headingId = `evidence-detail-${keyOf(row).replace(/[^a-z0-9-]/gi, '-')}`;
+
+  return <section className="evidence-detail" id="evidence-detail" aria-labelledby={headingId}>
+    <header className="evidence-detail-head">
+      <h4 id={headingId}>{title}</h4>
+      <Pill row={row} />
+    </header>
+    {triage && <div className="evidence-notes">
+      <p>{triageReason[triage.reason]}</p>
+      {triage.experiment_eligible && <p>Eligible to draft only. Running an experiment still needs operator approval.</p>}
+      {triage.attribution === 'temporal_overlap_only' && <p>Overlap in time only. The cause is not established.</p>}
+      {triage.common_cause_suspected && <p>This deviation appeared on many services together.</p>}
+      {triage.baseline_pod_binding !== 'same_pod' && <p>Reference pod match is unverified.</p>}
+      {(triage.deviations.length > 0 || !!triage.corroborating_impact?.length || !!triage.isolated_excursions?.length) &&
+        <ul className="evidence-findings">
+          {triage.deviations.map(deviation => <li key={deviation.signal}>
+            {label(deviation.signal)}: {deviation.outside_minutes} min outside range, {plural(deviation.episodes, 'episode')},
+            longest {deviation.longest_episode_minutes} min
+          </li>)}
+          {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
+            {window.service} {label(window.signal)}: {window.minutes} min above range from {clock(window.first_minute_end)}, peak {window.peak}
+          </li>)}
+          {triage.isolated_excursions?.map(item => <li key={`iso-${item.signal}`}>
+            {label(item.signal)}: isolated excursion, {item.outside_minutes} min outside range
+          </li>)}
+        </ul>}
+    </div>}
+
+    {active && <div className="evidence-chart-block">
+      {charted.length > 1 && <div className="evidence-signal-switch" role="group" aria-label="Signal">
+        {charted.map(([name]) => <button key={name} type="button" aria-pressed={name === active[0]} onClick={() => setChosen(name)}>
+          {label(name)}
+        </button>)}
+      </div>}
+      <EvidenceSignalChart key={active[0]} signalLabel={label(active[0])} unit={active[1].unit} series={active[1].series!}
+        start={start} end={end} p05={active[1].baseline_comparison.p05} p95={active[1].baseline_comparison.p95}
+        threshold={active[1].baseline_comparison.reference_high} />
+    </div>}
+
+    <div className="evidence-table-wrap">
+      <table className="evidence-table">
+        <caption>Signals</caption>
+        <thead><tr><th scope="col">Metric</th><th scope="col">Usable minutes</th><th scope="col">Minimum</th><th scope="col">Peak</th>
+          <th scope="col">Historical range</th><th scope="col">Outside minutes</th></tr></thead>
+        <tbody>{Object.entries(row.signals).map(([signal, summary]) => {
+          const comparison = summary.baseline_comparison;
+          return <tr key={signal}>
+            <th scope="row">{label(signal)}</th>
+            <td>{summary.usable_minutes}/{summary.expected_minutes}</td>
+            {[summary.minimum, summary.peak].map((point, index) => <td key={index}>{point
+              ? <>{formatValue(point.value, summary.unit)}<time dateTime={utc(point.minute_end)}>{clock(point.minute_end)}</time></>
+              : '—'}</td>)}
+            <td>{comparison.p05 !== undefined && comparison.p95 !== undefined
+              ? `${formatValue(comparison.p05, summary.unit)} to ${formatValue(comparison.p95, summary.unit)}` : label(comparison.status)}</td>
+            <td>{comparison.outside_minutes ?? '—'}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+
+    {review && <div className="evidence-model">
+      <h5>Model review</h5>
+      <p>{modelCell(review)}{review.reason && `. Reason: ${label(review.reason)}`}</p>
+      {!!review.baseline_deviations.length && <div><h6>Baseline deviations</h6><Measurements points={review.baseline_deviations} /></div>}
+      {!!review.evidence?.length && <div><h6>Model citations</h6><Measurements points={review.evidence} /></div>}
+      {review.rejected_assessment && <div><h6 className="text-amber-200">Rejected assessment for review</h6>
+        <p>{label(review.rejected_assessment.assessment)}: {label(review.rejected_assessment.reason)}</p>
+        <Measurements points={review.rejected_assessment.evidence} />
+      </div>}
+    </div>}
+  </section>;
+}
+
+export function EvidenceResults({ result }: { result: EvidenceResult }) {
+  const { report, inspection } = result;
+  const reviewOf = (row: ServiceRow) => inspection?.services.find(item => keyOf(item) === keyOf(row));
+  const rows = [...report.services].sort((a, b) => verdictOf(a).rank - verdictOf(b).rank);
+  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const current = rows.find(row => keyOf(row) === selected) ?? rows[0];
+  const counts = (Object.keys(verdicts) as (Verdict | 'none')[])
+    .map(verdict => [verdict, report.services.filter(row => (row.triage?.verdict ?? 'none') === verdict).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([verdict, count]) => verdicts[verdict].count(count));
+  const shared = Object.entries(report.correlated_deviations ?? {});
+  const namespaces = new Set(report.services.map(row => row.namespace));
+  const namespace = namespaces.size === 1 ? [...namespaces][0] : undefined;
+  const nameOf = (row: ServiceRow) => namespace ? row.service : keyOf(row);
+
+  return <div className="evidence-results">
+    <header className="evidence-results-head">
+      <div role="status">
+        <h3>{report.services.length} services in the capture</h3>
+        {counts.length > 0 && <p className="evidence-finding">{counts.join(', ')}.</p>}
+        <p className="evidence-meta">
+          <time dateTime={utc(report.observation_start)}>{utc(report.observation_start).slice(0, 16).replace('T', ' ')}</time> to{' '}
+          <time dateTime={utc(report.observation_end)}>{utc(report.observation_end).slice(0, 16).replace('T', ' ')}</time> UTC
+        </p>
+      </div>
+      <Button onClick={() => download(result)}>Download evidence JSON</Button>
+    </header>
+
+    {shared.map(([signal, row]) => <p key={signal} role="note" className="evidence-shared">
+      Shared cause suspected: {label(signal)} deviated on {row.services.length} of {row.of} services at once. Treat these as one event, not separate faults.
+    </p>)}
+
+    {rows.length > 0 && <div className="evidence-table-wrap">
+      <table className="evidence-table evidence-overview">
+        <caption>{namespace ? `Services in ${namespace}` : 'Services'}, most urgent first. Select one to see its signals.</caption>
+        <thead><tr>
+          <th scope="col">Service</th><th scope="col">Verdict</th><th scope="col">Deviating signals</th>
+          <th scope="col">Outside min</th><th scope="col">Longest min</th><th scope="col">User impact</th>
+          {inspection && <th scope="col">Model</th>}
+        </tr></thead>
+        <tbody>{rows.map(row => {
+          const deviations = row.triage?.deviations ?? [];
+          const isCurrent = row === current;
+          return <tr key={keyOf(row)} aria-selected={isCurrent}>
+            <th scope="row">
+              <button type="button" aria-pressed={isCurrent} aria-controls="evidence-detail" onClick={() => setSelected(keyOf(row))}>
+                {nameOf(row)}
+              </button>
+            </th>
+            <td><Pill row={row} /></td>
+            <td>{deviations.length ? deviations.map(d => label(d.signal)).join(', ') : '—'}</td>
+            <td>{deviations.length ? deviations.reduce((sum, d) => sum + d.outside_minutes, 0) : '—'}</td>
+            <td>{deviations.length ? Math.max(...deviations.map(d => d.longest_episode_minutes)) : '—'}</td>
+            <td>{row.triage ? impactCell[row.triage.impact] : '—'}</td>
+            {inspection && <td>{modelCell(reviewOf(row))}</td>}
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>}
+
+    {current && <ServiceDetail key={keyOf(current)} row={current} title={nameOf(current)} review={reviewOf(current)}
+      start={report.observation_start} end={report.observation_end} />}
+
+    <dl className="evidence-context">
+      <div><dt>Baseline</dt><dd>{report.baseline_capture_sha256.length
+        ? 'Historical ranges are descriptive. Workload matching is unverified.' : 'No historical baseline supplied.'}</dd></div>
+      {report.user_impact && <div><dt>Entry point</dt>
+        <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
+      <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>
+      <div><dt>Model</dt><dd>{inspectionLabel[result.inspection_status]}
+        {inspection && ` ${inspection.usage.requests} model calls, ${inspection.usage.reserved_tokens.toLocaleString()} tokens reserved.`}</dd></div>
+    </dl>
+  </div>;
+}

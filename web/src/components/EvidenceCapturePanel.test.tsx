@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
-import { EvidenceCapturePanel } from './EvidenceCapturePanel';
+import { EvidenceCapturePanel, EvidenceResults } from './EvidenceCapturePanel';
 import type { EvidenceResult } from '../lib/analyzeEvidence';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -44,13 +44,17 @@ it('requires synthetic provenance and displays the baseline deviation beside rej
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByLabelText('Also send flagged services to the configured model for review.'));
   fireEvent.click(submit);
-  await screen.findByText('Model inspection was partial. See each service for its status.');
+  await screen.findByText(/^Model inspection was partial\. See each service for its status\. 1 model calls, 4,608 tokens reserved\.$/);
   expect(analyze).toHaveBeenCalledWith([observed], [baseline], true);
-  fireEvent.click(screen.getByText('default/adservice · Outside historical range · Triage TRANSIENT · Model assessment rejected'));
+  const row = screen.getByRole('button', { name: 'adservice' }).closest('tr')!;
+  expect(row).toHaveTextContent('Needs review');
+  expect(row).toHaveTextContent('memory working set');
+  expect(row).toHaveTextContent('Assessment rejected');
+  expect(screen.getByText('1 needs review.')).toBeVisible();
   expect(screen.getByText('A deviation needs review. Service impact is unverified.')).toBeVisible();
   expect(screen.getByText('Baseline deviations')).toBeVisible();
   expect(screen.getByText('Rejected assessment for review')).toBeVisible();
-  expect(screen.getByText(/110 bytes.*inside historical range/)).toBeVisible();
+  expect(screen.getByText(/110 B at .*inside historical range/)).toBeVisible();
   const createObjectURL = vi.fn((_blob: Blob) => 'blob:evidence-test');
   const revokeObjectURL = vi.fn();
   vi.stubGlobal('URL', class extends URL {
@@ -91,10 +95,10 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
   await screen.findByText(/Entry-point errors and latency were compared with the reference\. Workload: comparable\./);
-  fireEvent.click(screen.getByText(/Triage ELIGIBLE/));
+  expect(screen.getAllByText('Eligible to draft')).toHaveLength(2);
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();
-  expect(screen.getByText(/frontend error rate · 2 min above range/)).toBeVisible();
+  expect(screen.getByText(/frontend error rate: 2 min above range from 01:08 UTC, peak 0.6/)).toBeVisible();
 });
 
 it('requires the observation entry-point file before an earlier entry-point file is used', () => {
@@ -123,6 +127,63 @@ it('flags a deviation shared by many services as one suspected event', async () 
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
   expect(await screen.findByText(/Shared cause suspected: memory working set deviated on 4 of 5 services at once/)).toBeVisible();
-  fireEvent.click(screen.getByText(/Triage TRANSIENT/));
   expect(screen.getByText('This deviation appeared on many services together.')).toBeVisible();
+});
+
+const signal = (series: [number, number | null][], outside: number) => ({
+  unit: 'bytes', usable_minutes: series.filter(([, v]) => v !== null).length, expected_minutes: series.length, median: 100,
+  minimum: { value: 100, minute_end: series[0][0] }, peak: { value: 200, minute_end: series[2][0] },
+  baseline_comparison: { status: 'historical_reference', p05: 95, p95: 105, reference_high: 125, outside_minutes: outside },
+  series: { bucket_minutes: 1, aggregation: 'max' as const, points: series },
+});
+
+it('lists the most urgent service first, charts its deviating signal and switches service and signal', () => {
+  type Triage = NonNullable<EvidenceResult['report']['services'][number]['triage']>;
+  const quiet: Triage = { verdict: 'noise', reason: 'comparable_samples_within_range', baseline_pod_binding: 'same_pod',
+    workload_match: 'unverified', impact: 'unknown', experiment_eligible: false, deviations: [] };
+  const flagged: Triage = { ...quiet, verdict: 'transient', reason: 'deviation_needs_corroboration',
+    deviations: [{ signal: 'memory_working_set', outside_minutes: 2, episodes: 1, longest_episode_minutes: 2,
+      below_p05_by: 0, above_p95_by: 95, unit: 'bytes' }] };
+  const points = (peak: number): [number, number | null][] => [[60, 100], [120, 100], [180, peak], [240, null], [300, peak]];
+  const result: EvidenceResult = { analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
+    report: { observation_start: 0, observation_end: 300, baseline_capture_sha256: ['b'], unavailable_inputs: ['logs'],
+      services: [
+        { namespace: 'default', service: 'adservice', triage: quiet, signals: { cpu_usage_total: { ...signal(points(101), 0), unit: 'cores' } } },
+        { namespace: 'default', service: 'cartservice', triage: flagged, signals: {
+          cpu_usage_total: { ...signal(points(101), 0), unit: 'cores' }, memory_working_set: signal(points(200), 2) } },
+      ] } };
+  render(<EvidenceResults result={result} />);
+  const names = screen.getAllByRole('row').slice(1).map(row => row.querySelector('th button')?.textContent);
+  expect(names.slice(0, 2)).toEqual(['cartservice', 'adservice']);
+  expect(screen.getByText('1 needs review, 1 within range.')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'cartservice' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'memory working set' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('img', { name: 'memory working set timeline' })).toBeInTheDocument();
+  expect(document.querySelectorAll('.evidence-chart-flag')).toHaveLength(2);
+  expect(document.querySelector('.evidence-chart-line')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+  expect(screen.getByText('Above the threshold')).toBeVisible();
+  const chart = screen.getByRole('group', { name: /memory working set over the observation window/ });
+  fireEvent.keyDown(chart, { key: 'ArrowRight' });
+  fireEvent.keyDown(chart, { key: 'ArrowRight' });
+  fireEvent.keyDown(chart, { key: 'ArrowRight' });
+  expect(chart.parentElement).toHaveTextContent('200 B at 00:03 UTC');
+  fireEvent.click(screen.getByRole('button', { name: 'cpu usage total' }));
+  expect(screen.getByRole('img', { name: 'cpu usage total timeline' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'adservice' }));
+  expect(screen.getByRole('heading', { name: 'adservice' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'adservice' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('group', { name: 'Signal' })).not.toBeInTheDocument();
+});
+
+it('keeps results saved before the chart existed readable', () => {
+  const legacy = { ...signal([[60, 1], [120, 1], [180, 1]], 0) } as Record<string, unknown>;
+  delete legacy.series;
+  const result = { analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
+    report: { observation_start: 0, observation_end: 180, baseline_capture_sha256: [], unavailable_inputs: [],
+      services: [{ namespace: 'default', service: 'adservice', signals: { memory_working_set: legacy } }] } } as unknown as EvidenceResult;
+  render(<EvidenceResults result={result} />);
+  expect(screen.getByRole('heading', { name: 'adservice' })).toBeVisible();
+  expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(screen.getByText('No historical baseline supplied.')).toBeVisible();
+  expect(screen.getByText('1 not triaged.')).toBeVisible();
 });

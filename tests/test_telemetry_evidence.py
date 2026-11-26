@@ -54,6 +54,8 @@ def test_summary_stitches_contiguous_captures_and_keeps_gap_and_quiet_service(tm
     checkout = report["services"][1]["signals"]["memory_working_set"]
     assert checkout["baseline_comparison"]["outside_minutes"] == 0
     assert report["services"][0]["signals"]["rx_bytes"]["usable_minutes"] == 0
+    assert ad["series"] == {"bucket_minutes": 1, "aggregation": "max", "points": [
+        [4020, 110.0], [4080, 140.0], [4140, 140.0], [4200, 140.0], [4260, None], [4320, None], [4380, 140.0]]}
     json.dumps(report, allow_nan=False)
 
 
@@ -69,6 +71,10 @@ def test_week_retains_minute_peak_and_counts_boundary_once(tmp_path):
     assert ad["usable_minutes"] == 10080
     assert len(ad["daily"]) == 7
     assert ad["daily"][-1]["peak"]["minute_end"] == 86400 * 7 + 60
+    series = ad["series"]
+    assert series["bucket_minutes"] == 42 and len(series["points"]) == 240
+    assert series["points"][-1][0] == 86400 * 8
+    assert max(value for _, value in series["points"]) == ad["peak"]["value"]
     assert ad["baseline_comparison"]["status"] == "insufficient_baseline"
 
 

@@ -19,6 +19,7 @@ MAX_CAPTURES = 7
 MIN_BASELINE_SAMPLES = 60
 MAX_GAP_DETAILS = 20
 MAX_DETAIL_MINUTES = 60
+MAX_SERIES_POINTS = 240
 # A reference range is p05-p95 of earlier samples. Used alone it is exceeded about one minute in ten by
 # construction (87% of healthy lab service-windows flagged). The gate is built for precision:
 #   - only increases count. In seven real lab days almost every unexplained flag was a memory drop or a
@@ -175,6 +176,20 @@ def _extrema(valid: pd.Series) -> dict:
     }
 
 
+def _series(samples: pd.Series) -> dict:
+    """Chart series of at most MAX_SERIES_POINTS buckets, each at its last minute.
+
+    A bucket keeps its highest sample because the gate counts increases only, so no flagged peak is
+    averaged away. A bucket with no usable minute is null and draws as a gap.
+    """
+    step = max(1, -(-len(samples) // MAX_SERIES_POINTS))
+    buckets = samples.groupby(np.arange(len(samples)) // step)
+    return {"bucket_minutes": step, "aggregation": "max", "points": [
+        [int(group.index[-1]), None if group.isna().all() else float(group.max())]
+        for _, group in buckets
+    ]}
+
+
 def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series) -> dict:
     if len(history) < MIN_BASELINE_SAMPLES:
         return {"status": "insufficient_baseline", "baseline_samples": len(history)}
@@ -305,7 +320,7 @@ def _report_from_windows(windows, reference, impact: dict | None = None) -> dict
             signals[name] = {
                 "series_id": _series_id(capture_hashes, namespace, service, name),
                 "unit": unit, "expected_minutes": len(samples), "usable_minutes": len(valid),
-                "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily,
+                "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily, "series": _series(samples),
                 "baseline_comparison": _compare(samples, past, frame["pod_uid"]),
             }
         observed_pods = set(frame["pod_uid"].dropna())

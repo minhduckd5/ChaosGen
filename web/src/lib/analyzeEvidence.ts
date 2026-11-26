@@ -2,6 +2,9 @@ type Sample = { value: number; minute_end: number };
 export type CitedMeasurement = Sample & { signal: string; unit: string; evidence_id: string;
   historical_position: 'above' | 'below' | 'inside' | 'unavailable' };
 
+// At most 240 [minute_end, value] buckets; each holds the bucket's highest sample, null for no usable minute.
+export type SignalSeries = { bucket_minutes: number; aggregation: 'max'; points: [number, number | null][] };
+
 type SignalSummary = {
   unit: string;
   usable_minutes: number;
@@ -9,7 +12,8 @@ type SignalSummary = {
   median: number | null;
   minimum: Sample | null;
   peak: Sample | null;
-  baseline_comparison: { status: string; p05?: number; p95?: number; outside_minutes?: number };
+  baseline_comparison: { status: string; p05?: number; p95?: number; reference_high?: number | null; outside_minutes?: number };
+  series?: SignalSeries;   // absent in results saved before the chart existed
 };
 
 type Service = { namespace: string; service: string };
