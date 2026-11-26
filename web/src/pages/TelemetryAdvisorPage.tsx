@@ -16,8 +16,11 @@ import { ANALYZE_MUTATION_KEY, ANALYZE_UI_IDLE, ANALYZE_UI_KEY, useAnalysisState
 import { ANALYZE_REVIEW_KEY, type AnalyzeReview } from '../lib/analyzeReview';
 import { TELEMETRY_OUTPUT_LOG_KEY, appendOutputLine, type OutputLogLine } from '../lib/telemetryOutputLog';
 
-import type { DiscoveredSignal, GuidedCatalogResponse } from '../lib/guidedSignals';
-import { GuidedSignalsPanel } from '../components/GuidedSignalsPanel';
+// Guided Discovery (Custom ingest) is commented out below, not deleted: its signal selection was
+// never sent to any analysis, and live evidence still uses the fixed lab roster and queries.
+// Kept as the seed for auto-mapping per-service golden signals on other architectures.
+// import type { DiscoveredSignal, GuidedCatalogResponse } from '../lib/guidedSignals';
+// import { GuidedSignalsPanel } from '../components/GuidedSignalsPanel';
 import {
   TelemetryAnalysisOptions,
   type AnalysisOptionsState,
@@ -33,6 +36,9 @@ import {
 const utcTime = (epoch: number) => new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const LIVE_SETTLE_SECONDS = 120;            // mirrors the server: the newest two minutes are left out
 const LIVE_MAX_AGE_SECONDS = 13 * 86400;    // about the lab telemetry retention
+// Hidden, not removed: the saved synthetic capture and the frozen detectors.
+// VITE_CHAOSGEN_LEGACY_ANALYZE=1 shows them again; the synthetic demo always does.
+const legacyAnalyze = () => SYNTHETIC_DEMO || import.meta.env.VITE_CHAOSGEN_LEGACY_ANALYZE === '1';
 
 function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptionsState {
   const anomaly = settingsDoc.anomaly || {};
@@ -63,6 +69,8 @@ function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptio
 export const TelemetryAdvisorPage: React.FC = () => {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const legacy = legacyAnalyze();
+  const [source, setSource] = useState<'live' | 'offline'>('live');
   const [lookbackHours, setLookbackHours] = useState(24);
   // Live analysis with the current evidence pipeline (observation window + earlier baseline).
   const [observationMinutes, setObservationMinutes] = useState(15);
@@ -75,12 +83,13 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
   const { connectedTargets } = useInfraContext();
   const [targetSaving, setTargetSaving] = useState(false);
-  const [ingestMode, setIngestMode] = useState<'default' | 'custom'>('default');
-  const [guidedCatalog, setGuidedCatalog] = useState<GuidedCatalogResponse | null>(null);
-  const [selectedSignalIds, setSelectedSignalIds] = useState<Set<string>>(new Set());
-  const [discoverError, setDiscoverError] = useState<string | null>(null);
-  const [telemetryConnected, setTelemetryConnected] = useState(false);
-  const [checkStatus, setCheckStatus] = useState<string | null>(null);
+  // Guided Discovery state (commented out, see the import note).
+  // const [ingestMode, setIngestMode] = useState<'default' | 'custom'>('default');
+  // const [guidedCatalog, setGuidedCatalog] = useState<GuidedCatalogResponse | null>(null);
+  // const [selectedSignalIds, setSelectedSignalIds] = useState<Set<string>>(new Set());
+  // const [discoverError, setDiscoverError] = useState<string | null>(null);
+  // const [telemetryConnected, setTelemetryConnected] = useState(false);
+  // const [checkStatus, setCheckStatus] = useState<string | null>(null);
   const [analysisOpts, setAnalysisOpts] = useState<AnalysisOptionsState>(() =>
     defaultAnalysisOptions({})
   );
@@ -189,6 +198,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
     },
   });
 
+  /* Guided Discovery mutations (commented out, see the import note).
   const discoverMutation = useMutation({
     mutationFn: () =>
       api.guidedDiscover({
@@ -250,6 +260,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   function applySuggestedSignals(queries: DiscoveredSignal[]) {
     setSelectedSignalIds(new Set(queries.filter((q) => q.suggested).map((q) => q.id)));
   }
+  */
 
   async function onPrimaryTargetChange(infraId: string) {
     if (!infraId || infraId === primaryInfraId) return;
@@ -271,14 +282,25 @@ export const TelemetryAdvisorPage: React.FC = () => {
 
   return (
     <div className="analyze-workspace">
-      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry or saved evidence. Frozen detectors remain available as a rollback.</p></div>
+      <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry, or a dataset you pulled earlier. Both use the same evidence triage and optional model review.</p></div>
         <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{pending.data ? inStage(pending.data.pending, 'approval').length : '—'}</strong></Link>
       </header>
-      <CaptureAnalyzePanel />
-      {!SYNTHETIC_DEMO && <EvidenceCapturePanel />}
-      <details className="live-tools" id="live-tools"><summary>Live tools (advanced)</summary>
-        <div className="advanced-body">
-          <section className="live-analysis-form ui-panel" aria-labelledby="live-analysis-heading">
+      {legacy && <CaptureAnalyzePanel />}
+      {!SYNTHETIC_DEMO && <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300" data-testid="analysis-source">
+        <legend className="text-zinc-400">Telemetry source</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="analysis-source" checked={source === 'live'} disabled={anyAnalysisBusy}
+            onChange={() => setSource('live')} />
+          Live lab
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="analysis-source" checked={source === 'offline'} disabled={anyAnalysisBusy}
+            onChange={() => setSource('offline')} />
+          Offline (pulled dataset)
+        </label>
+      </fieldset>}
+      {source === 'offline' && <EvidenceCapturePanel />}
+      {source === 'live' && <section className="live-analysis-form ui-panel" aria-labelledby="live-analysis-heading">
             <div>
               <h2 id="live-analysis-heading" className="font-semibold">Live analysis</h2>
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
@@ -335,8 +357,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
               </p>;
             })()}
             {liveResult && <EvidenceResults result={liveResult} />}
-          </section>
-          <details className="ui-panel" data-testid="frozen-rollback">
+      </section>}
+      <div className="advanced-body" id="live-tools" style={{ padding: 0 }}>
+          {legacy && <details className="ui-panel" data-testid="frozen-rollback">
             <summary className="cursor-pointer text-sm text-zinc-300">Rollback: frozen detectors (legacy)</summary>
             {/* Previous live analysis, kept as the rollback path. It scores the trained frozen detectors and
                 refuses when pod identity no longer matches the frozen bundle. */}
@@ -352,8 +375,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </div>
             {!validLookback && <p role="alert">Choose a lookback from 1 to 24 hours.</p>}
             {!validClusters && <p role="alert">Choose a whole cluster count from 2 to 20.</p>}
-          </details>
-          <section className="live-diagnostics">
+          </details>}
+          {/* Guided Discovery panel (commented out, see the import note).
+          {source === 'live' && <section className="live-diagnostics">
             <p className="text-sm text-zinc-400">Discovery only: does not change the frozen analysis</p>
             <GuidedSignalsPanel
               ingestMode={ingestMode}
@@ -394,7 +418,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
               checkStatus={checkStatus}
               onCheckConnection={() => checkMutation.mutate()}
             />
-          </section>
+          </section>}
+          */}
 
           <TelemetryAnalysisOptions
             frozen
@@ -460,8 +485,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             if (!scenario.scenario_id) { setReviewApprovalError('This saved review has no scenario identity. Review Pending approvals before approving.'); return; }
             navigate('/telemetry?scenario=' + encodeURIComponent(scenario.scenario_id) + '#approvals');
           }} />}
-        </div>
-      </details>
+      </div>
       <PendingApprovals stage="approval" />
       <div className="analysis-output"><TelemetryOutputLog collapsed={outputCollapsed} onToggle={() => setOutputCollapsed(value => !value)} /></div>
     </div>

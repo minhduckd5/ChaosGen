@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -44,6 +44,42 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
     </QueryClientProvider>
   );
 }
+
+// Most tests below exercise the hidden legacy controls, so they opt in to showing them.
+beforeEach(() => { vi.stubEnv('VITE_CHAOSGEN_LEGACY_ANALYZE', '1'); });
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('TelemetryAdvisorPage default sources', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_CHAOSGEN_LEGACY_ANALYZE', '');
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: {} } as any);
+    vi.mocked(api.getPending).mockResolvedValue({ pending: [] } as any);
+    vi.mocked(api.getLabMeshStatus).mockResolvedValue({} as any);
+  });
+
+  it('offers live and offline analysis and hides the legacy controls', async () => {
+    renderPage();
+    const source = screen.getByTestId('analysis-source');
+    expect(within(source).getByLabelText('Live lab')).toBeChecked();
+    expect(screen.getByTestId('analyze-live-evidence-btn')).toBeVisible();
+    expect(screen.getByText('Specific window')).toBeVisible();
+    expect(screen.queryByText('Live tools (advanced)')).not.toBeInTheDocument();
+    // Guided Discovery (with its Check connection) is commented out in the page.
+    expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
+    expect(screen.getByTestId('advisor-target-banner')).toBeVisible();
+    expect(screen.queryByText('Synthetic lab capture')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('frozen-rollback')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('analyze-frozen-btn')).not.toBeInTheDocument();
+
+    await userEvent.click(within(source).getByLabelText('Offline (pulled dataset)'));
+    expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
+    expect(screen.queryByTestId('analyze-live-evidence-btn')).not.toBeInTheDocument();
+    // Golden-signal discovery needs Prometheus, so it is live only; model and profile tools stay.
+    expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
+  });
+});
 
 describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   beforeEach(() => {
@@ -250,10 +286,9 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
   it('restores analysis controls without restoring model selectors', async () => {
     renderPage();
     const live = within(document.getElementById('live-tools')!);
-    await userEvent.click(live.getByText('Live tools (advanced)'));
     expect(live.getByTestId('telemetry-analysis-options')).toBeVisible();
-    expect(live.getByRole('button', { name: 'Check connection' })).toBeVisible();
-    expect(live.getByText('Discovery only: does not change the frozen analysis')).toBeVisible();
+    expect(live.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
+    expect(live.queryByText('Discovery only: does not change the frozen analysis')).not.toBeInTheDocument();
     expect(live.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
     // K-means and detector tuning are hidden: the advanced toggle and its controls are not rendered.
     expect(live.queryByLabelText('Show Advanced / Developer Options')).not.toBeInTheDocument();
@@ -364,7 +399,6 @@ describe('TelemetryAdvisorPage MS-Q1 queue pin UI', () => {
     const captures = screen.getAllByRole('heading', { name: 'Analyze a synthetic lab capture', hidden: true });
     expect(captures).toHaveLength(1);
     expect(captures[0].closest('#live-tools')).toBeNull();
-    await userEvent.click(screen.getByText('Live tools (advanced)'));
     expect(screen.getByTestId('telemetry-output-log')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('analyze-frozen-btn'));
     await waitFor(() => expect(api.analyzeFrozenWindow).toHaveBeenCalled());

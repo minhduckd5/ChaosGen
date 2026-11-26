@@ -272,7 +272,6 @@ try {
   await page.screenshot({ fullPage: true, path: path.join(output, 'queue-empty.png'), animations: 'disabled' });
   if (Number(process.env.SCREENSHOT_STEP || 3) >= 5) {
     await page.goto(`${origin}/telemetry`);
-    await page.getByText('Live tools (advanced)', { exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Execution profile', exact: true })).toBeVisible();
     await page.getByTestId('advisor-target-banner').scrollIntoViewIfNeeded();
     await page.screenshot({ fullPage: true, path: path.join(output, 'execution-profile.png'), animations: 'disabled' });

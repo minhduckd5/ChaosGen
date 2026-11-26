@@ -34,7 +34,7 @@ it('requires synthetic provenance and displays the baseline deviation beside rej
   const analyze = vi.spyOn(api, 'analyzeEvidence').mockResolvedValue(result);
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><EvidenceCapturePanel /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('Analyze saved evidence'));
+  expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
   const observed = new File(['{}'], 'observed.json');
   const baseline = new File(['{}'], 'baseline.json');
   fireEvent.change(screen.getByLabelText('Observation captures (JSON)'), { target: { files: [observed] } });
@@ -42,7 +42,7 @@ it('requires synthetic provenance and displays the baseline deviation beside rej
   const submit = screen.getByRole('button', { name: 'Analyze evidence' });
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
-  fireEvent.click(screen.getByLabelText('Send numeric summaries to the configured model for inspection.'));
+  fireEvent.click(screen.getByLabelText('Also send flagged services to the configured model for review.'));
   fireEvent.click(submit);
   await screen.findByText('Model inspection was partial. See each service for its status.');
   expect(analyze).toHaveBeenCalledWith([observed], [baseline], true);
@@ -86,7 +86,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
       }, signals: {} }] } };
   vi.spyOn(api, 'analyzeEvidence').mockResolvedValue(result);
   render(<QueryClientProvider client={new QueryClient()}><EvidenceCapturePanel /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('Analyze saved evidence'));
+  expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
   fireEvent.change(screen.getByLabelText('Observation captures (JSON)'), { target: { files: [new File(['{}'], 'o.json')] } });
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
@@ -99,7 +99,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
 
 it('requires the observation entry-point file before an earlier entry-point file is used', () => {
   render(<QueryClientProvider client={new QueryClient()}><EvidenceCapturePanel /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('Analyze saved evidence'));
+  expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
   fireEvent.change(screen.getByLabelText('Observation captures (JSON)'), { target: { files: [new File(['{}'], 'o.json')] } });
   fireEvent.change(screen.getByLabelText('Earlier entry-point evidence (optional)'), { target: { files: [new File(['{}'], 'e.json')] } });
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
@@ -118,7 +118,7 @@ it('flags a deviation shared by many services as one suspected event', async () 
       services: [{ namespace: 'default', service: 'a', triage, signals: {} }] } } as unknown as EvidenceResult;
   vi.spyOn(api, 'analyzeEvidence').mockResolvedValue(result);
   render(<QueryClientProvider client={new QueryClient()}><EvidenceCapturePanel /></QueryClientProvider>);
-  fireEvent.click(screen.getByText('Analyze saved evidence'));
+  expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
   fireEvent.change(screen.getByLabelText('Observation captures (JSON)'), { target: { files: [new File(['{}'], 'o.json')] } });
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));

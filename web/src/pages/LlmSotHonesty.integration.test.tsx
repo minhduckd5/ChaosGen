@@ -60,6 +60,7 @@ describe('MS-LLM SOT cross-page honesty', () => {
 
   beforeEach(() => {
     cleanup();
+    vi.stubEnv('VITE_CHAOSGEN_LEGACY_ANALYZE', '1');
     settingsStore = {
       operator_name: 'lead-sre',
       llm_provider: 'ollama',

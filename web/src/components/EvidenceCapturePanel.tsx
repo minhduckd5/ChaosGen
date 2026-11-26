@@ -142,9 +142,13 @@ export function EvidenceCapturePanel() {
   const needsHttp = httpBaseline.length > 0 && httpObservation.length === 0;
 
   return <Panel aria-labelledby="evidence-heading">
-    <details className="space-y-4">
-      <summary id="evidence-heading" className="cursor-pointer font-semibold text-zinc-100">Analyze saved evidence</summary>
-      <p className="text-sm text-zinc-400">Compare up to seven observation captures with up to seven earlier baseline captures. Combined upload limit: 16 MiB.</p>
+    <div className="space-y-4">
+      <div>
+        <h2 id="evidence-heading" className="font-semibold text-zinc-100">Offline analysis</h2>
+        <p className="text-sm text-zinc-400">Analyze a dataset pulled earlier with <code>collect_pod_resource_capture.py</code> and,
+          optionally, <code>collect_http_evidence.py</code>. Compare up to seven observation captures with up to seven
+          earlier baseline captures. Combined upload limit: 16 MiB.</p>
+      </div>
       <div className="flex flex-wrap gap-4 text-sm text-zinc-300">
         <label className="min-w-48 flex-1">Observation captures (JSON)
           <input type="file" className="mt-2 block w-full" accept=".json,application/json" multiple disabled={busy}
@@ -171,7 +175,7 @@ export function EvidenceCapturePanel() {
       </label>
       <label className="flex items-center gap-2 text-sm text-zinc-300">
         <input type="checkbox" checked={inspectModel} disabled={busy} onChange={event => setInspectModel(event.target.checked)} />
-        Send numeric summaries to the configured model for inspection.
+        Also send flagged services to the configured model for review.
       </label>
       {tooMany && <p role="alert">Select no more than seven files per group and one entry-point evidence file.</p>}
       {needsHttp && <p role="alert">Earlier entry-point evidence needs the entry-point evidence for the observation.</p>}
@@ -180,6 +184,6 @@ export function EvidenceCapturePanel() {
       </Button>
       {analysis.error && <p role="alert" className="text-sm text-amber-300">{analysis.error.message}</p>}
       {analysis.data && <EvidenceResults result={analysis.data} />}
-    </details>
+    </div>
   </Panel>;
 }
