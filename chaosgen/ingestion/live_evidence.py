@@ -157,13 +157,17 @@ HTTP = 'service_name="frontend"'
 RPC = 'service_name="checkoutservice"'
 HC, HB = "http_server_request_duration_seconds_count", "http_server_request_duration_seconds_bucket"
 RC, RB = "rpc_server_call_duration_seconds_count", "rpc_server_call_duration_seconds_bucket"
-REQUEST = f"(sum by (service_name) (rate({HC}{{{HTTP}}}[1m])) or sum by (service_name) (rate({RC}{{{RPC}}}[1m])))"
+# Lab scrape interval is 30 s: a 1m rate window holds two samples and drops whole minutes of
+# 5xx to zero (2026-11-25: 1.667, 0.0, 1.867 errors/s while Loki logged 14 errors in the zero minute).
+# Prometheus guidance is at least 4x the scrape interval.
+RATE_WINDOW = "2m"
+REQUEST = f"(sum by (service_name) (rate({HC}{{{HTTP}}}[{RATE_WINDOW}])) or sum by (service_name) (rate({RC}{{{RPC}}}[{RATE_WINDOW}])))"
 # Zero-fill so a healthy minute is an explicit zero and not a missing sample.
-ERRORS = (f'(sum by (service_name) (rate({HC}{{{HTTP},http_response_status_code=~"5.."}}[1m]))'
-          f' or sum by (service_name) (rate({RC}{{{RPC},rpc_response_status_code!="OK"}}[1m]))'
+ERRORS = (f'(sum by (service_name) (rate({HC}{{{HTTP},http_response_status_code=~"5.."}}[{RATE_WINDOW}]))'
+          f' or sum by (service_name) (rate({RC}{{{RPC},rpc_response_status_code!="OK"}}[{RATE_WINDOW}]))'
           f" or ({REQUEST} * 0))")
-LATENCY = (f"(histogram_quantile(0.95, sum by (service_name, le) (rate({HB}{{{HTTP}}}[1m])))"
-           f" or histogram_quantile(0.95, sum by (service_name, le) (rate({RB}{{{RPC}}}[1m]))))")
+LATENCY = (f"(histogram_quantile(0.95, sum by (service_name, le) (rate({HB}{{{HTTP}}}[{RATE_WINDOW}])))"
+           f" or histogram_quantile(0.95, sum by (service_name, le) (rate({RB}{{{RPC}}}[{RATE_WINDOW}]))))")
 QUERIES = {"request_rate": REQUEST, "error_rate": ERRORS, "latency_p95": LATENCY}
 MAX_HTTP_RESPONSE = 4 * 1024 * 1024
 

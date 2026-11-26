@@ -25,6 +25,7 @@ export type UserImpact = {
   unobserved_signals: string[];
   windows: ImpactWindow[];
   workload: { status: 'comparable' | 'different' | 'unknown' };
+  baseline_screen?: { rule: string; error_floor: number; excluded_minutes: number };
 };
 type EvidenceTriage = {
   verdict: 'noise' | 'transient' | 'eligible' | 'unknown';

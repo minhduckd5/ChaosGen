@@ -218,7 +218,9 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
 
     <dl className="evidence-context">
       <div><dt>Baseline</dt><dd>{report.baseline_capture_sha256.length
-        ? 'Historical ranges are descriptive. Workload matching is unverified.' : 'No historical baseline supplied.'}</dd></div>
+        ? 'Historical ranges are descriptive. Workload matching is unverified.' : 'No historical baseline supplied.'}
+        {!!report.user_impact?.baseline_screen?.excluded_minutes &&
+          ` ${report.user_impact.baseline_screen.excluded_minutes} baseline minutes left out: the entry point served errors above the material floor.`}</dd></div>
       {report.user_impact && <div><dt>Entry point</dt>
         <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
       <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>

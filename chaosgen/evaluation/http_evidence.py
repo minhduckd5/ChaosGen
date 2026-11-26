@@ -73,12 +73,24 @@ def _runs(minutes: list[int]) -> list[tuple[int, int]]:
     return runs
 
 
+def unhealthy_baseline_minutes(baselines: Sequence[dict]) -> list[int]:
+    """Baseline minutes in which any entry point served errors above the material floor.
+
+    A lookback baseline can overlap an incident or an earlier experiment. Its errors would raise the
+    reference and hide the same failure in the observation (seen 2026-11-25: baseline error p95 0.65/s).
+    """
+    floor = MATERIAL_FLOOR["error_rate"]
+    return sorted({int(t) for b in baselines for signals in b["series"].values()
+                   for t, v in signals.get("error_rate", pd.Series(dtype=float)).items() if v > floor})
+
+
 def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
     """Return impact windows and a workload comparison. Statuses never imply a verdict."""
     start, end = observation["start"], observation["end"]
     if any(b["provenance"] != observation["provenance"] or b["end"] > start for b in baselines):
         raise ValueError("HTTP baseline must share the source and end before the observation begins")
     window = range(start + MINUTE, end + 1, MINUTE)
+    excluded = unhealthy_baseline_minutes(baselines)
     windows, evaluated, sparse = [], [], []
     for service, signals in sorted(observation["series"].items()):
         for signal in IMPACT_SIGNALS:
@@ -86,6 +98,7 @@ def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
                 continue
             past = pd.concat([b["series"][service][signal] for b in baselines
                               if signal in b["series"].get(service, {})]) if baselines else pd.Series(dtype=float)
+            past = past.drop(index=excluded, errors="ignore")
             if len(past) < MIN_BASELINE_SAMPLES:
                 continue
             high = float(past.quantile(.95))
@@ -108,14 +121,19 @@ def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
         status = "evaluated"
     else:
         status = "no_observations" if sparse else "no_baseline"
+    screen = {"rule": "entry_error_rate_above_floor", "error_floor": MATERIAL_FLOOR["error_rate"],
+              "excluded_minutes": len(excluded),
+              "excluded_runs": [{"first_minute_end": a, "last_minute_end": b} for a, b in _runs(excluded)][:20]}
     return {"status": status, "evaluated_signals": evaluated, "unobserved_signals": sparse,
-            "windows": windows, "workload": _workload(observation, baselines, window)}
+            "windows": windows, "workload": _workload(observation, baselines, window, excluded),
+            "baseline_screen": screen}
 
 
-def _workload(observation: dict, baselines: Sequence[dict], window: range) -> dict:
+def _workload(observation: dict, baselines: Sequence[dict], window: range, excluded: Sequence[int] = ()) -> dict:
     rows = {}
     for service, signals in sorted(observation["series"].items()):
-        past = [b["series"][service]["request_rate"] for b in baselines if "request_rate" in b["series"].get(service, {})]
+        past = [b["series"][service]["request_rate"].drop(index=excluded, errors="ignore")
+                for b in baselines if "request_rate" in b["series"].get(service, {})]
         now = signals.get("request_rate", pd.Series(dtype=float)).reindex(window).dropna()
         if not past or len(pd.concat(past)) < MIN_BASELINE_SAMPLES or now.empty:
             continue

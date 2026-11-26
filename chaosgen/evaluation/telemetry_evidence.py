@@ -224,9 +224,9 @@ IMPACT_LAG = 5 * MINUTE     # or follow it, as in the five-minute confirmation w
 
 def _overlapping_impact(deviations: list[dict], impact: dict) -> list[dict]:
     """Impact windows that overlap any resource deviation. Overlap in time is not attribution."""
-    return [w for w in impact["windows"] for d in deviations
-            if w["first_minute_end"] <= d["last_minute_end"] + IMPACT_LAG
-            and w["last_minute_end"] >= d["first_minute_end"] - IMPACT_LEAD]
+    return [w for w in impact["windows"] if any(
+        w["first_minute_end"] <= d["last_minute_end"] + IMPACT_LAG
+        and w["last_minute_end"] >= d["first_minute_end"] - IMPACT_LEAD for d in deviations)]
 
 
 def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None) -> dict:
@@ -297,12 +297,13 @@ def _correlated(services: list[dict]) -> dict:
 
 
 # MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
-def _report_from_windows(windows, reference, impact: dict | None = None) -> dict:
+def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = ()) -> dict:
     start, end = _observation_bounds(windows)
     capture_hashes = [window[3] for window in windows]
     if reference and (reference[0][2] != windows[0][2] or reference[-1][1] > start):
         raise ValueError("Baseline must come from the same source and end before observation minutes begin")
-    history = _stitch(reference)
+    # Minutes the HTTP screen found unhealthy describe an incident, not the service's normal range.
+    history = {identity: frame.drop(index=excluded, errors="ignore") for identity, frame in _stitch(reference).items()}
     services = []
     for identity, frame in _stitch(windows, range(start + MINUTE, end + 1, MINUTE)).items():
         namespace, service = identity
@@ -360,11 +361,15 @@ def _impact(windows, http: dict | None, http_baseline: Sequence[dict]) -> dict |
     return http_evidence.evaluate(observation, [http_evidence.load(row) for row in http_baseline])
 
 
+def _excluded(http_baseline: Sequence[dict]) -> list[int]:
+    return http_evidence.unhealthy_baseline_minutes([http_evidence.load(row) for row in http_baseline])
+
+
 def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
                  http: dict | None = None, http_baseline: Sequence[dict] = ()) -> dict:
     windows = _load_windows(observations)
     reference = _load_windows(baseline) if baseline else []
-    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline))
+    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline), _excluded(http_baseline))
 
 
 def main():

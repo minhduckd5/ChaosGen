@@ -133,3 +133,49 @@ def test_loader_rejects_malformed_evidence(mutate):
     mutate(document)
     with pytest.raises(ValueError):
         http_evidence.load(document)
+
+
+def test_unhealthy_baseline_minutes_are_screened_out_so_the_incident_is_not_hidden(tmp_path):
+    # Baseline overlaps an earlier incident: 40 of 120 minutes serve 0.65 errors/s (as on 2026-11-25).
+    base_start, obs_start = 360, 360 + 120 * 60
+    incident = {t: 0.65 for t in range(base_start + 60, base_start + 40 * 60 + 1, 60)}
+    obs = write_capture(tmp_path / "obs.json", obs_start, 5)
+    base = write_capture(tmp_path / "base.json", base_start, 120)
+    http = evidence(obs_start, 5, errors={obs_start + 120: 0.5, obs_start + 180: 0.5, obs_start + 240: 0.5})
+    report = build_report([obs], [base], http=http, http_baseline=[evidence(base_start, 120, errors=incident)])
+    impact = report["user_impact"]
+    assert impact["baseline_screen"]["excluded_minutes"] == 40
+    assert impact["baseline_screen"]["excluded_runs"] == [{"first_minute_end": base_start + 60,
+                                                           "last_minute_end": base_start + 40 * 60}]
+    [window] = impact["windows"]
+    assert (window["signal"], window["minutes"], window["baseline_p95"]) == ("error_rate", 3, 0.0)
+
+
+def test_screened_minutes_leave_the_resource_baseline_too(tmp_path):
+    # adservice ran hot during the incident minutes. Kept, they would make 140 look normal.
+    base_start, obs_start = 360, 360 + 120 * 60
+    hot = list(range(base_start + 60, base_start + 40 * 60 + 1, 60))
+    obs = write_capture(tmp_path / "obs.json", obs_start, 5, peak_ticks=[obs_start + 120, obs_start + 180])
+    base = write_capture(tmp_path / "base.json", base_start, 120, peak_ticks=hot)
+    unscreened = build_report([obs], [base], http=evidence(obs_start, 5), http_baseline=[evidence(base_start, 120)])
+    assert triage(unscreened, "adservice")["verdict"] == "noise"
+    screened = build_report([obs], [base], http=evidence(obs_start, 5),
+                            http_baseline=[evidence(base_start, 120, errors={t: 0.65 for t in hot})])
+    assert triage(screened, "adservice")["verdict"] == "transient"
+
+
+def test_fully_unhealthy_baseline_is_not_evaluated_rather_than_no_impact(captures):
+    obs, base = captures
+    sick = {t: 0.65 for t in range(BASE_START + 60, BASE_START + 60 * 60 + 1, 60)}
+    report = build_report([obs], [base], http=evidence(OBS_START, 5, errors={4080: 0.5, 4140: 0.5}),
+                          http_baseline=[evidence(BASE_START, 60, errors=sick)])
+    assert report["user_impact"]["status"] == "no_baseline"
+    assert report["user_impact"]["baseline_screen"]["excluded_minutes"] == 60
+    assert triage(report, "adservice")["impact"] == "unknown"
+
+
+def test_impact_window_is_cited_once_when_several_deviations_overlap_it(tmp_path):
+    from chaosgen.evaluation.telemetry_evidence import _overlapping_impact
+    window = {"first_minute_end": 600, "last_minute_end": 720}
+    deviations = [{"first_minute_end": 600, "last_minute_end": 660}, {"first_minute_end": 660, "last_minute_end": 720}]
+    assert _overlapping_impact(deviations, {"windows": [window]}) == [window]

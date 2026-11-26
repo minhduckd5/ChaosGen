@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Protocol, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from chaosgen.evaluation.telemetry_evidence import _detail_page, _impact, _load_windows, _report_from_windows
+from chaosgen.evaluation.telemetry_evidence import _detail_page, _excluded, _impact, _load_windows, _report_from_windows
 
 
 # MODIFIED: Separate observed historical deviations from uncertainty about their cause or impact.
@@ -184,7 +184,8 @@ def prepare_saved_captures(observations: Sequence[Path], baseline: Sequence[Path
     """Normalize a single snapshot for deterministic and optional model review."""
     windows = _load_windows(observations)
     history = _load_windows(baseline) if baseline else []
-    return windows, _report_from_windows(windows, history, _impact(windows, http, http_baseline))
+    return windows, _report_from_windows(windows, history, _impact(windows, http, http_baseline),
+                                         _excluded(http_baseline))
 
 
 async def inspect_saved_captures(observations: Sequence[Path], transport: InspectionTransport, *,
