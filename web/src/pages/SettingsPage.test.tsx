@@ -1,11 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsPage } from './SettingsPage';
 
 vi.mock('../lib/api', () => ({
   api: {
+    testSystemProfile: vi.fn(),
+    putSystemPassword: vi.fn(),
+    listSystemProfiles: vi.fn().mockResolvedValue({ default: 'boutique-lab', systems: [{
+      id: 'client-server-plan12', status: 'ready', architecture: 'client_server', site: 'proxmox-local',
+      calibration: 'provisional', units: ['frontend-host'], entry_points: [], baseline_hours: 2,
+      retention_seconds: 604800, blind_spots: [] }] }),
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
     getSecrets: vi.fn(),
@@ -184,11 +190,13 @@ describe('SettingsPage MS-G4 serverless honesty', () => {
     vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
   });
 
-  it('Lab Profile uses Primary Connect; Environment dropdown removed', async () => {
+  it('Connect holds the execution profile; Profile and Telemetry tabs are gone', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
     expect(await screen.findByLabelText(/Execution profile/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'profile' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'telemetry' })).toBeNull();
     expect(screen.queryByLabelText(/^Environment$/i)).toBeNull();
   });
 
@@ -204,6 +212,47 @@ describe('SettingsPage MS-G4 serverless honesty', () => {
     ).toBeGreaterThan(0);
     await user.click(await screen.findByTestId('connect-tab-broker'));
     expect(screen.getByRole('button', { name: /^Add profile$/i })).toBeInTheDocument();
+  });
+
+  it('Bare Metal profile carries a telemetry form that saves with the profile', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.updateSettings).mockResolvedValue({ settings: {} } as any);
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(await screen.findByTestId('connect-tab-bare_metal'));
+    await user.click(await screen.findByTestId('host-add-profile'));
+    const card = screen.getByTestId('host-profiles').querySelector('[data-testid^=host-telemetry-]') as HTMLElement;
+    const id = card.dataset.testid!.replace('host-telemetry-', '');
+    await user.click(screen.getByLabelText(`Use for live evidence analysis ${id}`));
+    await user.click(screen.getByRole('button', { name: 'Add unit' }));
+    await user.type(screen.getByLabelText('Unit name 0'), 'backend-jvm');
+    await user.selectOptions(screen.getByLabelText('Unit metrics 0'), 'jvm_actuator');
+    await user.type(screen.getByLabelText('Unit job 0'), 'petclinic');
+    await user.type(screen.getByLabelText('Unit instance 0'), '10.50.1.231:9001');
+    fireEvent.change(screen.getByLabelText(`Prometheus URL ${id}`), { target: { value: 'http://127.0.0.1:19090' } });
+    await user.click(screen.getByRole('button', { name: /save configuration/i }));
+    const calls = vi.mocked(api.updateSettings).mock.calls;
+    const saved = calls[calls.length - 1][0] as any;
+    const host = saved.connect.host_profiles.find((p: any) => p.profile_id === id);
+    expect(host.prometheus_url).toBe('http://127.0.0.1:19090');
+    expect(host.telemetry).toMatchObject({ enabled: true,
+      units: [{ name: 'backend-jvm', resources: 'jvm_actuator', job: 'petclinic', instance: '10.50.1.231:9001' }] });
+  });
+
+  it('a saved, ready telemetry profile can be tested against Prometheus', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { host_profiles: [{
+      profile_id: 'client-server-plan12', name: 'plan12', environment: 'bare_metal', hostname: '', user: '', key_path: '',
+      telemetry: { enabled: true, units: [] } }] } } } as any);
+    vi.mocked(api.testSystemProfile).mockResolvedValue({ ok: false, targets: [
+      { kind: 'unit', name: 'frontend-host', status: 'up' }, { kind: 'unit', name: 'backend-jvm', status: 'not_found' }] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(await screen.findByTestId('connect-tab-bare_metal'));
+    await user.click(await screen.findByTestId('host-telemetry-test-client-server-plan12'));
+    expect(await screen.findByTestId('host-telemetry-test-result-client-server-plan12'))
+      .toHaveTextContent('frontend-host: up · backend-jvm: not found');
+    expect(api.testSystemProfile).toHaveBeenCalledWith('client-server-plan12');
   });
 
   it('Connect Serverless tab is Coming soon (MS-G4)', async () => {
@@ -295,69 +344,6 @@ describe('SettingsPage MS-LLM AI rail', () => {
   });
 });
 
-describe('SettingsPage MS-Lab-Profile telemetry SOT', () => {
-  beforeEach(() => {
-    vi.mocked(api.getSettings).mockResolvedValue({
-      settings: {
-        ...prior,
-        hints: {
-          architecture: 'microservices',
-          environment: 'kubernetes',
-          observability: [{ tool: 'prometheus', url: 'http://prom:9090', auth: { auth_type: 'none' } }],
-        },
-      },
-    });
-    vi.mocked(api.updateSettings).mockResolvedValue({ saved: true, settings: prior });
-    vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
-    vi.mocked(api.checkTelemetry).mockResolvedValue({
-      prometheus: { connected: true },
-      loki: { connected: false },
-    } as any);
-  });
-
-  it('Lab profile heading replaces Architecture profile', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    expect(await screen.findByTestId('settings-lab-profile')).toBeInTheDocument();
-    expect(screen.getByText(/Lab profile/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Architecture profile/i)).toBeNull();
-  });
-
-  it('PROFILE can edit Prometheus URL and Save includes hints.observability', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const prom = (await screen.findByLabelText(/Prometheus URL/i)) as HTMLInputElement;
-    fireEvent.change(prom, { target: { value: 'http://lab-prom:9090' } });
-    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
-    expect(api.updateSettings).toHaveBeenCalledTimes(1);
-    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
-    const obs = payload.hints?.observability || [];
-    const hit = obs.find((h: any) => String(h?.tool || '').toLowerCase() === 'prometheus');
-    expect(hit?.url).toBe('http://lab-prom:9090');
-  });
-
-  it('TELEMETRY rail has no editable Prom/Loki inputs', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'telemetry' }));
-    const rail = await screen.findByTestId('settings-telemetry-rail');
-    expect(rail.querySelector('input')).toBeNull();
-    expect(rail.querySelector('select')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Test telemetry/i })).toBeNull();
-  });
-
-  it('TELEMETRY Edit in Profile switches rail to profile', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'telemetry' }));
-    await user.click(await screen.findByRole('button', { name: /Edit in Profile/i }));
-    expect(await screen.findByTestId('settings-lab-profile')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Prometheus URL/i)).toBeInTheDocument();
-  });
-});
-
 describe('SettingsPage MS-Lab-Profile active Connect', () => {
   const twoK8s = {
     ...prior,
@@ -395,10 +381,10 @@ describe('SettingsPage MS-Lab-Profile active Connect', () => {
     vi.mocked(api.getSecrets).mockResolvedValue({ secrets: [] });
   });
 
-  it('PROFILE Active kubernetes selector updates active_kubernetes_profile_id on Save', async () => {
+  it('Connect execution profile selector updates active_kubernetes_profile_id on Save', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
     const primary = (await screen.findByLabelText(/Execution profile/i)) as HTMLSelectElement;
     expect(primary.value).toBe('connect-kubernetes:boutique');
     await user.selectOptions(primary, 'connect-kubernetes:hotel');
@@ -407,23 +393,64 @@ describe('SettingsPage MS-Lab-Profile active Connect', () => {
     expect(payload.connect?.active_kubernetes_profile_id).toBe('hotel');
   });
 
-  it('PROFILE does not render kubeconfig inputs', async () => {
+  it('each Kubernetes profile saves its own Prometheus URL; the old global one is only a placeholder', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: { ...twoK8s,
+      hints: { observability: [{ tool: 'prometheus', url: 'http://old-global:9090' }] } } });
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    const lab = await screen.findByTestId('settings-lab-profile');
-    expect(lab.querySelector('input[value="C:/k/b"]')).toBeNull();
-    expect(screen.queryByLabelText(/^Kubeconfig$/i)).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    const hotel = (await screen.findByLabelText('Prometheus URL hotel')) as HTMLInputElement;
+    expect(hotel.placeholder).toBe('http://old-global:9090');
+    fireEvent.change(hotel, { target: { value: 'http://hotel-prom:9090' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    const rows = Object.fromEntries(payload.connect.kubernetes_profiles.map((p: any) => [p.profile_id, p]));
+    expect(rows.hotel.prometheus_url).toBe('http://hotel-prom:9090');
+    expect(rows.boutique.prometheus_url || '').toBe('');
   });
 
-  it('Manage Connect profiles switches to CONNECT with full editors', async () => {
+  it('a school Kubernetes profile takes the gateway login and namespace units; the password is write-only', async () => {
+    vi.mocked(api.putSystemPassword).mockResolvedValue({ saved: true });
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'profile' }));
-    await user.click(await screen.findByRole('button', { name: /Manage Connect profiles/i }));
-    expect(await screen.findByTestId('connect-forms')).toBeInTheDocument();
-    // MODIFIED: CONNECT editors label the file as "Kubeconfig path", not a bare "Kubeconfig".
-    expect(screen.getAllByLabelText(/^Kubeconfig path$/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole('button', { name: /Add profile/i }).length).toBeGreaterThanOrEqual(1);
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    fireEvent.change(await screen.findByLabelText('Prometheus URL hotel'), { target: { value: 'https://127.0.0.1:19443' } });
+    fireEvent.change(screen.getByLabelText('Prometheus username hotel'), { target: { value: 'aio-query' } });
+    fireEvent.change(screen.getByLabelText('Prometheus TLS server name hotel'), { target: { value: 'prometheus-query.lab-obs-monolith.svc' } });
+    fireEvent.change(screen.getByLabelText('Prometheus password hotel'), { target: { value: 's3cret' } });
+    await user.click(screen.getByTestId('profile-password-save-hotel'));
+    expect(api.putSystemPassword).toHaveBeenCalledWith('hotel', 's3cret');
+    expect(await screen.findByTestId('profile-password-note-hotel')).toHaveTextContent('Password saved.');
+    expect((screen.getByLabelText('Prometheus password hotel') as HTMLInputElement).value).toBe('');
+    await user.click(screen.getByLabelText('Use for live evidence analysis hotel'));
+    const card = screen.getByTestId('host-telemetry-hotel');
+    await user.click(within(card).getByRole('button', { name: 'Add unit' }));
+    fireEvent.change(within(card).getByLabelText('Unit name 0'), { target: { value: 'petclinic' } });
+    fireEvent.change(within(card).getByLabelText('Unit namespace 0'), { target: { value: 'lab-monolith' } });
+    fireEvent.change(within(card).getByLabelText('Unit job 0'), { target: { value: 'app' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    const hotel = payload.connect.kubernetes_profiles.find((p: any) => p.profile_id === 'hotel');
+    expect(hotel).toMatchObject({ prometheus_url: 'https://127.0.0.1:19443', prometheus_username: 'aio-query',
+      prometheus_tls_server_name: 'prometheus-query.lab-obs-monolith.svc' });
+    expect(hotel.telemetry.units).toEqual([expect.objectContaining({ name: 'petclinic', namespace: 'lab-monolith',
+      job: 'app', resources: 'jvm_actuator' })]);
+    expect(JSON.stringify(payload)).not.toContain('s3cret');
   });
+
+  it('a Kubernetes profile behind two SSH hops saves its jump hosts in order', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'connect' }));
+    await user.click(await screen.findByLabelText('SSH tunnel hotel'));
+    fireEvent.change(screen.getByLabelText('Bastion host hotel'), { target: { value: '10.8.102.53' } });
+    fireEvent.change(screen.getByLabelText('Jump hosts hotel'), { target: { value: 'student@gateway.school:22, admin@10.8.102.10' } });
+    await user.click(screen.getByRole('button', { name: /SAVE CONFIGURATION/i }));
+    const payload = vi.mocked(api.updateSettings).mock.calls[0][0] as Record<string, any>;
+    const hotel = payload.connect.kubernetes_profiles.find((p: any) => p.profile_id === 'hotel');
+    expect(hotel.ssh_bastion).toMatchObject({ enabled: true, host: '10.8.102.53',
+      jump_hosts: ['student@gateway.school:22', 'admin@10.8.102.10'] });
+  });
+
+
 });

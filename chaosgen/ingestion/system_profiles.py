@@ -1,0 +1,216 @@
+"""Evidence system profiles: per-system parameters for the Analyze evidence pipeline.
+
+See docs/adr-evidence-system-profiles.md. Form-first: the operator fills the analysis setup of a Bare Metal or
+Kubernetes profile in Settings > Connect, and this module turns it into a validated Profile. A profile declares
+labels and limits only; queries are built in code from a closed strategy set, so form values never become
+query text. The Prometheus password is never part of a profile: it stays in the secrets file.
+
+Boutique (Kubernetes) keeps its own collector in live_evidence.py and has no profile here.
+"""
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import re
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SCHEMA = "evidence-system-profile/1"
+DRIVERS = ("host", "kubernetes")
+_LABEL_VALUE = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
+_LABEL_NAME = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_SERVER_NAME = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
+_USERNAME = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _selector(value: dict) -> dict:
+    if not 1 <= len(value) <= 4:
+        raise ValueError("A selector needs one to four labels")
+    for key, label in value.items():
+        if not _LABEL_NAME.match(key) or not isinstance(label, str) or not _LABEL_VALUE.match(label):
+            raise ValueError("Selector labels must be plain names and values")
+    return value
+
+
+class Source(_Strict):
+    origin: str
+    auth: Literal["none", "basic"] = "none"
+    username: str | None = None
+    ca_file: str | None = None
+    # Name the server certificate carries (e.g. prometheus-query.lab-obs-monolith.svc) when the tunnel is 127.0.0.1.
+    tls_server_name: str | None = None
+
+    @field_validator("origin")
+    @classmethod
+    def loopback_only(cls, value: str) -> str:
+        # AIO connects only to an operator-opened tunnel; it never reaches the lab network itself.
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or parts.path not in ("", "/") or parts.query or parts.username or not parts.port:
+            raise ValueError("Origin must be http(s)://127.0.0.1:<port>")
+        if parts.hostname != "localhost" and not ipaddress.ip_address(parts.hostname).is_loopback:
+            raise ValueError("Origin must be a loopback tunnel")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def consistent(self) -> Source:
+        https = self.origin.startswith("https://")
+        if self.auth == "basic" and not (self.username and _USERNAME.match(self.username)):
+            raise ValueError("Basic auth needs a plain username")
+        if self.auth == "basic" and not https:
+            raise ValueError("Basic auth is only sent over https")
+        if (self.ca_file or self.tls_server_name) and not https:
+            raise ValueError("CA file and TLS server name apply to https only")
+        if self.tls_server_name and not _SERVER_NAME.match(self.tls_server_name):
+            raise ValueError("TLS server name must be a plain DNS name")
+        return self
+
+
+class Unit(_Strict):
+    name: str
+    resources: Literal["node_exporter", "jvm_actuator"]
+    selector: dict[str, str]
+
+    _check = field_validator("selector")(classmethod(lambda cls, v: _selector(v)))
+
+    @field_validator("name")
+    @classmethod
+    def plain_name(cls, value: str) -> str:
+        if not _NAME.match(value):
+            raise ValueError("Unit names are lowercase words joined by hyphens")
+        return value
+
+
+class EntryPoint(_Strict):
+    name: str
+    kind: Literal["micrometer_http"]
+    selector: dict[str, str]
+    exclude_uri: str | None = None
+
+    _check = field_validator("selector")(classmethod(lambda cls, v: _selector(v)))
+
+    @field_validator("exclude_uri")
+    @classmethod
+    def plain_pattern(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[A-Za-z0-9_/.*-]{1,64}", value):
+            raise ValueError("exclude_uri allows a simple path pattern only")
+        return value
+
+
+class Impact(_Strict):
+    error_floor_per_second: float = Field(gt=0, le=10)
+
+
+class Profile(_Strict):
+    schema_: Literal["evidence-system-profile/1"] = Field(alias="schema")
+    id: str
+    name: str = Field(min_length=1, max_length=64)
+    architecture: str = Field(min_length=1, max_length=32)
+    site: str
+    source_provenance: str = Field(min_length=1, max_length=128)
+    source: Source
+    scrape_interval_seconds: int = Field(ge=5, le=60)
+    rate_window: Literal["1m", "2m", "5m"]
+    retention_seconds: int = Field(ge=86400, le=31 * 86400)
+    baseline_hours: int = Field(ge=1, le=24)
+    calibration: Literal["provisional", "calibrated"]
+    # host: a unit is one machine or process, found by its instance label.
+    # kubernetes_pod: a unit is an app in a namespace; its pod_uid label says which pod served each minute.
+    identity: Literal["host", "kubernetes_pod"]
+    units: tuple[Unit, ...] = Field(min_length=1, max_length=16)
+    entry_points: tuple[EntryPoint, ...] = Field(max_length=4)
+    impact: Impact
+    # Known gaps shown in every report, so a quiet result is never read as proof of health.
+    blind_spots: tuple[str, ...] = Field(default=(), max_length=8)
+
+    @field_validator("blind_spots")
+    @classmethod
+    def short_lines(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not 1 <= len(line) <= 160 for line in value):
+            raise ValueError("Each blind spot is one line of at most 160 characters")
+        return value
+
+    @model_validator(mode="after")
+    def consistent(self) -> Profile:
+        if not _NAME.match(self.id):
+            raise ValueError("Profile id must be a plain name")
+        names = [u.name for u in self.units] + [e.name for e in self.entry_points]
+        if len(set(names)) != len(names):
+            raise ValueError("Unit and entry-point names must be unique")
+        seconds = int(self.rate_window[:-1]) * 60
+        if seconds < 4 * self.scrape_interval_seconds:
+            raise ValueError("rate_window must hold at least four scrapes")
+        if self.baseline_hours * 3600 >= self.retention_seconds:
+            raise ValueError("Baseline must fit inside retention")
+        required = "instance" if self.identity == "host" else "namespace"
+        if any(required not in u.selector for u in self.units):
+            raise ValueError(f"Every unit needs its {required} label for this kind of system")
+        if self.identity == "kubernetes_pod" and any(u.resources != "jvm_actuator" for u in self.units):
+            raise ValueError("Kubernetes units read the app's own JVM metrics; host metrics are not scraped there")
+        return self
+
+
+def _selector_of(row: dict[str, Any], *keys: str) -> dict[str, str]:
+    return {key: row.get(key) for key in keys if row.get(key)} | {"job": row.get("job")}
+
+
+def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile, str]:
+    """Build the Profile for a saved Connect profile; raise ValueError when its analysis setup is incomplete.
+
+    The digest covers every field, so a capture taken before an edit is refused against the edited profile.
+    """
+    if driver not in DRIVERS:
+        raise ValueError("Only Bare Metal and Kubernetes profiles can be analysed")
+    telemetry = profile.get("telemetry") or {}
+    if not telemetry.get("enabled"):
+        raise ValueError("Telemetry is not enabled on this profile")
+    floor = telemetry.get("error_floor_per_minute")
+    host = driver == "host"
+    username = (profile.get("prometheus_username") or "").strip()
+    data = {
+        "schema": SCHEMA, "id": profile.get("profile_id"), "name": profile.get("name") or driver,
+        "architecture": profile.get("architecture") or ("client_server" if host else "monolith"),
+        "site": (profile.get("environment") or "bare_metal") if host else "kubernetes",
+        "source_provenance": f"{driver}-profile-{profile.get('profile_id')}",
+        "source": {"origin": profile.get("prometheus_url") or "",
+                   "auth": "basic" if username else "none", "username": username or None,
+                   "ca_file": (profile.get("prometheus_ca_file") or "").strip() or None,
+                   "tls_server_name": (profile.get("prometheus_tls_server_name") or "").strip() or None},
+        "scrape_interval_seconds": telemetry.get("scrape_interval_seconds"),
+        "rate_window": telemetry.get("rate_window"),
+        "retention_seconds": int(telemetry.get("retention_days") or 0) * 86400,
+        "baseline_hours": telemetry.get("baseline_hours"),
+        "calibration": "provisional", "identity": "host" if host else "kubernetes_pod",
+        "units": [{"name": u.get("name"), "resources": u.get("resources"),
+                   "selector": _selector_of(u, "instance") if host else _selector_of(u, "namespace", "instance")}
+                  for u in telemetry.get("units") or []],
+        "entry_points": [{"name": e.get("name"), "kind": "micrometer_http",
+                          "selector": _selector_of(e, "namespace", "instance"),
+                          "exclude_uri": e.get("exclude_uri") or None}
+                         for e in telemetry.get("entry_points") or []],
+        "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None},
+        "blind_spots": [line for line in telemetry.get("blind_spots") or [] if line.strip()],
+    }
+    built = Profile.model_validate(data)
+    return built, hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def from_host_profile(host: dict[str, Any]) -> tuple[Profile, str]:
+    return from_connect_profile("host", host)
+
+
+def problem(exc: Exception) -> str:
+    """One readable line for the Settings form, without echoing the submitted values."""
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        first = errors()[0]
+        where = ".".join(str(part) for part in first.get("loc", ()))
+        return (where + ": " if where else "") + str(first.get("msg", "invalid"))
+    return str(exc)

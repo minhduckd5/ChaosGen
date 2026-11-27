@@ -304,7 +304,10 @@ def _correlated(services: list[dict]) -> dict:
 
 # MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
 def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = (),
-                         lifecycle: dict | None = None) -> dict:
+                         lifecycle: dict | None = None, units: dict | None = None,
+                         resource_scope: str = "pod") -> dict:
+    # A system profile passes its own signal set; each unit is triaged on the signals it actually has.
+    selected = UNITS if units is None else units
     start, end = _observation_bounds(windows)
     if lifecycle is not None and (lifecycle["provenance"] != windows[0][2] or lifecycle["end"] < end
                                   or lifecycle["start"] > (reference[0][0] if reference else start)):
@@ -321,7 +324,9 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
         historical = history.get(identity)
         bound_uid = next(iter(frame["pod_uid"].dropna()), None)
         replaced = pod_lifecycle.other_pod_minutes(lifecycle, service, bound_uid) if lifecycle else set()
-        for name, unit in UNITS.items():
+        for name, unit in selected.items():
+            if units is not None and name not in frame.columns:
+                continue
             samples = frame[name]
             valid = samples.dropna()
             states = pd.Series(np.where(samples.isna(), "unusable", ""), index=samples.index)
@@ -341,7 +346,8 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
             }
         observed_pods = set(frame["pod_uid"].dropna())
         # The bound UID is stamped on every captured row; only rows with samples prove the reference pod.
-        reference_pods = set(historical.loc[historical[list(UNITS)].notna().any(axis=1), "pod_uid"].dropna()
+        columns = [name for name in selected if units is None or name in historical.columns] if historical is not None else []
+        reference_pods = set(historical.loc[historical[columns].notna().any(axis=1), "pod_uid"].dropna()
                              ) if historical is not None else set()
         if len(observed_pods) == 1 and observed_pods == reference_pods:
             pod_binding = "same_pod"
@@ -357,7 +363,7 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
             d["signal"] in correlated for d in row["triage"]["deviations"])
     return {
         "schema": "chaosgen-telemetry-evidence/1", "source_provenance": windows[0][2],
-        "resource_scope": "pod", "observation_start": start, "observation_end": end,
+        "resource_scope": resource_scope, "observation_start": start, "observation_end": end,
         "observation_capture_sha256": capture_hashes,
         "baseline_capture_sha256": [row[3] for row in reference],
         "unavailable_inputs": ["logs", "traces"] if impact is not None and impact["status"] == "evaluated" else

@@ -5,7 +5,6 @@ import {
   Bell,
   CheckCircle2,
   KeyRound,
-  Radio,
   RotateCcw,
   Save,
   Settings as SettingsIcon,
@@ -22,6 +21,8 @@ import {
 } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
+import { HostTelemetryForm } from '../components/HostTelemetryForm';
+import { JumpHostsField, ProfileTelemetryFields, SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
   architectureFromPrimary,
@@ -34,8 +35,6 @@ type SettingsDoc = Record<string, any>;
 
 const RAILS = [
   'session',
-  'profile',
-  'telemetry',
   'ai',
   'policy',
   'batches',
@@ -83,37 +82,6 @@ function obsUrl(settings: SettingsDoc, tool: string): string {
   if (!Array.isArray(obs)) return '';
   const hit = obs.find((h) => String(h?.tool || '').toLowerCase() === tool);
   return hit?.url ? String(hit.url) : '';
-}
-
-function withObsUrl(settings: SettingsDoc, tool: string, url: string): SettingsDoc {
-  const hints = { ...(settings.hints || {}) };
-  const obs = Array.isArray(hints.observability) ? [...hints.observability] : [];
-  const idx = obs.findIndex((h) => String(h?.tool || '').toLowerCase() === tool);
-  const trimmed = url.trim();
-  if (!trimmed) {
-    if (idx >= 0) obs.splice(idx, 1);
-  } else if (idx >= 0) {
-    obs[idx] = { ...obs[idx], tool, url: trimmed };
-  } else {
-    obs.push({ tool, url: trimmed, auth: { auth_type: 'none' } });
-  }
-  return { ...settings, hints: { ...hints, observability: obs } };
-}
-
-function packKeyOf(settings: SettingsDoc): string {
-  const extra: string[] = settings.ingest?.extra_packs || [];
-  if (extra.includes('cadvisor') && extra.includes('loki_system')) return 'boutique+cadvisor+loki';
-  if (extra.includes('cadvisor')) return 'boutique+cadvisor';
-  return 'boutique';
-}
-
-function withPack(settings: SettingsDoc, packKey: string): SettingsDoc {
-  const ingest = { ...(settings.ingest || {}) };
-  ingest.telemetry_profile = 'boutique';
-  if (packKey === 'boutique+cadvisor+loki') ingest.extra_packs = ['cadvisor', 'loki_system'];
-  else if (packKey === 'boutique+cadvisor') ingest.extra_packs = ['cadvisor'];
-  else ingest.extra_packs = [];
-  return { ...settings, ingest };
 }
 
 function tierOf(arch: string): 'P0' | 'P1' {
@@ -282,7 +250,7 @@ function patchDriverProfile(
   settings: SettingsDoc,
   driver: NamedConnectDriver,
   profileId: string,
-  patch: Record<string, string | boolean | number>
+  patch: Record<string, unknown>
 ): SettingsDoc {
   let next = ensureDriverProfiles(settings, driver);
   const connect = { ...(next.connect || {}) };
@@ -422,7 +390,6 @@ export const SettingsPage: React.FC = () => {
   const [targetRolesDraft, setTargetRolesDraft] = useState('{}');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [checkMsg, setCheckMsg] = useState<string | null>(null);
   const [sweepResult, setSweepResult] = useState<string | null>(null);
   const [sweepDialogOpen, setSweepDialogOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -446,6 +413,14 @@ export const SettingsPage: React.FC = () => {
   const { data: settingsData, isLoading } = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
+  });
+
+  // Server-side check of each saved Bare Metal telemetry block (ready, or what is still missing).
+  const { data: systemsData } = useQuery({
+    queryKey: ['system-profiles'],
+    queryFn: api.listSystemProfiles,
+    enabled: rail === 'connect',
+    retry: false,
   });
 
   const { data: secretsData } = useQuery({
@@ -477,6 +452,7 @@ export const SettingsPage: React.FC = () => {
       setSaveSuccess(true);
       setSaveError(null);
       queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['system-profiles'] });
       setTimeout(() => setSaveSuccess(false), 4000);
     },
     onError: (err: Error) => setSaveError(err.message || 'Failed to save settings'),
@@ -579,7 +555,6 @@ export const SettingsPage: React.FC = () => {
   const archFromProfile = architectureFromPrimary(formSettings) || 'microservices';
   const prom = obsUrl(formSettings, 'prometheus');
   const loki = obsUrl(formSettings, 'loki');
-  const stale = /localhost|127\.0\.0\.1/i.test(`${prom} ${loki}`);
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-6 font-mono text-xs">
@@ -689,206 +664,6 @@ export const SettingsPage: React.FC = () => {
             <div className="p-12 text-center text-zinc-500">Loading settings...</div>
           ) : (
             <form onSubmit={handleSave} className="space-y-4">
-              {rail === 'profile' && (
-                <section
-                  className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5"
-                  data-testid="settings-lab-profile"
-                >
-                  {/* --- START MODIFICATION --- */}
-                  {/* MS-Lab-Profile Slice 1: Lab profile = hints + global Telemetry (T1) write surface */}
-                  {/* --- END MODIFICATION --- */}
-                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                    Lab profile
-                  </h2>
-                  {/* --- START MODIFICATION --- */}
-                  {/* Lab Honesty S1: Execution profile = env SOT; arch from profile (S2) */}
-                  {/* --- END MODIFICATION --- */}
-                  <div className="space-y-3" data-testid="lab-primary-connect">
-                    <label className="block text-zinc-400">
-                      Execution profile
-                      <select
-                        aria-label="Execution profile"
-                        value={primaryInfraId || ''}
-                        onChange={(e) => {
-                          const next = applyPrimaryConnect(formSettings, e.target.value);
-                          setFormSettings(next);
-                        }}
-                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                      >
-                        {primaryOptions.length === 0 ? (
-                          <option value="">No configured profile — add under Connect</option>
-                        ) : (
-                          primaryOptions.map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.type} · {o.profileName || o.label}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </label>
-                    <p className="text-[11px] text-zinc-500">
-                      Environment is this Connect profile (driver + named instance). Saves derive hints.environment
-                      for pin precedence / UCAL. Edit fields on Settings → Connect.
-                    </p>
-                    <div className="text-[11px] text-zinc-400" data-testid="lab-ai-posture">
-                      Scenario / AI posture:{' '}
-                      <span className="text-zinc-200">{archFromProfile.replace(/_/g, ' ')}</span>
-                      {' · '}
-                      Tier:{' '}
-                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
-                        {tierOf(archFromProfile) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
-                      </span>
-                      <span className="block text-zinc-500 mt-1">
-                        Architecture is set on each Connect profile form — does not change inject target.
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 border-t border-industrial-800 pt-4" data-testid="lab-active-connect">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                      <Waypoints className="h-4 w-4" />
-                      Execution profile used for staging
-                    </h3>
-                    <p className="text-[11px] text-zinc-500">
-                      Save selects the execution profile. The Dashboard view filter is session-only and does not change it.
-                    </p>
-                    <p className="text-[11px] text-zinc-400" data-testid="lab-primary-summary">
-                      Execution profile:{' '}
-                      <span className="text-zinc-200">
-                        {primaryOptions.find((o) => o.id === primaryInfraId)?.label || primaryInfraId || 'none'}
-                      </span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setRail('connect')}
-                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
-                    >
-                      Manage Connect profiles
-                    </button>
-                  </div>
-
-                  <div className="space-y-3 border-t border-industrial-800 pt-4">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                      <Radio className="h-4 w-4 text-cyan-400" />
-                      Telemetry (global)
-                    </h3>
-                    <p className="text-[11px] text-zinc-500">
-                      Shared Prom/Loki for all Connect profiles (T1). Edit only here — Settings→Telemetry is
-                      read-only. Token material uses secrets routes, not this form. Test uses POST /v1/telemetry/check.
-                    </p>
-                    {stale && (
-                      <div className="rounded border border-amber-800 bg-amber-950/40 p-2 text-amber-200">
-                        Prometheus or Loki URL points at localhost. Confirm this is the lab you intend.
-                      </div>
-                    )}
-                    <label className="block text-zinc-400">
-                      Prometheus URL
-                      <input
-                        value={prom}
-                        onChange={(e) => setFormSettings(withObsUrl(formSettings, 'prometheus', e.target.value))}
-                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                      />
-                    </label>
-                    <label className="block text-zinc-400">
-                      Loki URL
-                      <input
-                        value={loki}
-                        onChange={(e) => setFormSettings(withObsUrl(formSettings, 'loki', e.target.value))}
-                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                      />
-                    </label>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <label className="block text-zinc-400">
-                        Telemetry pack
-                        <select
-                          value={packKeyOf(formSettings)}
-                          onChange={(e) => setFormSettings(withPack(formSettings, e.target.value))}
-                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                        >
-                          <option value="boutique">boutique</option>
-                          <option value="boutique+cadvisor">boutique + cadvisor</option>
-                          <option value="boutique+cadvisor+loki">boutique + cadvisor + loki</option>
-                        </select>
-                      </label>
-                      <label className="block text-zinc-400">
-                        Pack namespace
-                        <input
-                          value={formSettings.ingest?.scope_namespace || 'default'}
-                          onChange={(e) =>
-                            setFormSettings({
-                              ...formSettings,
-                              ingest: { ...(formSettings.ingest || {}), scope_namespace: e.target.value },
-                            })
-                          }
-                          className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
-                        />
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void api
-                          .checkTelemetry({ prom_url: prom || undefined, loki_url: loki || undefined })
-                          .then((res) => {
-                            setCheckMsg(
-                              `prom=${res.prometheus.connected ? 'ok' : 'fail'} loki=${res.loki.connected ? 'ok' : 'fail'}`
-                            );
-                          })
-                          .catch((err: Error) => setCheckMsg(err.message));
-                      }}
-                      className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
-                    >
-                      Test telemetry
-                    </button>
-                    {checkMsg && <p className="text-[11px] text-zinc-400">{checkMsg}</p>}
-                  </div>
-                </section>
-              )}
-
-              {rail === 'telemetry' && (
-                <section
-                  className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5"
-                  data-testid="settings-telemetry-rail"
-                >
-                  {/* --- START MODIFICATION --- */}
-                  {/* MS-Lab-Profile Slice 1: TELEMETRY rail read-only → PROFILE (singleton write honesty) */}
-                  {/* --- END MODIFICATION --- */}
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                    <Radio className="h-4 w-4 text-cyan-400" />
-                    Telemetry
-                  </h2>
-                  <p className="text-[11px] text-zinc-500">
-                    Read-only summary. Prom/Loki and pack are edited only under Settings → Profile (Lab profile). Same
-                    honesty pattern as Telemetry Analyze → Settings → AI.
-                  </p>
-                  <dl className="grid gap-2 text-[12px] text-zinc-300">
-                    <div>
-                      <dt className="text-zinc-500">Prometheus</dt>
-                      <dd data-testid="telemetry-ro-prom">{prom || '(not set)'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-zinc-500">Loki</dt>
-                      <dd data-testid="telemetry-ro-loki">{loki || '(not set)'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-zinc-500">Pack</dt>
-                      <dd data-testid="telemetry-ro-pack">{packKeyOf(formSettings)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-zinc-500">Pack namespace</dt>
-                      <dd data-testid="telemetry-ro-ns">{formSettings.ingest?.scope_namespace || 'default'}</dd>
-                    </div>
-                  </dl>
-                  <button
-                    type="button"
-                    onClick={() => setRail('profile')}
-                    className="rounded border border-cyan-800 px-3 py-1.5 text-cyan-300"
-                  >
-                    Edit in Profile
-                  </button>
-                </section>
-              )}
-
               {rail === 'ai' && (
                 <div className="space-y-4" data-testid="settings-ai-rail">
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
@@ -1244,6 +1019,36 @@ export const SettingsPage: React.FC = () => {
                     for the view filter only — G2=A serial FSM unchanged. Test uses last saved
                     selected driver profile.
                   </p>
+                  <div className="space-y-2 rounded border border-industrial-800 bg-industrial-950 p-3" data-testid="lab-primary-connect">
+                    <label className="block text-zinc-400">
+                      Execution profile
+                      <select
+                        aria-label="Execution profile"
+                        value={primaryInfraId || ''}
+                        onChange={(e) => setFormSettings(applyPrimaryConnect(formSettings, e.target.value))}
+                        className="mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200"
+                      >
+                        {primaryOptions.length === 0 ? (
+                          <option value="">No configured profile yet: add one below</option>
+                        ) : (
+                          primaryOptions.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.type} · {o.profileName || o.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </label>
+                    <p className="text-[11px] text-zinc-400" data-testid="lab-ai-posture">
+                      The saved execution profile is the injection target and its telemetry URLs are the default
+                      Prometheus / Loki. Architecture:{' '}
+                      <span className="text-zinc-200">{archFromProfile.replace(/_/g, ' ')}</span>
+                      {' · '}
+                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
+                        {tierOf(archFromProfile) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
+                      </span>
+                    </p>
+                  </div>
                   {connectProbe && <p className="text-zinc-300" data-testid="connect-probe-result">{connectProbe}</p>}
                   <p className="text-[11px] text-zinc-500">
                     Per-profile <span className="text-zinc-400">Test</span> activates that profile, Saves,
@@ -1376,6 +1181,28 @@ export const SettingsPage: React.FC = () => {
                             )
                           }
                         />
+                        <ProfileTelemetryFields
+                          profileId={String(p.profile_id)}
+                          profile={p}
+                          fallback={{ prometheus: prom, loki }}
+                          onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, patch))}
+                        />
+                        <HostTelemetryForm
+                          profileId={String(p.profile_id)}
+                          driver="kubernetes"
+                          value={p.telemetry}
+                          status={systemsData?.systems.find((row) => row.id === p.profile_id)}
+                          onChange={(telemetry) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { telemetry }))
+                          }
+                        />
+                        <SshBastionFields
+                          profileId={String(p.profile_id)}
+                          bastion={p.ssh_bastion}
+                          onChange={(ssh_bastion) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { ssh_bastion }))
+                          }
+                        />
                       </div>
                     ))}
 </div>
@@ -1475,6 +1302,12 @@ export const SettingsPage: React.FC = () => {
                           onChange={(v) =>
                             setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, { project_name: v }))
                           }
+                        />
+                        <ProfileTelemetryFields
+                          profileId={String(p.profile_id)}
+                          profile={p}
+                          fallback={{ prometheus: prom, loki }}
+                          onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'docker', p.profile_id, patch))}
                         />
                       </div>
                     ))}
@@ -1611,6 +1444,12 @@ export const SettingsPage: React.FC = () => {
                               )
                             }
                           />
+                        <ProfileTelemetryFields
+                          profileId={String(p.profile_id)}
+                          profile={p}
+                          fallback={{ prometheus: prom, loki }}
+                          onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'broker', p.profile_id, patch))}
+                        />
                         </div>
                       )
                     )}
@@ -1696,6 +1535,12 @@ export const SettingsPage: React.FC = () => {
                               )
                             }
                           />
+                        <ProfileTelemetryFields
+                          profileId={String(p.profile_id)}
+                          profile={p}
+                          fallback={{ prometheus: prom, loki }}
+                          onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'toxiproxy', p.profile_id, patch))}
+                        />
                         </div>
                       )
                     )}
@@ -1829,6 +1674,29 @@ export const SettingsPage: React.FC = () => {
                               onChange={(v) =>
                                 setFormSettings(
                                   patchDriverProfile(formSettings, 'host', p.profile_id, { key_path: v })
+                                )
+                              }
+                            />
+                            <JumpHostsField
+                              profileId={String(p.profile_id)}
+                              value={p.jump_hosts}
+                              onChange={(jump_hosts) =>
+                                setFormSettings(patchDriverProfile(formSettings, 'host', p.profile_id, { jump_hosts }))
+                              }
+                            />
+                            <ProfileTelemetryFields
+                              profileId={String(p.profile_id)}
+                              profile={p}
+                              fallback={{ prometheus: prom, loki }}
+                              onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'host', p.profile_id, patch))}
+                            />
+                            <HostTelemetryForm
+                              profileId={String(p.profile_id)}
+                              value={p.telemetry}
+                              status={systemsData?.systems.find((row) => row.id === p.profile_id)}
+                              onChange={(telemetry) =>
+                                setFormSettings(
+                                  patchDriverProfile(formSettings, 'host', p.profile_id, { telemetry })
                                 )
                               }
                             />

@@ -354,10 +354,27 @@ class BatchSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+_JUMP_HOST = re.compile(r"^(?:[A-Za-z0-9._-]{1,64}@)?[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?$")
+
+
+def _jump_hosts(value: list[str]) -> list[str]:
+    """OpenSSH ProxyJump hops in order (e.g. a school gateway, then the cluster master)."""
+    hops = [hop.strip() for hop in value if hop and hop.strip()]
+    if len(hops) > 3 or any(not _JUMP_HOST.match(hop) for hop in hops):
+        raise ValueError("Jump hosts are up to three user@host[:port] entries")
+    return hops
+
+
 class SshBastionSettings(BaseModel):
     """Optional OpenSSH local-forward when the API is not reachable directly."""
 
     enabled: bool = False
+    jump_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("jump_hosts")
+    @classmethod
+    def _hops(cls, value: list[str]) -> list[str]:
+        return _jump_hosts(value)
     auto_on_api_fail: bool = True
     host: str | None = None
     user: str | None = None
@@ -415,6 +432,18 @@ class InjectSettings(BaseModel):
 _PROFILE_NAME_RE = re.compile(r"^[\w .\-]{1,64}$", re.UNICODE)
 
 
+class ProfileTelemetryEndpoints(BaseModel):
+    """Each Connect profile names its own Prometheus / Loki instead of one global pair for every system."""
+
+    prometheus_url: str | None = None
+    loki_url: str | None = None
+    # For an authenticated https Prometheus (e.g. a school observer gateway). The password is not stored here:
+    # it goes to the secrets file through PUT /v1/telemetry/systems/{profile_id}/password.
+    prometheus_username: str | None = None
+    prometheus_ca_file: str | None = None
+    prometheus_tls_server_name: str | None = None
+
+
 def _new_profile_id() -> str:
     return uuid.uuid4().hex[:12]
 
@@ -457,7 +486,7 @@ class KubernetesConnectSettings(BaseModel):
     ssh_bastion: SshBastionSettings = Field(default_factory=SshBastionSettings)
 
 
-class KubernetesConnectProfile(KubernetesConnectSettings):
+class KubernetesConnectProfile(KubernetesConnectSettings, ProfileTelemetryEndpoints):
     """MS-D3a named kubernetes instance (e.g. kube boutique / kube hotel)."""
 
     profile_id: str = Field(default_factory=_new_profile_id)
@@ -465,6 +494,7 @@ class KubernetesConnectProfile(KubernetesConnectSettings):
     is_legacy_singleton: bool = False
     # MODIFIED: Lab Honesty S2 — architecture SOT on Connect profile
     architecture: ArchitectureType | None = None
+    telemetry: HostTelemetrySettings = Field(default_factory=lambda: HostTelemetrySettings())
 
     @model_validator(mode="after")
     def _name_ok(self) -> KubernetesConnectProfile:
@@ -472,7 +502,7 @@ class KubernetesConnectProfile(KubernetesConnectSettings):
         return self
 
 
-class DockerConnectProfile(DockerConnectSettings):
+class DockerConnectProfile(DockerConnectSettings, ProfileTelemetryEndpoints):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default docker"
     is_legacy_singleton: bool = False
@@ -484,7 +514,7 @@ class DockerConnectProfile(DockerConnectSettings):
         return self
 
 
-class BrokerConnectProfile(BrokerConnectSettings):
+class BrokerConnectProfile(BrokerConnectSettings, ProfileTelemetryEndpoints):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default broker"
     is_legacy_singleton: bool = False
@@ -496,7 +526,7 @@ class BrokerConnectProfile(BrokerConnectSettings):
         return self
 
 
-class ToxiproxyConnectProfile(ToxiproxyConnectSettings):
+class ToxiproxyConnectProfile(ToxiproxyConnectSettings, ProfileTelemetryEndpoints):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default toxiproxy"
     is_legacy_singleton: bool = False
@@ -516,13 +546,62 @@ class HostConnectSettings(BaseModel):
     port: int = 22
     key_path: str | None = None
     environment: Literal["bare_metal", "cloud_vm"] = "bare_metal"
+    jump_hosts: list[str] = Field(default_factory=list)
+
+    @field_validator("jump_hosts")
+    @classmethod
+    def _hops(cls, value: list[str]) -> list[str]:
+        return _jump_hosts(value)
 
 
-class HostConnectProfile(HostConnectSettings):
+class HostTelemetryUnit(BaseModel):
+    name: str = ""
+    resources: Literal["node_exporter", "jvm_actuator"] = "node_exporter"
+    job: str = ""
+    instance: str = ""
+    namespace: str = ""  # Kubernetes profiles: the app's namespace label
+
+
+class HostTelemetryEntryPoint(BaseModel):
+    name: str = ""
+    job: str = ""
+    instance: str = ""
+    namespace: str = ""
+    exclude_uri: str = "/actuator.*"
+
+
+class HostTelemetrySettings(BaseModel):
+    """Analysis setup of a Bare Metal or Kubernetes Connect profile (see system_profiles.from_connect_profile).
+
+    Saved as typed; the full check runs when the profile is listed or analysed, so a half-filled form saves.
+    """
+    enabled: bool = False
+    scrape_interval_seconds: int = 15
+    rate_window: Literal["1m", "2m", "5m"] = "1m"
+    retention_days: int = 7
+    baseline_hours: int = 2
+    error_floor_per_minute: float = 0.5
+    units: list[HostTelemetryUnit] = Field(default_factory=list, max_length=16)
+    entry_points: list[HostTelemetryEntryPoint] = Field(default_factory=list, max_length=4)
+    blind_spots: list[str] = Field(default_factory=list, max_length=8)
+
+
+class HostConnectProfile(HostConnectSettings, ProfileTelemetryEndpoints):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default host"
     is_legacy_singleton: bool = False
     architecture: ArchitectureType | None = None
+    telemetry: HostTelemetrySettings = Field(default_factory=HostTelemetrySettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_telemetry_url(cls, data: Any) -> Any:
+        # The analysis block briefly held its own Prometheus URL; it is now the profile's URL.
+        if isinstance(data, dict) and isinstance(data.get("telemetry"), dict):
+            legacy = data["telemetry"].get("prometheus_url")
+            if legacy and not data.get("prometheus_url"):
+                data = {**data, "prometheus_url": legacy}
+        return data
 
     @model_validator(mode="after")
     def _name_ok(self) -> HostConnectProfile:

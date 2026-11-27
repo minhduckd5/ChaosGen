@@ -1,0 +1,305 @@
+"""Read-only evidence collection for profiled systems: native hosts and Kubernetes pods.
+
+A unit is a host (node_exporter) or one JVM application (Spring Boot actuator) selected by exact labels from the
+profile. Identity depends on the profile:
+
+- host: the scrape instance. A change in node_boot_time_seconds or process_start_time_seconds is a restart.
+- kubernetes_pod: the pod_uid label on the app's own series. A new pod_uid is a replacement; a change in
+  process_start_time_seconds within one pod is a container restart.
+
+The output feeds the same triage as the Boutique path, with this module's signal set.
+"""
+from __future__ import annotations
+
+import base64
+import functools
+import hashlib
+import http.client
+import itertools
+import json
+import math
+import socket
+import ssl
+import time
+import urllib.request
+
+import numpy as np
+import pandas as pd
+
+from chaosgen.evaluation import http_evidence, pod_lifecycle, telemetry_evidence
+from chaosgen.ingestion.live_evidence import Prometheus, _NoRedirect
+from chaosgen.ingestion.system_profiles import EntryPoint, Profile, Unit
+
+CAPTURE_SCHEMA = "host-resource-capture/1"
+MINUTE = 60
+SUPPORT = 360
+MAX_WINDOW = 24 * 3600
+MAX_PODS_PER_UNIT = 64
+UNITS = {
+    "host_cpu_busy": "cores", "host_memory_used": "bytes",
+    "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second",
+    "jvm_cpu": "cores", "jvm_heap_used": "bytes", "jvm_nonheap_used": "bytes", "jvm_threads": "threads",
+}
+
+
+class _NamedHTTPSConnection(http.client.HTTPSConnection):
+    """Connect to the tunnel address but verify the certificate against the observer's own name."""
+
+    def __init__(self, *args, server_name: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._server_name = server_name
+
+    def connect(self):
+        sock = socket.create_connection((self.host, self.port), self.timeout, self.source_address)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self._server_name or self.host)
+
+
+class _NamedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, context: ssl.SSLContext, server_name: str | None):
+        super().__init__(context=context)
+        self._context_for_tunnel, self._server_name = context, server_name
+
+    def https_open(self, req):
+        return self.do_open(functools.partial(_NamedHTTPSConnection, context=self._context_for_tunnel,
+                                              server_name=self._server_name), req)
+
+
+def connect(profile: Profile, password_for=None) -> Prometheus:
+    """A read-only Prometheus client for the profile's tunnel, with its CA, server name and login."""
+    source = profile.source
+    handlers = [urllib.request.ProxyHandler({}), _NoRedirect()]
+    if source.origin.startswith("https://"):
+        context = ssl.create_default_context(cafile=source.ca_file) if source.ca_file else ssl.create_default_context()
+        handlers.append(_NamedHTTPSHandler(context, source.tls_server_name))
+    opener = urllib.request.build_opener(*handlers)
+    if source.auth == "basic":
+        if password_for is None:
+            from chaosgen.config.secrets import read_profile_password as password_for
+        password = password_for(profile.id)
+        if not password:
+            raise ValueError("No Prometheus password saved for this profile (Settings > Connect)")
+        token = base64.b64encode(f"{source.username}:{password}".encode()).decode()
+        opener.addheaders = [*opener.addheaders, ("Authorization", "Basic " + token)]
+    return Prometheus(source.origin, opener)
+
+
+def _sel(selector: dict, *extra: str) -> str:
+    parts = [f"{key}={json.dumps(value)}" for key, value in sorted(selector.items())] + list(extra)
+    return "{" + ",".join(parts) + "}"
+
+
+def resource_queries(unit: Unit, window: str) -> dict[str, str]:
+    s = unit.selector
+    busy, nic = "mode!=" + json.dumps("idle"), "device!=" + json.dumps("lo")
+    if unit.resources == "node_exporter":
+        return {
+            "host_cpu_busy": f"sum(rate(node_cpu_seconds_total{_sel(s, busy)}[{window}]))",
+            "host_memory_used": f"sum(node_memory_MemTotal_bytes{_sel(s)} - node_memory_MemAvailable_bytes{_sel(s)})",
+            "host_rx_bytes": f"sum(rate(node_network_receive_bytes_total{_sel(s, nic)}[{window}]))",
+            "host_tx_bytes": f"sum(rate(node_network_transmit_bytes_total{_sel(s, nic)}[{window}]))",
+        }
+    return {
+        "jvm_cpu": f"max(process_cpu_usage{_sel(s)}) * max(system_cpu_count{_sel(s)})",
+        "jvm_heap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("heap"))})',
+        "jvm_nonheap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("nonheap"))})',
+        "jvm_threads": f"sum(jvm_threads_live_threads{_sel(s)})",
+    }
+
+
+def identity_query(unit: Unit, identity: str = "host") -> str:
+    if identity == "kubernetes_pod":
+        return f"max by (pod, pod_uid) (process_start_time_seconds{_sel(unit.selector)})"
+    metric = "node_boot_time_seconds" if unit.resources == "node_exporter" else "process_start_time_seconds"
+    return f"max({metric}{_sel(unit.selector)})"
+
+
+def http_queries(entry: EntryPoint, window: str) -> dict[str, str]:
+    extra = ("uri!~" + json.dumps(entry.exclude_uri),) if entry.exclude_uri else ()
+    count = f"http_server_requests_seconds_count{_sel(entry.selector, *extra)}"
+    errors = f'http_server_requests_seconds_count{_sel(entry.selector, *extra, "outcome=" + json.dumps("SERVER_ERROR"))}'
+    request = f"sum(rate({count}[{window}]))"
+    return {
+        "request_rate": request,
+        # Zero-fill so a healthy minute is an explicit zero and not a missing sample.
+        "error_rate": f"(sum(rate({errors}[{window}])) or ({request} * 0))",
+        # Empty until the histogram is enabled on the target; the report then lists latency as unavailable.
+        "latency_p95": ("histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket"
+                        f"{_sel(entry.selector, *extra)}[{window}])))"),
+    }
+
+
+def _points(values, start: int, end: int) -> list[list]:
+    points = []
+    for stamp, value in values:
+        tick, number = int(float(stamp)), float(value)
+        # histogram_quantile yields NaN for idle minutes; leave those minutes as gaps.
+        if tick % MINUTE == 0 and start < tick <= end and math.isfinite(number) and number >= 0:
+            points.append([tick, number])
+    return points
+
+
+def _matrix(prom: Prometheus, expression: str, start: int, end: int) -> list[dict]:
+    body = prom.get("/api/v1/query_range", {"query": expression, "start": start, "end": end, "step": MINUTE})
+    if body["data"]["resultType"] != "matrix":
+        raise ValueError("Expected a matrix result")
+    return body["data"]["result"]
+
+
+def _range(prom: Prometheus, expression: str, start: int, end: int) -> list[list]:
+    rows = _matrix(prom, expression, start, end)
+    if len(rows) > 1:
+        raise ValueError("An aggregated profile query returned more than one series")
+    return _points(rows[0]["values"], start, end) if rows else []
+
+
+def _identities(prom: Prometheus, profile: Profile, unit: Unit, start: int, end: int) -> list[tuple[str, str, list]]:
+    """(pod, uid, start-time points) per identity seen in (start, end]."""
+    if profile.identity == "host":
+        instance = unit.selector.get("instance", unit.name)
+        return [(instance, instance, _range(prom, identity_query(unit), start, end))]
+    rows = _matrix(prom, identity_query(unit, "kubernetes_pod"), start, end)
+    if len(rows) > MAX_PODS_PER_UNIT:
+        raise ValueError("Too many pods for one unit in this window")
+    found = []
+    for row in rows:
+        pod, uid = row["metric"].get("pod"), row["metric"].get("pod_uid")
+        if not (isinstance(pod, str) and pod and isinstance(uid, str) and uid):
+            raise ValueError("Kubernetes unit series need pod and pod_uid labels")
+        points = _points(row["values"], start, end)
+        if points:
+            found.append((pod, uid, points))
+    return sorted(found, key=lambda item: item[2][0][0])
+
+
+def _bounds(start: int, end: int) -> None:
+    if start % MINUTE or end % MINUTE or not 0 < end - start <= MAX_WINDOW:
+        raise ValueError("Use a minute-aligned window of at most 24 hours per capture")
+
+
+def collect_resources(prom: Prometheus, profile: Profile, digest: str, start: int, end: int) -> dict:
+    _bounds(start, end)
+    units = {}
+    for unit in profile.units:
+        signals = {name: _range(prom, expr, start, end)
+                   for name, expr in resource_queries(unit, profile.rate_window).items()}
+        serving = {}
+        for _pod, uid, points in _identities(prom, profile, unit, start, end):
+            for tick, _value in points:
+                # Two pods in one minute (a rollout) leave that minute without a single identity.
+                serving[tick] = None if tick in serving and serving[tick] != uid else uid
+        units[unit.name] = {"resources": unit.resources, "instance": unit.selector.get("instance", unit.name),
+                            "signals": signals, "identity": [[t, uid] for t, uid in sorted(serving.items()) if uid]}
+    return {"schema": CAPTURE_SCHEMA, "profile_id": profile.id, "profile_sha256": digest,
+            "source_provenance": profile.source_provenance, "analysis_start": start, "analysis_end": end,
+            "units": units}
+
+
+def collect_lifecycle(prom: Prometheus, profile: Profile, start: int, end: int) -> dict:
+    """Every identity per unit and a restart wherever its boot or process start time moved."""
+    if start % MINUTE or end % MINUTE or not 0 < end - start or (end - start) // MINUTE > http_evidence.MAX_POINTS:
+        raise ValueError("Use a minute-aligned window within the bounded point count")
+    container = {"host": None, "kubernetes_pod": "application"}[profile.identity]
+    services = {}
+    for unit in profile.units:
+        row = {"pods": [], "restarts": []}
+        for pod, uid, points in _identities(prom, profile, unit, start, end):
+            row["pods"].append({"pod": pod, "uid": uid, "first_minute_end": points[0][0], "last_minute_end": points[-1][0]})
+            kind = container or ("host" if unit.resources == "node_exporter" else "process")
+            for (_, before), (tick, now) in itertools.pairwise(points):
+                if now != before:
+                    row["restarts"].append({"pod": pod, "container": kind, "minute_end": tick, "count": 1})
+        row["pods"] = row["pods"][:pod_lifecycle.MAX_PODS]
+        row["restarts"] = sorted(row["restarts"], key=lambda e: e["minute_end"])[:pod_lifecycle.MAX_RESTARTS]
+        services[unit.name] = row
+    return {"schema": pod_lifecycle.SCHEMA, "source_provenance": profile.source_provenance,
+            "start": start, "end": end, "services": services}
+
+
+def collect_http(prom: Prometheus, profile: Profile, start: int, end: int) -> dict:
+    _bounds(start, end)
+    services = {}
+    for entry in profile.entry_points:
+        series = {name: _range(prom, expr, start - SUPPORT, end)
+                  for name, expr in http_queries(entry, profile.rate_window).items()}
+        services[entry.name] = {name: points for name, points in series.items() if points}
+    document = {"schema": http_evidence.SCHEMA, "source_provenance": profile.source_provenance,
+                "support_start": start - SUPPORT, "analysis_start": start, "analysis_end": end,
+                "services": services}
+    http_evidence.load(document)  # fail here rather than in the report
+    return document
+
+
+def window(capture: dict, profile: Profile, digest: str) -> tuple:
+    """Turn one capture into the (start, end, provenance, digest, frames) tuple the triage consumes."""
+    if (capture.get("schema") != CAPTURE_SCHEMA or capture.get("profile_id") != profile.id
+            or capture.get("profile_sha256") != digest or capture.get("source_provenance") != profile.source_provenance):
+        raise ValueError("Capture was not taken with this system profile")
+    start, end = capture["analysis_start"], capture["analysis_end"]
+    _bounds(start, end)
+    index = range(start + MINUTE, end + 1, MINUTE)
+    frames = {}
+    for unit in profile.units:
+        row = capture["units"][unit.name]
+        columns = {name: pd.Series({t: v for t, v in row["signals"].get(name, [])}, index=index, dtype=float)
+                   for name in resource_queries(unit, profile.rate_window)}
+        frame = pd.DataFrame(columns, index=index).replace([np.inf, -np.inf], np.nan)
+        if profile.identity == "host":
+            frame["pod_uid"] = row["instance"]
+        else:
+            frame["pod_uid"] = pd.Series({t: uid for t, uid in row.get("identity", [])}, index=index, dtype=object)
+        frames[(profile.id, unit.name)] = frame
+    digest_capture = hashlib.sha256(json.dumps(capture, sort_keys=True).encode()).hexdigest()
+    return start, end, capture["source_provenance"], digest_capture, frames
+
+
+def build_report(profile: Profile, digest: str, observation: dict, baseline: dict, http: dict | None,
+                 http_baseline: list[dict], lifecycle: dict) -> dict:
+    windows = [window(observation, profile, digest)]
+    reference = [window(baseline, profile, digest)]
+    floor = profile.impact.error_floor_per_second
+    impact, excluded = None, []
+    if http is not None:
+        observed = http_evidence.load(http)
+        past = [http_evidence.load(row) for row in http_baseline]
+        if observed["provenance"] != windows[0][2] or (observed["start"], observed["end"]) != windows[0][:2]:
+            raise ValueError("HTTP evidence must share the capture source and observation window")
+        impact = http_evidence.evaluate(observed, past, floor)
+        excluded = http_evidence.unhealthy_baseline_minutes(past, floor)
+    scope = "host" if profile.identity == "host" else "pod"
+    report = telemetry_evidence._report_from_windows(
+        windows, reference, impact, excluded, pod_lifecycle.load(lifecycle), units=UNITS, resource_scope=scope)
+    if profile.identity == "host":
+        # A host has no pods: its lifecycle events are restarts of the machine or the process.
+        for row in report["services"]:
+            for deviation in row["triage"]["deviations"]:
+                if deviation["signal"] == "pod_lifecycle":
+                    deviation["signal"] = "restarts"
+    missing = [name for name in ("request_rate", "error_rate", "latency_p95")
+               if http is None or not any(name in row for row in http["services"].values())]
+    report["unavailable_inputs"] = sorted(set(report["unavailable_inputs"]) | set(missing))
+    report["system_profile"] = {"id": profile.id, "sha256": digest, "architecture": profile.architecture,
+                                "identity": profile.identity, "calibration": profile.calibration,
+                                "blind_spots": list(profile.blind_spots)}
+    return report
+
+
+def collect(profile: Profile, digest: str, observation_minutes: int, baseline_hours: int,
+            observation_start: int | None, settle_seconds: int, prom: Prometheus | None = None) -> tuple[dict, dict]:
+    """Collect observation, baseline, entry-point and lifecycle evidence and build the report."""
+    if observation_start is None:
+        end = (int(time.time()) - settle_seconds) // MINUTE * MINUTE
+        start = end - observation_minutes * MINUTE
+    else:
+        start, end = observation_start, observation_start + observation_minutes * MINUTE
+    base_start = start - baseline_hours * 3600
+    prom = prom or connect(profile)
+    observation = collect_resources(prom, profile, digest, start, end)
+    baseline = collect_resources(prom, profile, digest, base_start, start)
+    http = collect_http(prom, profile, start, end) if profile.entry_points else None
+    http_baseline = [collect_http(prom, profile, base_start, start)] if profile.entry_points else []
+    lifecycle = collect_lifecycle(prom, profile, base_start, end)
+    report = build_report(profile, digest, observation, baseline, http, http_baseline, lifecycle)
+    live_window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
+                   "baseline_end": start, "source": profile.id, "mode": "read-only queries",
+                   "window_kind": "lookback" if observation_start is None else "specific"}
+    return report, live_window

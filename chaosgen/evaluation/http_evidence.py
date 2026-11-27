@@ -73,24 +73,28 @@ def _runs(minutes: list[int]) -> list[tuple[int, int]]:
     return runs
 
 
-def unhealthy_baseline_minutes(baselines: Sequence[dict]) -> list[int]:
+def unhealthy_baseline_minutes(baselines: Sequence[dict], error_floor: float | None = None) -> list[int]:
     """Baseline minutes in which any entry point served errors above the material floor.
 
     A lookback baseline can overlap an incident or an earlier experiment. Its errors would raise the
     reference and hide the same failure in the observation (seen 2026-11-25: baseline error p95 0.65/s).
     """
-    floor = MATERIAL_FLOOR["error_rate"]
+    floor = MATERIAL_FLOOR["error_rate"] if error_floor is None else error_floor
     return sorted({int(t) for b in baselines for signals in b["series"].values()
                    for t, v in signals.get("error_rate", pd.Series(dtype=float)).items() if v > floor})
 
 
-def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
-    """Return impact windows and a workload comparison. Statuses never imply a verdict."""
+def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | None = None) -> dict:
+    """Return impact windows and a workload comparison. Statuses never imply a verdict.
+
+    error_floor overrides the errors/second floor for a low-traffic system profile.
+    """
+    floors = MATERIAL_FLOOR if error_floor is None else {**MATERIAL_FLOOR, "error_rate": error_floor}
     start, end = observation["start"], observation["end"]
     if any(b["provenance"] != observation["provenance"] or b["end"] > start for b in baselines):
         raise ValueError("HTTP baseline must share the source and end before the observation begins")
     window = range(start + MINUTE, end + 1, MINUTE)
-    excluded = unhealthy_baseline_minutes(baselines)
+    excluded = unhealthy_baseline_minutes(baselines, floors["error_rate"])
     windows, evaluated, sparse = [], [], []
     for service, signals in sorted(observation["series"].items()):
         for signal in IMPACT_SIGNALS:
@@ -107,7 +111,7 @@ def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
             if current.notna().sum() < MIN_OBSERVED_FRACTION * len(window):
                 sparse.append(f"{service}:{signal}")
                 continue
-            limit = max(high * MATERIAL_RATIO, high + MATERIAL_FLOOR[signal])
+            limit = max(high * MATERIAL_RATIO, high + floors[signal])
             outside = [int(t) for t, v in current.items() if pd.notna(v) and v > limit]
             evaluated.append(f"{service}:{signal}")
             for first, last in _runs(outside):
@@ -121,7 +125,7 @@ def evaluate(observation: dict, baselines: Sequence[dict]) -> dict:
         status = "evaluated"
     else:
         status = "no_observations" if sparse else "no_baseline"
-    screen = {"rule": "entry_error_rate_above_floor", "error_floor": MATERIAL_FLOOR["error_rate"],
+    screen = {"rule": "entry_error_rate_above_floor", "error_floor": floors["error_rate"],
               "excluded_minutes": len(excluded),
               "excluded_runs": [{"first_minute_end": a, "last_minute_end": b} for a, b in _runs(excluded)][:20]}
     return {"status": status, "evaluated_signals": evaluated, "unobserved_signals": sparse,

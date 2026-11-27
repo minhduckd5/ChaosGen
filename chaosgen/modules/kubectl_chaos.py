@@ -59,6 +59,7 @@ class KubectlChaosModule(BaseChaosModule):
         self.ssh_remote_api_host = ssh_cfg.get("remote_api_host") or "127.0.0.1"
         self.ssh_remote_api_port = int(ssh_cfg.get("remote_api_port") or 6443)
         self.ssh_local_port = int(ssh_cfg.get("local_port") or 0)
+        self.ssh_jump_hosts = list(ssh_cfg.get("jump_hosts") or [])
         self.ssh_skip_tls_verify = bool(ssh_cfg.get("skip_tls_verify", False))
         self._tunnel: Optional[SshBastionTunnel] = None
         self._api_server_override: Optional[str] = None
@@ -94,6 +95,7 @@ class KubectlChaosModule(BaseChaosModule):
         self.ssh_remote_api_host = ssh_cfg.get("remote_api_host") or "127.0.0.1"
         self.ssh_remote_api_port = int(ssh_cfg.get("remote_api_port") or 6443)
         self.ssh_local_port = int(ssh_cfg.get("local_port") or 0)
+        self.ssh_jump_hosts = list(ssh_cfg.get("jump_hosts") or [])
         self.ssh_skip_tls_verify = bool(ssh_cfg.get("skip_tls_verify", False))
         if self._tunnel is not None:
             try:
@@ -304,6 +306,7 @@ class KubectlChaosModule(BaseChaosModule):
             remote_api_host=self.ssh_remote_api_host,
             remote_api_port=self.ssh_remote_api_port,
             local_port=self.ssh_local_port,
+            jump_hosts=self.ssh_jump_hosts,
         )
         result = tunnel.start(wait_s=min(20, max(5, self.timeout_s)))
         if not result.get("success"):

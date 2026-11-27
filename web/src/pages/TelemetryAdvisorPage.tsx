@@ -25,6 +25,8 @@ import {
   TelemetryAnalysisOptions,
   type AnalysisOptionsState,
 } from '../components/TelemetryAnalysisOptions';
+import { SystemProfileSummary } from '../components/SystemProfileSummary';
+import { BOUTIQUE_SYSTEM, readySystems } from '../lib/systemProfiles';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import {
@@ -78,6 +80,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // 'lookback' ends now. 'specific' starts at a chosen time in the browser's local zone.
   const [windowKind, setWindowKind] = useState<'lookback' | 'specific'>('lookback');
   const [startLocal, setStartLocal] = useState('');
+  // Which system to read: the Boutique lab (default, no profile) or a repo-pinned evidence profile.
+  const [liveSystem, setLiveSystem] = useState(BOUTIQUE_SYSTEM);
+  const systemProfiles = useQuery({ queryKey: ['system-profiles'], queryFn: api.listSystemProfiles, retry: false });
+  const selectedProfile = readySystems(systemProfiles.data).find(system => system.id === liveSystem);
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
@@ -127,9 +133,13 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
   const startEpoch = startLocal ? Math.floor(new Date(startLocal).getTime() / 60000) * 60 : null;
   const nowEpoch = Math.floor(Date.now() / 1000);
+  // A profiled system has its own retention, and its baseline must fit inside it too.
+  const maxAgeSeconds = selectedProfile
+    ? (selectedProfile.retention_seconds || 0) - (selectedProfile.baseline_hours || 0) * 3600
+    : LIVE_MAX_AGE_SECONDS;
   const validWindowStart = windowKind === 'lookback' || (startEpoch !== null && Number.isFinite(startEpoch)
     && startEpoch + observationMinutes * 60 <= nowEpoch - LIVE_SETTLE_SECONDS
-    && startEpoch >= nowEpoch - LIVE_MAX_AGE_SECONDS);
+    && startEpoch >= nowEpoch - maxAgeSeconds);
   const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
@@ -169,14 +179,22 @@ export const TelemetryAdvisorPage: React.FC = () => {
     mutationKey: [...ANALYZE_MUTATION_KEY, 'live-evidence'],
     scope: { id: 'analyze-telemetry' },
     retry: false,
-    mutationFn: () => windowKind === 'specific' && startEpoch !== null
-      ? api.analyzeLiveEvidence(observationMinutes, liveInspect, { observationStart: startEpoch })
-      : api.analyzeLiveEvidence(observationMinutes, liveInspect),
+    mutationFn: () => {
+      const specific = windowKind === 'specific' && startEpoch !== null ? { observationStart: startEpoch } : null;
+      if (!selectedProfile) {
+        return specific ? api.analyzeLiveEvidence(observationMinutes, liveInspect, specific)
+          : api.analyzeLiveEvidence(observationMinutes, liveInspect);
+      }
+      // Model review is built for pod captures; a profiled system returns triage only.
+      return api.analyzeLiveEvidence(observationMinutes, false,
+        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours });
+    },
     onMutate: () => {
       setLiveResult(null);
+      const where = selectedProfile ? selectedProfile.id : 'the lab';
       log(windowKind === 'specific' && startEpoch !== null
-        ? `Collecting ${observationMinutes} min from ${utcTime(startEpoch)} UTC and the preceding baseline from the lab (read-only).`
-        : `Collecting the last ${observationMinutes} min and the preceding baseline from the lab (read-only).`, 'info');
+        ? `Collecting ${observationMinutes} min from ${utcTime(startEpoch)} UTC and the preceding baseline from ${where} (read-only).`
+        : `Collecting the last ${observationMinutes} min and the preceding baseline from ${where} (read-only).`, 'info');
     },
     onSuccess: result => {
       setLiveResult(result);
@@ -305,6 +323,20 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <h2 id="live-analysis-heading" className="font-semibold">Live analysis</h2>
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
+            <label className="block text-sm text-zinc-300">System
+              <select data-testid="live-system-select" value={liveSystem} disabled={anyAnalysisBusy}
+                onChange={event => { setLiveSystem(event.target.value); setLiveResult(null); }}
+                className="mt-1 block rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200">
+                <option value={BOUTIQUE_SYSTEM}>Boutique lab (Kubernetes)</option>
+                {readySystems(systemProfiles.data).map(system => (
+                  <option key={system.id} value={system.id}>{system.name || system.id} ({String(system.architecture).replace(/_/g, ' ')})</option>
+                ))}
+              </select>
+            </label>
+            {selectedProfile && <div className="rounded border border-industrial-800 p-2" data-testid="live-system-summary">
+              <SystemProfileSummary profile={selectedProfile} />
+              <p className="mt-1 text-[11px] text-zinc-500">Open the operator SSH tunnel to this system&apos;s Prometheus first. Model review is not available for this system yet.</p>
+            </div>}
             <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300">
               <legend className="text-zinc-400">Window</legend>
               <label className="flex items-center gap-2">
@@ -336,12 +368,15 @@ export const TelemetryAdvisorPage: React.FC = () => {
               </button>
             </div>
             <label className="flex items-center gap-2 text-sm text-zinc-300">
-              <input type="checkbox" checked={liveInspect} disabled={anyAnalysisBusy} onChange={event => setLiveInspect(event.target.checked)} />
+              <input type="checkbox" checked={liveInspect && !selectedProfile} disabled={anyAnalysisBusy || !!selectedProfile}
+                onChange={event => setLiveInspect(event.target.checked)} />
               Also send flagged services to the configured model for review.
             </label>
             {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
             {windowKind === 'specific' && !validWindowStart && <p role="alert" data-testid="live-window-invalid">
-              {startLocal ? 'The window must start within the last 13 days and end at least two minutes ago.' : 'Choose a start time for the window.'}
+              {startLocal
+                ? `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
+                : 'Choose a start time for the window.'}
             </p>}
             {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">

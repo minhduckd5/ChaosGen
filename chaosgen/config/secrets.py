@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import stat
 import warnings
 from pathlib import Path
@@ -44,6 +45,22 @@ _KNOWN_KEYS = {
     "GRAFANA_PASSWORD",
     "JAEGER_TOKEN",
 }
+
+
+# One Prometheus password per Connect profile (e.g. a school observer gateway). Write-only from the web UI.
+_PROFILE_PASSWORD = re.compile(r"^CHAOSGEN_PROFILE_[A-Z0-9_]{1,40}_PROM_PASSWORD$")
+
+
+def profile_password_key(profile_id: str) -> str:
+    token = re.sub(r"[^A-Za-z0-9]", "_", profile_id or "").upper()[:40]
+    if not token:
+        raise ValueError("A profile id is required")
+    return f"CHAOSGEN_PROFILE_{token}_PROM_PASSWORD"
+
+
+def read_profile_password(profile_id: str) -> str | None:
+    """The saved password, or None. The value is only ever passed to the HTTP Authorization header."""
+    return read_secrets_file().get(profile_password_key(profile_id)) or None
 
 
 class MissingAPIKeyError(ValueError):
@@ -173,7 +190,7 @@ def save_secret(key: str, value: str) -> None:
     Existing entries for the same key are replaced.
     File is created with chmod 600 on Linux/macOS.
     """
-    if key not in _KNOWN_KEYS:
+    if key not in _KNOWN_KEYS and not _PROFILE_PASSWORD.match(key):
         raise ValueError(f"Unknown secret key: '{key}'. Valid keys: {sorted(_KNOWN_KEYS)}")
 
     ensure_config_dir()

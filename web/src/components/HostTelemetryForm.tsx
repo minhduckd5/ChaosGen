@@ -1,0 +1,160 @@
+import React from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { api } from '../lib/api';
+import type { SystemProfile } from '../lib/systemProfiles';
+
+// Analysis setup of a Bare Metal or Kubernetes Connect profile: the fields Analyze > Live analysis reads.
+// Mirrors HostTelemetrySettings in chaosgen/config/settings.py; the server validates on use.
+export interface HostTelemetryUnit {
+  name: string; resources: 'node_exporter' | 'jvm_actuator'; job: string; instance: string; namespace?: string;
+}
+export interface HostTelemetryEntry { name: string; job: string; instance: string; namespace?: string; exclude_uri: string }
+export interface HostTelemetry {
+  enabled: boolean;
+  scrape_interval_seconds: number;
+  rate_window: '1m' | '2m' | '5m';
+  retention_days: number;
+  baseline_hours: number;
+  error_floor_per_minute: number;
+  units: HostTelemetryUnit[];
+  entry_points: HostTelemetryEntry[];
+  blind_spots: string[];
+}
+
+export const DEFAULT_HOST_TELEMETRY: HostTelemetry = {
+  enabled: false, scrape_interval_seconds: 15, rate_window: '1m',
+  retention_days: 7, baseline_hours: 2, error_floor_per_minute: 0.5, units: [], entry_points: [], blind_spots: [],
+};
+
+type Driver = 'host' | 'kubernetes';
+
+const input = 'mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200';
+const small = 'mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-2 py-1 text-zinc-200';
+const row = 'grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_1fr_1fr_auto]';
+
+function Num({ label, value, onChange, step = 1 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
+  return (
+    <label className="block text-zinc-400">{label}
+      <input type="number" step={step} value={Number.isFinite(value) ? value : ''} onChange={e => onChange(Number(e.target.value))} className={input} />
+    </label>
+  );
+}
+
+function Cell({ label, aria, value, placeholder, onChange }: { label: string; aria: string; value?: string; placeholder?: string; onChange: (v: string) => void }) {
+  return (
+    <label className="block text-[11px] text-zinc-400">{label}
+      <input aria-label={aria} value={value || ''} placeholder={placeholder} onChange={e => onChange(e.target.value)} className={small} />
+    </label>
+  );
+}
+
+export const HostTelemetryForm: React.FC<{
+  profileId: string;
+  driver?: Driver;
+  value?: Partial<HostTelemetry>;
+  status?: SystemProfile;
+  onChange: (next: HostTelemetry) => void;
+}> = ({ profileId, driver = 'host', value, status, onChange }) => {
+  const k8s = driver === 'kubernetes';
+  const t: HostTelemetry = { ...DEFAULT_HOST_TELEMETRY, ...(value || {}) };
+  const probe = useMutation({ mutationFn: () => api.testSystemProfile(profileId) });
+  const set = (patch: Partial<HostTelemetry>) => onChange({ ...t, ...patch });
+  const setUnit = (i: number, patch: Partial<HostTelemetryUnit>) =>
+    set({ units: t.units.map((u, j) => (j === i ? { ...u, ...patch } : u)) });
+  const setEntry = (i: number, patch: Partial<HostTelemetryEntry>) =>
+    set({ entry_points: t.entry_points.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
+
+  return (
+    <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`host-telemetry-${profileId}`}>
+      <label className="flex items-center gap-2 text-zinc-300">
+        <input type="checkbox" checked={t.enabled} aria-label={`Use for live evidence analysis ${profileId}`}
+          onChange={e => set({ enabled: e.target.checked })} />
+        Use for Analyze &gt; Live analysis (read-only Prometheus queries)
+      </label>
+      {t.enabled && <>
+        {status && <p className={`text-[11px] ${status.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}
+          data-testid={`host-telemetry-status-${profileId}`}>
+          {status.status === 'ready' ? 'Ready for live analysis (saved settings).' : `Not usable yet: ${status.problem}`}
+        </p>}
+        {status?.status === 'ready' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <button type="button" className="rounded border border-industrial-700 px-2 py-0.5 text-cyan-300"
+            disabled={probe.isPending} onClick={() => probe.mutate()} data-testid={`host-telemetry-test-${profileId}`}>
+            {probe.isPending ? 'Testing...' : 'Test Prometheus'}
+          </button>
+          <span className="text-zinc-500">Uses the saved settings: Save first after editing.</span>
+          {probe.error && <span role="alert" className="text-amber-300">{(probe.error as Error).message}</span>}
+          {probe.data && <span data-testid={`host-telemetry-test-result-${profileId}`}
+            className={probe.data.ok ? 'text-emerald-300' : 'text-amber-300'}>
+            {probe.data.targets.map(r => `${r.name}: ${r.status.replace('_', ' ')}`).join(' · ')}
+          </span>}
+        </div>}
+        <p className="text-[11px] text-zinc-500">
+          Reads this profile&apos;s Prometheus URL (Telemetry above), which must be a local tunnel.{' '}
+          {k8s
+            ? <>For a school observer: <code>kubectl -n lab-obs-monolith port-forward svc/prometheus-query 19443:443</code>,
+              then https://127.0.0.1:19443 with the gateway login and the TLS server name.</>
+            : <>For example <code>ssh -N -L 19090:127.0.0.1:9090 user@observer</code>, then http://127.0.0.1:19090.</>}
+        </p>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          <Num label="Scrape interval (s)" value={t.scrape_interval_seconds} onChange={v => set({ scrape_interval_seconds: v })} />
+          <label className="block text-zinc-400">Rate window
+            <select value={t.rate_window} onChange={e => set({ rate_window: e.target.value as HostTelemetry['rate_window'] })} className={input}>
+              {['1m', '2m', '5m'].map(w => <option key={w} value={w}>{w}</option>)}
+            </select>
+          </label>
+          <Num label="Retention (days)" value={t.retention_days} onChange={v => set({ retention_days: v })} />
+          <Num label="Baseline (hours)" value={t.baseline_hours} onChange={v => set({ baseline_hours: v })} />
+          <Num label="Error floor (per min)" value={t.error_floor_per_minute} step={0.1} onChange={v => set({ error_floor_per_minute: v })} />
+        </div>
+
+        <div className="flex items-center justify-between text-zinc-300">
+          <span>{k8s ? 'Units (one app, matched by its job and namespace labels; JVM metrics)'
+            : 'Units (a host or one JVM, matched by exact job and instance labels)'}</span>
+          <button type="button" className="rounded border border-cyan-800 px-2 py-0.5 text-[11px] text-cyan-300"
+            onClick={() => set({ units: [...t.units, { name: '', resources: k8s ? 'jvm_actuator' : 'node_exporter', job: '', instance: '', namespace: '' }] })}>
+            Add unit
+          </button>
+        </div>
+        {t.units.map((u, i) => (
+          <div key={i} className={row} data-testid={`host-unit-${profileId}-${i}`}>
+            <Cell label="Name" aria={`Unit name ${i}`} value={u.name} placeholder={k8s ? 'petclinic' : 'backend-jvm'} onChange={v => setUnit(i, { name: v })} />
+            {k8s
+              ? <Cell label="namespace" aria={`Unit namespace ${i}`} value={u.namespace} placeholder="lab-monolith" onChange={v => setUnit(i, { namespace: v, resources: 'jvm_actuator' })} />
+              : <label className="block text-[11px] text-zinc-400">Metrics
+                  <select aria-label={`Unit metrics ${i}`} value={u.resources} onChange={e => setUnit(i, { resources: e.target.value as HostTelemetryUnit['resources'] })} className={small}>
+                    <option value="node_exporter">host (node_exporter)</option>
+                    <option value="jvm_actuator">JVM (Spring actuator)</option>
+                  </select></label>}
+            <Cell label="job" aria={`Unit job ${i}`} value={u.job} placeholder={k8s ? 'app' : 'nodes'} onChange={v => setUnit(i, { job: v })} />
+            <Cell label={k8s ? 'instance (optional)' : 'instance'} aria={`Unit instance ${i}`} value={u.instance}
+              placeholder={k8s ? '' : '10.0.0.1:9100'} onChange={v => setUnit(i, { instance: v })} />
+            <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ units: t.units.filter((_, j) => j !== i) })}>Remove</button>
+          </div>
+        ))}
+
+        <div className="flex items-center justify-between text-zinc-300">
+          <span>Entry points (Micrometer HTTP server metrics, for user impact)</span>
+          <button type="button" className="rounded border border-cyan-800 px-2 py-0.5 text-[11px] text-cyan-300"
+            onClick={() => set({ entry_points: [...t.entry_points, { name: '', job: '', instance: '', namespace: '', exclude_uri: '/actuator.*' }] })}>
+            Add entry point
+          </button>
+        </div>
+        {t.entry_points.map((e, i) => (
+          <div key={i} className={row} data-testid={`host-entry-${profileId}-${i}`}>
+            <Cell label="Name" aria={`Entry name ${i}`} value={e.name} placeholder={k8s ? 'petclinic-http' : 'backend-api'} onChange={v => setEntry(i, { name: v })} />
+            <Cell label="job" aria={`Entry job ${i}`} value={e.job} onChange={v => setEntry(i, { job: v })} />
+            {k8s
+              ? <Cell label="namespace" aria={`Entry namespace ${i}`} value={e.namespace} placeholder="lab-monolith" onChange={v => setEntry(i, { namespace: v })} />
+              : <Cell label="instance (optional)" aria={`Entry instance ${i}`} value={e.instance} onChange={v => setEntry(i, { instance: v })} />}
+            <Cell label="Exclude URI" aria={`Entry exclude ${i}`} value={e.exclude_uri} onChange={v => setEntry(i, { exclude_uri: v })} />
+            <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ entry_points: t.entry_points.filter((_, j) => j !== i) })}>Remove</button>
+          </div>
+        ))}
+
+        <label className="block text-zinc-400">Known blind spots (one per line, shown on every report)
+          <textarea rows={3} value={t.blind_spots.join('\n')} onChange={e => set({ blind_spots: e.target.value.split('\n') })} className={input} />
+        </label>
+      </>}
+    </div>
+  );
+};

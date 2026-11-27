@@ -96,12 +96,21 @@ export const api = {
   }),
   // Live analysis with the current evidence pipeline: read-only collection from the approved lab Prometheus.
   analyzeLiveEvidence: (observationMinutes: number, inspectModel: boolean,
-    options?: { baselineHours?: number; observationStart?: number }) =>
+    options?: { baselineHours?: number; observationStart?: number; system?: string }) =>
     request<import('./analyzeEvidence').EvidenceResult & { live_window: import('./analyzeEvidence').LiveWindow }>(
       `/v1/telemetry/analyze-live-evidence?observation_minutes=${observationMinutes}&inspect_model=${inspectModel}`
         + (options?.baselineHours ? `&baseline_hours=${options.baselineHours}` : '')
-        + (options?.observationStart !== undefined ? `&observation_start=${options.observationStart}` : ''),
+        + (options?.observationStart !== undefined ? `&observation_start=${options.observationStart}` : '')
+        + (options?.system ? `&system=${encodeURIComponent(options.system)}` : ''),
       { method: 'POST' }),
+  // Repo-pinned evidence system profiles (bare metal); Boutique is the default and has no profile.
+  listSystemProfiles: () => request<import('./systemProfiles').SystemProfilesResponse>('/v1/telemetry/systems'),
+  // One read-only `up` query per unit and entry point of the saved profile.
+  // Write-only: the Prometheus password of a saved Connect profile goes to the server's secrets file.
+  putSystemPassword: (id: string, password: string) => request<{ saved: boolean }>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
+  testSystemProfile: (id: string) => request<import('./systemProfiles').SystemTestResult>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/test`, { method: 'POST' }),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {
       method: 'POST',

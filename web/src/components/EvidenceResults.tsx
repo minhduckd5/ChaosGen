@@ -98,8 +98,8 @@ function ServiceDetail({ row, title, review, start, end }: {
       {(triage.deviations.length > 0 || !!triage.corroborating_impact?.length || !!triage.isolated_excursions?.length) &&
         <ul className="evidence-findings">
           {triage.deviations.map(deviation => <li key={deviation.signal}>
-            {deviation.signal === 'pod_lifecycle'
-              ? <>Pod lifecycle: {(row.pod_lifecycle?.events ?? []).map(e =>
+            {deviation.signal === 'pod_lifecycle' || deviation.signal === 'restarts'
+              ? <>{deviation.signal === 'restarts' ? 'Restarts' : 'Pod lifecycle'}: {(row.pod_lifecycle?.events ?? []).map(e =>
                   `${e.kind} at ${clock(e.minute_end)}`).join(', ') || plural(deviation.episodes, 'event')}</>
               : <>{label(deviation.signal)}: {deviation.outside_minutes} min outside range, {plural(deviation.episodes, 'episode')},
                 longest {deviation.longest_episode_minutes} min</>}

@@ -51,6 +51,7 @@ class SshBastionTunnel:
         remote_api_port: int = 6443,
         local_port: int = 0,
         extra_args: Optional[List[str]] = None,
+        jump_hosts: Optional[List[str]] = None,
     ):
         self.host = host
         self.user = user
@@ -64,6 +65,8 @@ class SshBastionTunnel:
         self.remote_api_port = int(remote_api_port)
         self.local_port = int(local_port) if local_port else 0
         self.extra_args = list(extra_args or [])
+        # Hops in order (OpenSSH ProxyJump), e.g. the school gateway then the cluster master.
+        self.jump_hosts = [h for h in (jump_hosts or []) if h]
         self._proc: Optional[subprocess.Popen] = None
 
     def build_cmd(self, local_port: Optional[int] = None) -> List[str]:
@@ -88,6 +91,8 @@ class SshBastionTunnel:
         ]
         if self.identity_file:
             cmd.extend(["-i", self.identity_file])
+        if self.jump_hosts:
+            cmd.extend(["-J", ",".join(self.jump_hosts)])
         cmd.extend(self.extra_args)
         cmd.append(target)
         return cmd

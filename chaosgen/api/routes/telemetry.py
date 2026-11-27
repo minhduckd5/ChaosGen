@@ -344,11 +344,14 @@ async def analyze_live_evidence(
     baseline_hours: int = Query(LIVE_BASELINE_HOURS, ge=1, le=24),
     observation_start: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned. Omit for the latest window."),
     inspect_model: bool = Query(False),
+    system: Optional[str] = Query(None, max_length=64, description="Bare Metal profile id with telemetry enabled. Omit for the Boutique lab."),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    if system is not None:
+        return await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model)
     if observation_start is not None:
         now = int(time.time())
         if observation_start % 60:
@@ -371,6 +374,150 @@ async def analyze_live_evidence(
             result = await _analyze_evidence_upload(payload, Path(directory), inspect_model, True)
         result["live_window"] = window
         return result
+    finally:
+        _CAPTURE_UPLOAD_LOCK.release()
+
+
+def _saved_profiles():
+    """(driver, saved Connect profile) for every Bare Metal / Kubernetes profile with analysis turned on."""
+    from chaosgen.config.settings import load_settings
+
+    connect = load_settings().connect
+    for driver, profiles in (("host", connect.host_profiles), ("kubernetes", connect.kubernetes_profiles)):
+        for saved in profiles:
+            if saved.telemetry.enabled:
+                yield driver, saved
+
+
+def _connection_error(exc: Exception) -> HTTPException:
+    """Readable cause for a failed Prometheus call, without echoing credentials or URLs."""
+    import ssl
+    import urllib.error
+
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (401, 403):
+            return HTTPException(502, "The Prometheus gateway refused the login. Check the username and saved password.")
+        return HTTPException(502, f"Prometheus answered HTTP {exc.code}.")
+    if isinstance(exc, ssl.SSLError) or isinstance(getattr(exc, "reason", None), ssl.SSLError):
+        return HTTPException(502, "TLS check failed. Check the CA file and the TLS server name.")
+    return HTTPException(503, "Prometheus is unreachable. Is the operator tunnel open?")
+
+
+@router.get("/telemetry/systems", summary="Bare Metal and Kubernetes profiles set up for live evidence analysis")
+def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.config.secrets import read_profile_password
+    from chaosgen.ingestion import system_profiles
+
+    systems = []
+    for driver, saved in _saved_profiles():
+        row = {"id": saved.profile_id, "name": saved.name, "driver": driver}
+        try:
+            profile, _digest = system_profiles.from_connect_profile(driver, saved.model_dump(mode="json"))
+        except ValueError as exc:
+            systems.append({**row, "status": "incomplete", "problem": system_profiles.problem(exc)})
+            continue
+        if profile.source.auth == "basic" and not read_profile_password(profile.id):
+            systems.append({**row, "status": "incomplete", "problem": "Prometheus password not saved yet"})
+            continue
+        # URLs and logins stay in Settings; this listing is for choosing a system.
+        systems.append({**row, "status": "ready", "architecture": profile.architecture, "site": profile.site,
+                        "identity": profile.identity, "calibration": profile.calibration,
+                        "units": [u.name for u in profile.units],
+                        "entry_points": [e.name for e in profile.entry_points],
+                        "baseline_hours": profile.baseline_hours, "retention_seconds": profile.retention_seconds,
+                        "blind_spots": list(profile.blind_spots)})
+    return {"default": "boutique-lab", "systems": systems}
+
+
+class ProfilePassword(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+@router.put("/telemetry/systems/{system}/password", summary="Save the Prometheus password of a Connect profile (write-only)")
+def put_system_password(system: str, body: ProfilePassword, lock: MutatingLockDep = None,
+                        operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.config.secrets import profile_password_key, save_secret
+    from chaosgen.config.settings import load_settings
+
+    connect = load_settings().connect
+    if not any(p.profile_id == system for p in [*connect.host_profiles, *connect.kubernetes_profiles]):
+        raise HTTPException(404, "Save the profile first, then its password.")
+    if any(ch in body.password for ch in ("\r", "\n", "\x00")):
+        raise HTTPException(422, "The password cannot contain line breaks.")
+    save_secret(profile_password_key(system), body.password)
+    return {"saved": True, "profile_id": system}
+
+
+@router.post("/telemetry/systems/{system}/test", summary="Check a saved profile's units and entry points against its Prometheus")
+async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[str, Any]:
+    """One read-only `up` query per unit and entry point of the saved profile. Nothing else is read."""
+    from chaosgen.ingestion import host_evidence, system_profiles
+
+    try:
+        profile, _digest = _saved_system(system)
+        prom = host_evidence.connect(profile)
+    except ValueError as exc:
+        raise HTTPException(422, f"Profile is not usable yet: {system_profiles.problem(exc)}") from exc
+
+    def check() -> dict[str, Any]:
+        targets = [("unit", u.name, u.selector) for u in profile.units]
+        targets += [("entry_point", e.name, e.selector) for e in profile.entry_points]
+        rows = []
+        for kind, name, selector in targets:
+            found = prom.vector(f"max(up{host_evidence._sel(selector)})")
+            value = float(found[0]["value"][1]) if found else None
+            rows.append({"kind": kind, "name": name,
+                         "status": "up" if value == 1 else "down" if value == 0 else "not_found"})
+        return {"ok": all(r["status"] == "up" for r in rows), "targets": rows}
+
+    try:
+        return await run_in_threadpool(check)
+    except (OSError, TimeoutError) as exc:
+        raise _connection_error(exc) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(502, "Prometheus answered with an unexpected response.") from exc
+
+
+def _saved_system(system: str):
+    from chaosgen.ingestion import system_profiles
+
+    for driver, saved in _saved_profiles():
+        if saved.profile_id == system:
+            return system_profiles.from_connect_profile(driver, saved.model_dump(mode="json"))
+    raise ValueError("No Bare Metal or Kubernetes profile with analysis turned on has that id")
+
+
+async def _analyze_system_live(system: str, observation_minutes: int, baseline_hours: int,
+                               observation_start: Optional[int], inspect_model: bool) -> dict[str, Any]:
+    from chaosgen.ingestion import host_evidence
+
+    try:
+        profile, digest = _saved_system(system)
+    except ValueError as exc:
+        raise HTTPException(404, "No usable analysis profile with that id. Check Settings > Connect.") from exc
+    if observation_start is not None:
+        now = int(time.time())
+        if observation_start % 60:
+            raise HTTPException(422, "The window start must be on a whole minute.")
+        if observation_start + observation_minutes * 60 > now - LIVE_SETTLE_SECONDS:
+            raise HTTPException(422, "The window must end at least two minutes ago. Choose an earlier start or a shorter window.")
+        if observation_start - baseline_hours * 3600 < now - profile.retention_seconds:
+            raise HTTPException(422, "That window and its baseline reach past this system's telemetry retention.")
+    if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
+        raise HTTPException(429, "Another analysis is running; try again after it finishes")
+    try:
+        try:
+            report, window = await run_in_threadpool(host_evidence.collect, profile, digest, observation_minutes,
+                                                     baseline_hours, observation_start, LIVE_SETTLE_SECONDS)
+            await run_in_threadpool(json.dumps, report, allow_nan=False)
+        except (OSError, TimeoutError) as exc:
+            raise _connection_error(exc) from exc
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise HTTPException(409, f"Live collection refused: {exc}") from exc
+        # Model inspection is built for pod captures; host profiles report triage only.
+        return {"analysis_mode": "evidence", "report": report, "inspection": None,
+                "inspection_status": "not_supported" if inspect_model else "not_requested",
+                "live_window": window}
     finally:
         _CAPTURE_UPLOAD_LOCK.release()
 # --- END MODIFICATION ---

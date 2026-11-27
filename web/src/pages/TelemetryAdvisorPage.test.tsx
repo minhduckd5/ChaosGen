@@ -20,6 +20,10 @@ vi.mock('../lib/api', () => ({
     analyzeTelemetry: vi.fn(),
     analyzeFrozenWindow: vi.fn(),
     analyzeLiveEvidence: vi.fn(),
+    listSystemProfiles: vi.fn().mockResolvedValue({ default: 'boutique-lab', systems: [{
+      id: 'client-server-plan12', status: 'ready', architecture: 'client_server', site: 'proxmox-local',
+      calibration: 'provisional', units: ['frontend-host', 'backend-jvm', 'backend-host'], entry_points: ['backend-api'],
+      baseline_hours: 2, retention_seconds: 604800, blind_spots: ['nginx on VM230 exposes no metrics.'] }] }),
     guidedDiscover: vi.fn(),
     checkTelemetry: vi.fn(),
     getMlModels: vi.fn(),
@@ -789,3 +793,18 @@ it('explains a specific window with no usable data and switching back to the lat
   expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false]);
 });
 
+
+it('analyzes a bare-metal system profile with its baseline and without model review', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  renderPage();
+  await screen.findByRole('option', { name: /client-server-plan12/ });
+  await user.selectOptions(screen.getByTestId('live-system-select'), 'client-server-plan12');
+  expect(screen.getByTestId('live-system-summary')).toHaveTextContent('provisional thresholds');
+  expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeDisabled();
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual(
+    [15, false, { system: 'client-server-plan12', baselineHours: 2 }]);
+});

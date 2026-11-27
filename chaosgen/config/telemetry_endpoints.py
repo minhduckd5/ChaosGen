@@ -1,7 +1,8 @@
 """
 Resolve Prometheus / Loki base URLs for live ingestion.
 
-Priority: settings.yaml observability hints → registry-vm defaults (with warning).
+Priority: the execution Connect profile's own URL → settings.yaml observability hints (the old global
+URL, kept as a fallback) → registry-vm defaults (with warning).
 """
 
 from __future__ import annotations
@@ -19,6 +20,30 @@ DEFAULT_PROMETHEUS_URL = f"http://{DEFAULT_REGISTRY_IP}:9090"
 DEFAULT_LOKI_URL = f"http://{DEFAULT_REGISTRY_IP}:3100"
 
 
+# Same order as web/src/lib/primaryConnect.ts resolvePrimaryInfraId: the environment picks the driver first.
+_DRIVER_ORDER = {
+    "docker_compose": ("docker", "kubernetes", "broker", "toxiproxy", "host"),
+    "bare_metal": ("host", "kubernetes", "docker", "broker", "toxiproxy"),
+    "cloud_vm": ("host", "kubernetes", "docker", "broker", "toxiproxy"),
+}
+_DEFAULT_ORDER = ("kubernetes", "docker", "broker", "toxiproxy", "host")
+
+
+def execution_profile_url(settings: ChaosGenSettings | None, field: str) -> str | None:
+    """`prometheus_url` or `loki_url` of the execution profile, when that profile sets one."""
+    if settings is None:
+        return None
+    environment = getattr(settings.hints.environment, "value", settings.hints.environment)
+    for driver in _DRIVER_ORDER.get(str(environment or ""), _DEFAULT_ORDER):
+        profiles = getattr(settings.connect, f"{driver}_profiles", None) or []
+        if not profiles:
+            continue
+        active_id = getattr(settings.connect, f"active_{driver}_profile_id", None)
+        active = next((p for p in profiles if p.profile_id == active_id), profiles[0])
+        return (getattr(active, field, None) or "").strip().rstrip("/") or None
+    return None
+
+
 def resolve_prometheus_url(settings: ChaosGenSettings | None = None) -> str:
     # --- START MODIFICATION ---
     # When callers omit settings (e.g. orchestrator default SS), load disk so
@@ -31,6 +56,9 @@ def resolve_prometheus_url(settings: ChaosGenSettings | None = None) -> str:
         except Exception:
             settings = None
     # --- END MODIFICATION ---
+    own = execution_profile_url(settings, "prometheus_url")
+    if own:
+        return own
     for hint in (settings.hints.observability if settings else []):
         if hint.tool == ObservabilityTool.PROMETHEUS:
             return hint.url.rstrip("/")
@@ -52,6 +80,9 @@ def resolve_loki_url(settings: ChaosGenSettings | None = None) -> str:
         except Exception:
             settings = None
     # --- END MODIFICATION ---
+    own = execution_profile_url(settings, "loki_url")
+    if own:
+        return own
     for hint in (settings.hints.observability if settings else []):
         if hint.tool == ObservabilityTool.LOKI:
             return hint.url.rstrip("/")
