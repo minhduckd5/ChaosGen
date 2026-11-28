@@ -5,9 +5,12 @@ Approve binds a script's content and never injects. Arm runs an approved script.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import os
+import secrets
 import time
 from pathlib import Path
 from typing import Any, Iterable
@@ -21,6 +24,7 @@ APPROVAL = "approval"
 QUEUED = "queued"
 QUEUE_PATH_ENV = "CHAOSGEN_QUEUE_FILE"
 SCHEMA = "chaosgen-run-queue/1"
+KEY_BYTES = 32
 
 
 def queue_info(exp: Any) -> dict[str, Any]:
@@ -62,10 +66,39 @@ def default_queue_path() -> Path:
     return CONFIG_DIR / "run_queue.json"
 
 
+def _key_path(path: Path) -> Path:
+    return path.with_name(path.stem + ".key")
+
+
+def _queue_key(path: Path) -> bytes:
+    """A local random key, so an approval written into the file by hand or by another tool is not trusted."""
+    key_path = _key_path(path)
+    try:
+        key = key_path.read_bytes()
+        if len(key) == KEY_BYTES:
+            return key
+        logger.error("Queue key %s is malformed; making a new one, saved approvals must be given again", key_path)
+    except FileNotFoundError:
+        pass
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = key_path.with_name(key_path.name + ".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(secrets.token_bytes(KEY_BYTES))
+        handle.flush()
+        os.fsync(handle.fileno())
+    replace_with_retry(temporary, key_path)
+    return key_path.read_bytes()
+
+
+def _signature(key: bytes, items: list[dict[str, Any]]) -> str:
+    canonical = json.dumps(items, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hmac.new(key, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def save_queue(path: Path, items: Iterable[ChaosExperiment]) -> None:
-    body = {"schema": SCHEMA, "items": [
-        {"experiment": exp.model_dump(mode="json"), "info": queue_info(exp)} for exp in items
-    ]}
+    rows = [{"experiment": exp.model_dump(mode="json"), "info": queue_info(exp)} for exp in items]
+    body = {"schema": SCHEMA, "items": rows, "signature": _signature(_queue_key(path), rows)}
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     with temporary.open("w", encoding="utf-8") as handle:
@@ -82,10 +115,18 @@ def load_queue(path: Path) -> list[ChaosExperiment]:
         body = json.loads(path.read_text(encoding="utf-8"))
         if body.get("schema") != SCHEMA:
             raise ValueError("unknown queue schema")
+        rows = body["items"]
+        signature = body.get("signature")
+        trusted = isinstance(signature, str) and hmac.compare_digest(signature, _signature(_queue_key(path), rows))
+        if not trusted:
+            logger.warning("Saved queue %s is unsigned or its signature does not match; "
+                           "its items are kept but every approval must be given again", path)
         items = []
-        for row in body["items"]:
+        for row in rows:
             exp = ChaosExperiment.model_validate(row["experiment"])
             exp._queue = dict(row["info"])
+            if not trusted:
+                exp._queue["approved_id"] = None
             items.append(exp)
         return items
     except Exception as exc:

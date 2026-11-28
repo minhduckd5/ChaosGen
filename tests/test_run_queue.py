@@ -198,6 +198,39 @@ def test_unreadable_queue_is_kept_and_starts_empty(tmp_path):
     assert list(tmp_path.glob("queue.json.unreadable-*"))
 
 
+def test_an_approval_written_into_the_file_is_not_trusted(tmp_path):
+    path = tmp_path / "queue.json"
+    exp = script()
+    save_queue(path, [exp])
+    body = json.loads(path.read_text(encoding="utf-8"))
+    body["items"][0]["experiment"]["faults"][0]["duration"] = "90s"
+    edited = ChaosExperiment.model_validate(body["items"][0]["experiment"])
+    body["items"][0]["info"]["approved_id"] = scenario_content_id(edited)
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+    loaded, = load_queue(path)
+    assert loaded.faults[0].duration == "90s" and queue_stage(loaded) == "approval"
+
+
+@pytest.mark.parametrize("damage", ["unsigned", "other_key"])
+def test_an_unverified_queue_keeps_its_items_but_not_their_approval(tmp_path, damage):
+    path = tmp_path / "queue.json"
+    exp = script()
+    exp._queue = {"approved_id": scenario_content_id(exp)}
+    save_queue(path, [exp])
+    assert queue_stage(load_queue(path)[0]) == "queued"
+    if damage == "unsigned":
+        body = json.loads(path.read_text(encoding="utf-8"))
+        del body["signature"]
+        path.write_text(json.dumps(body), encoding="utf-8")
+    else:
+        (tmp_path / "queue.key").write_bytes(b"\0" * 32)
+
+    loaded, = load_queue(path)
+    assert loaded.name == "kill" and queue_stage(loaded) == "approval"
+    assert not list(tmp_path.glob("queue.json.unreadable-*"))
+
+
 def test_every_catalog_script_keeps_its_fingerprint_on_disk(tmp_path):
     scripts = [entry.build() for entry in ScenarioCatalog().iter_all() if not entry.unavailable_reason]
     assert scripts
