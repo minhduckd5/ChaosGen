@@ -1,5 +1,6 @@
 """On-demand profile tunnel: config, login-file checks, lease/idle lifecycle and routes. No network is used."""
 import json
+import urllib.parse
 from threading import Lock
 from types import SimpleNamespace
 
@@ -231,3 +232,46 @@ def test_profile_test_reports_a_tunnel_that_does_not_open(client, monkeypatch):
     monkeypatch.setattr("chaosgen.config.secrets.read_profile_password", lambda _id: "synthetic")
     response = client.post(f"/v1/telemetry/systems/{PROFILE}/test", headers=HEADERS)
     assert response.status_code == 503 and "refused the login" in response.json()["detail"]
+
+
+def test_loki_url_adds_a_second_forward_over_the_same_session():
+    config = pt.config_from_profile({**saved(), "loki_url": "https://127.0.0.1:19290"})
+    assert config.forwards() == [("prometheus-query", 443, 19443), ("loki-query", 443, 19290)]
+    assert pt.config_from_profile({**saved(loki_service=""), "loki_url": "https://127.0.0.1:19290"}).extra == ()
+    assert pt.config_from_profile(saved()).extra == ()
+    with pytest.raises(pt.TunnelConfigError, match="different local ports"):
+        pt.config_from_profile({**saved(), "loki_url": "https://127.0.0.1:19443"})
+    with pytest.raises(pt.TunnelConfigError, match="Loki URL"):
+        pt.config_from_profile({**saved(), "loki_url": "https://10.0.0.5:3100"})
+
+
+def test_status_lists_every_forwarded_port(manager):
+    config = pt.config_from_profile({**saved(), "loki_url": "https://127.0.0.1:19290"})
+    assert manager.open(config)["ports"] == [19443, 19290]
+
+
+def test_profile_test_checks_each_access_log(monkeypatch, manager):
+    from chaosgen.config import secrets
+    from chaosgen.config import settings as config
+    from chaosgen.ingestion import host_evidence, live_evidence
+    from tests.test_access_log_evidence import LokiOpener, school
+    from tests.test_k8s_profile_evidence import PROFILE
+
+    document = config.ChaosGenSettings.model_validate(
+        {"connect": {"kubernetes_profiles": [{**school(), "kubeconfig": "C:/kube/school.yaml", "context": "school",
+                                              "tunnel": TUNNEL}]}})
+    monkeypatch.setattr(config, "load_settings", lambda: document)
+    monkeypatch.setattr(secrets, "read_profile_password", lambda _id: "synthetic")
+    monkeypatch.setattr(pt, "TUNNELS", manager)
+    monkeypatch.setattr(live_evidence.Prometheus, "vector", lambda self, e, at=None: [{"metric": {}, "value": [0, "1"]}])
+    opener = LokiOpener()
+    real = host_evidence.connect_logs
+    monkeypatch.setattr(host_evidence, "connect_logs", lambda p, password_for=None: host_evidence.Loki(real(p).origin, opener))
+    app = FastAPI()
+    app.include_router(telemetry.router)
+    app.state.mutating_lock = Lock()
+    with TestClient(app) as c:
+        body = c.post(f"/v1/telemetry/systems/{PROFILE}/test", headers=HEADERS).json()
+    rows = {r["name"]: (r["kind"], r["status"]) for r in body["targets"]}
+    assert rows["gateway-log"] == ("access_log", "up") and body["ok"] is True
+    assert len(opener.urls) == 1 and "count_over_time" in urllib.parse.unquote(opener.urls[0])

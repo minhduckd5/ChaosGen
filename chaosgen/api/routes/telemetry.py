@@ -424,6 +424,7 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
                         "identity": profile.identity, "calibration": profile.calibration,
                         "units": [u.name for u in profile.units],
                         "entry_points": [e.name for e in profile.entry_points],
+                        "access_logs": [a.name for a in profile.access_logs],
                         "baseline_hours": profile.baseline_hours, "retention_seconds": profile.retention_seconds,
                         "blind_spots": list(profile.blind_spots)})
     return {"default": "boutique-lab", "systems": systems}
@@ -458,6 +459,7 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
     try:
         profile, _digest = _saved_system(system)
         prom = host_evidence.connect(profile)
+        loki = host_evidence.connect_logs(profile) if profile.access_logs else None
         tunnel = _tunnel_config(system)
     except TunnelConfigError as exc:
         raise HTTPException(422, f"Tunnel is not usable yet: {exc}") from exc
@@ -474,6 +476,11 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
                 value = float(found[0]["value"][1]) if found else None
                 rows.append({"kind": kind, "name": name,
                              "status": "up" if value == 1 else "down" if value == 0 else "not_found"})
+            for log in profile.access_logs:
+                # One count of the last 15 minutes: lines with a readable status are what Analyze will use.
+                query = host_evidence.access_log_queries(log)["request_rate"].replace("[1m]", "[15m]")
+                lines = loki.total(query)
+                rows.append({"kind": "access_log", "name": log.name, "status": "up" if lines else "not_found"})
         return {"ok": all(r["status"] == "up" for r in rows), "targets": rows}
 
     try:

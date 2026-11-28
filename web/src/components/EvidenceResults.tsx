@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from './AnalyzePrimitives';
 import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
-import type { CitedMeasurement, EvidenceResult } from '../lib/analyzeEvidence';
+import type { CitedMeasurement, EvidenceResult, LogCrossCheck } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
 type Verdict = NonNullable<ServiceRow['triage']>['verdict'];
@@ -10,6 +10,24 @@ type InspectionRow = NonNullable<EvidenceResult['inspection']>['services'][numbe
 const utc = (value: number) => new Date(value * 1000).toISOString();
 const clock = (value: number) => `${utc(value).slice(11, 16)} UTC`;
 const label = (value: string) => value.replace(/_/g, ' ');
+
+const rate = (value: number | null) => (value == null ? 'none' : `${value.toFixed(2)}/s`);
+
+export function crossCheckText(check: LogCrossCheck): string {
+  const pair = check.entry_point ? ` vs ${check.entry_point}` : '';
+  const head = {
+    agree: `Requests agree${pair}: ${rate(check.log_requests_per_second)} in logs, ${rate(check.metric_requests_per_second)} in metrics.`,
+    disagree: `Requests differ${pair}: ${rate(check.log_requests_per_second)} in logs, ${rate(check.metric_requests_per_second)} in metrics.`,
+    metrics_missing: `The gateway logged ${rate(check.log_requests_per_second)} but ${check.entry_point} had no metrics. The app may have been down.`,
+    logs_missing: `No access-log lines in the window. The log source may be down; metrics show ${rate(check.metric_requests_per_second)}.`,
+    not_paired: `Logged ${rate(check.log_requests_per_second)}. Not paired with a metric entry point.`,
+  }[check.status];
+  const only = [
+    check.error_rate_minutes_only_in_logs ? `${check.error_rate_minutes_only_in_logs} min of 5xx` : '',
+    check.client_error_rate_minutes_only_in_logs ? `${check.client_error_rate_minutes_only_in_logs} min of 4xx` : '',
+  ].filter(Boolean).join(' and ');
+  return only ? `${head} ${only} seen only in the logs.` : head;
+}
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}/${row.service}`;
 
@@ -228,6 +246,8 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
           ` ${report.user_impact.baseline_screen.excluded_minutes} baseline minutes left out: the entry point served errors above the material floor.`}</dd></div>
       {report.user_impact && <div><dt>Entry point</dt>
         <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
+      {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>
+        <dt>Access log {check.access_log}</dt><dd>{crossCheckText(check)}</dd></div>)}
       <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>
       <div><dt>Model</dt><dd>{inspectionLabel[result.inspection_status]}
         {inspection && ` ${inspection.usage.requests} model calls, ${inspection.usage.reserved_tokens.toLocaleString()} tokens reserved.`}</dd></div>

@@ -75,6 +75,10 @@ const GatewayLogin: React.FC<{ profileId: string; profile: Record<string, any>; 
             <input aria-label={`Prometheus TLS server name ${profileId}`} value={String(profile.prometheus_tls_server_name || '')}
               placeholder="prometheus-query.lab-obs-monolith.svc" onChange={e => onPatch({ prometheus_tls_server_name: e.target.value })} className={input} /></label>
         </div>
+        {String(profile.loki_url || '').startsWith('https://') &&
+          <label className="block text-zinc-400">Loki TLS server name (same login and CA)
+            <input aria-label={`Loki TLS server name ${profileId}`} value={String(profile.loki_tls_server_name || '')}
+              placeholder="loki-query.lab-obs-monolith.svc" onChange={e => onPatch({ loki_tls_server_name: e.target.value })} className={input} /></label>}
         <div className="flex flex-wrap items-end gap-2">
           <label className="block text-zinc-400">Password (write-only)
             <input type="password" autoComplete="new-password" aria-label={`Prometheus password ${profileId}`} value={password}
@@ -165,7 +169,7 @@ export const TunnelStatusLine: React.FC<{ profileId: string }> = ({ profileId })
   let detail = '';
   if (!row) detail = 'Save the profile to see the tunnel.';
   else if (state === 'up') {
-    detail = `127.0.0.1:${row.local_port} · opened ${ago(row.opened_at)} · last used ${ago(row.last_used)}`
+    detail = `${(row.ports?.length ? row.ports : [row.local_port]).map(p => `127.0.0.1:${p}`).join(', ')} · opened ${ago(row.opened_at)} · last used ${ago(row.last_used)}`
       + (row.in_use ? ` · in use by ${row.in_use} request(s)` : row.closes_in_seconds != null ? ` · closes in ${minutes(row.closes_in_seconds)}` : '');
   } else if (state === 'idle') detail = 'Opens on Test or Analyze, or with Open now.';
   else if (state === 'failed') detail = row.error || 'Failed.';
@@ -189,7 +193,7 @@ export const TunnelStatusLine: React.FC<{ profileId: string }> = ({ profileId })
 export const ProfileTunnelFields: React.FC<{ profileId: string; tunnel?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =
   ({ profileId, tunnel, onChange }) => {
     const t = { enabled: false, login_file: '', node: 'master', idle_minutes: 5, observer_namespace: '',
-      observer_service: 'prometheus-query', observer_port: 443, ...(tunnel || {}) };
+      observer_service: 'prometheus-query', observer_port: 443, loki_service: 'loki-query', loki_port: 443, ...(tunnel || {}) };
     const set = (patch: Record<string, unknown>) => onChange({ ...t, ...patch });
     return (
       <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`profile-tunnel-${profileId}`}>
@@ -222,6 +226,14 @@ export const ProfileTunnelFields: React.FC<{ profileId: string; tunnel?: Record<
             <label className="block text-zinc-400">Service port
               <input type="number" aria-label={`Tunnel service port ${profileId}`} value={Number(t.observer_port) || 443}
                 onChange={e => set({ observer_port: Number(e.target.value) })} className={input} /></label>
+          </div>
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="block text-zinc-400">Loki Service (forwarded to the Loki URL&apos;s port; empty = off)
+              <input aria-label={`Tunnel Loki service ${profileId}`} value={String(t.loki_service ?? '')}
+                onChange={e => set({ loki_service: e.target.value })} className={input} /></label>
+            <label className="block text-zinc-400">Loki Service port
+              <input type="number" aria-label={`Tunnel Loki port ${profileId}`} value={Number(t.loki_port) || 443}
+                onChange={e => set({ loki_port: Number(e.target.value) })} className={input} /></label>
           </div>
           <TunnelStatusLine profileId={profileId} />
         </>}

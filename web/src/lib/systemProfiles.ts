@@ -12,6 +12,7 @@ export interface SystemProfile {
   calibration?: 'provisional' | 'calibrated';
   units?: string[];
   entry_points?: string[];
+  access_logs?: string[];
   baseline_hours?: number;
   retention_seconds?: number;
   blind_spots?: string[];
@@ -24,7 +25,7 @@ export interface SystemProfilesResponse {
 
 export interface SystemTestResult {
   ok: boolean;
-  targets: { kind: 'unit' | 'entry_point'; name: string; status: 'up' | 'down' | 'not_found' }[];
+  targets: { kind: 'unit' | 'entry_point' | 'access_log'; name: string; status: 'up' | 'down' | 'not_found' }[];
 }
 
 export interface TunnelStatus {
@@ -33,6 +34,7 @@ export interface TunnelStatus {
   state: 'idle' | 'connecting' | 'up' | 'failed';
   error?: string | null;
   local_port?: number | null;
+  ports?: number[];
   opened_at?: number | null;
   last_used?: number | null;
   in_use?: number;

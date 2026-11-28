@@ -21,6 +21,7 @@ import math
 import socket
 import ssl
 import time
+import urllib.parse
 import urllib.request
 
 import numpy as np
@@ -28,7 +29,7 @@ import pandas as pd
 
 from chaosgen.evaluation import http_evidence, pod_lifecycle, telemetry_evidence
 from chaosgen.ingestion.live_evidence import Prometheus, _NoRedirect
-from chaosgen.ingestion.system_profiles import EntryPoint, Profile, Unit
+from chaosgen.ingestion.system_profiles import AccessLog, EntryPoint, Profile, Source, Unit
 
 CAPTURE_SCHEMA = "host-resource-capture/1"
 MINUTE = 60
@@ -64,9 +65,8 @@ class _NamedHTTPSHandler(urllib.request.HTTPSHandler):
                                               server_name=self._server_name), req)
 
 
-def connect(profile: Profile, password_for=None) -> Prometheus:
-    """A read-only Prometheus client for the profile's tunnel, with its CA, server name and login."""
-    source = profile.source
+def _opener(source: Source, profile_id: str, password_for=None):
+    """URL opener for a loopback tunnel, with the source's CA, server name and login."""
     handlers = [urllib.request.ProxyHandler({}), _NoRedirect()]
     if source.origin.startswith("https://"):
         context = ssl.create_default_context(cafile=source.ca_file) if source.ca_file else ssl.create_default_context()
@@ -75,12 +75,68 @@ def connect(profile: Profile, password_for=None) -> Prometheus:
     if source.auth == "basic":
         if password_for is None:
             from chaosgen.config.secrets import read_profile_password as password_for
-        password = password_for(profile.id)
+        password = password_for(profile_id)
         if not password:
             raise ValueError("No Prometheus password saved for this profile (Settings > Connect)")
         token = base64.b64encode(f"{source.username}:{password}".encode()).decode()
         opener.addheaders = [*opener.addheaders, ("Authorization", "Basic " + token)]
-    return Prometheus(source.origin, opener)
+    return opener
+
+
+def connect(profile: Profile, password_for=None) -> Prometheus:
+    """A read-only Prometheus client for the profile's tunnel, with its CA, server name and login."""
+    return Prometheus(profile.source.origin, _opener(profile.source, profile.id, password_for))
+
+
+class Loki:
+    """Read-only Loki client that runs only the aggregate count queries built in this module.
+
+    Log lines never leave Loki: a query that is not a sum of count_over_time is refused before it is sent.
+    """
+
+    PATHS = ("/loki/api/v1/query", "/loki/api/v1/query_range")
+    MAX_RESPONSE = 1 << 22
+
+    def __init__(self, origin: str, opener=None):
+        self.origin = origin.rstrip("/")
+        self.opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+    def get(self, path: str, params: dict) -> dict:
+        if path not in self.PATHS:
+            raise ValueError("Only Loki query endpoints are allowed")
+        if not str(params.get("query", "")).startswith("sum(count_over_time("):
+            raise ValueError("Only aggregate log counts are allowed")
+        url = self.origin + path + "?" + urllib.parse.urlencode(params)
+        with self.opener.open(url, timeout=30) as reply:
+            raw = reply.read(self.MAX_RESPONSE + 1)
+        if len(raw) > self.MAX_RESPONSE:
+            raise ValueError("Loki response exceeds the read bound")
+        body = json.loads(raw)
+        if body.get("status") != "success":
+            raise ValueError("Loki query failed")
+        return body
+
+    def series(self, query: str, start: int, end: int) -> list[list]:
+        """Per-minute counts in (start, end] of one aggregated query."""
+        body = self.get("/loki/api/v1/query_range",
+                        {"query": query, "start": start * 10**9, "end": end * 10**9, "step": MINUTE})
+        if body["data"]["resultType"] != "matrix":
+            raise ValueError("Expected a matrix result")
+        rows = body["data"]["result"]
+        if len(rows) > 1:
+            raise ValueError("An aggregated log query returned more than one series")
+        return _points(rows[0]["values"], start, end) if rows else []
+
+    def total(self, query: str) -> float | None:
+        body = self.get("/loki/api/v1/query", {"query": query})
+        rows = body["data"]["result"]
+        return float(rows[0]["value"][1]) if rows else None
+
+
+def connect_logs(profile: Profile, password_for=None) -> Loki:
+    if profile.log_source is None:
+        raise ValueError("This profile has no Loki URL")
+    return Loki(profile.log_source.origin, _opener(profile.log_source, profile.id, password_for))
 
 
 def _sel(selector: dict, *extra: str) -> str:
@@ -128,6 +184,58 @@ def http_queries(entry: EntryPoint, window: str) -> dict[str, str]:
         "latency_p95": ("histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket"
                         f"{_sel(entry.selector, *extra)}[{window}])))"),
     }
+
+
+def access_log_queries(log: AccessLog) -> dict[str, str]:
+    """Per-minute line counts of one access log: all requests, 5xx and 4xx. Lines that are not JSON are skipped."""
+    base = f'{_sel(log.selector)} | json st="{log.status_field}" | __error__=""'
+    return {"request_rate": f"sum(count_over_time({base} [1m]))",
+            "error_rate": f'sum(count_over_time({base} | st=~"5.." [1m]))',
+            "client_error_rate": f'sum(count_over_time({base} | st=~"4.." [1m]))'}
+
+
+def collect_access_logs(loki: Loki, profile: Profile, start: int, end: int) -> dict:
+    """{access log: {signal: [[minute end, per second]]}}; error counts are zero where requests were logged."""
+    services = {}
+    for log in profile.access_logs:
+        counts = {name: dict(loki.series(query, start, end)) for name, query in access_log_queries(log).items()}
+        minutes = sorted(counts["request_rate"])
+        services[log.name] = {name: [[t, counts[name].get(t, 0.0) / MINUTE] for t in minutes] for name in counts}
+    return services
+
+
+def log_cross_check(profile: Profile, observed: dict) -> list[dict]:
+    """Compare each access log with the metric entry point it fronts over the observation window.
+
+    The useful disagreement is a gateway logging errors while the app's own metrics show none or are missing,
+    as when the app is down and its metrics stop.
+    """
+    window = range(observed["start"] + MINUTE, observed["end"] + 1, MINUTE)
+    empty = pd.Series(dtype=float)
+    rows = []
+    for log in profile.access_logs:
+        logs = observed["series"].get(log.name, {})
+        metric = observed["series"].get(log.entry_point, {}) if log.entry_point else {}
+        log_rate = logs.get("request_rate", empty).reindex(window).dropna()
+        metric_rate = metric.get("request_rate", empty).reindex(window).dropna()
+        row = {"access_log": log.name, "entry_point": log.entry_point,
+               "log_requests_per_second": float(log_rate.median()) if len(log_rate) else None,
+               "metric_requests_per_second": float(metric_rate.median()) if len(metric_rate) else None}
+        for signal in ("error_rate", "client_error_rate"):
+            seen = logs.get(signal, empty).reindex(window)
+            known = metric.get(signal, empty).reindex(window)
+            row[f"{signal}_minutes_only_in_logs"] = int(((seen > 0) & ~(known > 0)).sum()) if log.entry_point else None
+        if not log.entry_point:
+            row["status"] = "not_paired"
+        elif row["log_requests_per_second"] is None:
+            row["status"] = "logs_missing"
+        elif row["metric_requests_per_second"] is None:
+            row["status"] = "metrics_missing"
+        else:
+            low, high = sorted((row["log_requests_per_second"], row["metric_requests_per_second"]))
+            row["status"] = "agree" if high == 0 or (high - low) / high <= http_evidence.WORKLOAD_RATIO_LIMIT else "disagree"
+        rows.append(row)
+    return rows
 
 
 def _points(values, start: int, end: int) -> list[list]:
@@ -217,13 +325,17 @@ def collect_lifecycle(prom: Prometheus, profile: Profile, start: int, end: int) 
             "start": start, "end": end, "services": services}
 
 
-def collect_http(prom: Prometheus, profile: Profile, start: int, end: int) -> dict:
+def collect_http(prom: Prometheus, profile: Profile, start: int, end: int, loki: Loki | None = None) -> dict:
     _bounds(start, end)
     services = {}
     for entry in profile.entry_points:
         series = {name: _range(prom, expr, start - SUPPORT, end)
                   for name, expr in http_queries(entry, profile.rate_window).items()}
         services[entry.name] = {name: points for name, points in series.items() if points}
+    if loki is not None:
+        # Access logs are one more entry point: same impact rules, independent of the app's own metrics.
+        for name, series in collect_access_logs(loki, profile, start - SUPPORT, end).items():
+            services[name] = {signal: points for signal, points in series.items() if points}
     document = {"schema": http_evidence.SCHEMA, "source_provenance": profile.source_provenance,
                 "support_start": start - SUPPORT, "analysis_start": start, "analysis_end": end,
                 "services": services}
@@ -259,7 +371,7 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
     windows = [window(observation, profile, digest)]
     reference = [window(baseline, profile, digest)]
     floor = profile.impact.error_floor_per_second
-    impact, excluded = None, []
+    impact, excluded, observed = None, [], None
     if http is not None:
         observed = http_evidence.load(http)
         past = [http_evidence.load(row) for row in http_baseline]
@@ -278,7 +390,12 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
                     deviation["signal"] = "restarts"
     missing = [name for name in ("request_rate", "error_rate", "latency_p95")
                if http is None or not any(name in row for row in http["services"].values())]
-    report["unavailable_inputs"] = sorted(set(report["unavailable_inputs"]) | set(missing))
+    unavailable = set(report["unavailable_inputs"]) | set(missing)
+    if profile.access_logs:
+        report["log_cross_check"] = log_cross_check(profile, observed) if observed else []
+        if any(http and http["services"].get(log.name) for log in profile.access_logs):
+            unavailable.discard("logs")
+    report["unavailable_inputs"] = sorted(unavailable)
     report["system_profile"] = {"id": profile.id, "sha256": digest, "architecture": profile.architecture,
                                 "identity": profile.identity, "calibration": profile.calibration,
                                 "blind_spots": list(profile.blind_spots)}
@@ -286,8 +403,9 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
 
 
 def collect(profile: Profile, digest: str, observation_minutes: int, baseline_hours: int,
-            observation_start: int | None, settle_seconds: int, prom: Prometheus | None = None) -> tuple[dict, dict]:
-    """Collect observation, baseline, entry-point and lifecycle evidence and build the report."""
+            observation_start: int | None, settle_seconds: int, prom: Prometheus | None = None,
+            loki: Loki | None = None) -> tuple[dict, dict]:
+    """Collect observation, baseline, entry-point, access-log and lifecycle evidence and build the report."""
     if observation_start is None:
         end = (int(time.time()) - settle_seconds) // MINUTE * MINUTE
         start = end - observation_minutes * MINUTE
@@ -295,10 +413,13 @@ def collect(profile: Profile, digest: str, observation_minutes: int, baseline_ho
         start, end = observation_start, observation_start + observation_minutes * MINUTE
     base_start = start - baseline_hours * 3600
     prom = prom or connect(profile)
+    if loki is None and profile.access_logs:
+        loki = connect_logs(profile)
     observation = collect_resources(prom, profile, digest, start, end)
     baseline = collect_resources(prom, profile, digest, base_start, start)
-    http = collect_http(prom, profile, start, end) if profile.entry_points else None
-    http_baseline = [collect_http(prom, profile, base_start, start)] if profile.entry_points else []
+    has_http = bool(profile.entry_points or profile.access_logs)
+    http = collect_http(prom, profile, start, end, loki) if has_http else None
+    http_baseline = [collect_http(prom, profile, base_start, start, loki)] if has_http else []
     lifecycle = collect_lifecycle(prom, profile, base_start, end)
     report = build_report(profile, digest, observation, baseline, http, http_baseline, lifecycle)
     live_window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,

@@ -104,6 +104,31 @@ class EntryPoint(_Strict):
         return value
 
 
+class AccessLog(_Strict):
+    """A gateway or web server access log in Loki. Only per-minute line counts by HTTP status class are read."""
+
+    name: str
+    selector: dict[str, str]
+    status_field: str = "status"
+    entry_point: str | None = None
+
+    _check = field_validator("selector")(classmethod(lambda cls, v: _selector(v)))
+
+    @field_validator("name")
+    @classmethod
+    def plain_name(cls, value: str) -> str:
+        if not _NAME.match(value):
+            raise ValueError("Access log names are lowercase words joined by hyphens")
+        return value
+
+    @field_validator("status_field")
+    @classmethod
+    def plain_field(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", value):
+            raise ValueError("Status field is a plain JSON key, e.g. status")
+        return value
+
+
 class Impact(_Strict):
     error_floor_per_second: float = Field(gt=0, le=10)
 
@@ -126,6 +151,9 @@ class Profile(_Strict):
     identity: Literal["host", "kubernetes_pod"]
     units: tuple[Unit, ...] = Field(min_length=1, max_length=16)
     entry_points: tuple[EntryPoint, ...] = Field(max_length=4)
+    # Loki behind the same kind of loopback tunnel; read only for access-log counts.
+    log_source: Source | None = None
+    access_logs: tuple[AccessLog, ...] = Field(default=(), max_length=4)
     impact: Impact
     # Known gaps shown in every report, so a quiet result is never read as proof of health.
     blind_spots: tuple[str, ...] = Field(default=(), max_length=8)
@@ -141,9 +169,14 @@ class Profile(_Strict):
     def consistent(self) -> Profile:
         if not _NAME.match(self.id):
             raise ValueError("Profile id must be a plain name")
-        names = [u.name for u in self.units] + [e.name for e in self.entry_points]
+        names = [u.name for u in self.units] + [e.name for e in self.entry_points] + [a.name for a in self.access_logs]
         if len(set(names)) != len(names):
-            raise ValueError("Unit and entry-point names must be unique")
+            raise ValueError("Unit, entry-point and access-log names must be unique")
+        if self.access_logs and self.log_source is None:
+            raise ValueError("Access logs need the profile's Loki URL")
+        entries = {e.name for e in self.entry_points}
+        if any(a.entry_point and a.entry_point not in entries for a in self.access_logs):
+            raise ValueError("An access log's entry point must name one of the profile's entry points")
         seconds = int(self.rate_window[:-1]) * 60
         if seconds < 4 * self.scrape_interval_seconds:
             raise ValueError("rate_window must hold at least four scrapes")
@@ -198,6 +231,18 @@ def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile,
         "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None},
         "blind_spots": [line for line in telemetry.get("blind_spots") or [] if line.strip()],
     }
+    access = [{"name": a.get("name"), "status_field": a.get("status_field") or "status",
+               "selector": {k: a.get(k) for k in ("namespace", "container", "host", "service") if a.get(k)},
+               "entry_point": a.get("entry_point") or None}
+              for a in telemetry.get("access_logs") or []]
+    if access and not (profile.get("loki_url") or "").strip():
+        raise ValueError("Access logs need the profile's Loki URL (a local tunnel, e.g. https://127.0.0.1:19290)")
+    if access:
+        # Added only when present, so profiles without access logs keep their digest and earlier captures.
+        # Same gateway login and CA as Prometheus; only the certificate name differs.
+        data["access_logs"] = access
+        data["log_source"] = {**data["source"], "origin": profile.get("loki_url") or "",
+                              "tls_server_name": (profile.get("loki_tls_server_name") or "").strip() or None}
     built = Profile.model_validate(data)
     return built, hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

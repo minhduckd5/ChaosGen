@@ -9,6 +9,9 @@ export interface HostTelemetryUnit {
   name: string; resources: 'node_exporter' | 'jvm_actuator'; job: string; instance: string; namespace?: string;
 }
 export interface HostTelemetryEntry { name: string; job: string; instance: string; namespace?: string; exclude_uri: string }
+export interface HostTelemetryAccessLog {
+  name: string; namespace?: string; container?: string; host?: string; service?: string; status_field: string; entry_point: string;
+}
 export interface HostTelemetry {
   enabled: boolean;
   scrape_interval_seconds: number;
@@ -18,12 +21,13 @@ export interface HostTelemetry {
   error_floor_per_minute: number;
   units: HostTelemetryUnit[];
   entry_points: HostTelemetryEntry[];
+  access_logs: HostTelemetryAccessLog[];
   blind_spots: string[];
 }
 
 export const DEFAULT_HOST_TELEMETRY: HostTelemetry = {
   enabled: false, scrape_interval_seconds: 15, rate_window: '1m',
-  retention_days: 7, baseline_hours: 2, error_floor_per_minute: 0.5, units: [], entry_points: [], blind_spots: [],
+  retention_days: 7, baseline_hours: 2, error_floor_per_minute: 0.5, units: [], entry_points: [], access_logs: [], blind_spots: [],
 };
 
 type Driver = 'host' | 'kubernetes';
@@ -63,6 +67,8 @@ export const HostTelemetryForm: React.FC<{
     set({ units: t.units.map((u, j) => (j === i ? { ...u, ...patch } : u)) });
   const setEntry = (i: number, patch: Partial<HostTelemetryEntry>) =>
     set({ entry_points: t.entry_points.map((e, j) => (j === i ? { ...e, ...patch } : e)) });
+  const setLog = (i: number, patch: Partial<HostTelemetryAccessLog>) =>
+    set({ access_logs: t.access_logs.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
 
   return (
     <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`host-telemetry-${profileId}`}>
@@ -79,7 +85,7 @@ export const HostTelemetryForm: React.FC<{
         {status?.status === 'ready' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <button type="button" className="rounded border border-industrial-700 px-2 py-0.5 text-cyan-300"
             disabled={probe.isPending} onClick={() => probe.mutate()} data-testid={`host-telemetry-test-${profileId}`}>
-            {probe.isPending ? 'Testing...' : 'Test Prometheus'}
+            {probe.isPending ? 'Testing...' : t.access_logs.length ? 'Test Prometheus and Loki' : 'Test Prometheus'}
           </button>
           <span className="text-zinc-500">Uses the saved settings: Save first after editing.</span>
           {probe.error && <span role="alert" className="text-amber-300">{(probe.error as Error).message}</span>}
@@ -148,6 +154,38 @@ export const HostTelemetryForm: React.FC<{
               : <Cell label="instance (optional)" aria={`Entry instance ${i}`} value={e.instance} onChange={v => setEntry(i, { instance: v })} />}
             <Cell label="Exclude URI" aria={`Entry exclude ${i}`} value={e.exclude_uri} onChange={v => setEntry(i, { exclude_uri: v })} />
             <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ entry_points: t.entry_points.filter((_, j) => j !== i) })}>Remove</button>
+          </div>
+        ))}
+
+        <div className="flex items-center justify-between text-zinc-300">
+          <span>Access logs (Loki, JSON lines with an HTTP status: counted per minute, never read)</span>
+          <button type="button" className="rounded border border-cyan-800 px-2 py-0.5 text-[11px] text-cyan-300"
+            data-testid={`host-access-log-add-${profileId}`}
+            onClick={() => set({ access_logs: [...t.access_logs, { name: '', namespace: '', container: '', host: '', service: '',
+              status_field: 'status', entry_point: t.entry_points[0]?.name || '' }] })}>
+            Add access log
+          </button>
+        </div>
+        {t.access_logs.length > 0 && <p className="text-[11px] text-zinc-500">
+          Needs the profile&apos;s Loki URL (Telemetry above). Uses the same login and CA as Prometheus.
+        </p>}
+        {t.access_logs.map((a, i) => (
+          <div key={i} className="grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]" data-testid={`host-access-log-${profileId}-${i}`}>
+            <Cell label="Name" aria={`Access log name ${i}`} value={a.name} placeholder="gateway-log" onChange={v => setLog(i, { name: v })} />
+            {k8s ? <>
+              <Cell label="namespace" aria={`Access log namespace ${i}`} value={a.namespace} placeholder="lab-monolith" onChange={v => setLog(i, { namespace: v })} />
+              <Cell label="container" aria={`Access log container ${i}`} value={a.container} placeholder="gateway" onChange={v => setLog(i, { container: v })} />
+            </> : <>
+              <Cell label="host" aria={`Access log host ${i}`} value={a.host} placeholder="lab-cs-frontend" onChange={v => setLog(i, { host: v })} />
+              <Cell label="service" aria={`Access log service ${i}`} value={a.service} placeholder="nginx" onChange={v => setLog(i, { service: v })} />
+            </>}
+            <Cell label="Status field" aria={`Access log status field ${i}`} value={a.status_field} onChange={v => setLog(i, { status_field: v })} />
+            <label className="block text-[11px] text-zinc-400">Fronts entry point
+              <select aria-label={`Access log entry point ${i}`} value={a.entry_point} onChange={e => setLog(i, { entry_point: e.target.value })} className={small}>
+                <option value="">none</option>
+                {t.entry_points.filter(e => e.name).map(e => <option key={e.name} value={e.name}>{e.name}</option>)}
+              </select></label>
+            <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ access_logs: t.access_logs.filter((_, j) => j !== i) })}>Remove</button>
           </div>
         ))}
 

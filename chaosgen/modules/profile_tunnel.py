@@ -57,6 +57,11 @@ class TunnelConfig:
     service: str
     service_port: int
     local_port: int
+    # More Services in the same namespace over the same SSH session: (service, service port, local port).
+    extra: tuple[tuple[str, int, int], ...] = ()
+
+    def forwards(self) -> list[tuple[str, int, int]]:
+        return [(self.service, self.service_port, self.local_port), *self.extra]
 
 
 def config_from_profile(saved: dict[str, Any]) -> Optional[TunnelConfig]:
@@ -73,7 +78,17 @@ def config_from_profile(saved: dict[str, Any]) -> Optional[TunnelConfig]:
         raise TunnelConfigError("Set the SSH login file of the tunnel.")
     if not namespace:
         raise TunnelConfigError("Set the observer namespace of the tunnel.")
+    extra = ()
+    loki = urlsplit(saved.get("loki_url") or "")
+    loki_service = (tunnel.get("loki_service", "loki-query") or "").strip()
+    if loki_service and loki.port:
+        if loki.hostname not in ("127.0.0.1", "localhost"):
+            raise TunnelConfigError("The tunnel serves the profile's Loki URL. Set it to https://127.0.0.1:<port> or clear it.")
+        if loki.port == url.port:
+            raise TunnelConfigError("Prometheus and Loki URLs need different local ports.")
+        extra = ((loki_service, int(tunnel.get("loki_port") or 443), int(loki.port)),)
     return TunnelConfig(
+        extra=extra,
         profile_id=str(saved.get("profile_id")), login_file=login_file, node=tunnel.get("node") or "master",
         idle_minutes=int(tunnel.get("idle_minutes") or 5), kubeconfig=(saved.get("kubeconfig") or "").strip() or None,
         context=(saved.get("context") or "").strip() or None, namespace=namespace,
@@ -215,7 +230,7 @@ class _SshParts:
         tls_name = kubeconfig_tls_name(config.kubeconfig, config.context)
         self._clients: list = []
         self._forward: Optional[_Forward] = None
-        self._proc: Optional[subprocess.Popen] = None
+        self._procs: list[subprocess.Popen] = []
         self._stderr = tempfile.TemporaryFile()
         try:
             hop = paramiko.SSHClient()
@@ -253,28 +268,29 @@ class _SshParts:
             raise
 
     def _start_kubectl(self, config: TunnelConfig, kubectl: str, tls_name: Optional[str]) -> None:
-        cmd = [kubectl]
+        base = [kubectl]
         if config.kubeconfig:
-            cmd += ["--kubeconfig", config.kubeconfig]
+            base += ["--kubeconfig", config.kubeconfig]
         if config.context:
-            cmd += ["--context", config.context]
-        cmd += ["--server", f"https://127.0.0.1:{self.api_port}"]
+            base += ["--context", config.context]
+        base += ["--server", f"https://127.0.0.1:{self.api_port}"]
         if tls_name:
-            cmd += ["--tls-server-name", tls_name]
-        cmd += ["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
-                f"svc/{config.service}", f"{config.local_port}:{config.service_port}"]
-        try:
-            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
-                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except FileNotFoundError:
-            raise TunnelError("kubectl not found on PATH.") from None
-        deadline = time.monotonic() + READY_TIMEOUT_S
-        while time.monotonic() < deadline:
-            if self._proc.poll() is not None:
-                raise TunnelError("kubectl port-forward stopped: " + self._kubectl_error())
-            if wait_for_port("127.0.0.1", config.local_port, timeout_s=0.5):
-                return
-        raise TunnelError(f"kubectl port-forward did not listen on 127.0.0.1:{config.local_port}.")
+            base += ["--tls-server-name", tls_name]
+        for service, service_port, local_port in config.forwards():
+            cmd = base + ["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
+                          f"svc/{service}", f"{local_port}:{service_port}"]
+            try:
+                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except FileNotFoundError:
+                raise TunnelError("kubectl not found on PATH.") from None
+            self._procs.append(proc)
+            deadline = time.monotonic() + READY_TIMEOUT_S
+            while not wait_for_port("127.0.0.1", local_port, timeout_s=0.5):
+                if proc.poll() is not None:
+                    raise TunnelError(f"kubectl port-forward of {service} stopped: " + self._kubectl_error())
+                if time.monotonic() >= deadline:
+                    raise TunnelError(f"kubectl port-forward of {service} did not listen on 127.0.0.1:{local_port}.")
 
     def _kubectl_error(self) -> str:
         self._stderr.seek(0)
@@ -282,16 +298,18 @@ class _SshParts:
         return (text[-1] if text else "no message")[:300]
 
     def alive(self) -> bool:
-        return (self._proc is not None and self._proc.poll() is None
+        return (bool(self._procs) and all(p.poll() is None for p in self._procs)
                 and all(c.get_transport() is not None and c.get_transport().is_active() for c in self._clients))
 
     def close(self) -> None:
-        if self._proc and self._proc.poll() is None:
-            self._proc.terminate()
-            try:
-                self._proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
+        for proc in self._procs:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        self._procs = []
         if self._forward:
             self._forward.close()
             self._forward = None
@@ -369,7 +387,8 @@ class Tunnel:
         if self.state == "up" and self.leases == 0:
             closes_in = max(0, int(self.config.idle_minutes * 60 - (self._clock() - self._used_mono)))
         return {"profile_id": self.config.profile_id, "state": self.state, "error": self.error,
-                "local_port": self.config.local_port, "opened_at": self.opened_at, "last_used": self.last_used,
+                "local_port": self.config.local_port, "ports": [lp for _, _, lp in self.config.forwards()],
+                "opened_at": self.opened_at, "last_used": self.last_used,
                 "in_use": self.leases, "closes_in_seconds": closes_in, "idle_minutes": self.config.idle_minutes}
 
 

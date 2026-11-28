@@ -442,6 +442,8 @@ class ProfileTelemetryEndpoints(BaseModel):
     prometheus_username: str | None = None
     prometheus_ca_file: str | None = None
     prometheus_tls_server_name: str | None = None
+    # The school gateway serves Loki with the same login and CA as Prometheus, under its own certificate name.
+    loki_tls_server_name: str | None = None
 
 
 def _new_profile_id() -> str:
@@ -496,6 +498,9 @@ class ProfileTunnelSettings(BaseModel):
     observer_namespace: str = ""
     observer_service: str = "prometheus-query"
     observer_port: int = Field(default=443, ge=1, le=65535)
+    # Forwarded to the Loki URL's port when the profile has one; empty turns the Loki forward off.
+    loki_service: str = "loki-query"
+    loki_port: int = Field(default=443, ge=1, le=65535)
 
     @field_validator("node")
     @classmethod
@@ -504,7 +509,7 @@ class ProfileTunnelSettings(BaseModel):
             raise ValueError("Tunnel node is a plain name from the login file, e.g. master")
         return value
 
-    @field_validator("observer_namespace", "observer_service")
+    @field_validator("observer_namespace", "observer_service", "loki_service")
     @classmethod
     def _k8s_name(cls, value: str) -> str:
         value = (value or "").strip()
@@ -605,6 +610,18 @@ class HostTelemetryEntryPoint(BaseModel):
     exclude_uri: str = "/actuator.*"
 
 
+class HostTelemetryAccessLog(BaseModel):
+    """A web server or gateway access log in Loki, read only as per-minute counts by HTTP status class."""
+
+    name: str = ""
+    namespace: str = ""   # Kubernetes: the app's namespace label
+    container: str = ""   # Kubernetes: e.g. gateway
+    host: str = ""        # native hosts: the host label
+    service: str = ""     # native hosts: the service label
+    status_field: str = "status"  # JSON field holding the HTTP status
+    entry_point: str = ""  # metric entry point it fronts, for the cross-check
+
+
 class HostTelemetrySettings(BaseModel):
     """Analysis setup of a Bare Metal or Kubernetes Connect profile (see system_profiles.from_connect_profile).
 
@@ -618,6 +635,7 @@ class HostTelemetrySettings(BaseModel):
     error_floor_per_minute: float = 0.5
     units: list[HostTelemetryUnit] = Field(default_factory=list, max_length=16)
     entry_points: list[HostTelemetryEntryPoint] = Field(default_factory=list, max_length=4)
+    access_logs: list[HostTelemetryAccessLog] = Field(default_factory=list, max_length=4)
     blind_spots: list[str] = Field(default_factory=list, max_length=8)
 
 

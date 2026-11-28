@@ -55,6 +55,17 @@ type InspectionService = Service & {
   rejected_assessment?: { assessment: Assessment; reason: string; evidence: CitedMeasurement[] };
 };
 
+// Gateway access log (Loki counts) against the metric entry point it fronts, over the observation window.
+export type LogCrossCheck = {
+  access_log: string;
+  entry_point: string | null;
+  status: 'agree' | 'disagree' | 'metrics_missing' | 'logs_missing' | 'not_paired';
+  log_requests_per_second: number | null;
+  metric_requests_per_second: number | null;
+  error_rate_minutes_only_in_logs: number | null;
+  client_error_rate_minutes_only_in_logs: number | null;
+};
+
 export type EvidenceResult = {
   analysis_mode: 'evidence';
   report: {
@@ -62,6 +73,7 @@ export type EvidenceResult = {
     observation_end: number;
     baseline_capture_sha256: string[];
     unavailable_inputs: string[];
+    log_cross_check?: LogCrossCheck[];
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
     services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage;
