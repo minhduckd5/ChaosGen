@@ -44,7 +44,8 @@ def test_collect_drops_nan_minutes_and_validates():
 def test_collect_requests_read_only_range_queries_only():
     opener = Opener(ROWS)
     collector.collect("http://prom.invalid:9090", 4020, 4140, "p", opener=opener)
-    assert len(opener.urls) == 3 and all("/api/v1/query_range?" in url for url in opener.urls)
+    # request rate, 5xx, 4xx, latency
+    assert len(opener.urls) == 4 and all("/api/v1/query_range?" in url for url in opener.urls)
 
 
 @pytest.mark.parametrize("start,end", [(4021, 4140), (4140, 4020), (0, 8 * 24 * 3600)])

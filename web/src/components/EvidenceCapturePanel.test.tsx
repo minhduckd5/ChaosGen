@@ -94,7 +94,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   fireEvent.change(screen.getByLabelText('Observation captures (JSON)'), { target: { files: [new File(['{}'], 'o.json')] } });
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
-  await screen.findByText(/Entry-point errors and latency were compared with the reference\. Workload: comparable\./);
+  await screen.findByText(/Entry-point server errors \(5xx\), client errors \(4xx\) and latency were compared with the reference\. Workload: comparable\./);
   expect(screen.getAllByText('Eligible to draft')).toHaveLength(2);
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();

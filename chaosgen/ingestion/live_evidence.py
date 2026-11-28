@@ -174,9 +174,12 @@ REQUEST = f"(sum by (service_name) (rate({HC}{{{HTTP}}}[{RATE_WINDOW}])) or sum 
 ERRORS = (f'(sum by (service_name) (rate({HC}{{{HTTP},http_response_status_code=~"5.."}}[{RATE_WINDOW}]))'
           f' or sum by (service_name) (rate({RC}{{{RPC},rpc_response_status_code!="OK"}}[{RATE_WINDOW}]))'
           f" or ({REQUEST} * 0))")
+# 4xx exist only on the HTTP entry point; zero-filled from HTTP traffic so the gRPC service gets no series.
+CLIENT_ERRORS = (f'(sum by (service_name) (rate({HC}{{{HTTP},http_response_status_code=~"4.."}}[{RATE_WINDOW}]))'
+                 f" or (sum by (service_name) (rate({HC}{{{HTTP}}}[{RATE_WINDOW}])) * 0))")
 LATENCY = (f"(histogram_quantile(0.95, sum by (service_name, le) (rate({HB}{{{HTTP}}}[{RATE_WINDOW}])))"
            f" or histogram_quantile(0.95, sum by (service_name, le) (rate({RB}{{{RPC}}}[{RATE_WINDOW}]))))")
-QUERIES = {"request_rate": REQUEST, "error_rate": ERRORS, "latency_p95": LATENCY}
+QUERIES = {"request_rate": REQUEST, "error_rate": ERRORS, "client_error_rate": CLIENT_ERRORS, "latency_p95": LATENCY}
 MAX_HTTP_RESPONSE = 4 * 1024 * 1024
 
 

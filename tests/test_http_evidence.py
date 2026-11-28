@@ -179,3 +179,50 @@ def test_impact_window_is_cited_once_when_several_deviations_overlap_it(tmp_path
     window = {"first_minute_end": 600, "last_minute_end": 720}
     deviations = [{"first_minute_end": 600, "last_minute_end": 660}, {"first_minute_end": 660, "last_minute_end": 720}]
     assert _overlapping_impact(deviations, {"windows": [window]}) == [window]
+
+
+def _with_client_errors(document, values, default=0.0):
+    service = next(iter(document["services"].values()))
+    service["client_error_rate"] = [[t, values.get(t, default)] for t, _ in service["request_rate"]]
+    return document
+
+
+def test_a_burst_of_4xx_is_user_impact_on_its_own(captures):
+    obs, base = captures
+    http = _with_client_errors(evidence(OBS_START, 5), {4080: 2.0, 4140: 2.5})
+    report = build_report([obs], [base], http=http, http_baseline=[_with_client_errors(evidence(BASE_START, 60), {})])
+    row = triage(report, "adservice")
+    assert (row["verdict"], row["reason"]) == ("eligible", "deviation_with_user_impact")
+    window = row["corroborating_impact"][0]
+    assert window["signal"] == "client_error_rate" and window["minutes"] == 2
+    assert "frontend:client_error_rate" in report["user_impact"]["evaluated_signals"]
+
+
+def test_steady_4xx_is_the_baseline_and_does_not_screen_it():
+    observed = http_evidence.load(_with_client_errors(evidence(OBS_START, 5), {}, default=1.0))
+    past = http_evidence.load(_with_client_errors(evidence(BASE_START, 60), {}, default=1.0))
+    result = http_evidence.evaluate(observed, [past])
+    assert result["windows"] == [] and result["baseline_screen"]["excluded_minutes"] == 0
+    assert "frontend:client_error_rate" in result["evaluated_signals"]
+
+
+def test_low_traffic_floor_applies_to_4xx_and_old_documents_still_load():
+    observed = http_evidence.load(_with_client_errors(evidence(OBS_START, 5), {4080: 0.05, 4140: 0.05}))
+    past = http_evidence.load(_with_client_errors(evidence(BASE_START, 60), {}))
+    assert http_evidence.evaluate(observed, [past])["windows"] == [], "below the default 10/min floor"
+    windows = http_evidence.evaluate(observed, [past], error_floor=0.5 / 60)["windows"]
+    assert [w["signal"] for w in windows] == ["client_error_rate"]
+    old = http_evidence.evaluate(http_evidence.load(evidence(OBS_START, 5)), [http_evidence.load(evidence(BASE_START, 60))])
+    assert old["status"] == "evaluated" and not any("client_error_rate" in s for s in old["evaluated_signals"])
+
+
+def test_entry_point_queries_split_server_and_client_errors():
+    from chaosgen.ingestion import live_evidence
+    from chaosgen.ingestion.host_evidence import http_queries
+    from chaosgen.ingestion.system_profiles import EntryPoint
+
+    queries = http_queries(EntryPoint(name="web", kind="micrometer_http", selector={"job": "app"}), "1m")
+    assert 'outcome="CLIENT_ERROR"' in queries["client_error_rate"] and "* 0" in queries["client_error_rate"]
+    assert 'outcome="SERVER_ERROR"' in queries["error_rate"]
+    boutique = live_evidence.QUERIES["client_error_rate"]
+    assert 'http_response_status_code=~"4.."' in boutique and "rpc_" not in boutique

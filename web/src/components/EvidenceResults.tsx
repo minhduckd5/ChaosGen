@@ -31,7 +31,7 @@ const triageReason = {
   isolated_excursions_only: 'Only single-minute excursions were seen. They are listed below and not treated as a deviation.',
 };
 const impactLabel = {
-  evaluated: 'Entry-point errors and latency were compared with the reference.',
+  evaluated: 'Entry-point server errors (5xx), client errors (4xx) and latency were compared with the reference.',
   no_baseline: 'Entry-point evidence was supplied without enough history to compare.',
   no_observations: 'Entry-point evidence had too few samples in the window. Impact is unknown.',
 };

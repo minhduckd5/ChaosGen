@@ -117,11 +117,13 @@ def http_queries(entry: EntryPoint, window: str) -> dict[str, str]:
     extra = ("uri!~" + json.dumps(entry.exclude_uri),) if entry.exclude_uri else ()
     count = f"http_server_requests_seconds_count{_sel(entry.selector, *extra)}"
     errors = f'http_server_requests_seconds_count{_sel(entry.selector, *extra, "outcome=" + json.dumps("SERVER_ERROR"))}'
+    client = f'http_server_requests_seconds_count{_sel(entry.selector, *extra, "outcome=" + json.dumps("CLIENT_ERROR"))}'
     request = f"sum(rate({count}[{window}]))"
     return {
         "request_rate": request,
         # Zero-fill so a healthy minute is an explicit zero and not a missing sample.
         "error_rate": f"(sum(rate({errors}[{window}])) or ({request} * 0))",
+        "client_error_rate": f"(sum(rate({client}[{window}])) or ({request} * 0))",
         # Empty until the histogram is enabled on the target; the report then lists latency as unavailable.
         "latency_p95": ("histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket"
                         f"{_sel(entry.selector, *extra)}[{window}])))"),

@@ -18,13 +18,15 @@ MIN_IMPACT_MINUTES = 2
 MIN_OBSERVED_FRACTION = 0.8
 MAX_SERVICES = 16
 MAX_POINTS = 11_000
-SIGNALS = ("request_rate", "error_rate", "latency_p95")
-IMPACT_SIGNALS = ("error_rate", "latency_p95")
+# error_rate is 5xx (and failed gRPC calls); client_error_rate is 4xx. A fault can surface as 4xx too
+# (auth dependency down -> 401/403, lost route -> 404, overload -> 429), so it is judged against its own baseline.
+SIGNALS = ("request_rate", "error_rate", "client_error_rate", "latency_p95")
+IMPACT_SIGNALS = ("error_rate", "client_error_rate", "latency_p95")
 WORKLOAD_RATIO_LIMIT = 0.25
 # A rise must be material: at least this multiple of the reference p95 and this absolute amount.
 # Histogram quantiles are quantized, so a 1 ms step over the reference is not an impact.
 MATERIAL_RATIO = 1.5
-MATERIAL_FLOOR = {"error_rate": 10 / 60, "latency_p95": 0.02}   # errors/second, seconds
+MATERIAL_FLOOR = {"error_rate": 10 / 60, "client_error_rate": 10 / 60, "latency_p95": 0.02}   # errors/second, seconds
 _FIELDS = {"schema", "source_provenance", "support_start", "analysis_start", "analysis_end", "services"}
 
 
@@ -87,9 +89,11 @@ def unhealthy_baseline_minutes(baselines: Sequence[dict], error_floor: float | N
 def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | None = None) -> dict:
     """Return impact windows and a workload comparison. Statuses never imply a verdict.
 
-    error_floor overrides the errors/second floor for a low-traffic system profile.
+    error_floor overrides the errors/second floor (5xx and 4xx) for a low-traffic system profile.
+    Only 5xx minutes screen the baseline: steady 4xx (bots, stale links) is ordinary traffic, not an incident.
     """
-    floors = MATERIAL_FLOOR if error_floor is None else {**MATERIAL_FLOOR, "error_rate": error_floor}
+    floors = MATERIAL_FLOOR if error_floor is None else {**MATERIAL_FLOOR, "error_rate": error_floor,
+                                                         "client_error_rate": error_floor}
     start, end = observation["start"], observation["end"]
     if any(b["provenance"] != observation["provenance"] or b["end"] > start for b in baselines):
         raise ValueError("HTTP baseline must share the source and end before the observation begins")
