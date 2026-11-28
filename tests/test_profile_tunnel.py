@@ -12,6 +12,7 @@ from chaosgen.api.routes import telemetry
 from chaosgen.modules import profile_tunnel as pt
 
 HEADERS = {"X-Operator-Name": "synthetic"}
+PROFILE_ID = "5c4001a1b2c3"
 TUNNEL = {"enabled": True, "login_file": "C:/lab/login.json", "node": "master", "idle_minutes": 5,
           "observer_namespace": "lab-obs-monolith", "observer_service": "prometheus-query", "observer_port": 443}
 
@@ -275,3 +276,13 @@ def test_profile_test_checks_each_access_log(monkeypatch, manager):
     rows = {r["name"]: (r["kind"], r["status"]) for r in body["targets"]}
     assert rows["gateway-log"] == ("access_log", "up") and body["ok"] is True
     assert len(opener.urls) == 1 and "count_over_time" in urllib.parse.unquote(opener.urls[0])
+
+
+def test_a_missing_python_module_is_named():
+    def no_paramiko(config):
+        raise ModuleNotFoundError("No module named 'paramiko'", name="paramiko")
+    m = pt.TunnelManager(opener=no_paramiko, reap_every_s=3600)
+    with pytest.raises(pt.TunnelError, match="'paramiko' is missing"):
+        m.open(pt.config_from_profile(saved()))
+    assert "requirements.txt" in m.status(PROFILE_ID)["error"]
+    m.close_all()

@@ -352,6 +352,12 @@ class Tunnel:
                 except TunnelError as exc:
                     self.state, self.error = "failed", str(exc)
                     raise
+                except ImportError as exc:
+                    # Seen 2026-11-28: the API ran from a venv without paramiko and only said "could not open".
+                    self.state = "failed"
+                    self.error = (f"Python module '{exc.name}' is missing in the Python that runs AIO. "
+                                  "Install requirements.txt into it.")
+                    raise TunnelError(self.error) from None
                 except Exception as exc:
                     logger.warning("tunnel %s failed to open: %s", self.config.profile_id, type(exc).__name__)
                     self.state, self.error = "failed", "The tunnel could not open."
