@@ -71,6 +71,8 @@ instance/
 # Local knowledge base (thesis drafts, lab notes, personal/academic) — publish when complete
 docs/*
 !docs/assets/
+# Photo of the advisor's handwritten notes: thesis source, not published
+docs/assets/advisor-workflow.png
 
 # Architecture brainstorms / stage evidence (local operator notes — not published)
 architecture/
@@ -251,6 +253,9 @@ data/public-datasets/
 # Obscura agent screenshot / PDF vault (local only)
 scratch/
 !scratch/obscura/.gitkeep
+
+# Local backups of the archive branch and local-only folders (not on GitHub)
+backups/
 
 # Chaos Toolkit local run artifacts (journals, dry-run manifests, journals)
 # Covered by scratch/; keep explicit so accidental paths outside are obvious
