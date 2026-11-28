@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
 import { HostTelemetryForm } from '../components/HostTelemetryForm';
-import { JumpHostsField, ProfileTelemetryFields, SshBastionFields } from '../components/ProfileConnectFields';
+import { JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields, SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
   architectureFromPrimary,
@@ -1194,6 +1194,13 @@ export const SettingsPage: React.FC = () => {
                           status={systemsData?.systems.find((row) => row.id === p.profile_id)}
                           onChange={(telemetry) =>
                             setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { telemetry }))
+                          }
+                        />
+                        <ProfileTunnelFields
+                          profileId={String(p.profile_id)}
+                          tunnel={p.tunnel}
+                          onChange={(tunnel) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { tunnel }))
                           }
                         />
                         <SshBastionFields

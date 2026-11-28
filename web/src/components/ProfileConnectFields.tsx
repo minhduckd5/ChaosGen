@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import type { TunnelStatus } from '../lib/systemProfiles';
 
 const input = 'mt-1 w-full rounded border border-industrial-800 bg-industrial-950 px-3 py-1.5 text-zinc-200';
 
@@ -131,6 +133,97 @@ export const SshBastionFields: React.FC<{ profileId: string; bastion?: Record<st
             <label className="block text-zinc-400">API port
               <input type="number" aria-label={`Bastion API port ${profileId}`} value={Number(b.remote_api_port) || 6443} onChange={e => set({ remote_api_port: Number(e.target.value) })} className={input} /></label>
           </div>
+        </>}
+      </div>
+    );
+  };
+
+const ago = (seconds?: number | null) => {
+  if (!seconds) return '';
+  const s = Math.max(0, Math.round(Date.now() / 1000 - seconds));
+  return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
+};
+
+const minutes = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
+
+// What the tunnel is doing right now. Polls only while this profile's tunnel is turned on.
+export const TunnelStatusLine: React.FC<{ profileId: string }> = ({ profileId }) => {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const { data } = useQuery({ queryKey: ['tunnels'], queryFn: api.listTunnels, refetchInterval: 5000 });
+  const row: TunnelStatus | undefined = data?.tunnels.find(t => t.profile_id === profileId);
+  const act = (call: (id: string) => Promise<TunnelStatus>) => {
+    setBusy(true);
+    setNote(null);
+    call(profileId)
+      .catch((err: Error) => setNote(err.message))
+      .finally(() => { setBusy(false); queryClient.invalidateQueries({ queryKey: ['tunnels'] }); });
+  };
+  const state = busy && row?.state !== 'up' ? 'connecting' : row?.state;
+  const colour = state === 'up' ? 'text-emerald-300' : state === 'failed' ? 'text-rose-300' : state === 'connecting' ? 'text-amber-300' : 'text-zinc-400';
+  let detail = '';
+  if (!row) detail = 'Save the profile to see the tunnel.';
+  else if (state === 'up') {
+    detail = `127.0.0.1:${row.local_port} · opened ${ago(row.opened_at)} · last used ${ago(row.last_used)}`
+      + (row.in_use ? ` · in use by ${row.in_use} request(s)` : row.closes_in_seconds != null ? ` · closes in ${minutes(row.closes_in_seconds)}` : '');
+  } else if (state === 'idle') detail = 'Opens on Test or Analyze, or with Open now.';
+  else if (state === 'failed') detail = row.error || 'Failed.';
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid={`tunnel-status-${profileId}`}>
+      <span className={`font-semibold ${colour}`}>Tunnel: {state || 'not saved'}</span>
+      <span className="text-zinc-400">{detail}</span>
+      {row && state !== 'up' && (
+        <button type="button" disabled={busy} onClick={() => act(api.openTunnel)} data-testid={`tunnel-open-${profileId}`}
+          className="rounded border border-industrial-700 px-2 py-0.5 text-cyan-300">Open now</button>)}
+      {row && state === 'up' && (
+        <button type="button" disabled={busy || Boolean(row.in_use)} onClick={() => act(api.closeTunnel)} data-testid={`tunnel-close-${profileId}`}
+          className="rounded border border-industrial-700 px-2 py-0.5 text-zinc-300">Close</button>)}
+      {note && <span className="text-rose-300" data-testid={`tunnel-note-${profileId}`}>{note}</span>}
+    </div>
+  );
+};
+
+// On-demand SSH tunnel to the profile's in-cluster Prometheus. Passwords stay in the login file on this PC;
+// the form only holds its path.
+export const ProfileTunnelFields: React.FC<{ profileId: string; tunnel?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =
+  ({ profileId, tunnel, onChange }) => {
+    const t = { enabled: false, login_file: '', node: 'master', idle_minutes: 5, observer_namespace: '',
+      observer_service: 'prometheus-query', observer_port: 443, ...(tunnel || {}) };
+    const set = (patch: Record<string, unknown>) => onChange({ ...t, ...patch });
+    return (
+      <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`profile-tunnel-${profileId}`}>
+        <label className="flex items-center gap-2 text-zinc-300">
+          <input type="checkbox" checked={Boolean(t.enabled)} aria-label={`Observer tunnel ${profileId}`} onChange={e => set({ enabled: e.target.checked })} />
+          Open an SSH tunnel to the observer when needed
+        </label>
+        {t.enabled && <>
+          <p className="text-[11px] text-zinc-500">
+            AIO logs in through the jump host with the passwords in the login file, then forwards the observer Service to the
+            Prometheus URL's port above. It closes after the idle minutes. Nothing is started on the servers.
+          </p>
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="block text-zinc-400">SSH login file (JSON: jump_host, nodes)
+              <input aria-label={`Tunnel login file ${profileId}`} value={String(t.login_file || '')} placeholder="H:\lab\school-creds.json"
+                onChange={e => set({ login_file: e.target.value })} className={input} /></label>
+            <label className="block text-zinc-400">Node in the login file
+              <input aria-label={`Tunnel node ${profileId}`} value={String(t.node || '')} onChange={e => set({ node: e.target.value })} className={input} /></label>
+            <label className="block text-zinc-400">Close after idle (minutes)
+              <input type="number" min={1} max={60} aria-label={`Tunnel idle minutes ${profileId}`} value={Number(t.idle_minutes) || 5}
+                onChange={e => set({ idle_minutes: Number(e.target.value) })} className={input} /></label>
+          </div>
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="block text-zinc-400">Observer namespace
+              <input aria-label={`Tunnel namespace ${profileId}`} value={String(t.observer_namespace || '')} placeholder="lab-obs-monolith"
+                onChange={e => set({ observer_namespace: e.target.value })} className={input} /></label>
+            <label className="block text-zinc-400">Prometheus Service
+              <input aria-label={`Tunnel service ${profileId}`} value={String(t.observer_service || '')}
+                onChange={e => set({ observer_service: e.target.value })} className={input} /></label>
+            <label className="block text-zinc-400">Service port
+              <input type="number" aria-label={`Tunnel service port ${profileId}`} value={Number(t.observer_port) || 443}
+                onChange={e => set({ observer_port: Number(e.target.value) })} className={input} /></label>
+          </div>
+          <TunnelStatusLine profileId={profileId} />
         </>}
       </div>
     );

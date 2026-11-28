@@ -111,6 +111,12 @@ export const api = {
     `/v1/telemetry/systems/${encodeURIComponent(id)}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
   testSystemProfile: (id: string) => request<import('./systemProfiles').SystemTestResult>(
     `/v1/telemetry/systems/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  // On-demand SSH tunnels of Kubernetes profiles: opened by Test/Analyze or by hand, closed when idle.
+  listTunnels: () => request<{ tunnels: import('./systemProfiles').TunnelStatus[] }>('/v1/telemetry/tunnels'),
+  openTunnel: (id: string) => request<import('./systemProfiles').TunnelStatus>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/tunnel/open`, { method: 'POST' }),
+  closeTunnel: (id: string) => request<import('./systemProfiles').TunnelStatus>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/tunnel/close`, { method: 'POST' }),
   analyzeCapture: (file: File, mode: 'adaptive' | 'selected' | 'frozen' = 'adaptive') =>
     request<import('./analyzeTelemetryJob').AnalyzeTelemetryResult>(`/v1/telemetry/analyze-capture${mode !== 'adaptive' ? `?analysis_mode=${mode}` : ''}`, {
       method: 'POST',

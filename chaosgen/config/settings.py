@@ -479,6 +479,40 @@ class ToxiproxyConnectSettings(BaseModel):
     api_url: str | None = None
 
 
+_K8S_NAME = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+
+
+class ProfileTunnelSettings(BaseModel):
+    """On-demand SSH tunnel to the profile's in-cluster Prometheus (see modules/profile_tunnel.py).
+
+    login_file is a path to a JSON file with jump_host and nodes; AIO reads it only to log in. It is not named
+    *credential* on purpose: the settings API masks such keys, which would corrupt the path on save.
+    """
+
+    enabled: bool = False
+    login_file: str | None = None
+    node: str = "master"
+    idle_minutes: int = Field(default=5, ge=1, le=60)
+    observer_namespace: str = ""
+    observer_service: str = "prometheus-query"
+    observer_port: int = Field(default=443, ge=1, le=65535)
+
+    @field_validator("node")
+    @classmethod
+    def _node(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value or ""):
+            raise ValueError("Tunnel node is a plain name from the login file, e.g. master")
+        return value
+
+    @field_validator("observer_namespace", "observer_service")
+    @classmethod
+    def _k8s_name(cls, value: str) -> str:
+        value = (value or "").strip()
+        if value and not _K8S_NAME.fullmatch(value):
+            raise ValueError("Observer namespace and service are Kubernetes names (lowercase, digits, '-')")
+        return value
+
+
 class KubernetesConnectSettings(BaseModel):
     kubeconfig: str | None = None
     context: str | None = None
@@ -495,6 +529,7 @@ class KubernetesConnectProfile(KubernetesConnectSettings, ProfileTelemetryEndpoi
     # MODIFIED: Lab Honesty S2 — architecture SOT on Connect profile
     architecture: ArchitectureType | None = None
     telemetry: HostTelemetrySettings = Field(default_factory=lambda: HostTelemetrySettings())
+    tunnel: ProfileTunnelSettings = Field(default_factory=ProfileTunnelSettings)
 
     @model_validator(mode="after")
     def _name_ok(self) -> KubernetesConnectProfile:

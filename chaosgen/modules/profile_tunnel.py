@@ -1,0 +1,464 @@
+"""On-demand SSH tunnel from a Kubernetes Connect profile to its in-cluster Prometheus.
+
+Password login through a jump host to the node that sees the API (paramiko), a local forward to the
+Kubernetes API, then ``kubectl port-forward`` to the observer Service over that API. Nothing is started
+on the remote hosts. A tunnel opens on first use, stays up while requests keep coming, and closes after
+the profile's idle minutes. The login file is read only here; its contents never leave this module.
+"""
+from __future__ import annotations
+
+import atexit
+import json
+import logging
+import select
+import shlex
+import socket
+import socketserver
+import subprocess
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Iterator, Optional, Protocol
+from urllib.parse import urlsplit
+
+import yaml
+
+from chaosgen.modules.ssh_bastion import pick_free_port, wait_for_port
+
+logger = logging.getLogger(__name__)
+
+CONNECT_TIMEOUT_S = 12
+KEEPALIVE_S = 30
+API_PORT = 6443
+READY_TIMEOUT_S = 20.0
+KNOWN_HOSTS = Path.home() / ".ssh" / "known_hosts"
+
+
+class TunnelError(RuntimeError):
+    """Readable reason a tunnel could not open. Never carries passwords or file contents."""
+
+
+class TunnelConfigError(TunnelError):
+    """The profile's tunnel settings are incomplete or inconsistent."""
+
+
+@dataclass(frozen=True)
+class TunnelConfig:
+    profile_id: str
+    login_file: str
+    node: str
+    idle_minutes: int
+    kubeconfig: Optional[str]
+    context: Optional[str]
+    namespace: str
+    service: str
+    service_port: int
+    local_port: int
+
+
+def config_from_profile(saved: dict[str, Any]) -> Optional[TunnelConfig]:
+    """TunnelConfig of a saved Kubernetes Connect profile, or None when its tunnel is off."""
+    tunnel = saved.get("tunnel") or {}
+    if not tunnel.get("enabled"):
+        return None
+    url = urlsplit(saved.get("prometheus_url") or "")
+    if url.hostname not in ("127.0.0.1", "localhost") or not url.port:
+        raise TunnelConfigError("The tunnel serves the profile's Prometheus URL. Set it to https://127.0.0.1:<port> first.")
+    login_file = (tunnel.get("login_file") or "").strip()
+    namespace = (tunnel.get("observer_namespace") or "").strip()
+    if not login_file:
+        raise TunnelConfigError("Set the SSH login file of the tunnel.")
+    if not namespace:
+        raise TunnelConfigError("Set the observer namespace of the tunnel.")
+    return TunnelConfig(
+        profile_id=str(saved.get("profile_id")), login_file=login_file, node=tunnel.get("node") or "master",
+        idle_minutes=int(tunnel.get("idle_minutes") or 5), kubeconfig=(saved.get("kubeconfig") or "").strip() or None,
+        context=(saved.get("context") or "").strip() or None, namespace=namespace,
+        service=tunnel.get("observer_service") or "prometheus-query",
+        service_port=int(tunnel.get("observer_port") or 443), local_port=int(url.port),
+    )
+
+
+def read_login(path: str, node: str) -> tuple[dict, dict]:
+    """(jump host, node) entries of the login file, checked for shape only."""
+    file = Path(path).expanduser()
+    if not file.is_file():
+        raise TunnelConfigError("SSH login file not found.")
+    try:
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        raise TunnelConfigError("SSH login file is not readable JSON.") from None
+    if not isinstance(data, dict):
+        raise TunnelConfigError("SSH login file must hold a JSON object.")
+    jump, target = data.get("jump_host"), (data.get("nodes") or {}).get(node)
+    for where, entry in (("jump_host", jump), (f"nodes.{node}", target)):
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k] for k in ("host", "username", "password")):
+            raise TunnelConfigError(f"SSH login file needs host, username and password under {where}.")
+    return jump, target
+
+
+def kubeconfig_tls_name(kubeconfig: Optional[str], context: Optional[str]) -> Optional[str]:
+    """Name to check the API certificate against once the server is 127.0.0.1, unless the kubeconfig sets one."""
+    path = Path(kubeconfig).expanduser() if kubeconfig else Path.home() / ".kube" / "config"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        raise TunnelConfigError("Kubeconfig not readable.") from None
+    name = context or data.get("current-context")
+    cluster_name = next(((c.get("context") or {}).get("cluster") for c in data.get("contexts") or [] if c.get("name") == name), None)
+    cluster = next(((c.get("cluster") or {}) for c in data.get("clusters") or [] if c.get("name") == cluster_name), None)
+    if cluster is None:
+        raise TunnelConfigError("Kubeconfig has no cluster for that context.")
+    if cluster.get("tls-server-name"):
+        return None
+    return urlsplit(cluster.get("server") or "").hostname
+
+
+class _Parts(Protocol):
+    api_port: int
+
+    def alive(self) -> bool: ...
+
+    def close(self) -> None: ...
+
+
+def _ssh_error(exc: Exception, host: str, role: str) -> TunnelError:
+    import paramiko
+
+    if isinstance(exc, paramiko.AuthenticationException):
+        return TunnelError(f"The {role} refused the login.")
+    if isinstance(exc, paramiko.BadHostKeyException):
+        return TunnelError(f"The {role} host key changed ({host}). Check it before trusting the new key.")
+    if isinstance(exc, paramiko.SSHException) and "known_hosts" in str(exc):
+        return TunnelError(f"No trusted host key for {host}. Connect once with ssh to trust it.")
+    if isinstance(exc, (OSError, paramiko.SSHException)):
+        return TunnelError(f"The {role} ({host}) is unreachable.")
+    return TunnelError(f"SSH to the {role} failed.")
+
+
+def _trusted_node_keys(hop, client, host: str) -> None:
+    """Node key from the local known_hosts, else the key the jump host already trusts (never accepted blind)."""
+    import paramiko
+
+    if KNOWN_HOSTS.is_file():
+        local = paramiko.HostKeys(str(KNOWN_HOSTS)).lookup(host)
+        if local:
+            for kind, key in local.items():
+                client.get_host_keys().add(host, kind, key)
+            return
+    _, out, _ = hop.exec_command("ssh-keygen -F " + shlex.quote(host), timeout=CONNECT_TIMEOUT_S)
+    lines = out.read().decode(errors="replace")
+    if out.channel.recv_exit_status() != 0:
+        raise TunnelError(f"No trusted host key for {host}. Connect once with ssh to trust it.")
+    for line in lines.splitlines():
+        if line and not line.startswith("#"):
+            entry = paramiko.hostkeys.HostKeyEntry.from_line(line)
+            if entry:
+                client.get_host_keys().add(host, entry.key.get_name(), entry.key)
+
+
+class _Forward:
+    """127.0.0.1:<port> -> remote address, one SSH channel per accepted connection."""
+
+    def __init__(self, transport, remote: tuple[str, int], local_port: int = 0):
+        owner = self
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                channel = None
+                try:
+                    channel = owner.transport.open_channel("direct-tcpip", owner.remote, self.client_address, timeout=10)
+                    while True:
+                        ready, _, _ = select.select([self.request, channel], [], [], 2)
+                        if self.request in ready:
+                            data = self.request.recv(32768)
+                            if not data:
+                                break
+                            channel.sendall(data)
+                        if channel in ready:
+                            data = channel.recv(32768)
+                            if not data:
+                                break
+                            self.request.sendall(data)
+                except Exception:
+                    pass
+                finally:
+                    if channel:
+                        channel.close()
+
+        class Server(socketserver.ThreadingTCPServer):
+            daemon_threads = True
+            allow_reuse_address = False
+
+        self.transport = transport
+        self.remote = remote
+        self.server = Server(("127.0.0.1", local_port), Handler)
+        self.port = int(self.server.server_address[1])
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class _SshParts:
+    """Open SSH session, API forward and kubectl port-forward of one tunnel."""
+
+    def __init__(self, config: TunnelConfig, kubectl: str = "kubectl"):
+        import paramiko
+
+        jump, node = read_login(config.login_file, config.node)
+        tls_name = kubeconfig_tls_name(config.kubeconfig, config.context)
+        self._clients: list = []
+        self._forward: Optional[_Forward] = None
+        self._proc: Optional[subprocess.Popen] = None
+        self._stderr = tempfile.TemporaryFile()
+        try:
+            hop = paramiko.SSHClient()
+            self._clients.append(hop)
+            if KNOWN_HOSTS.is_file():
+                hop.load_system_host_keys(str(KNOWN_HOSTS))
+            hop.set_missing_host_key_policy(paramiko.RejectPolicy())
+            try:
+                hop.connect(jump["host"], port=int(jump.get("port") or 22), username=jump["username"],
+                            password=jump["password"], allow_agent=False, look_for_keys=False,
+                            timeout=CONNECT_TIMEOUT_S, banner_timeout=CONNECT_TIMEOUT_S, auth_timeout=CONNECT_TIMEOUT_S)
+            except Exception as exc:
+                raise _ssh_error(exc, jump["host"], "jump host") from None
+            target = paramiko.SSHClient()
+            self._clients.append(target)
+            _trusted_node_keys(hop, target, node["host"])
+            target.set_missing_host_key_policy(paramiko.RejectPolicy())
+            try:
+                sock = hop.get_transport().open_channel("direct-tcpip", (node["host"], int(node.get("port") or 22)),
+                                                         ("127.0.0.1", 0), timeout=CONNECT_TIMEOUT_S)
+                target.connect(node["host"], port=int(node.get("port") or 22), username=node["username"],
+                               password=node["password"], sock=sock, allow_agent=False, look_for_keys=False,
+                               timeout=CONNECT_TIMEOUT_S, banner_timeout=CONNECT_TIMEOUT_S, auth_timeout=CONNECT_TIMEOUT_S)
+            except TunnelError:
+                raise
+            except Exception as exc:
+                raise _ssh_error(exc, node["host"], "cluster node") from None
+            for client in self._clients:
+                client.get_transport().set_keepalive(KEEPALIVE_S)
+            self._forward = _Forward(target.get_transport(), (node["host"], API_PORT))
+            self.api_port = self._forward.port
+            self._start_kubectl(config, kubectl, tls_name)
+        except BaseException:
+            self.close()
+            raise
+
+    def _start_kubectl(self, config: TunnelConfig, kubectl: str, tls_name: Optional[str]) -> None:
+        cmd = [kubectl]
+        if config.kubeconfig:
+            cmd += ["--kubeconfig", config.kubeconfig]
+        if config.context:
+            cmd += ["--context", config.context]
+        cmd += ["--server", f"https://127.0.0.1:{self.api_port}"]
+        if tls_name:
+            cmd += ["--tls-server-name", tls_name]
+        cmd += ["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
+                f"svc/{config.service}", f"{config.local_port}:{config.service_port}"]
+        try:
+            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
+                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except FileNotFoundError:
+            raise TunnelError("kubectl not found on PATH.") from None
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if self._proc.poll() is not None:
+                raise TunnelError("kubectl port-forward stopped: " + self._kubectl_error())
+            if wait_for_port("127.0.0.1", config.local_port, timeout_s=0.5):
+                return
+        raise TunnelError(f"kubectl port-forward did not listen on 127.0.0.1:{config.local_port}.")
+
+    def _kubectl_error(self) -> str:
+        self._stderr.seek(0)
+        text = self._stderr.read().decode(errors="replace").strip().splitlines()
+        return (text[-1] if text else "no message")[:300]
+
+    def alive(self) -> bool:
+        return (self._proc is not None and self._proc.poll() is None
+                and all(c.get_transport() is not None and c.get_transport().is_active() for c in self._clients))
+
+    def close(self) -> None:
+        if self._proc and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        if self._forward:
+            self._forward.close()
+            self._forward = None
+        for client in reversed(self._clients):
+            try:
+                client.close()
+            except Exception:
+                pass
+        self._clients = []
+        self._stderr.close()
+
+
+class Tunnel:
+    def __init__(self, config: TunnelConfig, opener: Callable[[TunnelConfig], _Parts], clock: Callable[[], float]):
+        self.config = config
+        self._opener = opener
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._parts: Optional[_Parts] = None
+        self.state = "idle"
+        self.error: Optional[str] = None
+        self.opened_at: Optional[float] = None
+        self.last_used: Optional[float] = None
+        self._used_mono = 0.0
+        self.leases = 0
+
+    def _check(self) -> None:
+        if self._parts is not None and not self._parts.alive():
+            self._parts.close()
+            self._parts = None
+            self.state, self.error = "failed", "The tunnel dropped. It reopens on the next use."
+
+    def ensure(self) -> None:
+        with self._lock:
+            self._check()
+            if self._parts is None:
+                self.state, self.error = "connecting", None
+                try:
+                    self._parts = self._opener(self.config)
+                except TunnelError as exc:
+                    self.state, self.error = "failed", str(exc)
+                    raise
+                except Exception as exc:
+                    logger.warning("tunnel %s failed to open: %s", self.config.profile_id, type(exc).__name__)
+                    self.state, self.error = "failed", "The tunnel could not open."
+                    raise TunnelError(self.error) from None
+                self.state, self.opened_at = "up", time.time()
+            self.touch()
+
+    def touch(self) -> None:
+        self.last_used, self._used_mono = time.time(), self._clock()
+
+    def close(self, state: str = "idle") -> None:
+        with self._lock:
+            if self._parts is not None:
+                self._parts.close()
+                self._parts = None
+            self.state, self.opened_at = state, None
+            if state == "idle":
+                self.error = None
+
+    def idle_expired(self) -> bool:
+        with self._lock:
+            return (self._parts is not None and self.leases == 0
+                    and self._clock() - self._used_mono >= self.config.idle_minutes * 60)
+
+    def status(self) -> dict[str, Any]:
+        # Never waits on a tunnel that is connecting: the status poll must answer while a login is in progress.
+        if self._lock.acquire(blocking=False):
+            try:
+                self._check()
+            finally:
+                self._lock.release()
+        closes_in = None
+        if self.state == "up" and self.leases == 0:
+            closes_in = max(0, int(self.config.idle_minutes * 60 - (self._clock() - self._used_mono)))
+        return {"profile_id": self.config.profile_id, "state": self.state, "error": self.error,
+                "local_port": self.config.local_port, "opened_at": self.opened_at, "last_used": self.last_used,
+                "in_use": self.leases, "closes_in_seconds": closes_in, "idle_minutes": self.config.idle_minutes}
+
+
+class TunnelManager:
+    """One tunnel per profile; a background reaper closes tunnels idle longer than their profile allows."""
+
+    def __init__(self, opener: Callable[[TunnelConfig], _Parts] = _SshParts, clock: Callable[[], float] = time.monotonic,
+                 reap_every_s: float = 15.0):
+        self._opener = opener
+        self._clock = clock
+        self._reap_every_s = reap_every_s
+        self._lock = threading.Lock()
+        self._tunnels: dict[str, Tunnel] = {}
+        self._reaper: Optional[threading.Thread] = None
+        self._stop = threading.Event()
+
+    def _get(self, config: TunnelConfig) -> Tunnel:
+        with self._lock:
+            tunnel = self._tunnels.get(config.profile_id)
+            if tunnel is not None and tunnel.config != config:
+                if tunnel.leases:
+                    raise TunnelError("The tunnel settings changed while it is in use. Try again when the current request ends.")
+                tunnel.close()
+                tunnel = None
+            if tunnel is None:
+                tunnel = self._tunnels[config.profile_id] = Tunnel(config, self._opener, self._clock)
+            if self._reaper is None:
+                self._reaper = threading.Thread(target=self._reap_loop, name="profile-tunnel-reaper", daemon=True)
+                self._reaper.start()
+            return tunnel
+
+    @contextmanager
+    def lease(self, config: TunnelConfig) -> Iterator[Tunnel]:
+        """Hold the tunnel open for the duration of the block; the idle timer starts when the last lease ends."""
+        tunnel = self._get(config)
+        with tunnel._lock:
+            tunnel.ensure()
+            tunnel.leases += 1
+        try:
+            yield tunnel
+        finally:
+            with tunnel._lock:
+                tunnel.leases -= 1
+                tunnel.touch()
+
+    def open(self, config: TunnelConfig) -> dict[str, Any]:
+        tunnel = self._get(config)
+        tunnel.ensure()
+        return tunnel.status()
+
+    def close(self, profile_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            tunnel = self._tunnels.get(profile_id)
+        if tunnel is None:
+            return None
+        if tunnel.leases:
+            raise TunnelError("The tunnel is in use by a running request. Close it when that ends.")
+        tunnel.close()
+        return tunnel.status()
+
+    def status(self, profile_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            tunnel = self._tunnels.get(profile_id)
+        return tunnel.status() if tunnel else None
+
+    def reap(self) -> None:
+        with self._lock:
+            tunnels = list(self._tunnels.values())
+        for tunnel in tunnels:
+            if tunnel.idle_expired():
+                logger.info("closing idle tunnel %s", tunnel.config.profile_id)
+                tunnel.close()
+
+    def _reap_loop(self) -> None:
+        while not self._stop.wait(self._reap_every_s):
+            try:
+                self.reap()
+            except Exception:
+                logger.exception("tunnel reaper")
+
+    def close_all(self) -> None:
+        self._stop.set()
+        with self._lock:
+            tunnels = list(self._tunnels.values())
+        for tunnel in tunnels:
+            try:
+                tunnel.close()
+            except Exception:
+                pass
+
+
+TUNNELS = TunnelManager()
+atexit.register(TUNNELS.close_all)

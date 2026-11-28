@@ -453,9 +453,14 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
     """One read-only `up` query per unit and entry point of the saved profile. Nothing else is read."""
     from chaosgen.ingestion import host_evidence, system_profiles
 
+    from chaosgen.modules.profile_tunnel import TunnelConfigError, TunnelError
+
     try:
         profile, _digest = _saved_system(system)
         prom = host_evidence.connect(profile)
+        tunnel = _tunnel_config(system)
+    except TunnelConfigError as exc:
+        raise HTTPException(422, f"Tunnel is not usable yet: {exc}") from exc
     except ValueError as exc:
         raise HTTPException(422, f"Profile is not usable yet: {system_profiles.problem(exc)}") from exc
 
@@ -463,15 +468,18 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
         targets = [("unit", u.name, u.selector) for u in profile.units]
         targets += [("entry_point", e.name, e.selector) for e in profile.entry_points]
         rows = []
-        for kind, name, selector in targets:
-            found = prom.vector(f"max(up{host_evidence._sel(selector)})")
-            value = float(found[0]["value"][1]) if found else None
-            rows.append({"kind": kind, "name": name,
-                         "status": "up" if value == 1 else "down" if value == 0 else "not_found"})
+        with _held(tunnel):
+            for kind, name, selector in targets:
+                found = prom.vector(f"max(up{host_evidence._sel(selector)})")
+                value = float(found[0]["value"][1]) if found else None
+                rows.append({"kind": kind, "name": name,
+                             "status": "up" if value == 1 else "down" if value == 0 else "not_found"})
         return {"ok": all(r["status"] == "up" for r in rows), "targets": rows}
 
     try:
         return await run_in_threadpool(check)
+    except TunnelError as exc:
+        raise HTTPException(503, f"Tunnel did not open: {exc}") from exc
     except (OSError, TimeoutError) as exc:
         raise _connection_error(exc) from exc
     except (ValueError, KeyError) as exc:
@@ -487,14 +495,92 @@ def _saved_system(system: str):
     raise ValueError("No Bare Metal or Kubernetes profile with analysis turned on has that id")
 
 
+def _tunnel_profiles():
+    """Saved Kubernetes Connect profiles with the on-demand tunnel turned on."""
+    from chaosgen.config.settings import load_settings
+
+    return [p for p in load_settings().connect.kubernetes_profiles if p.tunnel.enabled]
+
+
+def _tunnel_config(system: str):
+    """TunnelConfig of a profile, or None when it has no tunnel. Raises TunnelConfigError when half set up."""
+    from chaosgen.modules.profile_tunnel import config_from_profile
+
+    for saved in _tunnel_profiles():
+        if saved.profile_id == system:
+            return config_from_profile(saved.model_dump(mode="json"))
+    return None
+
+
+def _held(config):
+    """Hold the profile's tunnel open around Prometheus reads; a no-op for profiles without one."""
+    from contextlib import nullcontext
+
+    from chaosgen.modules.profile_tunnel import TUNNELS
+
+    return TUNNELS.lease(config) if config is not None else nullcontext()
+
+
+def _idle_row(saved) -> dict[str, Any]:
+    return {"profile_id": saved.profile_id, "state": "idle", "error": None, "local_port": None, "opened_at": None,
+            "last_used": None, "in_use": 0, "closes_in_seconds": None, "idle_minutes": saved.tunnel.idle_minutes}
+
+
+@router.get("/telemetry/tunnels", summary="State of each profile's on-demand SSH tunnel")
+def list_tunnels(_: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.modules.profile_tunnel import TUNNELS
+
+    rows = []
+    for saved in _tunnel_profiles():
+        row = TUNNELS.status(saved.profile_id) or _idle_row(saved)
+        rows.append({**row, "name": saved.name})
+    return {"tunnels": rows}
+
+
+@router.post("/telemetry/systems/{system}/tunnel/open", summary="Open a profile's SSH tunnel now (it still closes when idle)")
+async def open_tunnel(system: str, operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.modules.profile_tunnel import TUNNELS, TunnelConfigError, TunnelError
+
+    try:
+        config = _tunnel_config(system)
+    except TunnelConfigError as exc:
+        raise HTTPException(422, f"Tunnel is not usable yet: {exc}") from exc
+    if config is None:
+        raise HTTPException(404, "That profile has no SSH tunnel turned on.")
+    try:
+        return await run_in_threadpool(TUNNELS.open, config)
+    except TunnelError as exc:
+        raise HTTPException(503, f"Tunnel did not open: {exc}") from exc
+
+
+@router.post("/telemetry/systems/{system}/tunnel/close", summary="Close a profile's SSH tunnel")
+async def close_tunnel(system: str, operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.modules.profile_tunnel import TUNNELS, TunnelError
+
+    try:
+        row = await run_in_threadpool(TUNNELS.close, system)
+    except TunnelError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return row or {"profile_id": system, "state": "idle"}
+
+
 async def _analyze_system_live(system: str, observation_minutes: int, baseline_hours: int,
                                observation_start: Optional[int], inspect_model: bool) -> dict[str, Any]:
     from chaosgen.ingestion import host_evidence
+    from chaosgen.modules.profile_tunnel import TunnelConfigError, TunnelError
 
     try:
         profile, digest = _saved_system(system)
+        tunnel = _tunnel_config(system)
+    except TunnelConfigError as exc:
+        raise HTTPException(422, f"Tunnel is not usable yet: {exc}") from exc
     except ValueError as exc:
         raise HTTPException(404, "No usable analysis profile with that id. Check Settings > Connect.") from exc
+
+    def collect():
+        with _held(tunnel):
+            return host_evidence.collect(profile, digest, observation_minutes, baseline_hours,
+                                         observation_start, LIVE_SETTLE_SECONDS)
     if observation_start is not None:
         now = int(time.time())
         if observation_start % 60:
@@ -507,9 +593,10 @@ async def _analyze_system_live(system: str, observation_minutes: int, baseline_h
         raise HTTPException(429, "Another analysis is running; try again after it finishes")
     try:
         try:
-            report, window = await run_in_threadpool(host_evidence.collect, profile, digest, observation_minutes,
-                                                     baseline_hours, observation_start, LIVE_SETTLE_SECONDS)
+            report, window = await run_in_threadpool(collect)
             await run_in_threadpool(json.dumps, report, allow_nan=False)
+        except TunnelError as exc:
+            raise HTTPException(503, f"Tunnel did not open: {exc}") from exc
         except (OSError, TimeoutError) as exc:
             raise _connection_error(exc) from exc
         except (ValueError, KeyError, TypeError, OverflowError) as exc:

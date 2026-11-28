@@ -27,6 +27,19 @@ export interface SystemTestResult {
   targets: { kind: 'unit' | 'entry_point'; name: string; status: 'up' | 'down' | 'not_found' }[];
 }
 
+export interface TunnelStatus {
+  profile_id: string;
+  name?: string;
+  state: 'idle' | 'connecting' | 'up' | 'failed';
+  error?: string | null;
+  local_port?: number | null;
+  opened_at?: number | null;
+  last_used?: number | null;
+  in_use?: number;
+  closes_in_seconds?: number | null;
+  idle_minutes?: number;
+}
+
 export const BOUTIQUE_SYSTEM = 'boutique-lab';
 
 export const readySystems = (data?: SystemProfilesResponse) =>
