@@ -166,7 +166,7 @@ def _latency_check(rate, fault=LATENCY_30S):
             raise rate
         return rate
     report = check_batch(_batch([_step("email", fault)]), gate=_gate(), blast=_blast, call_rate=call_rate)
-    return report, [c for c in report["checks"] if c["check"] == "latency_traffic"]
+    return report, [c for c in report["checks"] if c["check"] == "call_traffic"]
 
 
 def test_a_latency_fault_too_short_for_the_call_rate_warns_with_a_duration_and_stays_valid():
@@ -187,10 +187,36 @@ def test_enough_calls_pass_and_a_quiet_or_unreadable_target_only_warns():
     assert report["valid"] and down["status"] == "warn" and "could not be read (ConnectionError)" in down["detail"]
 
 
-def test_only_latency_faults_ask_for_the_call_rate():
+def test_only_network_faults_judged_by_traffic_ask_for_the_call_rate():
     asked = []
-    check_batch(_batch([_step("cart")]), gate=_gate(), blast=_blast, call_rate=lambda name: asked.append(name) or 1.0)
-    assert asked == []
+    for fault in ({"fault_type": "process_kill", "duration": "30s"},
+                  {"fault_type": "network_partition", "duration": "30s", "partition_target": "checkout"}):
+        check_batch(_batch([_step("cart", fault)]), gate=_gate(), blast=_blast,
+                    call_rate=lambda name: asked.append(name) or 1.0)
+    assert asked == []  # a partition is confirmed by Chaos Mesh, not by traffic
+
+
+def test_a_percentage_fault_counts_only_the_calls_it_hits():
+    loss = {"fault_type": "packet_loss", "duration": "60s", "loss_percentage": 10}
+    report, [row] = _latency_check(0.5, loss)  # 30 calls, 3 of them lost
+    assert report["valid"] and row["status"] == "warn"
+    assert row["detail"] == ("about 30 calls to email in 60s (30.0/min), only about 3.0 of them hit at 10%, "
+                             "too few to show the lost packets; use at least 90s")
+    _, [busy] = _latency_check(2.0, {**loss, "fault_type": "packet_corrupt", "loss_percentage": None,
+                                     "corrupt_percentage": 10})
+    assert busy == {**busy, "status": "pass",
+                    "detail": "about 120 calls to email in 60s (120.0/min), about 12 of them hit at 10%"}
+    _, [rare] = _latency_check(0.05, {"fault_type": "packet_duplicate", "duration": "30s", "duplicate_percentage": 5})
+    assert rare["detail"].endswith("even 120s is too short, pick a busier target or a higher percentage")
+
+
+def test_a_bandwidth_cap_reaches_every_call_and_a_silent_target_warns_without_latency_wording():
+    cap = {"fault_type": "bandwidth_limit", "duration": "30s", "rate": "1mbps"}
+    _, [row] = _latency_check(0.096, cap)
+    assert row["detail"] == ("only about 2.9 calls to email in 30s (5.8/min), too few to show the limit; "
+                             "use at least 45s")
+    _, [silent] = _latency_check(None, cap)
+    assert silent["status"] == "warn" and "cannot tell whether its traffic is enough to show the limit" in silent["detail"]
 
 
 @pytest.mark.parametrize("fault, problem", [

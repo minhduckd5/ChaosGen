@@ -176,29 +176,50 @@ def _check_containers(step: ChaosExperiment, fault: Any, where: str, containers:
 
 
 MIN_CALLS = 4  # live: 4 calls showed 100 ms clearly, 2 did not; the effect needs 2 raised 15 s readings
+# what each fault does to the calls that cross it: (share of calls hit, what the effect needs to show).
+# Latency and a bandwidth cap reach every call; loss, corruption and duplication only their percentage.
+# MIN_CALLS was measured on latency only; for the others it is the same floor, not a calibrated one.
+# A partition is left out: its verdict comes from Chaos Mesh confirming it on both sides, not from traffic.
+_CALL_EFFECT = {FaultType.NETWORK_LATENCY: (None, "the delay"),
+                FaultType.BANDWIDTH_LIMIT: (None, "the limit"),
+                FaultType.PACKET_LOSS: ("loss_percentage", "the lost packets"),
+                FaultType.PACKET_CORRUPT: ("corrupt_percentage", "the corrupted packets"),
+                FaultType.PACKET_DUPLICATE: ("duplicate_percentage", "the duplicated packets")}
 
 
-def _check_latency_traffic(name: str, seconds: int, where: str, call_rate: Callable[[str], Optional[float]], add) -> None:
-    """Added latency is seen in the time callers wait, so it needs enough calls inside the fault window."""
+def _check_call_traffic(name: str, fault: Any, seconds: int, where: str,
+                        call_rate: Callable[[str], Optional[float]], add) -> None:
+    """A network fault is seen in the calls that cross it, so it needs enough of them inside the fault window."""
+    kind = FaultType(fault.fault_type)
+    share_key, effect = _CALL_EFFECT[kind]
+    share = 1.0 if share_key is None else float(getattr(fault, share_key, None) or 0) / 100
     try:
         rate = call_rate(name)
     except Exception as exc:
-        add(where, "latency_traffic", True, f"call rate to {name} could not be read ({type(exc).__name__}); "
-            "the latency effect may not be measurable", warn=True)
+        add(where, "call_traffic", True, f"call rate to {name} could not be read ({type(exc).__name__}); "
+            f"{effect} may not be measurable", warn=True)
         return
     if rate is None:
-        add(where, "latency_traffic", True, f"no caller records calls to {name}, so only its traffic volume can "
-            "show the delay, which a small latency rarely moves", warn=True)
+        reason = ("so only its traffic volume can show the delay, which a small latency rarely moves"
+                  if kind == FaultType.NETWORK_LATENCY else
+                  f"so this check cannot tell whether its traffic is enough to show {effect}")
+        add(where, "call_traffic", True, f"no caller records calls to {name}, {reason}", warn=True)
         return
     calls = rate * seconds
-    if calls >= MIN_CALLS:
-        add(where, "latency_traffic", True, f"about {calls:.0f} calls to {name} in {seconds}s ({rate * 60:.1f}/min)")
+    hit = calls * share
+    enough = hit >= MIN_CALLS
+    about, digits = ("about", ".0f") if enough else ("only about", ".1f")
+    window = f"in {seconds}s ({rate * 60:.1f}/min)"
+    counted = (f"{about} {calls:{digits}} calls to {name} {window}" if share == 1.0 else
+               f"about {calls:.0f} calls to {name} {window}, {about} {hit:{digits}} of them hit at {share * 100:g}%")
+    if enough:
+        add(where, "call_traffic", True, counted)
         return
-    needed = MIN_CALLS / rate if rate > 0 else math.inf
+    needed = MIN_CALLS / (rate * share) if rate > 0 and share > 0 else math.inf
     advice = (f"; use at least {min(MAX_STEP_SECONDS, 15 * math.ceil(needed / 15))}s" if needed <= MAX_STEP_SECONDS
-              else f"; even {MAX_STEP_SECONDS}s is too short, pick a busier target")
-    add(where, "latency_traffic", True, f"only about {calls:.1f} calls to {name} in {seconds}s ({rate * 60:.1f}/min), "
-        f"too few to show the delay{advice}", warn=True)
+              else f"; even {MAX_STEP_SECONDS}s is too short, pick a busier target"
+              + ("" if share == 1.0 else " or a higher percentage"))
+    add(where, "call_traffic", True, f"{counted}, too few to show {effect}{advice}", warn=True)
 
 
 def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add,
@@ -246,8 +267,8 @@ def _check_step(step: ChaosExperiment, where: str, gate: Gate, blast: Blast, add
         _check_partition(step, fault, where, gate, blast, add)
     if problem is None and kind == FaultType.CONTAINER_KILL:
         _check_containers(step, fault, where, containers, add)
-    if kind == FaultType.NETWORK_LATENCY and seconds is not None and call_rate is not None:
-        _check_latency_traffic(step.target.name, seconds, where, call_rate, add)
+    if kind in _CALL_EFFECT and problem is None and seconds is not None and call_rate is not None:
+        _check_call_traffic(step.target.name, fault, seconds, where, call_rate, add)
 
     try:
         blast(step)
