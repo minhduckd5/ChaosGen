@@ -243,6 +243,20 @@ def test_peer_failures_ignore_one_blip_steady_errors_and_bad_names():
     assert observed_effect.measure_peer_failures("http://p", "cart", 'x"}', since, since + 60, read=blip) is None
 
 
+def test_the_first_failure_ever_on_a_link_is_seen_though_rate_misses_it():
+    since = 10_000.0
+    def reader(counts):
+        # rate() never counts a new counter's first sample, so the rate series stays empty
+        return lambda url, query, start, end: counts if query.startswith("sum(rpc_") else []
+    born = reader([(since + 15, 1.0), (since + 30, 1.0)])
+    effect = observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=born)
+    assert effect["status"] == "observed" and "started failing (1 failed, none before)" in effect["detail"]
+    old = reader([(since - 15, 3.0), (since + 15, 3.0)])  # the series already existed: no new failure
+    assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=old) is None
+    zero = reader([(since + 15, 0.0)])
+    assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=zero) is None
+
+
 def test_measured_peer_failures_come_before_the_injection_record(monkeypatch):
     none = {"status": "none", "detail": "no change", "measured": ["receive"]}
     peer = {"status": "observed", "detail": "checkout's calls to cart failed", "measured": ["peer_call_failures"]}

@@ -156,15 +156,22 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
 PEER_RATE_WINDOW = "2m"  # the lab scrapes every 30 s; a 1m rate of a rare call is mostly zeros
 
 
-def peer_failure_query(caller: str, callee: str) -> str:
+def _peer_failures(caller: str, callee: str) -> str:
     """Failed calls one service made to the other, from the caller's OpenTelemetry client spans.
 
     Only that link is counted, so a peer whose calls are a sliver of either pod's traffic still shows.
     The status label is required: a series without it would otherwise match != "OK"."""
     method = f'rpc_method=~"(?i)([^/]*[.])?{callee}/.*"'
     status = 'rpc_response_status_code=~".+",rpc_response_status_code!="OK"'
-    return (f'sum(rate(rpc_client_call_duration_seconds_count{{service_name="{caller}",{method},{status}}}'
-            f"[{PEER_RATE_WINDOW}]))")
+    return f'rpc_client_call_duration_seconds_count{{service_name="{caller}",{method},{status}}}'
+
+
+def peer_failure_query(caller: str, callee: str) -> str:
+    return f"sum(rate({_peer_failures(caller, callee)}[{PEER_RATE_WINDOW}]))"
+
+
+def peer_failure_count_query(caller: str, callee: str) -> str:
+    return f"sum({_peer_failures(caller, callee)})"
 
 
 def measure_peer_failures(url: str, target: str, other: str, since: float, until: float,
@@ -187,6 +194,16 @@ def measure_peer_failures(url: str, target: str, other: str, since: float, until
         if after and _longest(after, lambda value: value > limit) >= MIN_POINTS:
             return {"status": "observed", "measured": ["peer_call_failures"],
                     "detail": f"{caller}'s calls to {callee} failed ({max(after):.3f}/s, before {center:.3f}/s)"}
+        # rate() skips a counter's first sample, so the first failure ever on this link reads as zero
+        # (live 2026-11-24 02:44:54: the series was born at count 1 inside the partition)
+        try:
+            counts = read(url, peer_failure_count_query(caller, callee), since - BEFORE_SECONDS, until)
+        except Exception:
+            continue
+        born = [v for t, v in counts if t >= since]
+        if not any(t < since for t, _ in counts) and born and max(born) > 0:
+            return {"status": "observed", "measured": ["peer_call_failures"],
+                    "detail": f"{caller}'s calls to {callee} started failing ({max(born):.0f} failed, none before)"}
     return None
 
 
