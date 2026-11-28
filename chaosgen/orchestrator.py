@@ -2096,7 +2096,7 @@ class ChaosOrchestrator:
             return {"status": "not_measured", "detail": "dry run, nothing was injected"}
         try:
             from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
-            from chaosgen.evaluation.observed_effect import measure_effect, partition_confirmed
+            from chaosgen.evaluation.observed_effect import measure_effect, measure_peer_failures, partition_confirmed
 
             exp = exp or self.current_experiment
             namespace, faults = exp.target.namespace or "default", [fault.fault_type.value for fault in exp.faults]
@@ -2108,6 +2108,10 @@ class ChaosOrchestrator:
                 other = measure_effect(url, namespace, far[0], faults, since, until)
                 if other.get("status") == "observed":
                     return {**other, "detail": f"{far[0]}: {other['detail']}"}
+                # neither total moved: the link itself may be a sliver of both pods' traffic
+                peer = measure_peer_failures(url, exp.target.name, far[0], since, until)
+                if peer:
+                    return peer
                 confirmed = partition_confirmed(namespace, exp.target.name, far[0],
                                                 getattr(self, "_confirmed_pods", {}).get(exp.name) or [])
                 if confirmed:

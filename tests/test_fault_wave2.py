@@ -197,7 +197,7 @@ def test_a_confirmed_partition_on_both_sides_counts_as_its_effect():
     assert observed_effect.partition_confirmed("other", "cart", "checkout", pods) is None
 
 
-def _orch_with_effects(monkeypatch, effects, confirmed):
+def _orch_with_effects(monkeypatch, effects, confirmed, peer=None):
     from chaosgen.orchestrator import ChaosOrchestrator
 
     orch = ChaosOrchestrator()
@@ -206,7 +206,51 @@ def _orch_with_effects(monkeypatch, effects, confirmed):
     monkeypatch.setattr("chaosgen.config.telemetry_endpoints.resolve_prometheus_url", lambda settings: "http://p.invalid")
     monkeypatch.setattr(observed_effect, "measure_effect",
                         lambda url, ns, name, faults, since, until: effects[name])
+    monkeypatch.setattr(observed_effect, "measure_peer_failures", lambda url, target, other, since, until: peer)
     return orch
+
+
+def test_peer_failures_count_only_that_link_and_need_a_status():
+    query = observed_effect.peer_failure_query("checkout", "cart")
+    assert 'service_name="checkout"' in query and "cart/.*" in query
+    assert 'rpc_response_status_code=~".+"' in query and 'rpc_response_status_code!="OK"' in query
+
+
+def _series(before, after, since=10_000.0):
+    return ([(since - 15 * (len(before) - i), v) for i, v in enumerate(before)]
+            + [(since + 15 * i, v) for i, v in enumerate(after)])
+
+
+def test_a_low_traffic_peer_shows_its_partition_as_failed_calls():
+    since = 10_000.0
+    def read(url, query, start, end):
+        # checkout -> cart: no failure series before (none failed), then failures; cart -> checkout: none
+        return [(t, v) for t, v in _series([], [0.0, 0.02, 0.03, 0.01]) if t >= since] if 'service_name="checkout"' in query else []
+    effect = observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=read)
+    assert effect["status"] == "observed" and effect["measured"] == ["peer_call_failures"]
+    assert effect["detail"].startswith("checkout's calls to cart failed")
+
+
+def test_peer_failures_ignore_one_blip_steady_errors_and_bad_names():
+    since = 10_000.0
+    blip = lambda url, query, start, end: _series([0.0] * 8, [0.0, 0.05, 0.0, 0.0])
+    assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=blip) is None
+    steady = lambda url, query, start, end: _series([0.02, 0.03, 0.02, 0.03] * 2, [0.02, 0.03, 0.02, 0.03])
+    assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=steady) is None
+    def boom(url, query, start, end):
+        raise OSError("down")
+    assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=boom) is None
+    assert observed_effect.measure_peer_failures("http://p", "cart", 'x"}', since, since + 60, read=blip) is None
+
+
+def test_measured_peer_failures_come_before_the_injection_record(monkeypatch):
+    none = {"status": "none", "detail": "no change", "measured": ["receive"]}
+    peer = {"status": "observed", "detail": "checkout's calls to cart failed", "measured": ["peer_call_failures"]}
+    both = ["default/cart-1a2b3c4d5-abcde", "default/checkout-1a2b3c4d5-fghij"]
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": none}, both, peer=peer)
+    assert orch._observed_effect(0.0) == peer
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": none}, [], peer=peer)
+    assert orch._observed_effect(0.0) == peer  # no Chaos Mesh record needed once the link is seen failing
 
 
 def test_the_partition_effect_reads_the_far_side_then_the_injection(monkeypatch):

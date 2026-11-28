@@ -153,6 +153,43 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
     return {"status": "none", "detail": detail, "measured": measured}
 
 
+PEER_RATE_WINDOW = "2m"  # the lab scrapes every 30 s; a 1m rate of a rare call is mostly zeros
+
+
+def peer_failure_query(caller: str, callee: str) -> str:
+    """Failed calls one service made to the other, from the caller's OpenTelemetry client spans.
+
+    Only that link is counted, so a peer whose calls are a sliver of either pod's traffic still shows.
+    The status label is required: a series without it would otherwise match != "OK"."""
+    method = f'rpc_method=~"(?i)([^/]*[.])?{callee}/.*"'
+    status = 'rpc_response_status_code=~".+",rpc_response_status_code!="OK"'
+    return (f'sum(rate(rpc_client_call_duration_seconds_count{{service_name="{caller}",{method},{status}}}'
+            f"[{PEER_RATE_WINDOW}]))")
+
+
+def measure_peer_failures(url: str, target: str, other: str, since: float, until: float,
+                          read: Callable[[str, str, float, float], list[tuple[float, float]]] = _read_range
+                          ) -> dict[str, Any] | None:
+    """Observed when calls across the partitioned link start failing in either direction, else None."""
+    if not (_NAME.fullmatch(target) and _NAME.fullmatch(other)):
+        return None
+    from chaosgen.evaluation.telemetry_evidence import MATERIAL_FLOOR, MATERIAL_MARGIN
+
+    for caller, callee in ((other, target), (target, other)):
+        try:
+            points = read(url, peer_failure_query(caller, callee), since - BEFORE_SECONDS, until)
+        except Exception:
+            continue
+        before = [v for t, v in points if t < since] or [0.0]  # no failure series before means none failed
+        after = [v for t, v in points if t >= since]
+        p05, center, p95 = _band(before)
+        limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
+        if after and _longest(after, lambda value: value > limit) >= MIN_POINTS:
+            return {"status": "observed", "measured": ["peer_call_failures"],
+                    "detail": f"{caller}'s calls to {callee} failed ({max(after):.3f}/s, before {center:.3f}/s)"}
+    return None
+
+
 def _owns(name: str, pod: str) -> bool:
     return bool(re.fullmatch(rf"{re.escape(name)}-([a-z0-9]+-[a-z0-9]{{5}}|[0-9]+)", pod))
 
