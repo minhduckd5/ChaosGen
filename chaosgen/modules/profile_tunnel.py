@@ -101,7 +101,10 @@ def read_login(path: str, node: str) -> tuple[dict, dict]:
 
 
 def kubeconfig_tls_name(kubeconfig: Optional[str], context: Optional[str]) -> Optional[str]:
-    """Name to check the API certificate against once the server is 127.0.0.1, unless the kubeconfig sets one."""
+    """Name to check the API certificate against once the server is 127.0.0.1.
+
+    Always passed explicitly: kubectl drops the kubeconfig's tls-server-name when --server is overridden.
+    """
     path = Path(kubeconfig).expanduser() if kubeconfig else Path.home() / ".kube" / "config"
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -112,9 +115,7 @@ def kubeconfig_tls_name(kubeconfig: Optional[str], context: Optional[str]) -> Op
     cluster = next(((c.get("cluster") or {}) for c in data.get("clusters") or [] if c.get("name") == cluster_name), None)
     if cluster is None:
         raise TunnelConfigError("Kubeconfig has no cluster for that context.")
-    if cluster.get("tls-server-name"):
-        return None
-    return urlsplit(cluster.get("server") or "").hostname
+    return cluster.get("tls-server-name") or urlsplit(cluster.get("server") or "").hostname
 
 
 class _Parts(Protocol):

@@ -96,7 +96,8 @@ def test_api_certificate_name_comes_from_the_kubeconfig(tmp_path):
                                     "clusters": [{"name": "c", "cluster": cluster}]}))
         return str(path)
     assert pt.kubeconfig_tls_name(kubeconfig({"server": "https://192.0.2.10:6443"}), None) == "192.0.2.10"
-    assert pt.kubeconfig_tls_name(kubeconfig({"server": "https://127.0.0.1:16443", "tls-server-name": "kubernetes"}), "school") is None
+    # kubectl forgets the kubeconfig's tls-server-name once --server is overridden, so it is passed back explicitly.
+    assert pt.kubeconfig_tls_name(kubeconfig({"server": "https://127.0.0.1:16443", "tls-server-name": "kubernetes"}), "school") == "kubernetes"
     with pytest.raises(pt.TunnelConfigError):
         pt.kubeconfig_tls_name(kubeconfig({"server": "x"}), "other")
 
