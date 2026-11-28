@@ -23,6 +23,7 @@ import ssl
 import time
 import urllib.parse
 import urllib.request
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -367,7 +368,7 @@ def window(capture: dict, profile: Profile, digest: str) -> tuple:
 
 
 def build_report(profile: Profile, digest: str, observation: dict, baseline: dict, http: dict | None,
-                 http_baseline: list[dict], lifecycle: dict) -> dict:
+                 http_baseline: list[dict], lifecycle: dict, experiments: Sequence[dict] = ()) -> dict:
     windows = [window(observation, profile, digest)]
     reference = [window(baseline, profile, digest)]
     floor = profile.impact.error_floor_per_second
@@ -377,11 +378,12 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
         past = [http_evidence.load(row) for row in http_baseline]
         if observed["provenance"] != windows[0][2] or (observed["start"], observed["end"]) != windows[0][:2]:
             raise ValueError("HTTP evidence must share the capture source and observation window")
-        impact = http_evidence.evaluate(observed, past, floor)
+        impact = http_evidence.evaluate(observed, past, floor, experiments)
         excluded = http_evidence.unhealthy_baseline_minutes(past, floor)
     scope = "host" if profile.identity == "host" else "pod"
     report = telemetry_evidence._report_from_windows(
-        windows, reference, impact, excluded, pod_lifecycle.load(lifecycle), units=UNITS, resource_scope=scope)
+        windows, reference, impact, excluded, pod_lifecycle.load(lifecycle), units=UNITS, resource_scope=scope,
+        experiments=experiments)
     if profile.identity == "host":
         # A host has no pods: its lifecycle events are restarts of the machine or the process.
         for row in report["services"]:
@@ -404,25 +406,33 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
 
 def collect(profile: Profile, digest: str, observation_minutes: int, baseline_hours: int,
             observation_start: int | None, settle_seconds: int, prom: Prometheus | None = None,
-            loki: Loki | None = None) -> tuple[dict, dict]:
-    """Collect observation, baseline, entry-point, access-log and lifecycle evidence and build the report."""
+            loki: Loki | None = None, baseline_end: int | None = None,
+            experiments: Sequence[dict] = ()) -> tuple[dict, dict]:
+    """Collect observation, baseline, entry-point, access-log and lifecycle evidence and build the report.
+
+    baseline_end pins the baseline to the baseline_hours before that time instead of right before the observation.
+    """
     if observation_start is None:
         end = (int(time.time()) - settle_seconds) // MINUTE * MINUTE
         start = end - observation_minutes * MINUTE
     else:
         start, end = observation_start, observation_start + observation_minutes * MINUTE
-    base_start = start - baseline_hours * 3600
+    base_end = start if baseline_end is None else baseline_end
+    if base_end % MINUTE or base_end > start:
+        raise ValueError("The fixed baseline must end on a whole minute, no later than the window start")
+    base_start = base_end - baseline_hours * 3600
     prom = prom or connect(profile)
     if loki is None and profile.access_logs:
         loki = connect_logs(profile)
     observation = collect_resources(prom, profile, digest, start, end)
-    baseline = collect_resources(prom, profile, digest, base_start, start)
+    baseline = collect_resources(prom, profile, digest, base_start, base_end)
     has_http = bool(profile.entry_points or profile.access_logs)
     http = collect_http(prom, profile, start, end, loki) if has_http else None
-    http_baseline = [collect_http(prom, profile, base_start, start, loki)] if has_http else []
+    http_baseline = [collect_http(prom, profile, base_start, base_end, loki)] if has_http else []
     lifecycle = collect_lifecycle(prom, profile, base_start, end)
-    report = build_report(profile, digest, observation, baseline, http, http_baseline, lifecycle)
+    report = build_report(profile, digest, observation, baseline, http, http_baseline, lifecycle, experiments)
     live_window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
-                   "baseline_end": start, "source": profile.id, "mode": "read-only queries",
-                   "window_kind": "lookback" if observation_start is None else "specific"}
+                   "baseline_end": base_end, "source": profile.id, "mode": "read-only queries",
+                   "window_kind": "lookback" if observation_start is None else "specific",
+                   "baseline_kind": "lookback" if baseline_end is None else "fixed"}
     return report, live_window

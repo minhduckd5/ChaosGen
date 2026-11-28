@@ -243,7 +243,11 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
       <div><dt>Baseline</dt><dd>{report.baseline_capture_sha256.length
         ? 'Historical ranges are descriptive. Workload matching is unverified.' : 'No historical baseline supplied.'}
         {!!report.user_impact?.baseline_screen?.excluded_minutes &&
-          ` ${report.user_impact.baseline_screen.excluded_minutes} baseline minutes left out: the entry point served errors above the material floor.`}</dd></div>
+          ` ${report.user_impact.baseline_screen.excluded_minutes} baseline minutes left out: the entry point served errors above the material floor.`}
+        {!!report.baseline_experiments?.minutes && <span data-testid="baseline-experiments">
+          {` ${report.baseline_experiments.minutes} baseline minutes left out: audited experiments `}
+          {report.baseline_experiments.runs.map(run => run.run_id.slice(0, 8)).join(', ')} and 5 min of recovery after each.
+        </span>}</dd></div>
       {report.user_impact && <div><dt>Entry point</dt>
         <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
       {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>

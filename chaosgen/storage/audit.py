@@ -18,7 +18,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Literal, Optional
+from typing import Any, Callable, Iterable, Iterator, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -141,6 +141,36 @@ def criteria_ref_for_path(path: Path | str) -> Optional[CriteriaRef]:
         return None
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
     return CriteriaRef(path=str(target), sha256=digest)
+
+
+_RUN_STOP_EVENTS = ("inject_finished", "rollback", "halt")
+UNCLOSED_RUN_SECONDS = 3600
+
+
+def experiment_windows(events: Iterable[AuditEvent]) -> list[dict[str, Any]]:
+    """Each run's fault span: first inject_started to its last stop event (epoch seconds)."""
+    runs: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        if not ev.run_id or ev.event_type not in ("inject_started", *_RUN_STOP_EVENTS):
+            continue
+        at = int(datetime.fromisoformat(ev.timestamp).timestamp())
+        row = runs.setdefault(ev.run_id, {"run_id": ev.run_id, "start": None, "stop": None, "infra_id": None})
+        if ev.event_type == "inject_started":
+            row["start"] = at if row["start"] is None else min(row["start"], at)
+            if ev.target_cluster_context is not None and ev.target_cluster_context.infra_id:
+                row["infra_id"] = ev.target_cluster_context.infra_id
+        else:
+            row["stop"] = at if row["stop"] is None else max(row["stop"], at)
+    windows = []
+    for row in runs.values():
+        if row["start"] is None:
+            continue
+        closed = row["stop"] is not None and row["stop"] >= row["start"]
+        # shortcut: a run with no stop event (API died mid-run) is taken to end within the hour; read its run log if it matters.
+        end = row["stop"] if closed else row["start"] + UNCLOSED_RUN_SECONDS
+        windows.append({"run_id": row["run_id"], "start": row["start"], "end": end,
+                        "closed": closed, "infra_id": row["infra_id"]})
+    return sorted(windows, key=lambda w: w["start"])
 
 
 def default_audit_path() -> Path:

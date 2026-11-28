@@ -25,8 +25,9 @@ export type UserImpact = {
   unobserved_signals: string[];
   windows: ImpactWindow[];
   workload: { status: 'comparable' | 'different' | 'unknown' };
-  baseline_screen?: { rule: string; error_floor: number; excluded_minutes: number };
+  baseline_screen?: { rule: string; error_floor: number; excluded_minutes: number; experiment_minutes?: number };
 };
+export type BaselineExperiments = { minutes: number; runs: { run_id: string; start: number; end: number; closed: boolean }[] };
 export type PodEvent = { kind: 'restart' | 'replacement'; minute_end: number; pod: string; count?: number };
 type PodLifecycle = { status: 'evaluated' | 'not_collected'; pods_seen?: number; events?: PodEvent[];
   event_count?: number; baseline_event_count?: number };
@@ -72,6 +73,7 @@ export type EvidenceResult = {
     observation_start: number;
     observation_end: number;
     baseline_capture_sha256: string[];
+    baseline_experiments?: BaselineExperiments;
     unavailable_inputs: string[];
     log_cross_check?: LogCrossCheck[];
     user_impact?: UserImpact | null;
@@ -91,4 +93,5 @@ export type LiveWindow = {
   source: string;
   mode: string;
   window_kind?: 'lookback' | 'specific';
+  baseline_kind?: 'lookback' | 'fixed';
 };

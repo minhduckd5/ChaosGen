@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
@@ -223,6 +223,22 @@ def _current_capture_model() -> tuple[str, str]:
 
 
 # --- START MODIFICATION ---
+class ExperimentWindow(BaseModel):
+    """One audited fault span (epoch seconds). Its minutes, plus recovery, are left out of the baseline."""
+    model_config = ConfigDict(extra="forbid")
+    run_id: str = Field(min_length=1, max_length=128)
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    closed: bool = True
+    infra_id: Optional[str] = Field(None, max_length=256)
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.end < self.start:
+            raise ValueError("An experiment must end after it starts")
+        return self
+
+
 class EvidenceCaptureUpload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     observations: list[dict[str, Any]] = Field(min_length=1, max_length=7)
@@ -232,6 +248,7 @@ class EvidenceCaptureUpload(BaseModel):
     http_baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
     # Optional pod restarts and replacements covering baseline and observation (schema lab-pod-lifecycle/1).
     lifecycle: dict[str, Any] | None = None
+    experiments: list[ExperimentWindow] = Field(default_factory=list, max_length=1000)
 
 
 def _prepare_evidence_upload(payload, directory: Path):
@@ -248,7 +265,8 @@ def _prepare_evidence_upload(payload, directory: Path):
             paths.append(path)
         groups.append(paths)
     return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline,
-                                  lifecycle=captures.lifecycle)
+                                  lifecycle=captures.lifecycle,
+                                  experiments=[run.model_dump() for run in captures.experiments])
 
 
 async def _analyze_evidence_upload(payload, directory: Path, inspect_model: bool, flagged_only: bool = False) -> dict:
@@ -311,8 +329,20 @@ LIVE_BASELINE_HOURS = 2
 LIVE_MAX_AGE_SECONDS = 13 * 86400
 
 
+def _audited_experiments(profile_id: str | None = None) -> list[dict]:
+    """Fault spans from the audit log; for a system profile, only runs aimed at that profile."""
+    from chaosgen.config.infra_id import parse_infra_id
+    from chaosgen.storage.audit import AuditStore, experiment_windows
+
+    runs = experiment_windows(AuditStore().iter_events())
+    if profile_id is None:
+        # shortcut: the lab baseline drops every audited run, even one aimed elsewhere; filter by infra_id if runs ever target other systems.
+        return runs
+    return [run for run in runs if parse_infra_id(run["infra_id"])[1] == profile_id]
+
+
 def _collect_live_payload(observation_minutes: int, baseline_hours: int,
-                          observation_start: int | None = None) -> tuple[dict, dict]:
+                          observation_start: int | None = None, baseline_end: int | None = None) -> tuple[dict, dict]:
     from chaosgen.ingestion import live_evidence as live
     from chaosgen.ingestion.frozen_prometheus import SOURCE_APPROVAL_SHA256, load_source
     from chaosgen.ml import frozen_pilot as pilot
@@ -325,16 +355,22 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int,
     else:
         start = observation_start
         end = start + observation_minutes * 60
-    base_start = start - baseline_hours * 3600
+    base_end = start if baseline_end is None else baseline_end
+    if base_end > start:
+        raise ValueError("The fixed baseline must end no later than the window start")
+    base_start = base_end - baseline_hours * 3600
+    experiments = _audited_experiments()
     prom = live.Prometheus(origin)
     payload = {"observations": [live.collect_resources(prom, start, end)],
-               "baseline": [live.collect_resources(prom, base_start, start)],
+               "baseline": [live.collect_resources(prom, base_start, base_end)],
                "http": live.collect_http(origin, start, end),
-               "http_baseline": [live.collect_http(origin, base_start, start)],
-               "lifecycle": live.collect_lifecycle(prom, base_start, end)}
+               "http_baseline": [live.collect_http(origin, base_start, base_end)],
+               "lifecycle": live.collect_lifecycle(prom, base_start, end),
+               "experiments": experiments}
     window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
-              "baseline_end": start, "source": "approved lab Prometheus", "mode": "read-only queries",
-              "window_kind": "lookback" if observation_start is None else "specific"}
+              "baseline_end": base_end, "source": "approved lab Prometheus", "mode": "read-only queries",
+              "window_kind": "lookback" if observation_start is None else "specific",
+              "baseline_kind": "lookback" if baseline_end is None else "fixed"}
     return payload, window
 
 
@@ -343,6 +379,7 @@ async def analyze_live_evidence(
     observation_minutes: int = Query(15, ge=5, le=1440),
     baseline_hours: int = Query(LIVE_BASELINE_HOURS, ge=1, le=24),
     observation_start: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned. Omit for the latest window."),
+    baseline_end: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned: a fixed baseline of baseline_hours ending here. Omit for the hours right before the window."),
     inspect_model: bool = Query(False),
     system: Optional[str] = Query(None, max_length=64, description="Bare Metal profile id with telemetry enabled. Omit for the Boutique lab."),
     orch: OrchestratorDep = None,
@@ -350,8 +387,13 @@ async def analyze_live_evidence(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    if baseline_end is not None and baseline_end % 60:
+        raise HTTPException(422, "The fixed baseline must end on a whole minute.")
     if system is not None:
-        return await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model)
+        return await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
+                                          baseline_end)
+    if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - LIVE_MAX_AGE_SECONDS:
+        raise HTTPException(422, "That fixed baseline is older than the lab telemetry retention (about 13 days).")
     if observation_start is not None:
         now = int(time.time())
         if observation_start % 60:
@@ -364,7 +406,8 @@ async def analyze_live_evidence(
         raise HTTPException(429, "Another analysis is running; try again after it finishes")
     try:
         try:
-            payload, window = await run_in_threadpool(_collect_live_payload, observation_minutes, baseline_hours, observation_start)
+            payload, window = await run_in_threadpool(_collect_live_payload, observation_minutes, baseline_hours,
+                                                      observation_start, baseline_end)
         except (OSError, TimeoutError) as exc:
             raise HTTPException(503, "Lab Prometheus is unreachable. No analysis was run.") from exc
         except (ValueError, KeyError, TypeError) as exc:
@@ -572,7 +615,8 @@ async def close_tunnel(system: str, operator: OperatorDep = None, _: GatewaySecr
 
 
 async def _analyze_system_live(system: str, observation_minutes: int, baseline_hours: int,
-                               observation_start: Optional[int], inspect_model: bool) -> dict[str, Any]:
+                               observation_start: Optional[int], inspect_model: bool,
+                               baseline_end: Optional[int] = None) -> dict[str, Any]:
     from chaosgen.ingestion import host_evidence
     from chaosgen.modules.profile_tunnel import TunnelConfigError, TunnelError
 
@@ -587,7 +631,8 @@ async def _analyze_system_live(system: str, observation_minutes: int, baseline_h
     def collect():
         with _held(tunnel):
             return host_evidence.collect(profile, digest, observation_minutes, baseline_hours,
-                                         observation_start, LIVE_SETTLE_SECONDS)
+                                         observation_start, LIVE_SETTLE_SECONDS, baseline_end=baseline_end,
+                                         experiments=_audited_experiments(profile.id))
     if observation_start is not None:
         now = int(time.time())
         if observation_start % 60:
@@ -596,6 +641,8 @@ async def _analyze_system_live(system: str, observation_minutes: int, baseline_h
             raise HTTPException(422, "The window must end at least two minutes ago. Choose an earlier start or a shorter window.")
         if observation_start - baseline_hours * 3600 < now - profile.retention_seconds:
             raise HTTPException(422, "That window and its baseline reach past this system's telemetry retention.")
+    if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - profile.retention_seconds:
+        raise HTTPException(422, "That fixed baseline reaches past this system's telemetry retention.")
     if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
         raise HTTPException(429, "Another analysis is running; try again after it finishes")
     try:

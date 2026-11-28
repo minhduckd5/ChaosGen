@@ -305,7 +305,7 @@ def _correlated(services: list[dict]) -> dict:
 # MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
 def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = (),
                          lifecycle: dict | None = None, units: dict | None = None,
-                         resource_scope: str = "pod") -> dict:
+                         resource_scope: str = "pod", experiments: Sequence[dict] = ()) -> dict:
     # A system profile passes its own signal set; each unit is triaged on the signals it actually has.
     selected = UNITS if units is None else units
     start, end = _observation_bounds(windows)
@@ -315,8 +315,10 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
     capture_hashes = [window[3] for window in windows]
     if reference and (reference[0][2] != windows[0][2] or reference[-1][1] > start):
         raise ValueError("Baseline must come from the same source and end before observation minutes begin")
-    # Minutes the HTTP screen found unhealthy describe an incident, not the service's normal range.
-    history = {identity: frame.drop(index=excluded, errors="ignore") for identity, frame in _stitch(reference).items()}
+    # Minutes the HTTP screen found unhealthy, or our own experiments touched, are not the service's normal range.
+    from_runs, runs = http_evidence.screen_experiments(experiments, [(w[0], w[1]) for w in reference])
+    dropped = sorted(set(excluded) | from_runs)
+    history = {identity: frame.drop(index=dropped, errors="ignore") for identity, frame in _stitch(reference).items()}
     services = []
     for identity, frame in _stitch(windows, range(start + MINUTE, end + 1, MINUTE)).items():
         namespace, service = identity
@@ -366,6 +368,7 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
         "resource_scope": resource_scope, "observation_start": start, "observation_end": end,
         "observation_capture_sha256": capture_hashes,
         "baseline_capture_sha256": [row[3] for row in reference],
+        "baseline_experiments": {"minutes": len(from_runs), "runs": runs[:20]},
         "unavailable_inputs": ["logs", "traces"] if impact is not None and impact["status"] == "evaluated" else
         ["traffic", "latency", "errors", "logs", "traces"],
         "user_impact": impact,
@@ -374,7 +377,7 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
     }
 
 
-def _impact(windows, http: dict | None, http_baseline: Sequence[dict]) -> dict | None:
+def _impact(windows, http: dict | None, http_baseline: Sequence[dict], experiments: Sequence[dict] = ()) -> dict | None:
     if http is None:
         if http_baseline:
             raise ValueError("An HTTP baseline needs HTTP evidence for the observation")
@@ -383,7 +386,8 @@ def _impact(windows, http: dict | None, http_baseline: Sequence[dict]) -> dict |
     start, end = _observation_bounds(windows)
     if observation["provenance"] != windows[0][2] or (observation["start"], observation["end"]) != (start, end):
         raise ValueError("HTTP evidence must share the capture source and observation window")
-    return http_evidence.evaluate(observation, [http_evidence.load(row) for row in http_baseline])
+    return http_evidence.evaluate(observation, [http_evidence.load(row) for row in http_baseline],
+                                  experiments=experiments)
 
 
 def _excluded(http_baseline: Sequence[dict]) -> list[int]:
@@ -391,11 +395,14 @@ def _excluded(http_baseline: Sequence[dict]) -> list[int]:
 
 
 def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
-                 http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None) -> dict:
+                 http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None,
+                 experiments: Sequence[dict] = ()) -> dict:
     windows = _load_windows(observations)
     reference = _load_windows(baseline) if baseline else []
-    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline), _excluded(http_baseline),
-                                pod_lifecycle.load(lifecycle) if lifecycle is not None else None)
+    return _report_from_windows(windows, reference, _impact(windows, http, http_baseline, experiments),
+                                _excluded(http_baseline),
+                                pod_lifecycle.load(lifecycle) if lifecycle is not None else None,
+                                experiments=experiments)
 
 
 def main():

@@ -80,6 +80,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // 'lookback' ends now. 'specific' starts at a chosen time in the browser's local zone.
   const [windowKind, setWindowKind] = useState<'lookback' | 'specific'>('lookback');
   const [startLocal, setStartLocal] = useState('');
+  // Empty: the baseline is the hours right before the window. Set: a fixed baseline ending at this time.
+  const [baselineEndLocal, setBaselineEndLocal] = useState('');
   // Which system to read: the Boutique lab (default, no profile) or a repo-pinned evidence profile.
   const [liveSystem, setLiveSystem] = useState(BOUTIQUE_SYSTEM);
   const systemProfiles = useQuery({ queryKey: ['system-profiles'], queryFn: api.listSystemProfiles, retry: false });
@@ -140,6 +142,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const validWindowStart = windowKind === 'lookback' || (startEpoch !== null && Number.isFinite(startEpoch)
     && startEpoch + observationMinutes * 60 <= nowEpoch - LIVE_SETTLE_SECONDS
     && startEpoch >= nowEpoch - maxAgeSeconds);
+  const baselineEndEpoch = baselineEndLocal ? Math.floor(new Date(baselineEndLocal).getTime() / 60000) * 60 : null;
+  const baselineHours = selectedProfile ? (selectedProfile.baseline_hours || 2) : 2;
+  const windowStartEpoch = windowKind === 'specific' ? startEpoch : nowEpoch - LIVE_SETTLE_SECONDS - observationMinutes * 60;
+  const validBaselineEnd = baselineEndEpoch === null || (Number.isFinite(baselineEndEpoch)
+    && windowStartEpoch !== null && baselineEndEpoch <= windowStartEpoch
+    && baselineEndEpoch - baselineHours * 3600 >= nowEpoch - (selectedProfile ? (selectedProfile.retention_seconds || 0) : LIVE_MAX_AGE_SECONDS));
   const validClusters = clusterMode === 'auto' || (Number.isInteger(clusterCount) && clusterCount >= 2 && clusterCount <= 20);
   function log(message: string, level: OutputLogLine['level']) {
     client.setQueryData<OutputLogLine[]>(TELEMETRY_OUTPUT_LOG_KEY, previous => appendOutputLine(previous, message, level));
@@ -180,9 +188,12 @@ export const TelemetryAdvisorPage: React.FC = () => {
     scope: { id: 'analyze-telemetry' },
     retry: false,
     mutationFn: () => {
-      const specific = windowKind === 'specific' && startEpoch !== null ? { observationStart: startEpoch } : null;
+      const specific = {
+        ...(windowKind === 'specific' && startEpoch !== null ? { observationStart: startEpoch } : {}),
+        ...(baselineEndEpoch !== null ? { baselineEnd: baselineEndEpoch } : {}),
+      };
       if (!selectedProfile) {
-        return specific ? api.analyzeLiveEvidence(observationMinutes, liveInspect, specific)
+        return Object.keys(specific).length ? api.analyzeLiveEvidence(observationMinutes, liveInspect, specific)
           : api.analyzeLiveEvidence(observationMinutes, liveInspect);
       }
       // Model review is built for pod captures; a profiled system returns triage only.
@@ -362,8 +373,16 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 <input type="number" min={5} max={1440} value={observationMinutes}
                   disabled={anyAnalysisBusy} onChange={event => setObservationMinutes(Number(event.target.value))} />
               </label>
+              <label>Fixed baseline end (optional, your local time)
+                <input type="datetime-local" value={baselineEndLocal} disabled={anyAnalysisBusy} data-testid="live-baseline-end"
+                  onChange={event => setBaselineEndLocal(event.target.value)} />
+                <span className="block text-xs text-zinc-500">
+                  {baselineEndEpoch !== null && Number.isFinite(baselineEndEpoch)
+                    ? `Baseline: the ${baselineHours} h ending ${utcTime(baselineEndEpoch)} UTC. Reuse it to judge every step of a ladder against one clean reference.`
+                    : `Empty: the ${baselineHours} h right before the window.`}</span>
+              </label>
               <button type="button" className="ui-button ui-button-primary" data-testid="analyze-live-evidence-btn"
-                onClick={() => liveEvidence.mutate()} disabled={!validObservation || !validWindowStart || anyAnalysisBusy}>
+                onClick={() => liveEvidence.mutate()} disabled={!validObservation || !validWindowStart || !validBaselineEnd || anyAnalysisBusy}>
                 {liveEvidence.isPending ? 'Analyzing...' : 'Analyze Telemetry'}
               </button>
             </div>
@@ -378,11 +397,15 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 ? `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
                 : 'Choose a start time for the window.'}
             </p>}
+            {!validBaselineEnd && <p role="alert" data-testid="live-baseline-end-invalid">
+              The fixed baseline must end no later than the window start and stay inside the telemetry retention.</p>}
             {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
               {liveResult.live_window.window_kind === 'specific' ? 'Specific window: ' : 'Latest window: '}
               {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,
-              compared with the {Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.
+              {liveResult.live_window.baseline_kind === 'fixed'
+                ? `compared with the fixed baseline ${utcTime(liveResult.live_window.baseline_start)} to ${utcTime(liveResult.live_window.baseline_end).slice(11)} UTC.`
+                : `compared with the ${Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.`}
             </p>}
             {liveResult && liveResult.live_window.window_kind === 'specific' && (() => {
               const unknown = liveResult.report.services.filter(service => service.triage?.verdict === 'unknown').length;

@@ -776,6 +776,32 @@ it('rejects a window that is in the future or older than the retention before ca
   expect(api.analyzeLiveEvidence).not.toHaveBeenCalled();
 });
 
+it('pins a fixed baseline before the window, refuses one after it, and says which baseline was used', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { fireEvent } = await import('@testing-library/react');
+  const user = userEvent.setup();
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  const result = liveResultFor('specific', 'noise');
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValue({ ...result,
+    live_window: { ...result.live_window, baseline_start: 1795053600, baseline_end: 1795060800, baseline_kind: 'fixed' } });
+  renderPage();
+  await user.click(await screen.findByLabelText('Specific window'));
+  const start = localInput(86400000);
+  fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value: start } });
+  const button = screen.getByTestId('analyze-live-evidence-btn');
+  fireEvent.change(screen.getByTestId('live-baseline-end'), { target: { value: localInput(86400000 - 3600000) } });
+  expect(screen.getByTestId('live-baseline-end-invalid')).toBeInTheDocument();   // ends after the window starts
+  expect(button).toBeDisabled();
+  const pinned = localInput(86400000 + 3600000);
+  fireEvent.change(screen.getByTestId('live-baseline-end'), { target: { value: pinned } });
+  expect(button).toBeEnabled();
+  await user.click(button);
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, {
+    observationStart: Math.floor(new Date(start).getTime() / 60000) * 60,
+    baselineEnd: Math.floor(new Date(pinned).getTime() / 60000) * 60 });
+  expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/compared with the fixed baseline/);
+});
+
 it('explains a specific window with no usable data and switching back to the latest window sends no start', async () => {
   const { default: userEvent } = await import('@testing-library/user-event');
   const { fireEvent } = await import('@testing-library/react');

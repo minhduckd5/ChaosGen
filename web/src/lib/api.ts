@@ -96,11 +96,12 @@ export const api = {
   }),
   // Live analysis with the current evidence pipeline: read-only collection from the approved lab Prometheus.
   analyzeLiveEvidence: (observationMinutes: number, inspectModel: boolean,
-    options?: { baselineHours?: number; observationStart?: number; system?: string }) =>
+    options?: { baselineHours?: number; observationStart?: number; baselineEnd?: number; system?: string }) =>
     request<import('./analyzeEvidence').EvidenceResult & { live_window: import('./analyzeEvidence').LiveWindow }>(
       `/v1/telemetry/analyze-live-evidence?observation_minutes=${observationMinutes}&inspect_model=${inspectModel}`
         + (options?.baselineHours ? `&baseline_hours=${options.baselineHours}` : '')
         + (options?.observationStart !== undefined ? `&observation_start=${options.observationStart}` : '')
+        + (options?.baselineEnd !== undefined ? `&baseline_end=${options.baselineEnd}` : '')
         + (options?.system ? `&system=${encodeURIComponent(options.system)}` : ''),
       { method: 'POST' }),
   // Repo-pinned evidence system profiles (bare metal); Boutique is the default and has no profile.

@@ -181,13 +181,15 @@ def _assessment_conflict(decision: dict, signals: dict, deviations: list[dict]) 
 
 
 def prepare_saved_captures(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
-                           http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None):
+                           http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None,
+                           experiments: Sequence[dict] = ()):
     """Normalize a single snapshot for deterministic and optional model review."""
     windows = _load_windows(observations)
     history = _load_windows(baseline) if baseline else []
-    return windows, _report_from_windows(windows, history, _impact(windows, http, http_baseline),
+    return windows, _report_from_windows(windows, history, _impact(windows, http, http_baseline, experiments),
                                          _excluded(http_baseline),
-                                         pod_lifecycle.load(lifecycle) if lifecycle is not None else None)
+                                         pod_lifecycle.load(lifecycle) if lifecycle is not None else None,
+                                         experiments=experiments)
 
 
 async def inspect_saved_captures(observations: Sequence[Path], transport: InspectionTransport, *,

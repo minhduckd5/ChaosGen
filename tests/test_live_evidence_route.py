@@ -36,7 +36,7 @@ def _payload(tmp_path, errors=None):
 
 def test_live_route_collects_then_analyzes_without_staging(client, monkeypatch, tmp_path):
     calls = []
-    def collect(minutes, hours, start=None):
+    def collect(minutes, hours, start=None, baseline_end=None):
         calls.append((minutes, hours))
         return _payload(tmp_path, errors={4080: 0.5, 4140: 0.5})
     monkeypatch.setattr(telemetry, "_collect_live_payload", collect)
@@ -64,7 +64,7 @@ def test_live_route_maps_collection_failures(client, monkeypatch, error, status)
 
 def test_live_route_uses_a_two_hour_baseline_unless_told_otherwise(client, monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda m, h, s=None: (calls.append((m, h)), _payload(tmp_path))[1])
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda m, h, s=None, b=None: (calls.append((m, h)), _payload(tmp_path))[1])
     assert client.post(URL + "?observation_minutes=60", headers=HEADERS).status_code == 200
     assert calls == [(60, 2)] and telemetry.LIVE_BASELINE_HOURS == 2
 
@@ -83,7 +83,7 @@ def test_live_route_bounds_and_concurrency(client, monkeypatch):
 
 def test_a_specific_past_window_is_passed_through_and_labeled(client, monkeypatch, tmp_path):
     seen = []
-    def collect(minutes, hours, start=None):
+    def collect(minutes, hours, start=None, baseline_end=None):
         seen.append((minutes, hours, start))
         payload, window = _payload(tmp_path)
         return payload, {**window, "window_kind": "specific" if start is not None else "lookback"}
@@ -152,6 +152,7 @@ def test_system_route_uses_the_saved_profile(client, monkeypatch, saved_host):
     monkeypatch.setattr(telemetry.time, "time", lambda: START + 3 * 3600)  # inside the 7-day retention
     monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *a, **k: pytest.fail("Boutique path used"))
     monkeypatch.setattr(host_evidence, "collect", lambda *a, **k: real(*a, prom=FakePrometheus()))
+    monkeypatch.setattr(telemetry, "_audited_experiments", lambda profile_id=None: [])
     response = client.post(URL + f"?system={PROFILE}&observation_minutes=30&baseline_hours=2"
                            f"&observation_start={START}&inspect_model=true", headers=HEADERS)
     assert response.status_code == 200, response.text

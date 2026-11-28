@@ -86,7 +86,38 @@ def unhealthy_baseline_minutes(baselines: Sequence[dict], error_floor: float | N
                    for t, v in signals.get("error_rate", pd.Series(dtype=float)).items() if v > floor})
 
 
-def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | None = None) -> dict:
+# A service needs a few minutes to settle after a fault stops (the Pack C ladder waits 5).
+EXPERIMENT_RECOVERY = 5 * MINUTE
+
+
+def experiment_minutes(experiments: Sequence[dict], start: int, end: int) -> set[int]:
+    """Minute ends in (start, end] from an experiment's start until EXPERIMENT_RECOVERY after it stopped."""
+    minutes: set[int] = set()
+    for run in experiments:
+        first = max(run["start"] // MINUTE * MINUTE + MINUTE, start + MINUTE)
+        last = min(-(-(run["end"] + EXPERIMENT_RECOVERY) // MINUTE) * MINUTE, end)
+        minutes.update(range(first, last + 1, MINUTE))
+    return minutes
+
+
+def screen_experiments(experiments: Sequence[dict], spans: Sequence[tuple[int, int]]) -> tuple[set[int], list[dict]]:
+    """Baseline minutes our own audited experiments touched, and those runs.
+
+    A lookback baseline can hold an earlier fault that caused no 5xx (a CPU step before a ladder's next step);
+    it would raise the reference and hide the same fault in the observation.
+    """
+    minutes: set[int] = set()
+    runs = []
+    for run in experiments:
+        touched = set().union(*(experiment_minutes([run], a, b) for a, b in spans))
+        if touched:
+            minutes |= touched
+            runs.append({k: run[k] for k in ("run_id", "start", "end", "closed")})
+    return minutes, runs
+
+
+def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | None = None,
+             experiments: Sequence[dict] = ()) -> dict:
     """Return impact windows and a workload comparison. Statuses never imply a verdict.
 
     error_floor overrides the errors/second floor (5xx and 4xx) for a low-traffic system profile.
@@ -98,7 +129,9 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
     if any(b["provenance"] != observation["provenance"] or b["end"] > start for b in baselines):
         raise ValueError("HTTP baseline must share the source and end before the observation begins")
     window = range(start + MINUTE, end + 1, MINUTE)
-    excluded = unhealthy_baseline_minutes(baselines, floors["error_rate"])
+    screened = unhealthy_baseline_minutes(baselines, floors["error_rate"])
+    from_runs, runs = screen_experiments(experiments, [(b["start"], b["end"]) for b in baselines])
+    excluded = sorted(set(screened) | from_runs)
     windows, evaluated, sparse = [], [], []
     for service, signals in sorted(observation["series"].items()):
         for signal in IMPACT_SIGNALS:
@@ -130,8 +163,9 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
     else:
         status = "no_observations" if sparse else "no_baseline"
     screen = {"rule": "entry_error_rate_above_floor", "error_floor": floors["error_rate"],
-              "excluded_minutes": len(excluded),
-              "excluded_runs": [{"first_minute_end": a, "last_minute_end": b} for a, b in _runs(excluded)][:20]}
+              "excluded_minutes": len(screened),
+              "excluded_runs": [{"first_minute_end": a, "last_minute_end": b} for a, b in _runs(screened)][:20],
+              "experiment_minutes": len(from_runs), "experiment_runs": runs[:20]}
     return {"status": status, "evaluated_signals": evaluated, "unobserved_signals": sparse,
             "windows": windows, "workload": _workload(observation, baselines, window, excluded),
             "baseline_screen": screen}
