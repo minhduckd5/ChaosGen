@@ -405,7 +405,15 @@ def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
                                 experiments=experiments)
 
 
-def main():
+def _audited(path: Path | None) -> list[dict]:
+    from chaosgen.storage.audit import AuditStore, experiment_windows
+
+    if path is not None and not path.is_file():
+        raise ValueError(f"Audit log not found: {path}")
+    return experiment_windows(AuditStore(path).iter_events())
+
+
+def main(argv: Sequence[str] | None = None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--capture", action="append", required=True, type=Path)
     parser.add_argument("--baseline", action="append", default=[], type=Path)
@@ -413,16 +421,23 @@ def main():
     parser.add_argument("--http-baseline", action="append", default=[], type=Path,
                         help="Earlier entry-point evidence from the same source")
     parser.add_argument("--lifecycle", type=Path, help="Pod restarts and replacements covering baseline and observation")
+    parser.add_argument("--audit-log", type=Path,
+                        help="Audit log whose experiment runs leave the baseline (default: this machine's AIO audit log)")
+    parser.add_argument("--no-audit-log", action="store_true",
+                        help="Keep audited experiment minutes in the baseline, e.g. for captures from another lab")
     parser.add_argument("--detail", nargs=5, metavar=("NAMESPACE", "SERVICE", "SIGNAL", "START", "END"),
                         help="Read up to 60 minutes of one signal between UTC epoch-second bounds")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.audit_log and args.no_audit_log:
+        parser.error("--audit-log and --no-audit-log cannot be combined")
     try:
         if args.detail is None:
             read = lambda path: json.loads(Path(path).read_bytes())
             report = build_report(args.capture, args.baseline,
                                   http=read(args.http) if args.http else None,
                                   http_baseline=[read(path) for path in args.http_baseline],
-                                  lifecycle=read(args.lifecycle) if args.lifecycle else None)
+                                  lifecycle=read(args.lifecycle) if args.lifecycle else None,
+                                  experiments=[] if args.no_audit_log else _audited(args.audit_log))
         else:
             if args.baseline:
                 parser.error("--detail uses observation captures only")

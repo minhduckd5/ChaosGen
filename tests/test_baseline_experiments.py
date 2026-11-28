@@ -168,3 +168,50 @@ def test_system_profiles_only_screen_runs_aimed_at_them(tmp_path, monkeypatch):
     _emit(store, "inject_started", "legacy")
     assert [r["run_id"] for r in telemetry._audited_experiments(PROFILE)] == ["school"]
     assert {r["run_id"] for r in telemetry._audited_experiments()} == {"lab", "school", "legacy"}
+
+
+def _audit_file(path, run_id, start, stop):
+    import json as _json
+    from datetime import datetime, timezone
+    from chaosgen.storage.audit import AuditEvent
+
+    rows = [AuditEvent(actor="synthetic", event_type=kind, path_used="api_hitl", run_id=run_id,
+                       timestamp=datetime.fromtimestamp(at, timezone.utc).isoformat()).model_dump(mode="json")
+            for kind, at in (("inject_started", start), ("inject_finished", stop))]
+    path.write_text("".join(_json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+def _cli(tmp_path, capsys, monkeypatch, *flags):
+    import json as _json
+    from chaosgen.evaluation import telemetry_evidence
+
+    base_start, obs_start = 360, 360 + 120 * 60
+    hot = list(range(base_start + 60, base_start + 40 * 60 + 1, 60))
+    obs = write_capture(tmp_path / "obs.json", obs_start, 5, peak_ticks=[obs_start + 120, obs_start + 180])
+    base = write_capture(tmp_path / "base.json", base_start, 120, peak_ticks=hot)
+    (tmp_path / "http.json").write_text(_json.dumps(evidence(obs_start, 5)))
+    (tmp_path / "http-base.json").write_text(_json.dumps(evidence(base_start, 120)))
+    monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(_audit_file(tmp_path / "default.jsonl", "step-1", base_start,
+                                                             base_start + 35 * 60)))
+    telemetry_evidence.main(["--capture", str(obs), "--baseline", str(base), "--http", str(tmp_path / "http.json"),
+                             "--http-baseline", str(tmp_path / "http-base.json"), *flags])
+    report = _json.loads(capsys.readouterr().out)
+    return triage(report, "adservice")["verdict"], [r["run_id"] for r in report["baseline_experiments"]["runs"]]
+
+
+def test_cli_drops_runs_from_the_machine_audit_log_by_default(tmp_path, capsys, monkeypatch):
+    assert _cli(tmp_path, capsys, monkeypatch) == ("transient", ["step-1"])
+
+
+def test_cli_reads_an_explicit_audit_log_or_none(tmp_path, capsys, monkeypatch):
+    other = _audit_file(tmp_path / "other.jsonl", "elsewhere", 360, 360 + 35 * 60)
+    assert _cli(tmp_path, capsys, monkeypatch, "--audit-log", str(other)) == ("transient", ["elsewhere"])
+    assert _cli(tmp_path, capsys, monkeypatch, "--no-audit-log") == ("noise", [])
+
+
+def test_cli_refuses_a_missing_audit_log_or_both_flags(tmp_path, capsys, monkeypatch):
+    with pytest.raises(SystemExit):
+        _cli(tmp_path, capsys, monkeypatch, "--audit-log", str(tmp_path / "missing.jsonl"))
+    with pytest.raises(SystemExit):
+        _cli(tmp_path, capsys, monkeypatch, "--audit-log", str(tmp_path / "default.jsonl"), "--no-audit-log")
