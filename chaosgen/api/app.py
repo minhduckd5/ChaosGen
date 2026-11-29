@@ -24,6 +24,7 @@ from chaosgen.api.routes import (
     health,
     lab_domain,
     lab_mesh,
+    host_faults,
     ml_models,
     modules,
     pending,
@@ -122,6 +123,7 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(connect.router)
     app.include_router(lab_mesh.router)
+    app.include_router(host_faults.router)
 
     # Vite serves the development UI; bundled assets require explicit enablement.
     web_dist = Path(__file__).resolve().parent.parent.parent / "web" / "dist"

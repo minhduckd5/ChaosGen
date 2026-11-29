@@ -21,6 +21,7 @@ import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
+import { HostFaultPanel } from '../components/HostFaultPanel';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -195,6 +196,7 @@ export const ExperimentsPage: React.FC = () => {
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />
       <BatchBuilder />
+      <HostFaultPanel />
 
       {/* MODIFIED: MS-Q2 — per-run detail (FSM + verbose); G2=A one run */}
       <div

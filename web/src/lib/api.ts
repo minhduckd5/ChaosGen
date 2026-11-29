@@ -112,6 +112,18 @@ export const api = {
     `/v1/telemetry/systems/${encodeURIComponent(id)}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
   testSystemProfile: (id: string) => request<import('./systemProfiles').SystemTestResult>(
     `/v1/telemetry/systems/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  // Bare Metal faults: dry-run plan, Send to queue (approval), Arm (runs), Halt (reverts now).
+  planHostFault: (id: string, body: import('./hostFaults').HostFaultRequest) => request<import('./hostFaults').HostFaultPlanResult>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/fault-plan`, { method: 'POST', body: JSON.stringify(body) }),
+  queueHostFault: (id: string, body: import('./hostFaults').HostFaultRequest) => request<import('./hostFaults').HostFaultRow>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/fault-queue`, { method: 'POST', body: JSON.stringify(body) }),
+  listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
+  armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
+    `/v1/host-faults/${encodeURIComponent(runId)}/arm`, { method: 'POST' }),
+  haltHostFault: (runId: string) => request<{ run_id: string; halt: string }>(
+    `/v1/host-faults/${encodeURIComponent(runId)}/halt`, { method: 'POST' }),
+  deleteHostFault: (runId: string) => request<{ deleted: string }>(
+    `/v1/host-faults/${encodeURIComponent(runId)}`, { method: 'DELETE' }),
   // On-demand SSH tunnels of Kubernetes profiles: opened by Test/Analyze or by hand, closed when idle.
   listTunnels: () => request<{ tunnels: import('./systemProfiles').TunnelStatus[] }>('/v1/telemetry/tunnels'),
   openTunnel: (id: string) => request<import('./systemProfiles').TunnelStatus>(

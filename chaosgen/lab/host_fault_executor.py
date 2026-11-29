@@ -105,7 +105,8 @@ def _unhealthy(sample: dict[str, Any], limit: float) -> list[str]:
 def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: Any, actor: str, profile_id: str,
             approved_by: str, abort_error_percent: float, poll_seconds: float = 15.0,
             recovery_seconds: float = 300.0, clock: Callable[[], float] = time.time,
-            sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+            sleep: Callable[[float], None] = time.sleep,
+            halted: Callable[[], bool] = lambda: False) -> dict[str, Any]:
     """Run one approved plan from host_fault_plan.plan_host_fault. Returns the receipt; never raises for a host
     problem (it is recorded instead)."""
     if not plan.get("wrapper_argv") or not approved_by.strip():
@@ -162,7 +163,12 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
     # 3. Watch until the planned end, or abort.
     end, over_since, down_streak, samples = started + plan["seconds"], None, 0, 0
     while clock() < end:
-        sleep(min(poll_seconds, max(0.0, end - clock())))
+        wake = clock() + min(poll_seconds, max(0.0, end - clock()))
+        while clock() < wake and not halted():
+            sleep(min(1.0, wake - clock()))  # short steps, so an operator Halt reverts within about a second
+        if halted():
+            receipt["abort_reason"] = "operator halt"
+            break
         try:
             now_sample = probe.sample()
         except Exception:  # noqa: BLE001 - a blind poll is not an abort; the host expiry still bounds the fault

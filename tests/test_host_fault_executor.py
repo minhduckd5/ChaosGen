@@ -176,3 +176,13 @@ def test_probe_reads_error_share_and_skips_the_target_unit():
     sample = hx.PrometheusProbe(Prom(), profile, target_unit="frontend-host").sample()
     assert sample == {"error_share": {"backend-api": 0.05}, "down_units": []}
     assert hx.PrometheusProbe(Prom(), profile, target_unit="backend-jvm").sample()["down_units"] == ["frontend-host"]
+
+
+def test_operator_halt_reverts_within_a_second(audit):
+    clock = Clock()
+    halt_at = clock.now + 20
+    receipt = hx.execute(PLAN, transport=FakeHost(), probe=Samples(), audit=audit, actor="synthetic",
+                         profile_id="0a3597336475", approved_by="owner", abort_error_percent=5,
+                         clock=clock, sleep=clock.sleep, halted=lambda: clock.now >= halt_at)
+    assert receipt["outcome"] == "aborted" and receipt["abort_reason"] == "operator halt"
+    assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] <= 21
