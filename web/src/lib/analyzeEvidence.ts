@@ -31,6 +31,9 @@ export type BaselineExperiments = { minutes: number; runs: { run_id: string; sta
 export type PodEvent = { kind: 'restart' | 'replacement'; minute_end: number; pod: string; count?: number };
 type PodLifecycle = { status: 'evaluated' | 'not_collected'; pods_seen?: number; events?: PodEvent[];
   event_count?: number; baseline_event_count?: number };
+// Frequency (UTC days, then merged impact incidents) before severity (impact peak/limit, restarts, resource peak/limit).
+export type EvidenceStrength = { days: number; incidents: number; impact_overshoot: number; lifecycle_events: number;
+  resource_overshoot: number | null };
 type EvidenceTriage = {
   verdict: 'noise' | 'transient' | 'eligible' | 'unknown';
   reason: 'comparable_samples_within_range' | 'deviation_needs_corroboration' | 'incomplete_comparison'
@@ -44,6 +47,7 @@ type EvidenceTriage = {
   deviations: { signal: string; outside_minutes: number; episodes: number; longest_episode_minutes: number;
     below_p05_by: number; above_p95_by: number; unit: string }[];
   common_cause_suspected?: boolean;
+  evidence_strength?: EvidenceStrength;   // eligible rows only; absent in results saved before ranking
   isolated_excursions?: { signal: string; outside_minutes: number; longest_episode_minutes: number; unit: string }[];
 };
 type Assessment = 'expected' | 'unusual' | 'insufficient_evidence';
@@ -78,6 +82,7 @@ export type EvidenceResult = {
     log_cross_check?: LogCrossCheck[];
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
+    eligible_ranking?: (Service & EvidenceStrength & { rank: number; common_cause_suspected: boolean })[];
     services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage;
       pod_lifecycle?: PodLifecycle })[];
   };

@@ -31,6 +31,7 @@ MAX_SERIES_POINTS = 240
 MATERIAL_MARGIN = 2.0
 MATERIAL_FLOOR = 0.20
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
+MAX_EPISODE_SPANS = 200      # persistent episodes kept per signal for impact overlap and ranking
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
 UNITS = {
     "cpu_usage_system": "cores", "cpu_usage_total": "cores", "cpu_usage_user": "cores",
@@ -208,6 +209,9 @@ def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series) -> dic
         "outside_minutes": sum(run["minutes"] for run in runs),
         "outside_episode_count": len(runs),
         "longest_outside_episode": max(runs, key=lambda run: run["minutes"], default=None),
+        # shortcut: spans past MAX_EPISODE_SPANS are not checked for impact; raise it if a week shows more.
+        "persistent_episodes": [[run["first_minute_end"], run["last_minute_end"]]
+                                for run in runs if run["minutes"] >= MIN_PERSISTENCE][:MAX_EPISODE_SPANS],
     }
 
 
@@ -225,8 +229,10 @@ IMPACT_LAG = 5 * MINUTE     # or follow it, as in the five-minute confirmation w
 def _overlapping_impact(deviations: list[dict], impact: dict) -> list[dict]:
     """Impact windows that overlap any resource deviation. Overlap in time is not attribution."""
     # A lifecycle deviation spans its first to last event; each event is checked on its own minute.
+    # A resource deviation checks every persistent episode, so recurrences on other days count too.
     spans = [(t, t) for d in deviations for t in d.get("event_minutes", ())] + [
-        (d["first_minute_end"], d["last_minute_end"]) for d in deviations if "event_minutes" not in d]
+        tuple(span) for d in deviations if "event_minutes" not in d
+        for span in d.get("spans") or [(d["first_minute_end"], d["last_minute_end"])]]
     return [w for w in impact["windows"] if any(
         w["first_minute_end"] <= last + IMPACT_LAG and w["last_minute_end"] >= first - IMPACT_LEAD
         for first, last in spans)]
@@ -254,6 +260,7 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
             "below_p05_by": max(0.0, comparison["p05"] - row["minimum"]["value"]),
             "above_p95_by": max(0.0, row["peak"]["value"] - comparison["p95"]),
             "unit": row["unit"],
+            "spans": comparison.get("persistent_episodes", []),
         }
         (deviations if entry["longest_episode_minutes"] >= MIN_PERSISTENCE else isolated).append(entry)
     if lifecycle is not None:
@@ -289,6 +296,50 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
         "deviations": deviations,
         "isolated_excursions": isolated,
     }
+
+
+def _incidents(windows: list[dict]) -> list[tuple[int, int]]:
+    """Merge overlapping impact windows, so frontend and checkout latency in one minute are one incident."""
+    merged: list[list[int]] = []
+    for w in sorted(windows, key=lambda w: w["first_minute_end"]):
+        if merged and w["first_minute_end"] <= merged[-1][1] + MINUTE:
+            merged[-1][1] = max(merged[-1][1], w["last_minute_end"])
+        else:
+            merged.append([w["first_minute_end"], w["last_minute_end"]])
+    return [tuple(span) for span in merged]
+
+
+def _evidence_strength(row: dict) -> dict:
+    """Frequency (recurrence over days, then incidents) and severity (impact, then the service's own) of an eligible row."""
+    triage = row["triage"]
+    incidents = _incidents(triage["corroborating_impact"])
+    resource = [row["signals"][d["signal"]] for d in triage["deviations"] if d["signal"] in row["signals"]]
+    ratios = [s["peak"]["value"] / s["baseline_comparison"]["reference_high"] for s in resource
+              if s["peak"] and (s["baseline_comparison"].get("reference_high") or 0) > 0]
+    return {
+        "days": len({(first - MINUTE) // 86400 for first, _ in incidents}),
+        "incidents": len(incidents),
+        "impact_overshoot": max(w["peak"] / w["material_limit"] for w in triage["corroborating_impact"]),
+        "lifecycle_events": sum(d["episodes"] for d in triage["deviations"] if d["signal"] == "pod_lifecycle"),
+        "resource_overshoot": max(ratios, default=None),
+    }
+
+
+def _strength_key(strength: dict) -> tuple:
+    # Lexicographic: frequency before severity, and a restart or replacement before a resource-only step.
+    return (strength["days"], strength["incidents"], strength["impact_overshoot"],
+            strength["lifecycle_events"] > 0, strength["resource_overshoot"] or 0.0)
+
+
+def _rank_eligible(services: list[dict]) -> list[dict]:
+    eligible = [row for row in services if row["triage"]["experiment_eligible"]]
+    for row in eligible:
+        row["triage"]["evidence_strength"] = _evidence_strength(row)
+    eligible.sort(key=lambda row: (tuple(-v for v in _strength_key(row["triage"]["evidence_strength"])),
+                                   row["namespace"], row["service"]))
+    return [{"rank": rank, "namespace": row["namespace"], "service": row["service"],
+             "common_cause_suspected": row["triage"]["common_cause_suspected"],
+             **row["triage"]["evidence_strength"]} for rank, row in enumerate(eligible, 1)]
 
 
 def _correlated(services: list[dict]) -> dict:
@@ -373,6 +424,7 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
         ["traffic", "latency", "errors", "logs", "traces"],
         "user_impact": impact,
         "correlated_deviations": correlated,
+        "eligible_ranking": _rank_eligible(services),
         "services": services,
     }
 

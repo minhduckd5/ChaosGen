@@ -226,3 +226,45 @@ def test_entry_point_queries_split_server_and_client_errors():
     assert 'outcome="SERVER_ERROR"' in queries["error_rate"]
     boutique = live_evidence.QUERIES["client_error_rate"]
     assert 'http_response_status_code=~"4.."' in boutique and "rpc_" not in boutique
+
+
+def test_eligible_services_rank_by_recurrence_then_severity(tmp_path):
+    services = ("adservice", "checkoutservice")
+    obs = write_capture(tmp_path / "obs.json", OBS_START, 12, peak_ticks=[4080, 4140, 4560, 4620], services=services)
+    base = write_capture(tmp_path / "base.json", BASE_START, 60, services=services)
+    # Two separate error incidents; only adservice deviates in both (write_capture peaks adservice only).
+    errors = {4080: 0.4, 4140: 0.6, 4560: 0.4, 4620: 0.4}
+    report = build_report([obs], [base], http=evidence(OBS_START, 12, errors=errors),
+                          http_baseline=[evidence(BASE_START, 60)])
+    strength = triage(report, "adservice")["evidence_strength"]
+    assert (strength["days"], strength["incidents"], strength["lifecycle_events"]) == (1, 2, 0)
+    assert strength["resource_overshoot"] > 1 and strength["impact_overshoot"] > 1
+    assert [row["service"] for row in report["eligible_ranking"]] == ["adservice"]
+    assert "evidence_strength" not in triage(report, "checkoutservice")
+
+
+def test_ranking_puts_recurrence_before_a_bigger_single_spike():
+    from chaosgen.evaluation.telemetry_evidence import _incidents, _rank_eligible
+
+    def row(name, windows, lifecycle=0, ratio=2.0):
+        deviations = [{"signal": "cpu", "episodes": 1}] + (
+            [{"signal": "pod_lifecycle", "episodes": lifecycle}] if lifecycle else [])
+        return {"namespace": "default", "service": name, "signals": {"cpu": {
+            "peak": {"value": ratio}, "baseline_comparison": {"reference_high": 1.0}}},
+            "triage": {"experiment_eligible": True, "common_cause_suspected": False,
+                       "corroborating_impact": windows, "deviations": deviations}}
+
+    def window(first, last, peak=2.0):
+        return {"first_minute_end": first, "last_minute_end": last, "peak": peak, "material_limit": 1.0}
+
+    # Frontend and checkout windows in adjacent minutes are one incident.
+    assert _incidents([window(600, 720), window(780, 840), window(3600, 3600)]) == [(600, 840), (3600, 3600)]
+    day = 86400
+    ranking = _rank_eligible([
+        row("redis-cart", [window(600, 660, peak=9.0)], ratio=9.0),
+        row("emailservice", [window(600, 660)], lifecycle=1),
+        row("cartservice", [window(600, 660), window(day + 600, day + 660)]),
+        row("paymentservice", [window(600, 660)]),
+    ])
+    assert [r["service"] for r in ranking] == ["cartservice", "redis-cart", "emailservice", "paymentservice"]
+    assert ranking[0]["days"] == 2 and ranking[0]["rank"] == 1

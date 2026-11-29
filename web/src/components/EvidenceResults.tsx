@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from './AnalyzePrimitives';
 import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
-import type { CitedMeasurement, EvidenceResult, LogCrossCheck } from '../lib/analyzeEvidence';
+import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
 type Verdict = NonNullable<ServiceRow['triage']>['verdict'];
@@ -39,6 +39,16 @@ const verdicts: Record<Verdict | 'none', { label: string; tone: string; rank: nu
   none: { label: 'Not triaged', tone: 'neutral', rank: 4, count: n => `${n} not triaged` },
 };
 const verdictOf = (row: ServiceRow) => verdicts[row.triage?.verdict ?? 'none'];
+const times = (value: number) => `${value.toFixed(1)}x`;
+
+export function strengthText(strength: EvidenceStrength): string {
+  const own = [
+    strength.lifecycle_events ? plural(strength.lifecycle_events, 'pod event') : '',
+    strength.resource_overshoot != null ? `resource peak ${times(strength.resource_overshoot)} its reference limit` : '',
+  ].filter(Boolean).join(', ');
+  return `Seen on ${plural(strength.days, 'day')} in ${plural(strength.incidents, 'impact incident')}; `
+    + `user impact peaked at ${times(strength.impact_overshoot)} the material limit${own ? `; ${own}` : ''}.`;
+}
 
 const triageReason = {
   comparable_samples_within_range: 'The comparable samples stayed within the reference range.',
@@ -108,6 +118,7 @@ function ServiceDetail({ row, title, review, start, end }: {
     {triage && <div className="evidence-notes">
       <p>{triageReason[triage.reason]}</p>
       {triage.experiment_eligible && <p>Eligible to draft only. Running an experiment still needs operator approval.</p>}
+      {triage.evidence_strength && <p data-testid="evidence-strength">{strengthText(triage.evidence_strength)}</p>}
       {triage.attribution === 'temporal_overlap_only' && <p>Overlap in time only. The cause is not established.</p>}
       {triage.common_cause_suspected && <p>This deviation appeared on many services together.</p>}
       {triage.baseline_pod_binding !== 'same_pod' && <p>Reference pod match is unverified.</p>}
@@ -179,7 +190,9 @@ function ServiceDetail({ row, title, review, start, end }: {
 export function EvidenceResults({ result }: { result: EvidenceResult }) {
   const { report, inspection } = result;
   const reviewOf = (row: ServiceRow) => inspection?.services.find(item => keyOf(item) === keyOf(row));
-  const rows = [...report.services].sort((a, b) => verdictOf(a).rank - verdictOf(b).rank);
+  const rankOf = (row: ServiceRow) => report.eligible_ranking?.find(item => keyOf(item) === keyOf(row))?.rank;
+  const rows = [...report.services].sort((a, b) => verdictOf(a).rank - verdictOf(b).rank
+    || (rankOf(a) ?? 0) - (rankOf(b) ?? 0));
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const current = rows.find(row => keyOf(row) === selected) ?? rows[0];
   const counts = (Object.keys(verdicts) as (Verdict | 'none')[])
@@ -210,7 +223,7 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
 
     {rows.length > 0 && <div className="evidence-table-wrap">
       <table className="evidence-table evidence-overview">
-        <caption>{namespace ? `Services in ${namespace}` : 'Services'}, most urgent first. Select one to see its signals.</caption>
+        <caption>{namespace ? `Services in ${namespace}` : 'Services'}, most urgent first; eligible services by recurrence, then severity. Select one to see its signals.</caption>
         <thead><tr>
           <th scope="col">Service</th><th scope="col">Verdict</th><th scope="col">Deviating signals</th>
           <th scope="col">Outside min</th><th scope="col">Longest min</th><th scope="col">User impact</th>
@@ -225,7 +238,8 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
                 {nameOf(row)}
               </button>
             </th>
-            <td><Pill row={row} /></td>
+            <td><Pill row={row} />{rankOf(row) && report.eligible_ranking!.length > 1 &&
+              <span className="evidence-meta"> #{rankOf(row)} by evidence</span>}</td>
             <td>{deviations.length ? deviations.map(d => label(d.signal)).join(', ') : '—'}</td>
             <td>{deviations.length ? deviations.reduce((sum, d) => sum + d.outside_minutes, 0) : '—'}</td>
             <td>{deviations.length ? Math.max(...deviations.map(d => d.longest_episode_minutes)) : '—'}</td>

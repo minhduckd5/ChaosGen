@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { EvidenceCapturePanel, EvidenceResults } from './EvidenceCapturePanel';
-import type { EvidenceResult } from '../lib/analyzeEvidence';
+import type { EvidenceResult, EvidenceStrength } from '../lib/analyzeEvidence';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -153,7 +153,7 @@ it('lists the most urgent service first, charts its deviating signal and switche
           cpu_usage_total: { ...signal(points(101), 0), unit: 'cores' }, memory_working_set: signal(points(200), 2) } },
       ] } };
   render(<EvidenceResults result={result} />);
-  const names = screen.getAllByRole('row').slice(1).map(row => row.querySelector('th button')?.textContent);
+  const names = screen.getAllByRole('row').map(row => row.querySelector('th button')?.textContent).filter(Boolean);
   expect(names.slice(0, 2)).toEqual(['cartservice', 'adservice']);
   expect(screen.getByText('1 needs review, 1 within range.')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'cartservice' })).toBeVisible();
@@ -186,4 +186,28 @@ it('keeps results saved before the chart existed readable', () => {
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
   expect(screen.getByText('No historical baseline supplied.')).toBeVisible();
   expect(screen.getByText('1 not triaged.')).toBeVisible();
+});
+
+it('orders eligible services by the backend evidence ranking and states each one’s strength', () => {
+  const window = { service: 'frontend', signal: 'latency_p95', first_minute_end: 4080, last_minute_end: 4140,
+    minutes: 2, peak: 0.09, baseline_p95: 0.024, material_limit: 0.045 };
+  const eligible = (service: string, strength: EvidenceStrength) => ({ namespace: 'default', service, signals: {}, triage: {
+    verdict: 'eligible' as const, reason: 'deviation_with_user_impact' as const, baseline_pod_binding: 'same_pod' as const,
+    workload_match: 'comparable' as const, impact: 'observed' as const, experiment_eligible: true,
+    corroborating_impact: [window], deviations: [], evidence_strength: strength } });
+  const weak = { days: 1, incidents: 1, impact_overshoot: 2, lifecycle_events: 0, resource_overshoot: 1.3 };
+  const strong = { days: 2, incidents: 3, impact_overshoot: 2, lifecycle_events: 1, resource_overshoot: null };
+  const result: EvidenceResult = { analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
+    report: { observation_start: 3960, observation_end: 4260, baseline_capture_sha256: ['baseline'], unavailable_inputs: [],
+      services: [eligible('adservice', weak), eligible('cartservice', strong)],
+      eligible_ranking: [{ rank: 1, namespace: 'default', service: 'cartservice', common_cause_suspected: false, ...strong },
+        { rank: 2, namespace: 'default', service: 'adservice', common_cause_suspected: false, ...weak }] } };
+  render(<EvidenceResults result={result} />);
+  const names = screen.getAllByRole('row').map(row => row.querySelector('th button')?.textContent).filter(Boolean);
+  expect(names).toEqual(['cartservice', 'adservice']);
+  expect(screen.getByText('#1 by evidence')).toBeVisible();
+  expect(screen.getByTestId('evidence-strength')).toHaveTextContent(
+    'Seen on 2 days in 3 impact incidents; user impact peaked at 2.0x the material limit; 1 pod event.');
+  fireEvent.click(screen.getByRole('button', { name: 'adservice' }));
+  expect(screen.getByTestId('evidence-strength')).toHaveTextContent('resource peak 1.3x its reference limit');
 });
