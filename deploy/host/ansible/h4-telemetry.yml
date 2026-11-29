@@ -1,0 +1,110 @@
+# H4 (telemetry-driven abort) observation stack for the throwaway fault VM. Run after aio-fault.yml.
+# Prometheus and both exporters listen on 127.0.0.1 only; AIO reads Prometheus through its own SSH tunnel.
+# aio-gw fronts aio-demo and counts requests in Micrometer's format, so a stopped aio-demo shows as SERVER_ERROR.
+# Run: ansible-playbook -i inventory.yml h4-telemetry.yml
+- name: H4 telemetry
+  hosts: all
+  become: true
+  force_handlers: true  # a failed task must not leave a changed config unloaded (and Prometheus on 0.0.0.0)
+  tasks:
+    - name: Packages
+      ansible.builtin.apt:
+        name: [prometheus, prometheus-node-exporter, curl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Node exporter on localhost only
+      ansible.builtin.copy:
+        dest: /etc/default/prometheus-node-exporter
+        mode: "0644"
+        content: |
+          ARGS="--web.listen-address=127.0.0.1:9100"
+      notify: restart node exporter
+
+    - name: Prometheus on localhost only
+      ansible.builtin.copy:
+        dest: /etc/default/prometheus
+        mode: "0644"
+        content: |
+          ARGS="--web.listen-address=127.0.0.1:9090 --storage.tsdb.retention.time=2d"
+      notify: restart prometheus
+
+    - name: Scrape config
+      ansible.builtin.copy:
+        dest: /etc/prometheus/prometheus.yml
+        mode: "0644"
+        validate: promtool check config %s
+        content: |
+          global:
+            scrape_interval: 5s
+            scrape_timeout: 4s
+          scrape_configs:
+            - job_name: node
+              static_configs: [{targets: ["127.0.0.1:9100"]}]
+            - job_name: gateway
+              static_configs: [{targets: ["127.0.0.1:8081"]}]
+      notify: restart prometheus
+
+    - name: Gateway program
+      ansible.builtin.copy:
+        dest: /usr/local/lib/aio-gw.py
+        mode: "0644"
+        src: ../aio-gw.py
+      notify: restart gateway
+
+    - name: Gateway and load units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: aio-gw.service
+          content: |
+            [Unit]
+            Description=AIO H4 gateway in front of aio-demo (throwaway VM)
+            [Service]
+            DynamicUser=yes
+            ExecStart=/usr/bin/python3 /usr/local/lib/aio-gw.py
+            Restart=always
+            RestartSec=2
+            [Install]
+            WantedBy=multi-user.target
+        - name: aio-load.service
+          content: |
+            [Unit]
+            Description=AIO H4 steady load on aio-gw (about 4 requests a second)
+            After=aio-gw.service
+            [Service]
+            DynamicUser=yes
+            ExecStart=/bin/sh -c 'while :; do curl -s -o /dev/null --max-time 2 http://127.0.0.1:8081/; sleep 0.25; done'
+            Restart=always
+            RestartSec=2
+            [Install]
+            WantedBy=multi-user.target
+      loop_control:
+        label: "{{ item.name }}"
+      notify: restart gateway
+
+    - name: Services running
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop: [prometheus-node-exporter, prometheus, aio-gw.service, aio-load.service]
+
+  handlers:
+    - name: restart node exporter
+      ansible.builtin.systemd:
+        name: prometheus-node-exporter
+        state: restarted
+    - name: restart prometheus
+      ansible.builtin.systemd:
+        name: prometheus
+        state: restarted
+    - name: restart gateway
+      ansible.builtin.systemd:
+        name: aio-gw.service
+        state: restarted
+        daemon_reload: true
