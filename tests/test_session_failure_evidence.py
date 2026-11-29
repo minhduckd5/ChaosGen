@@ -61,6 +61,8 @@ def test_final_export_error_cannot_mask_primary_session_failure(tmp_path, monkey
     monkeypatch.setattr(owner, 'CountedExecutor', lambda *a: SimpleNamespace(control=None))
     def export(*args): raise URLError('synthetic export outage')
     monkeypatch.setattr(owner, 'export_session', export)
+    alerts = []  # the real alert spawns a Windows MessageBox
+    monkeypatch.setattr(owner, 'notify_stop', alerts.append)
     monkeypatch.setattr(owner.sys, 'argv', ['owner', '--pack', str(tmp_path/'pack.json'), '--sha256', '0'*64,
         '--owner-approved', '--owner', 'synthetic', '--until', '2099-01-01T00:00:00+00:00'])
     with pytest.raises(subprocess.TimeoutExpired): owner.main()
@@ -68,6 +70,7 @@ def test_final_export_error_cannot_mask_primary_session_failure(tmp_path, monkey
     assert failure['exception_type'] == 'TimeoutExpired'
     assert failure['diagnostic']['reason'] == 'UNCLASSIFIED'
     assert not (output/'owner-receipt.json').exists()
+    assert alerts == [output]
 
 
 def test_counted_observation_reads_each_service_once(monkeypatch):
