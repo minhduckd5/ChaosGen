@@ -25,6 +25,7 @@ class Host:
     def __init__(self):
         self.calls, self.restart, self.root_qdisc, self.timer = [], "on-failure", "fq_codel", "active"
         self.runtime_max, self.fail = "2min", None
+        self.pids, self.kill_rc, self.kill_works = ["100"], 0, True
 
     def __call__(self, argv, check=True):
         self.calls.append(argv)
@@ -32,7 +33,15 @@ class Host:
         if self.fail and self.fail in text:
             raise subprocess.CalledProcessError(1, argv)
         stdout = ""
-        if "-p Restart --value" in text:
+        if " kill " in f" {text} ":
+            if self.kill_works:
+                self.pids.append("0")
+            if check and self.kill_rc:
+                raise subprocess.CalledProcessError(self.kill_rc, argv)
+            return subprocess.CompletedProcess(argv, self.kill_rc, "", "")
+        if "-p MainPID --value" in text:
+            stdout = self.pids[-1]
+        elif "-p Restart --value" in text:
             stdout = self.restart
         elif "RuntimeMaxUSec" in text:
             stdout = self.runtime_max
@@ -122,6 +131,27 @@ def test_kill_needs_a_restart_policy(wrapper, capsys):
     assert code == 2 and "leave it down" in result["refused"]
     wrapper.host.restart = "always"
     assert call(wrapper, capsys, "arm", "kill", "petclinic.service", "0", "60", RUN_ID)[0] == 0
+
+
+def test_kill_targets_only_the_main_process_and_trusts_mainpid_over_exit_code(wrapper, capsys):
+    wrapper.host.kill_rc = 1  # Plan12 VM231: the JVM died but systemctl kill still exited 1
+    code, armed = call(wrapper, capsys, "arm", "kill", "petclinic.service", "0", "60", RUN_ID)
+    assert code == 0 and armed["killed_pid"] == "100"
+    assert [wrapper.SYSTEMCTL, "kill", "--kill-whom=main", "-s", "SIGKILL", "petclinic.service"] in wrapper.host.calls
+
+
+def test_kill_fails_when_the_main_process_survives(wrapper, capsys, monkeypatch):
+    monkeypatch.setattr(wrapper, "KILL_WAIT_SECONDS", 0)
+    wrapper.host.kill_works, wrapper.host.kill_rc = False, 1
+    code, result = call(wrapper, capsys, "arm", "kill", "petclinic.service", "0", "60", RUN_ID)
+    assert code == 1 and "still running" in result["error"]
+
+
+def test_kill_is_refused_without_a_main_process(wrapper, capsys):
+    wrapper.host.pids = ["0"]
+    code, result = call(wrapper, capsys, "arm", "kill", "petclinic.service", "0", "60", RUN_ID)
+    assert code == 2 and "no main process" in result["refused"]
+    assert not any("kill" in c for c in wrapper.host.calls)
 
 
 def test_latency_filters_one_peer_behind_a_timer_and_rolls_back_on_failure(wrapper, capsys):

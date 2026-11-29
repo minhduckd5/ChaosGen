@@ -22,6 +22,7 @@ CONFIG = Path("/etc/aio-fault/allow.json")
 STATE_DIR = Path("/run/aio-fault")
 SYSTEMCTL, SYSTEMD_RUN, TC, STRESS = "/usr/bin/systemctl", "/usr/bin/systemd-run", "/usr/sbin/tc", "/usr/bin/stress-ng"
 HARD_MAX_SECONDS = 600
+KILL_WAIT_SECONDS = 5
 POSIX = hasattr(os, "geteuid")  # root and file-owner checks; tests on other systems turn them off
 FAULTS = ("cpu", "memory", "kill", "stop", "latency")
 SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
@@ -44,6 +45,10 @@ def run(argv, check=True):
 
 def out(argv):
     return run(argv, check=False).stdout.strip()
+
+
+def main_pid(service):
+    return out([SYSTEMCTL, "show", "-p", "MainPID", "--value", service]) or "0"
 
 
 def load_config():
@@ -131,8 +136,18 @@ def arm(fault, service, dose_text, seconds_text, run_id):
         policy = out([SYSTEMCTL, "show", "-p", "Restart", "--value", service])
         if policy not in RESTARTS_ON_KILL:
             raise Refused(f"{service} has Restart={policy or 'no'}; a kill would leave it down")
-        run([SYSTEMCTL, "kill", "-s", "SIGKILL", service])
-        state.update(expiry=f"Restart={policy}")
+        before = main_pid(service)
+        if before == "0":
+            raise Refused(f"{service} has no main process to kill")
+        # Only the main process. On Plan12 VM231 (2026-11-29) a whole-cgroup kill killed the JVM but still exited 1,
+        # so the result is judged by MainPID leaving, not by the exit code.
+        killed = run([SYSTEMCTL, "kill", "--kill-whom=main", "-s", "SIGKILL", service], check=False)
+        deadline = time.time() + KILL_WAIT_SECONDS
+        while main_pid(service) == before and time.time() < deadline:
+            time.sleep(0.2)
+        if main_pid(service) == before:
+            raise RuntimeError(f"systemctl kill exited {killed.returncode} and MainPID {before} is still running")
+        state.update(expiry=f"Restart={policy}", killed_pid=before)
     elif fault == "stop":
         state["restore"] = f"{unit}-restore"
         arm_restore_timer(state["restore"], seconds, [SYSTEMCTL, "start", service])
