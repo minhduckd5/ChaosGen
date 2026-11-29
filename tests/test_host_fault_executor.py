@@ -122,6 +122,29 @@ def test_non_target_unit_down_twice_aborts(audit):
     assert receipt["outcome"] == "aborted" and "observer" in receipt["abort_reason"]
 
 
+def with_ids(**ids):
+    return {**HEALTHY, "identities": ids}
+
+
+def test_a_restarted_non_target_unit_aborts_at_once(audit):
+    before = with_ids(observer=1_799_000_000.0, db=1_799_000_100.0)
+    restarted = with_ids(observer=1_799_000_000.0, db=1_800_000_020.0)
+    receipt, _ = run(audit, FakeHost(), Samples(before, before, restarted, then=restarted))
+    assert receipt["outcome"] == "aborted"
+    assert receipt["abort_reason"] == "non-target unit restarted (identity changed): db"
+    assert receipt["watch_samples"] == 2 and receipt["fault_window"]["end"] - receipt["fault_window"]["start"] == 30
+
+
+@pytest.mark.parametrize("later", [
+    with_ids(observer=1_799_000_000.5),   # sub-second jitter
+    with_ids(observer=None),              # stopped reporting: the down rule's job, not a restart
+    with_ids(),                           # unit missing from the sample
+])
+def test_identity_jitter_or_a_missing_value_is_not_a_restart(audit, later):
+    receipt, _ = run(audit, FakeHost(), Samples(with_ids(observer=1_799_000_000.0), then=later))
+    assert receipt["outcome"] == "success" and receipt["abort_reason"] is None
+
+
 def test_target_host_unreachable_twice_aborts_and_leaves_the_end_to_the_host(audit):
     host = FakeHost(lost=range(3, 99))  # reachable for preflight and arm, then gone
     receipt, _ = run(audit, host, Samples())
@@ -196,7 +219,8 @@ def test_probe_reads_error_share_and_skips_the_target_unit():
                 return [{"value": [0, "0.5"]}]
             return [{"value": [0, "10"]}]
     sample = hx.PrometheusProbe(Prom(), profile, target_unit="frontend-host").sample()
-    assert sample == {"error_share": {"backend-api": 0.05}, "down_units": []}
+    assert sample == {"error_share": {"backend-api": 0.05}, "down_units": [],
+                      "identities": {"backend-jvm": 10.0, "backend-host": 10.0}}
     assert hx.PrometheusProbe(Prom(), profile, target_unit="backend-jvm").sample()["down_units"] == ["frontend-host"]
 
 

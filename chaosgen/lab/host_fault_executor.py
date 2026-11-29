@@ -73,7 +73,8 @@ class SshTransport:
 
 @dataclass
 class PrometheusProbe:
-    """Error share of each entry point and up/down of every non-target unit, from the profile's Prometheus."""
+    """Error share of each entry point, plus up/down and identity (process start or boot time) of every non-target
+    unit, from the profile's Prometheus."""
 
     prom: Any                      # chaosgen.ingestion.live_evidence.Prometheus (vector queries)
     profile: Any                   # chaosgen.ingestion.system_profiles.Profile
@@ -91,9 +92,21 @@ class PrometheusProbe:
             q = host_evidence.http_queries(entry, "1m")
             requests, errors = value(q["request_rate"]), value(q["error_rate"])
             shares[entry.name] = None if not requests else (errors or 0.0) / requests
-        down = [u.name for u in self.profile.units if u.name != self.target_unit
-                and value(f"max(up{host_evidence._sel(u.selector)})") != 1]
-        return {"error_share": shares, "down_units": down}
+        others = [u for u in self.profile.units if u.name != self.target_unit]
+        down = [u.name for u in others if value(f"max(up{host_evidence._sel(u.selector)})") != 1]
+        identities = {u.name: value(host_evidence.identity_query(u)) for u in others}
+        return {"error_share": shares, "down_units": down, "identities": identities}
+
+
+IDENTITY_TOLERANCE_SECONDS = 1.0  # start/boot times are whole seconds; anything larger is a restart or reboot
+
+
+def _identity_changes(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
+    """Non-target units whose start or boot time moved since preflight. A missing value is not a change: a unit
+    that stops reporting is handled by the down rule."""
+    was, seen = before.get("identities") or {}, now.get("identities") or {}
+    return [name for name, start in was.items() if start is not None and seen.get(name) is not None
+            and abs(seen[name] - start) > IDENTITY_TOLERANCE_SECONDS]
 
 
 def _unhealthy(sample: dict[str, Any], limit: float) -> list[str]:
@@ -186,7 +199,10 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         over = [n for n, s in now_sample["error_share"].items() if s is not None and s > limit]
         over_since = (over_since or clock()) if over else None
         down_streak = down_streak + 1 if now_sample["down_units"] else 0
-        if over_since is not None and clock() - over_since >= abort_for:
+        changed = _identity_changes(first, now_sample)
+        if changed:  # one observation is enough: a restart of a unit the fault must not touch is definite
+            receipt["abort_reason"] = f"non-target unit restarted (identity changed): {', '.join(changed)}"
+        elif over_since is not None and clock() - over_since >= abort_for:
             receipt["abort_reason"] = f"error share over {abort_error_percent}% for {abort_for:g}s: {', '.join(over)}"
         elif down_streak >= DOWN_POLLS:
             receipt["abort_reason"] = f"non-target unit down: {', '.join(now_sample['down_units'])}"

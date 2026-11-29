@@ -1,8 +1,9 @@
 """AIO H4 gateway (throwaway fault VM): fronts aio-demo and counts requests in Micrometer's format."""
-import threading, urllib.request
+import threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 COUNTS, LOCK = {}, threading.Lock()
+STARTED = int(time.time())  # process_start_time_seconds: the identity AIO watches on non-target units
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -12,7 +13,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/metrics":
             with LOCK:
                 rows = sorted(COUNTS.items())
-            body = "# TYPE http_server_requests_seconds_count counter\n" + "".join(
+            body = f"# TYPE process_start_time_seconds gauge\nprocess_start_time_seconds {STARTED}\n"
+            body += "# TYPE http_server_requests_seconds_count counter\n" + "".join(
                 f'http_server_requests_seconds_count{{method="GET",uri="/",status="{s}",outcome="{o}"}} {n}\n'
                 for (s, o), n in rows)
             return self.reply(200, body.encode())
