@@ -1,0 +1,178 @@
+"""Bare Metal executor flow with a fake SSH transport, fake Prometheus and a fake clock. No host is contacted."""
+import json
+import subprocess
+
+import pytest
+
+from chaosgen.lab import host_fault_executor as hx
+from chaosgen.storage.audit import AuditStore, experiment_windows
+
+RUN = "0123456789abcdef"
+PLAN = {"run_id": RUN, "unit": "backend-jvm", "fault": "cpu", "dose": 20, "seconds": 60,
+        "ssh": {"host": "10.50.1.231", "user": "aio-chaos", "port": 22, "jump_hosts": []},
+        "wrapper_argv": ["sudo", "-n", "/usr/local/sbin/aio-fault", "arm", "cpu", "petclinic.service", "20", "60", RUN]}
+HEALTHY = {"error_share": {"web": 0.0}, "down_units": []}
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_800_000_000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class FakeHost:
+    def __init__(self, arm=None, revert_failures=0):
+        self.calls, self.arm, self.revert_failures = [], arm, revert_failures
+
+    def call(self, remote):
+        self.calls.append(remote)
+        verb = remote[3]
+        if verb == "identity":
+            return {"service": remote[4], "main_pid": "4242", "invocation_id": "abc", "state": "active"}
+        if verb == "arm":
+            return self.arm if self.arm is not None else {"armed": True, "expiry": "RuntimeMaxSec", "run_id": RUN}
+        if verb == "revert":
+            if self.revert_failures:
+                self.revert_failures -= 1
+                raise hx.TransportError("ssh exit 255 with no wrapper answer")
+            return {"reverted": True, "run_id": RUN}
+        raise AssertionError(remote)
+
+    def verbs(self):
+        return [c[3] for c in self.calls]
+
+
+class Samples:
+    def __init__(self, *rows, then=HEALTHY):
+        self.rows, self.then = list(rows), then
+
+    def sample(self):
+        return self.rows.pop(0) if self.rows else self.then
+
+
+@pytest.fixture
+def audit(tmp_path):
+    return AuditStore(tmp_path / "audit.jsonl")
+
+
+def run(audit, host, probe, **kw):
+    clock = Clock()
+    receipt = hx.execute(PLAN, transport=host, probe=probe, audit=audit, actor="synthetic", profile_id="0a3597336475",
+                         approved_by="synthetic-owner", abort_error_percent=5, clock=clock, sleep=clock.sleep, **kw)
+    return receipt, clock
+
+
+def test_clean_run_arms_watches_reverts_and_leaves_an_audited_window(audit):
+    host = FakeHost()
+    receipt, _ = run(audit, host, Samples())
+    assert receipt["outcome"] == "success" and receipt["revert"]["ok"] and receipt["recovery"]["recovered"]
+    assert host.verbs() == ["identity", "arm", "revert", "identity"]
+    assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] == 60
+    # Audit timestamps are wall-clock; only the run identity and closure are compared here.
+    [window] = experiment_windows(audit.iter_events())
+    assert (window["run_id"], window["closed"], window["infra_id"]) == (RUN, True, "connect-host:0a3597336475")
+
+
+@pytest.mark.parametrize("first,words", [
+    ({"error_share": {"web": 0.2}, "down_units": []}, "web errors"),
+    ({"error_share": {"web": 0.0}, "down_units": ["observer"]}, "observer down"),
+    ({"error_share": {"web": None}, "down_units": []}, "no traffic"),
+])
+def test_preflight_blocks_without_arming(audit, first, words):
+    host = FakeHost()
+    receipt, _ = run(audit, host, Samples(first))
+    assert receipt["outcome"] == "blocked" and words in " ".join(receipt["preflight"]["problems"])
+    assert "arm" not in host.verbs() and list(audit.iter_events()) == []
+
+
+def test_wrapper_refusal_reverts_at_once_and_records_failure(audit):
+    host = FakeHost(arm={"refused": "dose must be 1-80 for cpu on petclinic.service"})
+    receipt, _ = run(audit, host, Samples())
+    assert receipt["outcome"] == "failure" and host.verbs() == ["identity", "arm", "revert"]
+    assert [e.outcome for e in audit.iter_events() if e.event_type == "inject_finished"] == ["failure"]
+
+
+def test_sustained_errors_abort_early(audit):
+    bad = {"error_share": {"web": 0.3}, "down_units": []}
+    receipt, _ = run(audit, FakeHost(), Samples(HEALTHY, bad, bad, bad, bad, bad, bad, bad, bad, bad, bad, then=HEALTHY))
+    assert receipt["outcome"] == "aborted" and receipt["abort_after_seconds"] == 30
+    assert "for 30s" in receipt["abort_reason"]
+    assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] < 60
+    assert {e.event_type for e in audit.iter_events()} >= {"rollback", "inject_finished"}
+
+
+def test_a_short_error_blip_does_not_abort(audit):
+    blip = {"error_share": {"web": 0.3}, "down_units": []}
+    receipt, _ = run(audit, FakeHost(), Samples(HEALTHY, blip, HEALTHY))
+    assert receipt["outcome"] == "success" and receipt["abort_reason"] is None
+
+
+def test_non_target_unit_down_twice_aborts(audit):
+    down = {"error_share": {"web": 0.0}, "down_units": ["observer"]}
+    receipt, _ = run(audit, FakeHost(), Samples(HEALTHY, down, down))
+    assert receipt["outcome"] == "aborted" and "observer" in receipt["abort_reason"]
+
+
+def test_revert_is_retried_and_an_unconfirmed_revert_is_partial(audit):
+    receipt, _ = run(audit, FakeHost(revert_failures=1), Samples())
+    assert receipt["outcome"] == "success" and receipt["revert"]["attempts"] == 2
+    receipt, _ = run(AuditStore(audit.path.with_name("b.jsonl")), FakeHost(revert_failures=9), Samples())
+    assert receipt["outcome"] == "partial" and not receipt["revert"]["ok"]
+
+
+def test_blind_polls_do_not_abort(audit):
+    class Flaky(Samples):
+        def sample(self):
+            if self.rows and self.rows[0] == "boom":
+                self.rows.pop(0)
+                raise OSError("prometheus timeout")
+            return super().sample()
+    receipt, _ = run(audit, FakeHost(), Flaky(HEALTHY, "boom", "boom", "boom"))
+    assert receipt["outcome"] == "success"
+
+
+def test_ssh_argv_pins_host_keys_and_quotes_the_remote_command():
+    seen = {}
+
+    def runner(argv, **kw):
+        seen["argv"] = argv
+        return subprocess.CompletedProcess(argv, 0, 'noise\n{"reverted": true}\n', "")
+    t = hx.SshTransport("10.50.1.231", "aio-chaos", jump_hosts=["ops@10.50.1.1"], runner=runner)
+    assert t.call(["sudo", "-n", "/usr/local/sbin/aio-fault", "revert", RUN]) == {"reverted": True}
+    argv = seen["argv"]
+    assert "StrictHostKeyChecking=yes" in argv and "BatchMode=yes" in argv and "accept-new" not in " ".join(argv)
+    assert argv[argv.index("-J") + 1] == "ops@10.50.1.1"
+    assert argv[-2:] == ["--", f"sudo -n /usr/local/sbin/aio-fault revert {RUN}"]
+    with pytest.raises(hx.TransportError):
+        hx.SshTransport("h", "u", runner=lambda a, **k: subprocess.CompletedProcess(a, 255, "", "denied")).call(["x"])
+
+
+def test_receipt_is_never_overwritten(tmp_path):
+    receipt = {"run_id": RUN, "outcome": "success"}
+    path = hx.save_receipt(receipt, tmp_path)
+    assert json.loads(path.read_text())["outcome"] == "success"
+    with pytest.raises(FileExistsError):
+        hx.save_receipt(receipt, tmp_path)
+
+
+def test_probe_reads_error_share_and_skips_the_target_unit():
+    from chaosgen.ingestion import system_profiles
+    from tests.test_host_evidence import plan12_host
+
+    profile, _ = system_profiles.from_connect_profile("host", plan12_host())
+
+    class Prom:
+        def vector(self, query):
+            if query.startswith("max(up"):
+                return [{"value": [0, "0" if "10.50.1.230" in query else "1"]}]
+            if "SERVER_ERROR" in query:
+                return [{"value": [0, "0.5"]}]
+            return [{"value": [0, "10"]}]
+    sample = hx.PrometheusProbe(Prom(), profile, target_unit="frontend-host").sample()
+    assert sample == {"error_share": {"backend-api": 0.05}, "down_units": []}
+    assert hx.PrometheusProbe(Prom(), profile, target_unit="backend-jvm").sample()["down_units"] == ["frontend-host"]

@@ -152,3 +152,10 @@ def test_one_fault_per_host(wrapper, capsys):
     assert call(wrapper, capsys, "arm", "cpu", "petclinic.service", "20", "60", RUN_ID)[0] == 0
     code, result = call(wrapper, capsys, "arm", "kill", "petclinic.service", "0", "60", OTHER)
     assert code == 2 and "still active" in result["refused"]
+
+
+def test_identity_is_read_only_and_allow_listed(wrapper, capsys):
+    code, result = call(wrapper, capsys, "identity", "petclinic.service")
+    assert code == 0 and result["service"] == "petclinic.service"
+    assert all(c[:2] == [wrapper.SYSTEMCTL, "show"] for c in wrapper.host.calls)
+    assert call(wrapper, capsys, "identity", "postgresql.service")[0] == 2

@@ -647,6 +647,8 @@ class HostTelemetrySettings(BaseModel):
     blind_spots: list[str] = Field(default_factory=list, max_length=8)
     # Bare Metal faults: longest fault AIO may plan; the host wrapper's own allow list caps it again.
     max_fault_seconds: int = Field(default=120, ge=10, le=600)
+    # The run reverts early when any entry point's server-error share stays above this for two minutes.
+    abort_error_percent: float = Field(default=5.0, gt=0, le=100)
 
 
 class HostTunnelSettings(BaseModel):
