@@ -1,0 +1,70 @@
+"""Dry-run plan for one fault on a Bare Metal profile unit (docs/adr-bare-metal-fault-executor.md, step 1).
+
+Nothing here connects to a host. The plan names the exact SSH target and the closed ``aio-fault`` call the
+executor would send; the host wrapper re-checks every value against its own allow list.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+WRAPPER = "/usr/local/sbin/aio-fault"
+FAULTS = ("cpu", "memory", "kill", "stop", "latency")
+# (unit, low, high) of the dose; None means the fault takes no dose and the wrapper gets 0.
+DOSES: dict[str, tuple[str, int, int] | None] = {
+    "cpu": ("% of one core", 1, 100), "memory": ("MiB", 16, 4096), "latency": ("ms", 1, 5000),
+    "kill": None, "stop": None,
+}
+# How the host ends the fault if AIO disappears mid-run (ADR section 2).
+EXPIRY = {"cpu": "RuntimeMaxSec on the stress unit", "memory": "RuntimeMaxSec on the stress unit",
+          "kill": "none needed: the service's own Restart= policy", "stop": "restart timer armed before the stop",
+          "latency": "qdisc removal timer armed before the change"}
+_SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
+_HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+_USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+
+
+def plan_host_fault(profile: Any, unit: str, fault: str, dose: int, seconds: int) -> dict[str, Any]:
+    """``profile`` is a saved HostConnectProfile. Returns checks and, when every check passes, the plan."""
+    checks: list[dict[str, str]] = []
+
+    def add(check: str, ok: bool, detail: str) -> bool:
+        checks.append({"check": check, "status": "pass" if ok else "fail", "detail": detail})
+        return ok
+
+    telemetry = profile.telemetry
+    row = next((u for u in telemetry.units if u.name == unit), None)
+    if not add("unit", row is not None, f"unit {unit!r}" + ("" if row else " is not in this profile")):
+        return {"valid": False, "checks": checks, "plan": None}
+    add("role", row.role == "target",
+        "target" if row.role == "target" else f"{unit} is protected; faults can never select it")
+    add("fault", fault in FAULTS and fault in row.allowed_faults,
+        f"{fault} is allowed on {unit}" if fault in row.allowed_faults
+        else f"{fault} is not in {unit}'s allowed faults ({', '.join(row.allowed_faults) or 'none'})")
+    add("service", bool(_SERVICE.match(row.service)),
+        row.service if _SERVICE.match(row.service) else "set the systemd service, e.g. petclinic.service")
+    add("ssh_host", bool(_HOST.match(row.ssh_host)), row.ssh_host or "set the host this unit runs on")
+    add("ssh_user", bool(_USER.match(profile.user or "")),
+        profile.user or "set the profile's SSH user (the host's aio-chaos account)")
+    rule = DOSES.get(fault)
+    if rule is None:
+        add("dose", dose == 0, "takes no dose" if dose == 0 else f"{fault} takes no dose; send 0")
+    else:
+        what, low, high = rule
+        add("dose", low <= dose <= high, f"{dose} {what}" + ("" if low <= dose <= high else f" is outside {low}-{high}"))
+    cap = telemetry.max_fault_seconds
+    add("duration", 10 <= seconds <= cap,
+        f"{seconds}s" + ("" if 10 <= seconds <= cap else f" is outside 10-{cap}s (the profile's fault limit)"))
+    valid = all(c["status"] == "pass" for c in checks)
+    if not valid:
+        return {"valid": False, "checks": checks, "plan": None}
+    run_id = uuid.uuid4().hex[:16]
+    return {"valid": True, "checks": checks, "plan": {
+        "run_id": run_id, "unit": unit, "fault": fault, "dose": dose, "seconds": seconds,
+        "dose_unit": rule[0] if rule else None, "expiry": EXPIRY[fault],
+        "ssh": {"host": row.ssh_host, "user": profile.user, "port": profile.port, "jump_hosts": list(profile.jump_hosts)},
+        "wrapper_argv": ["sudo", "-n", WRAPPER, "arm", fault, row.service, str(dose), str(seconds), run_id],
+        "revert_argv": ["sudo", "-n", WRAPPER, "revert", run_id],
+        "executes": False,  # step 1: dry run only; no executor is wired
+    }}

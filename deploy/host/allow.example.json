@@ -1,0 +1,16 @@
+{
+  "max_seconds": 120,
+  "services": {
+    "petclinic.service": {
+      "cpu": {"max_percent": 80},
+      "memory": {"max_mib": 512},
+      "kill": {},
+      "stop": {}
+    },
+    "nginx.service": {
+      "cpu": {"max_percent": 50},
+      "kill": {},
+      "latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}
+    }
+  }
+}

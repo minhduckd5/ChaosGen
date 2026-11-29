@@ -5,8 +5,12 @@ import type { SystemProfile } from '../lib/systemProfiles';
 
 // Analysis setup of a Bare Metal or Kubernetes Connect profile: the fields Analyze > Live analysis reads.
 // Mirrors HostTelemetrySettings in chaosgen/config/settings.py; the server validates on use.
+export type HostFault = 'cpu' | 'memory' | 'kill' | 'stop' | 'latency';
+export const HOST_FAULTS: HostFault[] = ['cpu', 'memory', 'kill', 'stop', 'latency'];
 export interface HostTelemetryUnit {
   name: string; resources: 'node_exporter' | 'jvm_actuator'; job: string; instance: string; namespace?: string;
+  // Bare Metal fault target; a unit stays protected with no faults until these are set.
+  ssh_host?: string; service?: string; role?: 'target' | 'protected'; allowed_faults?: HostFault[];
 }
 export interface HostTelemetryEntry { name: string; job: string; instance: string; namespace?: string; exclude_uri: string }
 export interface HostTelemetryAccessLog {
@@ -23,6 +27,7 @@ export interface HostTelemetry {
   entry_points: HostTelemetryEntry[];
   access_logs: HostTelemetryAccessLog[];
   blind_spots: string[];
+  max_fault_seconds?: number;
 }
 
 export const DEFAULT_HOST_TELEMETRY: HostTelemetry = {
@@ -135,8 +140,32 @@ export const HostTelemetryForm: React.FC<{
             <Cell label={k8s ? 'instance (optional)' : 'instance'} aria={`Unit instance ${i}`} value={u.instance}
               placeholder={k8s ? '' : '10.0.0.1:9100'} onChange={v => setUnit(i, { instance: v })} />
             <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ units: t.units.filter((_, j) => j !== i) })}>Remove</button>
+            {!k8s && <fieldset className="col-span-full grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_auto_2fr]"
+              data-testid={`host-unit-faults-${profileId}-${i}`}>
+              <Cell label="SSH host (faults)" aria={`Unit SSH host ${i}`} value={u.ssh_host} placeholder="10.50.1.231" onChange={v => setUnit(i, { ssh_host: v })} />
+              <Cell label="systemd service" aria={`Unit service ${i}`} value={u.service} placeholder="petclinic.service" onChange={v => setUnit(i, { service: v })} />
+              <label className="block text-[11px] text-zinc-400">Role
+                <select aria-label={`Unit role ${i}`} value={u.role ?? 'protected'} className={small}
+                  onChange={e => setUnit(i, { role: e.target.value as 'target' | 'protected',
+                    ...(e.target.value === 'protected' ? { allowed_faults: [] } : {}) })}>
+                  <option value="protected">protected</option>
+                  <option value="target">target</option>
+                </select></label>
+              <div className="flex flex-wrap gap-2 text-[11px] text-zinc-400" role="group" aria-label={`Unit allowed faults ${i}`}>
+                {HOST_FAULTS.map(f => <label key={f} className="flex items-center gap-1">
+                  <input type="checkbox" disabled={(u.role ?? 'protected') !== 'target'} checked={!!u.allowed_faults?.includes(f)}
+                    onChange={e => setUnit(i, { allowed_faults: e.target.checked
+                      ? [...(u.allowed_faults ?? []), f] : (u.allowed_faults ?? []).filter(x => x !== f) })} />{f}</label>)}
+              </div>
+            </fieldset>}
           </div>
         ))}
+        {!k8s && <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          <Num label="Longest fault (s, max 600)" value={t.max_fault_seconds ?? 120} onChange={v => set({ max_fault_seconds: v })} />
+          <p className="col-span-4 self-end text-[11px] text-zinc-500">
+            Faults are planned only (dry run). The host's own aio-fault allow list caps every dose and duration again.
+          </p>
+        </div>}
 
         <div className="flex items-center justify-between text-zinc-300">
           <span>Entry points (Micrometer HTTP server metrics, for user impact)</span>

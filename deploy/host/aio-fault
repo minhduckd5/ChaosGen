@@ -1,0 +1,210 @@
+#!/usr/bin/python3 -I
+"""aio-fault: the only command the aio-chaos account may sudo (docs/adr-bare-metal-fault-executor.md, step 2).
+
+    aio-fault arm <cpu|memory|kill|stop|latency> <service> <dose> <seconds> <run-id>
+    aio-fault revert <run-id>
+    aio-fault status <run-id>
+
+Every value is checked against the root-owned allow list below, independently of AIO. Each fault is armed with a
+host-side expiry first (RuntimeMaxSec or a restore timer), so it ends on this host's clock even if AIO and the SSH
+session are gone. One fault per host at a time. No shell is ever used. Output is one JSON line.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CONFIG = Path("/etc/aio-fault/allow.json")
+STATE_DIR = Path("/run/aio-fault")
+SYSTEMCTL, SYSTEMD_RUN, TC, STRESS = "/usr/bin/systemctl", "/usr/bin/systemd-run", "/usr/sbin/tc", "/usr/bin/stress-ng"
+HARD_MAX_SECONDS = 600
+POSIX = hasattr(os, "geteuid")  # root and file-owner checks; tests on other systems turn them off
+FAULTS = ("cpu", "memory", "kill", "stop", "latency")
+SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
+RUN_ID = re.compile(r"^[a-f0-9]{8,32}$")
+DEV = re.compile(r"^[A-Za-z0-9._-]{1,15}$")
+PEER = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
+RESTARTS_ON_KILL = {"always", "on-failure", "on-abnormal", "on-abort"}
+DEFAULT_ROOT_QDISCS = {"noqueue", "fq_codel", "pfifo_fast", "mq", "fq"}
+# 4 bands: normal traffic keeps the default priomap (bands 1:1-1:3); only the filtered peer reaches 1:4.
+PRIOMAP = "1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1".split()
+
+
+class Refused(Exception):
+    """A request outside the grammar or the allow list. Nothing on the host was changed."""
+
+
+def run(argv, check=True):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=30, check=check)
+
+
+def out(argv):
+    return run(argv, check=False).stdout.strip()
+
+
+def load_config():
+    if POSIX:
+        info = CONFIG.stat()
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise Refused(f"{CONFIG} must be owned by root and not group/world writable")
+    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    if not isinstance(config.get("services"), dict):
+        raise Refused("allow list has no services")
+    return config
+
+
+def number(text, name):
+    if not re.fullmatch(r"\d{1,6}", text):
+        raise Refused(f"{name} must be a whole number")
+    return int(text)
+
+
+def state_path(run_id):
+    if not RUN_ID.match(run_id):
+        raise Refused("run id must be 8-32 lowercase hex characters")
+    return STATE_DIR / f"{run_id}.json"
+
+
+def active_runs(now):
+    runs = []
+    for path in STATE_DIR.glob("*.json") if STATE_DIR.is_dir() else ():
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state["expires_at"] > now or state["fault"] in ("stop", "latency") and timer_active(state):
+            runs.append(state["run_id"])
+    return runs
+
+
+def timer_active(state):
+    return out([SYSTEMCTL, "is-active", f"{state['restore']}.timer"]) == "active"
+
+
+def arm_restore_timer(unit, seconds, command):
+    run([SYSTEMD_RUN, f"--unit={unit}", f"--on-active={seconds}", "--timer-property=AccuracySec=1s", "--quiet", *command])
+    if out([SYSTEMCTL, "is-active", f"{unit}.timer"]) != "active":
+        run([SYSTEMCTL, "stop", f"{unit}.timer"], check=False)
+        raise RuntimeError("restore timer did not arm; nothing was changed")
+
+
+def arm(fault, service, dose_text, seconds_text, run_id):
+    if fault not in FAULTS:
+        raise Refused(f"unknown fault {fault!r}")
+    if not SERVICE.match(service):
+        raise Refused("service must be a systemd .service name")
+    dose, seconds = number(dose_text, "dose"), number(seconds_text, "seconds")
+    path = state_path(run_id)
+    config = load_config()
+    rules = config["services"].get(service, {}).get(fault)
+    if rules is None:
+        raise Refused(f"{fault} is not allowed on {service} by {CONFIG}")
+    cap = min(int(config.get("max_seconds", HARD_MAX_SECONDS)), HARD_MAX_SECONDS)
+    if not 10 <= seconds <= cap:
+        raise Refused(f"seconds must be 10-{cap}")
+    limit = {"cpu": "max_percent", "memory": "max_mib", "latency": "max_ms"}.get(fault)
+    if limit is None and dose != 0:
+        raise Refused(f"{fault} takes dose 0")
+    if limit is not None and not 1 <= dose <= int(rules.get(limit, 0)):
+        raise Refused(f"dose must be 1-{rules.get(limit, 0)} for {fault} on {service}")
+    now = time.time()
+    if active_runs(now):
+        raise Refused("another fault is still active on this host")
+    if path.exists():
+        raise Refused("that run id was already used")
+
+    unit, state = f"aio-fault-{run_id}", {"run_id": run_id, "fault": fault, "service": service, "dose": dose,
+                                          "seconds": seconds, "armed_at": now, "expires_at": now + seconds}
+    if fault in ("cpu", "memory"):
+        if not Path(STRESS).exists():
+            raise Refused(f"{STRESS} is not installed")
+        props = ["-p", f"CPUQuota={dose}%"] if fault == "cpu" else ["-p", f"MemoryMax={dose + 64}M", "-p", "MemorySwapMax=0"]
+        load = ["--cpu", "1"] if fault == "cpu" else ["--vm", "1", "--vm-bytes", f"{dose}M", "--vm-keep"]
+        run([SYSTEMD_RUN, f"--unit={unit}", "--collect", "--quiet", *props, "-p", f"RuntimeMaxSec={seconds}",
+             STRESS, *load, "--timeout", f"{seconds}s"])
+        if out([SYSTEMCTL, "show", "-p", "RuntimeMaxUSec", "--value", unit]) in ("", "infinity"):
+            run([SYSTEMCTL, "stop", unit], check=False)
+            raise RuntimeError("stress unit has no RuntimeMaxSec; stopped it")
+        state.update(unit=unit, expiry="RuntimeMaxSec")
+    elif fault == "kill":
+        policy = out([SYSTEMCTL, "show", "-p", "Restart", "--value", service])
+        if policy not in RESTARTS_ON_KILL:
+            raise Refused(f"{service} has Restart={policy or 'no'}; a kill would leave it down")
+        run([SYSTEMCTL, "kill", "-s", "SIGKILL", service])
+        state.update(expiry=f"Restart={policy}")
+    elif fault == "stop":
+        state["restore"] = f"{unit}-restore"
+        arm_restore_timer(state["restore"], seconds, [SYSTEMCTL, "start", service])
+        run([SYSTEMCTL, "stop", service])
+        state.update(expiry="restart timer")
+    else:
+        dev, peer, port = rules.get("dev", ""), rules.get("peer", ""), int(rules.get("port", 0))
+        if not (DEV.match(dev) and PEER.match(peer) and 0 < port < 65536) or port == 22:
+            raise Refused("latency needs dev, peer IPv4 and a port other than 22 in the allow list")
+        root = out([TC, "qdisc", "show", "dev", dev, "root"]).split()
+        if len(root) < 2 or root[1] not in DEFAULT_ROOT_QDISCS:
+            raise Refused(f"{dev} already has a custom root qdisc; not touching it")
+        state.update(restore=f"{unit}-restore", dev=dev, peer=peer, port=port)
+        arm_restore_timer(state["restore"], seconds, [TC, "qdisc", "del", "dev", dev, "root"])
+        try:
+            run([TC, "qdisc", "add", "dev", dev, "root", "handle", "1:", "prio", "bands", "4", "priomap", *PRIOMAP])
+            run([TC, "qdisc", "add", "dev", dev, "parent", "1:4", "handle", "40:", "netem", "delay", f"{dose}ms"])
+            run([TC, "filter", "add", "dev", dev, "protocol", "ip", "parent", "1:0", "prio", "1", "u32",
+                 "match", "ip", "dst", f"{peer}/32", "match", "ip", "dport", str(port), "0xffff", "flowid", "1:4"])
+        except subprocess.CalledProcessError:
+            run([TC, "qdisc", "del", "dev", dev, "root"], check=False)
+            run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+            raise
+        state.update(expiry="qdisc removal timer")
+    STATE_DIR.mkdir(mode=0o700, exist_ok=True)
+    path.write_text(json.dumps(state), encoding="utf-8")
+    return {"armed": True, **state}
+
+
+def revert(run_id):
+    path = state_path(run_id)
+    if not path.exists():
+        return {"reverted": False, "run_id": run_id, "reason": "no such run on this host (already reverted?)"}
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if state["fault"] in ("cpu", "memory"):
+        run([SYSTEMCTL, "stop", state["unit"]], check=False)
+    elif state["fault"] == "stop":
+        run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+        run([SYSTEMCTL, "start", state["service"]])
+    elif state["fault"] == "latency":
+        run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+        run([TC, "qdisc", "del", "dev", state["dev"], "root"], check=False)
+    path.unlink()
+    return {"reverted": True, "run_id": run_id, "fault": state["fault"],
+            "service_state": out([SYSTEMCTL, "is-active", state["service"]])}
+
+
+def status(run_id):
+    path = state_path(run_id)
+    if not path.exists():
+        return {"run_id": run_id, "known": False}
+    state = json.loads(path.read_text(encoding="utf-8"))
+    fault_unit = state.get("unit") or (f"{state['restore']}.timer" if "restore" in state else None)
+    return {"run_id": run_id, "known": True, **state, "expired": time.time() >= state["expires_at"],
+            "fault_unit_state": out([SYSTEMCTL, "is-active", fault_unit]) if fault_unit else None,
+            "service_state": out([SYSTEMCTL, "is-active", state["service"]])}
+
+
+def main(argv):
+    commands = {"arm": (arm, 5), "revert": (revert, 1), "status": (status, 1)}
+    try:
+        if not argv or argv[0] not in commands or len(argv) - 1 != commands[argv[0]][1]:
+            raise Refused("usage: arm <fault> <service> <dose> <seconds> <run-id> | revert <run-id> | status <run-id>")
+        if POSIX and os.geteuid() != 0:
+            raise Refused("run through sudo")
+        result, code = commands[argv[0]][0](*argv[1:]), 0
+    except Refused as exc:
+        result, code = {"refused": str(exc)}, 2
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, RuntimeError, OSError, ValueError) as exc:
+        result, code = {"error": f"{type(exc).__name__}: {exc}"}, 1
+    print(json.dumps(result), flush=True)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

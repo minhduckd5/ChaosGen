@@ -159,3 +159,4 @@ docs/thesis-results-outline-draft-20261101.md -text whitespace=cr-at-eol
 docs/advisor-source-draft-20261101.txt -text whitespace=cr-at-eol
 # Hash-pinned advisor fixture (FIXTURE_SHA256) was registered with CRLF bytes; keep them on every OS.
 tests/fixtures/advisor/eligible-synthetic.json text eol=crlf
+deploy/host/** text eol=lf

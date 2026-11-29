@@ -617,6 +617,25 @@ async def close_tunnel(system: str, operator: OperatorDep = None, _: GatewaySecr
     return row or {"profile_id": system, "state": "idle"}
 
 
+class HostFaultRequest(BaseModel):
+    unit: str = Field(min_length=1, max_length=64)
+    fault: str = Field(min_length=1, max_length=16)
+    dose: int = Field(default=0, ge=0, le=100000)
+    seconds: int = Field(ge=1, le=3600)
+
+
+@router.post("/telemetry/systems/{system}/fault-plan",
+             summary="Dry-run plan of one fault on a Bare Metal unit (connects to nothing, executes nothing)")
+def plan_host_fault(system: str, body: HostFaultRequest, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.config.settings import load_settings
+    from chaosgen.evaluation import host_fault_plan
+
+    saved = next((p for p in load_settings().connect.host_profiles if p.profile_id == system), None)
+    if saved is None:
+        raise HTTPException(404, "No Bare Metal profile has that id. Faults on Kubernetes profiles use the Run builder.")
+    return host_fault_plan.plan_host_fault(saved, body.unit, body.fault, body.dose, body.seconds)
+
+
 async def _analyze_system_live(system: str, observation_minutes: int, baseline_hours: int,
                                observation_start: Optional[int], inspect_model: bool,
                                baseline_end: Optional[int] = None) -> dict[str, Any]:

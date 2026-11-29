@@ -594,12 +594,20 @@ class HostConnectSettings(BaseModel):
         return _jump_hosts(value)
 
 
+HostFault = Literal["cpu", "memory", "kill", "stop", "latency"]
+
+
 class HostTelemetryUnit(BaseModel):
     name: str = ""
     resources: Literal["node_exporter", "jvm_actuator"] = "node_exporter"
     job: str = ""
     instance: str = ""
     namespace: str = ""  # Kubernetes profiles: the app's namespace label
+    # Bare Metal fault target (docs/adr-bare-metal-fault-executor.md). A unit is protected, with no faults, until set.
+    ssh_host: str = ""
+    service: str = ""    # the systemd unit a fault targets, e.g. petclinic.service
+    role: Literal["target", "protected"] = "protected"
+    allowed_faults: list[HostFault] = Field(default_factory=list, max_length=5)
 
 
 class HostTelemetryEntryPoint(BaseModel):
@@ -637,6 +645,8 @@ class HostTelemetrySettings(BaseModel):
     entry_points: list[HostTelemetryEntryPoint] = Field(default_factory=list, max_length=4)
     access_logs: list[HostTelemetryAccessLog] = Field(default_factory=list, max_length=4)
     blind_spots: list[str] = Field(default_factory=list, max_length=8)
+    # Bare Metal faults: longest fault AIO may plan; the host wrapper's own allow list caps it again.
+    max_fault_seconds: int = Field(default=120, ge=10, le=600)
 
 
 class HostTunnelSettings(BaseModel):

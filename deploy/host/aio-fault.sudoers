@@ -1,0 +1,2 @@
+# /etc/sudoers.d/aio-fault (0440 root:root). The wrapper checks its own grammar and allow list.
+aio-chaos ALL=(root) NOPASSWD: /usr/local/sbin/aio-fault
