@@ -71,6 +71,7 @@ function defaultAnalysisOptions(settingsDoc: Record<string, any>): AnalysisOptio
 export const TelemetryAdvisorPage: React.FC = () => {
   const client = useQueryClient();
   const navigate = useNavigate();
+  const toRun = () => navigate('/experiments?tab=run');
   const legacy = legacyAnalyze();
   const [source, setSource] = useState<'live' | 'offline'>('live');
   const [lookbackHours, setLookbackHours] = useState(24);
@@ -328,7 +329,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           Offline (pulled dataset)
         </label>
       </fieldset>}
-      {source === 'offline' && <EvidenceCapturePanel />}
+      {source === 'offline' && <EvidenceCapturePanel onDrafted={toRun} />}
       {source === 'live' && <section className="live-analysis-form ui-panel" aria-labelledby="live-analysis-heading">
             <div>
               <h2 id="live-analysis-heading" className="font-semibold">Live analysis</h2>
@@ -414,7 +415,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 running now, so a service whose pod was replaced after the window cannot be analyzed.
               </p>;
             })()}
-            {liveResult && <EvidenceResults result={liveResult} />}
+            {liveResult && <EvidenceResults result={liveResult} onDrafted={toRun} />}
       </section>}
       <div className="advanced-body" id="live-tools" style={{ padding: 0 }}>
           {legacy && <details className="ui-panel" data-testid="frozen-rollback">

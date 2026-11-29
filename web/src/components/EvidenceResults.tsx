@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Button } from './AnalyzePrimitives';
 import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
+import { appendToDraft } from '../lib/runDraft';
+import { draftStep, faultLabel } from '../lib/evidenceDraft';
 import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
@@ -100,8 +102,20 @@ function Pill({ row }: { row: ServiceRow }) {
   return <span className="verdict-pill" data-tone={verdict.tone}>{verdict.label}</span>;
 }
 
-function ServiceDetail({ row, title, review, start, end }: {
-  row: ServiceRow; title: string; review?: InspectionRow; start: number; end: number;
+function DraftButton({ row, scope, onDrafted }: { row: ServiceRow; scope?: string; onDrafted: () => void }) {
+  const step = draftStep(row, scope);
+  if (!step) return <p data-testid="draft-unavailable">{scope && scope !== 'pod'
+    ? 'No fault can be drafted for a host unit yet: the bare-metal fault executor is not built.'
+    : 'No builder fault matches the deviating signals. Build the experiment in the Run tab.'}</p>;
+  return <div className="evidence-draft">
+    <Button onClick={() => { appendToDraft(step); onDrafted(); }}>Draft in Run builder</Button>
+    <p>Adds {faultLabel(step.fault)} on {row.service} for {step.duration} as a new stage, at the lowest dose. Check, Send to queue and Arm stay with you.</p>
+  </div>;
+}
+
+function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
+  row: ServiceRow; title: string; review?: InspectionRow; start: number; end: number; scope?: string;
+  onDrafted?: () => void;
 }) {
   const triage = row.triage;
   const charted = Object.entries(row.signals).filter(([, signal]) => signal.series && signal.usable_minutes > 0);
@@ -119,6 +133,7 @@ function ServiceDetail({ row, title, review, start, end }: {
       <p>{triageReason[triage.reason]}</p>
       {triage.experiment_eligible && <p>Eligible to draft only. Running an experiment still needs operator approval.</p>}
       {triage.evidence_strength && <p data-testid="evidence-strength">{strengthText(triage.evidence_strength)}</p>}
+      {triage.experiment_eligible && onDrafted && <DraftButton row={row} scope={scope} onDrafted={onDrafted} />}
       {triage.attribution === 'temporal_overlap_only' && <p>Overlap in time only. The cause is not established.</p>}
       {triage.common_cause_suspected && <p>This deviation appeared on many services together.</p>}
       {triage.baseline_pod_binding !== 'same_pod' && <p>Reference pod match is unverified.</p>}
@@ -187,7 +202,8 @@ function ServiceDetail({ row, title, review, start, end }: {
   </section>;
 }
 
-export function EvidenceResults({ result }: { result: EvidenceResult }) {
+/** onDrafted (navigate to the Run tab) enables Draft in Run builder on eligible services. */
+export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult; onDrafted?: () => void }) {
   const { report, inspection } = result;
   const reviewOf = (row: ServiceRow) => inspection?.services.find(item => keyOf(item) === keyOf(row));
   const rankOf = (row: ServiceRow) => report.eligible_ranking?.find(item => keyOf(item) === keyOf(row))?.rank;
@@ -251,7 +267,7 @@ export function EvidenceResults({ result }: { result: EvidenceResult }) {
     </div>}
 
     {current && <ServiceDetail key={keyOf(current)} row={current} title={nameOf(current)} review={reviewOf(current)}
-      start={report.observation_start} end={report.observation_end} />}
+      start={report.observation_start} end={report.observation_end} scope={report.resource_scope} onDrafted={onDrafted} />}
 
     <dl className="evidence-context">
       <div><dt>Baseline</dt><dd>{report.baseline_capture_sha256.length

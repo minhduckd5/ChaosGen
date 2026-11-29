@@ -76,6 +76,7 @@ export type EvidenceResult = {
   report: {
     observation_start: number;
     observation_end: number;
+    resource_scope?: string;   // 'pod' (Kubernetes) or 'host' (bare-metal units)
     baseline_capture_sha256: string[];
     baseline_experiments?: BaselineExperiments;
     unavailable_inputs: string[];

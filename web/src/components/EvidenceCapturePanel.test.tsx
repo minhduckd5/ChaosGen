@@ -211,3 +211,31 @@ it('orders eligible services by the backend evidence ranking and states each one
   fireEvent.click(screen.getByRole('button', { name: 'adservice' }));
   expect(screen.getByTestId('evidence-strength')).toHaveTextContent('resource peak 1.3x its reference limit');
 });
+
+it('drafts an eligible service into the Run builder without checking or queueing it', () => {
+  sessionStorage.clear();
+  const window = { service: 'frontend', signal: 'latency_p95', first_minute_end: 4080, last_minute_end: 4140,
+    minutes: 2, peak: 0.09, baseline_p95: 0.024, material_limit: 0.045 };
+  const row = (scope: string): EvidenceResult => ({ analysis_mode: 'evidence', inspection_status: 'not_requested', inspection: null,
+    report: { observation_start: 3960, observation_end: 4260, resource_scope: scope, baseline_capture_sha256: [], unavailable_inputs: [],
+      services: [{ namespace: 'default', service: 'productcatalogservice', signals: {}, triage: {
+        verdict: 'eligible', reason: 'deviation_with_user_impact', baseline_pod_binding: 'same_pod',
+        workload_match: 'comparable', impact: 'observed', experiment_eligible: true, corroborating_impact: [window],
+        deviations: [{ signal: 'cpu_usage_total', outside_minutes: 3, episodes: 1, longest_episode_minutes: 3,
+          below_p05_by: 0, above_p95_by: 0.19, unit: 'cores' }] } }] } });
+  const onDrafted = vi.fn();
+  const check = vi.spyOn(api, 'checkBatch');
+  const { unmount } = render(<EvidenceResults result={row('pod')} onDrafted={onDrafted} />);
+  expect(screen.getByText(/Adds CPU stress on productcatalogservice for 120s/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Draft in Run builder' }));
+  expect(onDrafted).toHaveBeenCalledOnce();
+  expect(check).not.toHaveBeenCalled();
+  const draft = JSON.parse(sessionStorage.getItem('chaosgen.run-draft')!);
+  expect(draft.stages).toHaveLength(1);
+  expect(draft.stages[0].steps[0]).toMatchObject(
+    { target: 'productcatalogservice', namespace: 'default', fault: 'resource_exhaustion', cpu: '10', duration: '120s' });
+  unmount();
+  render(<EvidenceResults result={row('host')} onDrafted={onDrafted} />);
+  expect(screen.queryByRole('button', { name: 'Draft in Run builder' })).toBeNull();
+  expect(screen.getByTestId('draft-unavailable')).toHaveTextContent('bare-metal fault executor is not built');
+});

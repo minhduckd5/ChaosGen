@@ -7,7 +7,7 @@ import { ANALYZE_MUTATION_KEY, CAPTURE_MUTATION_KEY } from '../lib/analyzeTeleme
 
 export { EvidenceResults };
 
-export function EvidenceCapturePanel() {
+export function EvidenceCapturePanel({ onDrafted }: { onDrafted?: () => void } = {}) {
   const [observations, setObservations] = useState<File[]>([]);
   const [baseline, setBaseline] = useState<File[]>([]);
   const [httpObservation, setHttpObservation] = useState<File[]>([]);
@@ -64,7 +64,7 @@ export function EvidenceCapturePanel() {
         {analysis.isPending ? 'Analyzing evidence…' : 'Analyze evidence'}
       </Button>
       {analysis.error && <p role="alert" className="text-sm text-amber-300">{analysis.error.message}</p>}
-      {analysis.data && <EvidenceResults result={analysis.data} />}
+      {analysis.data && <EvidenceResults result={analysis.data} onDrafted={onDrafted} />}
     </div>
   </Panel>;
 }
