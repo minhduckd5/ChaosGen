@@ -406,7 +406,8 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
             pod_binding = "same_pod"
         else:
             pod_binding = "different_or_unverified"
-        life = pod_lifecycle.summary(lifecycle, service, start, end)
+        life = pod_lifecycle.summary(lifecycle, service, start, end,
+                                     (reference[0][0], reference[-1][1]) if reference else None)
         events = pod_lifecycle.events(lifecycle, service, start, end) if lifecycle else []
         services.append({"namespace": namespace, "service": service, "signals": signals, "pod_lifecycle": life,
                          "triage": _triage_service(signals, pod_binding, impact, pod_lifecycle.deviation(events))})

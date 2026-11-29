@@ -64,11 +64,15 @@ def other_pod_minutes(lifecycle: dict, service: str, bound_uid: str) -> set[int]
             for t in range(pod["first_minute_end"], pod["last_minute_end"] + 1, MINUTE)}
 
 
-def summary(lifecycle: dict | None, service: str, start: int, end: int) -> dict:
+def summary(lifecycle: dict | None, service: str, start: int, end: int,
+            baseline_bounds: tuple[int, int] | None = None) -> dict:
+    """baseline_bounds is the baseline's (start, end]. A fixed baseline ends before the observation, so events in
+    the gap between them (often our own earlier faults) are not baseline events."""
     if lifecycle is None:
         return {"status": "not_collected"}
     observed = events(lifecycle, service, start, end)
-    baseline = events(lifecycle, service, lifecycle["start"], start)
+    lower, upper = baseline_bounds or (lifecycle["start"], start)
+    baseline = events(lifecycle, service, lower, upper)
     pods = lifecycle["services"].get(service, {"pods": []})["pods"]
     return {"status": "evaluated", "pods_seen": len({p["uid"] for p in pods}),
             "events": observed[:50], "event_count": len(observed),

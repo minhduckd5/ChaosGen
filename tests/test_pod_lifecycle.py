@@ -77,6 +77,21 @@ def test_baseline_events_are_reported_without_changing_the_verdict(captures):
     assert triage(report, "adservice")["verdict"] == "noise"
 
 
+def test_events_between_a_fixed_baseline_and_the_observation_are_not_baseline_events(tmp_path):
+    # Plan12 2026-11-29: baseline fixed to end 14:30, earlier faults at 14:58 and 15:41 were listed as baseline events.
+    gap_obs = OBS_START + 15 * 60
+    obs = write_capture(tmp_path / "obs.json", gap_obs, 5)
+    base = write_capture(tmp_path / "base.json", BASE_START, 60)
+    earlier = steady("adservice", last=gap_obs + 5 * 60)
+    earlier["restarts"] = [{"pod": "adservice", "container": "server", "minute_end": BASE_START + 600, "count": 1},
+                           {"pod": "adservice", "container": "server", "minute_end": OBS_START + 300, "count": 1}]
+    report = build_report([obs], [base], lifecycle=lifecycle(
+        {"adservice": earlier, "checkoutservice": steady("checkoutservice", last=gap_obs + 5 * 60)}, end=gap_obs + 5 * 60))
+    life = next(s for s in report["services"] if s["service"] == "adservice")["pod_lifecycle"]
+    assert [e["minute_end"] for e in life["baseline_events"]] == [BASE_START + 600]
+    assert life["event_count"] == 0
+
+
 def test_baseline_without_samples_is_not_the_same_pod(tmp_path):
     obs = write_capture(tmp_path / "obs.json", OBS_START, 5)
     base = write_capture(tmp_path / "base.json", BASE_START, 60,
