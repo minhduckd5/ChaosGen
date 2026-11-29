@@ -1,0 +1,109 @@
+# Installs the aio-fault wrapper on a host (ADR step 2): aio-chaos account, pinned wrapper, sudoers, allow list.
+# Run: ansible-playbook -i inventory.yml aio-fault.yml -e aio_fault_sha256=<sha256 of ../aio-fault>
+- name: Install aio-fault
+  hosts: all
+  become: true
+  vars:
+    aio_chaos_key: "{{ lookup('ansible.builtin.file', '~/.ssh/aio_fault_vm_ed25519.pub') }}"
+    allow:
+      max_seconds: 120
+      services:
+        aio-demo.service:
+          cpu: {max_percent: 80}
+          memory: {max_mib: 256}
+          kill: {}
+          stop: {}
+          latency: {max_ms: 300, dev: eth0, peer: 1.1.1.1, port: 443}
+  tasks:
+    - name: Require the reviewed wrapper hash
+      ansible.builtin.assert:
+        that: aio_fault_sha256 is defined and aio_fault_sha256 | length == 64
+        fail_msg: pass -e aio_fault_sha256=<sha256 of deploy/host/aio-fault>
+
+    - name: Packages
+      ansible.builtin.apt:
+        name: [stress-ng, python3, iproute2]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: aio-chaos account (key login only)
+      ansible.builtin.user:
+        name: aio-chaos
+        shell: /bin/sh
+        password: "!"
+        create_home: true
+
+    - name: aio-chaos key
+      ansible.posix.authorized_key:
+        user: aio-chaos
+        key: "{{ aio_chaos_key }}"
+        exclusive: true
+
+    - name: Wrapper
+      ansible.builtin.copy:
+        src: ../aio-fault
+        dest: /usr/local/sbin/aio-fault
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Read installed wrapper hash
+      ansible.builtin.stat:
+        path: /usr/local/sbin/aio-fault
+        checksum_algorithm: sha256
+      register: wrapper
+
+    - name: Installed bytes match the reviewed hash
+      ansible.builtin.assert:
+        that: wrapper.stat.checksum == aio_fault_sha256
+        fail_msg: "installed wrapper {{ wrapper.stat.checksum }} != reviewed {{ aio_fault_sha256 }}"
+
+    - name: Allow list directory
+      ansible.builtin.file:
+        path: /etc/aio-fault
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Allow list
+      ansible.builtin.copy:
+        content: "{{ allow | to_nice_json }}\n"
+        dest: /etc/aio-fault/allow.json
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Sudo rule (only the wrapper)
+      ansible.builtin.copy:
+        src: ../aio-fault.sudoers
+        dest: /etc/sudoers.d/aio-fault
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+    - name: Demo target service (restarts itself, so kill and stop are recoverable)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/aio-demo.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=AIO fault demo target (throwaway VM)
+          [Service]
+          DynamicUser=yes
+          ExecStart=/usr/bin/python3 -m http.server 8080 --bind 0.0.0.0
+          Restart=on-failure
+          RestartSec=2
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Demo service running
+      ansible.builtin.systemd:
+        name: aio-demo.service
+        enabled: true
+        state: started
+        daemon_reload: true
