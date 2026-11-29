@@ -546,19 +546,22 @@ def _saved_system(system: str):
 
 
 def _tunnel_profiles():
-    """Saved Kubernetes Connect profiles with the on-demand tunnel turned on."""
+    """Saved Kubernetes and Bare Metal Connect profiles with the on-demand tunnel turned on."""
     from chaosgen.config.settings import load_settings
 
-    return [p for p in load_settings().connect.kubernetes_profiles if p.tunnel.enabled]
+    connect = load_settings().connect
+    return [p for p in [*connect.kubernetes_profiles, *connect.host_profiles] if p.tunnel.enabled]
 
 
 def _tunnel_config(system: str):
     """TunnelConfig of a profile, or None when it has no tunnel. Raises TunnelConfigError when half set up."""
-    from chaosgen.modules.profile_tunnel import config_from_profile
+    from chaosgen.config.settings import HostConnectProfile
+    from chaosgen.modules.profile_tunnel import config_from_profile, host_config_from_profile
 
     for saved in _tunnel_profiles():
         if saved.profile_id == system:
-            return config_from_profile(saved.model_dump(mode="json"))
+            build = host_config_from_profile if isinstance(saved, HostConnectProfile) else config_from_profile
+            return build(saved.model_dump(mode="json"))
     return None
 
 

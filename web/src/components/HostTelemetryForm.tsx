@@ -99,7 +99,7 @@ export const HostTelemetryForm: React.FC<{
           {k8s
             ? <>For a school observer: <code>kubectl -n lab-obs-monolith port-forward svc/prometheus-query 19443:443</code>,
               then https://127.0.0.1:19443 with the gateway login and the TLS server name.</>
-            : <>For example <code>ssh -N -L 19090:127.0.0.1:9090 user@observer</code>, then http://127.0.0.1:19090.</>}
+            : <>Turn on the SSH tunnel below, or open one by hand, e.g. <code>ssh -N -L 19090:127.0.0.1:9090 user@observer</code>, then http://127.0.0.1:19090.</>}
         </p>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
           <Num label="Scrape interval (s)" value={t.scrape_interval_seconds} onChange={v => set({ scrape_interval_seconds: v })} />

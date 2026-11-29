@@ -188,6 +188,41 @@ export const TunnelStatusLine: React.FC<{ profileId: string }> = ({ profileId })
   );
 };
 
+// On-demand OpenSSH tunnel of a Bare Metal profile: logs in with the hostname, user, key and jump hosts above and
+// forwards the Prometheus (and Loki) URL's local port to the same service on that host.
+export const HostTunnelFields: React.FC<{ profileId: string; tunnel?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =
+  ({ profileId, tunnel, onChange }) => {
+    const t = { enabled: false, idle_minutes: 5, prometheus_port: 9090, loki_port: 3101, ...(tunnel || {}) };
+    const set = (patch: Record<string, unknown>) => onChange({ ...t, ...patch });
+    return (
+      <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`host-tunnel-${profileId}`}>
+        <label className="flex items-center gap-2 text-zinc-300">
+          <input type="checkbox" checked={Boolean(t.enabled)} aria-label={`Host tunnel ${profileId}`} onChange={e => set({ enabled: e.target.checked })} />
+          Open an SSH tunnel to this host&apos;s Prometheus when needed
+        </label>
+        {t.enabled && <>
+          <p className="text-[11px] text-zinc-500">
+            AIO runs <code>ssh -N -L</code> with the hostname, user, key path and jump hosts above, forwarding the Prometheus
+            URL&apos;s port (and the Loki URL&apos;s, if set) to 127.0.0.1 on the host. The host key must already be trusted
+            (connect once with ssh). It closes after the idle minutes.
+          </p>
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="block text-zinc-400">Prometheus port on the host
+              <input type="number" min={1} max={65535} aria-label={`Host tunnel Prometheus port ${profileId}`} value={Number(t.prometheus_port) || 9090}
+                onChange={e => set({ prometheus_port: Number(e.target.value) })} className={input} /></label>
+            <label className="block text-zinc-400">Loki query port on the host (used when the Loki URL is set)
+              <input type="number" min={1} max={65535} aria-label={`Host tunnel Loki port ${profileId}`} value={Number(t.loki_port) || 3101}
+                onChange={e => set({ loki_port: Number(e.target.value) })} className={input} /></label>
+            <label className="block text-zinc-400">Close after idle (minutes)
+              <input type="number" min={1} max={60} aria-label={`Host tunnel idle minutes ${profileId}`} value={Number(t.idle_minutes) || 5}
+                onChange={e => set({ idle_minutes: Number(e.target.value) })} className={input} /></label>
+          </div>
+          <TunnelStatusLine profileId={profileId} />
+        </>}
+      </div>
+    );
+  };
+
 // On-demand SSH tunnel to the profile's in-cluster Prometheus. Passwords stay in the login file on this PC;
 // the form only holds its path.
 export const ProfileTunnelFields: React.FC<{ profileId: string; tunnel?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =

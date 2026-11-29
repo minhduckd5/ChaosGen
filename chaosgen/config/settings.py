@@ -639,12 +639,27 @@ class HostTelemetrySettings(BaseModel):
     blind_spots: list[str] = Field(default_factory=list, max_length=8)
 
 
+class HostTunnelSettings(BaseModel):
+    """On-demand OpenSSH tunnel from a Bare Metal profile to the Prometheus (and Loki) on its own host.
+
+    Logs in with the profile's hostname, user, key path and jump hosts, and forwards the local port of the
+    profile's Prometheus / Loki URL to 127.0.0.1:<port> as seen from that host.
+    """
+
+    enabled: bool = False
+    idle_minutes: int = Field(default=5, ge=1, le=60)
+    prometheus_port: int = Field(default=9090, ge=1, le=65535)
+    # Loki's query port, not its push port: Plan12's VM232 serves queries on 127.0.0.1:3101 (3100 is push-only).
+    loki_port: int = Field(default=3101, ge=1, le=65535)
+
+
 class HostConnectProfile(HostConnectSettings, ProfileTelemetryEndpoints):
     profile_id: str = Field(default_factory=_new_profile_id)
     name: str = "Default host"
     is_legacy_singleton: bool = False
     architecture: ArchitectureType | None = None
     telemetry: HostTelemetrySettings = Field(default_factory=HostTelemetrySettings)
+    tunnel: HostTunnelSettings = Field(default_factory=HostTunnelSettings)
 
     @model_validator(mode="before")
     @classmethod

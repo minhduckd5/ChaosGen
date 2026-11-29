@@ -346,7 +346,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </label>
             {selectedProfile && <div className="rounded border border-industrial-800 p-2" data-testid="live-system-summary">
               <SystemProfileSummary profile={selectedProfile} />
-              <p className="mt-1 text-[11px] text-zinc-500">Open the operator SSH tunnel to this system&apos;s Prometheus first. Model review is not available for this system yet.</p>
+              <p className="mt-1 text-[11px] text-zinc-500">Its Prometheus is read through a local tunnel: the profile&apos;s own SSH tunnel if turned on in Settings, otherwise one you open by hand. Model review is not available for this system yet.</p>
             </div>}
             <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300">
               <legend className="text-zinc-400">Window</legend>

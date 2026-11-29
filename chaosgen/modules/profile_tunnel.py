@@ -97,6 +97,67 @@ def config_from_profile(saved: dict[str, Any]) -> Optional[TunnelConfig]:
     )
 
 
+@dataclass(frozen=True)
+class HostTunnelConfig:
+    """OpenSSH tunnel of a Bare Metal profile: local ports -> 127.0.0.1:<port> on the profile's own host."""
+
+    profile_id: str
+    host: str
+    user: Optional[str]
+    port: int
+    key_path: Optional[str]
+    jump_hosts: tuple[str, ...]
+    idle_minutes: int
+    remote_port: int
+    local_port: int
+    # (label, port on the host, local port), e.g. Loki next to Prometheus.
+    extra: tuple[tuple[str, int, int], ...] = ()
+
+    def forwards(self) -> list[tuple[str, int, int]]:
+        return [("prometheus", self.remote_port, self.local_port), *self.extra]
+
+
+def _loopback_port(url: str, what: str) -> Optional[int]:
+    parts = urlsplit(url or "")
+    if not parts.port:
+        return None
+    if parts.hostname not in ("127.0.0.1", "localhost"):
+        raise TunnelConfigError(f"The tunnel serves the profile's {what} URL. Set it to http://127.0.0.1:<port> first.")
+    return int(parts.port)
+
+
+def host_config_from_profile(saved: dict[str, Any]) -> Optional[HostTunnelConfig]:
+    """HostTunnelConfig of a saved Bare Metal Connect profile, or None when its tunnel is off."""
+    tunnel = saved.get("tunnel") or {}
+    if not tunnel.get("enabled"):
+        return None
+    local = _loopback_port(saved.get("prometheus_url") or "", "Prometheus")
+    if local is None:
+        raise TunnelConfigError("The tunnel serves the profile's Prometheus URL. Set it to http://127.0.0.1:<port> first.")
+    host = (saved.get("hostname") or "").strip()
+    if not host:
+        raise TunnelConfigError("Set the hostname of the profile; the tunnel logs in there.")
+    extra = ()
+    loki = _loopback_port(saved.get("loki_url") or "", "Loki")
+    if loki is not None:
+        if loki == local:
+            raise TunnelConfigError("Prometheus and Loki URLs need different local ports.")
+        extra = (("loki", int(tunnel.get("loki_port") or 3101), loki),)
+    return HostTunnelConfig(
+        profile_id=str(saved.get("profile_id")), host=host, user=(saved.get("user") or "").strip() or None,
+        port=int(saved.get("port") or 22), key_path=(saved.get("key_path") or "").strip() or None,
+        jump_hosts=tuple(h for h in saved.get("jump_hosts") or [] if h), idle_minutes=int(tunnel.get("idle_minutes") or 5),
+        remote_port=int(tunnel.get("prometheus_port") or 9090), local_port=local, extra=extra,
+    )
+
+
+def _ensure_free(port: int) -> None:
+    """Refuse a local port another program already serves (seen 2026-11-29: a Docker lab Prometheus on 19090)."""
+    if wait_for_port("127.0.0.1", port, timeout_s=0.3):
+        raise TunnelError(f"Local port {port} is already in use by another program. "
+                          "Stop it or give the profile's URL another port.")
+
+
 def read_login(path: str, node: str) -> tuple[dict, dict]:
     """(jump host, node) entries of the login file, checked for shape only."""
     file = Path(path).expanduser()
@@ -277,7 +338,8 @@ class _SshParts:
         if tls_name:
             base += ["--tls-server-name", tls_name]
         for service, service_port, local_port in config.forwards():
-            cmd = base + ["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
+            _ensure_free(local_port)
+            cmd = base +["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
                           f"svc/{service}", f"{local_port}:{service_port}"]
             try:
                 proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
@@ -320,6 +382,78 @@ class _SshParts:
                 pass
         self._clients = []
         self._stderr.close()
+
+
+def _host_ssh_error(stderr: str) -> str:
+    text = stderr.strip()
+    if "REMOTE HOST IDENTIFICATION HAS CHANGED" in text:
+        return "The host key changed. Check it before trusting the new key."
+    if "Host key verification failed" in text:
+        return "No trusted host key for the host. Connect once with ssh to trust it."
+    if "Permission denied" in text:
+        return "The host refused the login (check user and key path)."
+    if "Could not resolve" in text or "timed out" in text or "Connection refused" in text or "unreachable" in text:
+        return "The host is unreachable."
+    lines = text.splitlines()
+    return "ssh stopped: " + ((lines[-1] if lines else "no message")[:300])
+
+
+class _HostSshParts:
+    """``ssh -N -L ...`` to a Bare Metal profile's host. Host keys must already be trusted; never accepted blind."""
+
+    api_port = 0
+
+    def __init__(self, config: HostTunnelConfig, ssh: str = "ssh"):
+        if config.key_path and not Path(config.key_path).expanduser().is_file():
+            raise TunnelConfigError("SSH key file not found.")
+        for _, _, local_port in config.forwards():
+            _ensure_free(local_port)
+        cmd = [ssh, "-N", "-p", str(config.port), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+               "-o", "ExitOnForwardFailure=yes", "-o", f"ConnectTimeout={CONNECT_TIMEOUT_S}",
+               "-o", f"ServerAliveInterval={KEEPALIVE_S}", "-o", "ServerAliveCountMax=3"]
+        for _, remote_port, local_port in config.forwards():
+            cmd += ["-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}"]
+        if config.key_path:
+            cmd += ["-i", str(Path(config.key_path).expanduser()), "-o", "IdentitiesOnly=yes"]
+        if config.jump_hosts:
+            cmd += ["-J", ",".join(config.jump_hosts)]
+        cmd.append(f"{config.user}@{config.host}" if config.user else config.host)
+        self._stderr = tempfile.TemporaryFile()
+        try:
+            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
+                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except FileNotFoundError:
+            self._stderr.close()
+            raise TunnelError("ssh not found on PATH (OpenSSH client required).") from None
+        try:
+            deadline = time.monotonic() + READY_TIMEOUT_S
+            for label, _, local_port in config.forwards():
+                while not wait_for_port("127.0.0.1", local_port, timeout_s=0.5):
+                    if self._proc.poll() is not None:
+                        self._stderr.seek(0)
+                        raise TunnelError(_host_ssh_error(self._stderr.read().decode(errors="replace")))
+                    if time.monotonic() >= deadline:
+                        raise TunnelError(f"ssh did not listen on 127.0.0.1:{local_port} ({label}).")
+        except BaseException:
+            self.close()
+            raise
+
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def close(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        self._proc = None
+        self._stderr.close()
+
+
+def _open_parts(config) -> _Parts:
+    return _HostSshParts(config) if isinstance(config, HostTunnelConfig) else _SshParts(config)
 
 
 class Tunnel:
@@ -401,7 +535,7 @@ class Tunnel:
 class TunnelManager:
     """One tunnel per profile; a background reaper closes tunnels idle longer than their profile allows."""
 
-    def __init__(self, opener: Callable[[TunnelConfig], _Parts] = _SshParts, clock: Callable[[], float] = time.monotonic,
+    def __init__(self, opener: Callable[[TunnelConfig], _Parts] = _open_parts, clock: Callable[[], float] = time.monotonic,
                  reap_every_s: float = 15.0):
         self._opener = opener
         self._clock = clock

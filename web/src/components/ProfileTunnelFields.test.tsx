@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ProfileTunnelFields } from './ProfileConnectFields';
+import { HostTunnelFields, ProfileTunnelFields } from './ProfileConnectFields';
 
 vi.mock('../lib/api', () => ({
   api: { listTunnels: vi.fn(), openTunnel: vi.fn(), closeTunnel: vi.fn(), putSystemPassword: vi.fn(), checkTelemetry: vi.fn() },
@@ -62,5 +62,25 @@ describe('ProfileTunnelFields', () => {
     vi.mocked(api.listTunnels).mockResolvedValue({ tunnels: [{ profile_id: ID, state: 'failed', error: 'The jump host refused the login.' }] });
     renderFields({ enabled: true });
     await waitFor(() => expect(screen.getByTestId(`tunnel-status-${ID}`).textContent).toContain('refused the login'));
+  });
+});
+
+describe('HostTunnelFields', () => {
+  beforeEach(() => vi.mocked(api.listTunnels).mockReset());
+
+  it('defaults to Prometheus 9090 on the host and shows the shared status line once on', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <QueryClientProvider client={client}><HostTunnelFields profileId={ID} tunnel={{ enabled: false }} onChange={onChange} /></QueryClientProvider>
+    );
+    expect(api.listTunnels).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText(`Host tunnel ${ID}`));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, prometheus_port: 9090, loki_port: 3101, idle_minutes: 5 }));
+    vi.mocked(api.listTunnels).mockResolvedValue({ tunnels: [{ profile_id: ID, state: 'failed', error: 'Local port 19090 is already in use by another program.' }] });
+    rerender(
+      <QueryClientProvider client={client}><HostTunnelFields profileId={ID} tunnel={{ enabled: true }} onChange={onChange} /></QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId(`tunnel-status-${ID}`).textContent).toContain('already in use'));
   });
 });

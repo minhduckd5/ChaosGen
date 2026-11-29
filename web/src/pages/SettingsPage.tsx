@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
 import { HostTelemetryForm } from '../components/HostTelemetryForm';
-import { JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields, SshBastionFields } from '../components/ProfileConnectFields';
+import { HostTunnelFields, JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields,SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
   architectureFromPrimary,
@@ -1705,6 +1705,13 @@ export const SettingsPage: React.FC = () => {
                                 setFormSettings(
                                   patchDriverProfile(formSettings, 'host', p.profile_id, { telemetry })
                                 )
+                              }
+                            />
+                            <HostTunnelFields
+                              profileId={String(p.profile_id)}
+                              tunnel={p.tunnel}
+                              onChange={(tunnel) =>
+                                setFormSettings(patchDriverProfile(formSettings, 'host', p.profile_id, { tunnel }))
                               }
                             />
                           </div>
