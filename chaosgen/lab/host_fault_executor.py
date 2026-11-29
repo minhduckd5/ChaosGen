@@ -128,7 +128,7 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
                    experiment_name=f"host-{plan['fault']}-{plan['unit']}", target_cluster_context=context,
                    outcome=outcome, notes=notes)
 
-    def identity() -> Optional[dict]:
+    def identity() -> dict:
         try:
             return transport.call([*wrapper, "identity", service])
         except TransportError as exc:
@@ -160,8 +160,9 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         receipt["fault_window"] = {"start": int(started), "end": int(clock())}
         return {**receipt, "outcome": "failure"}
 
-    # 3. Watch until the planned end, or abort.
-    end, over_since, down_streak, samples = started + plan["seconds"], None, 0, 0
+    # 3. Watch until the planned end, or abort. Each poll also asks the target host for its identity over SSH: a
+    # host AIO cannot reach is one it cannot revert, so the run stops early and leaves the end to the host's expiry.
+    end, over_since, down_streak, unreachable, samples = started + plan["seconds"], None, 0, 0, 0
     while clock() < end:
         wake = clock() + min(poll_seconds, max(0.0, end - clock()))
         while clock() < wake and not halted():
@@ -169,6 +170,14 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         if halted():
             receipt["abort_reason"] = "operator halt"
             break
+        if "error" in identity():
+            unreachable += 1
+            if unreachable >= DOWN_POLLS:
+                receipt["abort_reason"] = (f"target host {plan['ssh']['host']} unreachable over ssh on {unreachable} "
+                                           "polls in a row; the host's armed expiry ends the fault")
+                break
+            continue  # a partition usually blinds the tunnel too; waiting out a Prometheus timeout only delays the abort
+        unreachable = 0
         try:
             now_sample = probe.sample()
         except Exception:  # noqa: BLE001 - a blind poll is not an abort; the host expiry still bounds the fault

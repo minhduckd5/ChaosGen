@@ -26,12 +26,15 @@ class Clock:
 
 
 class FakeHost:
-    def __init__(self, arm=None, revert_failures=0):
+    def __init__(self, arm=None, revert_failures=0, lost=()):
         self.calls, self.arm, self.revert_failures = [], arm, revert_failures
+        self.lost = set(lost)  # 1-based indexes of the calls that fail as if the host were unreachable
 
     def call(self, remote):
         self.calls.append(remote)
         verb = remote[3]
+        if len(self.calls) in self.lost:
+            raise hx.TransportError("ssh did not finish: TimeoutExpired")
         if verb == "identity":
             return {"service": remote[4], "main_pid": "4242", "invocation_id": "abc", "state": "active"}
         if verb == "arm":
@@ -71,7 +74,8 @@ def test_clean_run_arms_watches_reverts_and_leaves_an_audited_window(audit):
     host = FakeHost()
     receipt, _ = run(audit, host, Samples())
     assert receipt["outcome"] == "success" and receipt["revert"]["ok"] and receipt["recovery"]["recovered"]
-    assert host.verbs() == ["identity", "arm", "revert", "identity"]
+    # One reachability check per 15 s poll of the 60 s fault.
+    assert host.verbs() == ["identity", "arm", "identity", "identity", "identity", "identity", "revert", "identity"]
     assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] == 60
     # Audit timestamps are wall-clock; only the run identity and closure are compared here.
     [window] = experiment_windows(audit.iter_events())
@@ -116,6 +120,24 @@ def test_non_target_unit_down_twice_aborts(audit):
     down = {"error_share": {"web": 0.0}, "down_units": ["observer"]}
     receipt, _ = run(audit, FakeHost(), Samples(HEALTHY, down, down))
     assert receipt["outcome"] == "aborted" and "observer" in receipt["abort_reason"]
+
+
+def test_target_host_unreachable_twice_aborts_and_leaves_the_end_to_the_host(audit):
+    host = FakeHost(lost=range(3, 99))  # reachable for preflight and arm, then gone
+    receipt, _ = run(audit, host, Samples())
+    assert receipt["outcome"] == "aborted"
+    assert "10.50.1.231 unreachable over ssh on 2 polls" in receipt["abort_reason"]
+    assert host.verbs()[:4] == ["identity", "arm", "identity", "identity"]
+    assert receipt["watch_samples"] == 0  # no Prometheus wait on a poll whose host check already failed
+    assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] < 60
+    assert not receipt["revert"]["ok"] and "error" in receipt["identity_after"]
+    finished = [e for e in audit.iter_events() if e.event_type == "inject_finished"]
+    assert [e.outcome for e in finished] == ["aborted"] and "armed expiry" in finished[0].notes
+
+
+def test_one_lost_ssh_poll_does_not_abort(audit):
+    receipt, _ = run(audit, FakeHost(lost={3}), Samples())
+    assert receipt["outcome"] == "success" and receipt["abort_reason"] is None
 
 
 def test_revert_is_retried_and_an_unconfirmed_revert_is_partial(audit):
