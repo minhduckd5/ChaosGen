@@ -99,7 +99,8 @@ def test_background_run_saves_the_receipt_and_frees_the_slot(settings, monkeypat
     from chaosgen.lab import host_fault_executor as hx
 
     monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
-    monkeypatch.setattr(telemetry, "_saved_system", lambda system: (SimpleNamespace(), "digest"))
+    monkeypatch.setattr(telemetry, "_saved_system",
+                        lambda system: (SimpleNamespace(access_logs=[], log_source=None), "digest"))
     monkeypatch.setattr(telemetry, "_tunnel_config", lambda system: None)
     monkeypatch.setattr("chaosgen.ingestion.host_evidence.connect", lambda profile: object())
     seen = {}
@@ -121,6 +122,7 @@ def test_background_run_saves_the_receipt_and_frees_the_slot(settings, monkeypat
     assert json.loads(open(row["receipt"]).read())["outcome"] == "success"
     assert seen["approved_by"] == "synthetic-owner" and seen["abort_error_percent"] == 5.0
     assert seen["transport"].host == "10.50.1.231" and host_faults._ACTIVE == {}
+    assert seen["log_recovery"] is None  # no access log on the profile, so no log-based recovery measure
 
 
 def test_the_app_serves_the_fault_routes():
