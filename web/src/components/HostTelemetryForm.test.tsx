@@ -36,3 +36,27 @@ it('shows no fault fields on Kubernetes profiles', () => {
   expect(screen.queryByTestId('host-unit-faults-p1-0')).toBeNull();
   expect(screen.queryByText(/Longest fault/)).toBeNull();
 });
+
+it('switches a Bare Metal entry point to nginx log metrics and hides the URI filter', () => {
+  const onChange = vi.fn();
+  const entry = { name: 'frontend-nginx', job: 'alloy', instance: '10.50.1.230:12345', exclude_uri: '/actuator.*' };
+  const { rerender } = render(<QueryClientProvider client={new QueryClient()}>
+    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [entry] }} />
+  </QueryClientProvider>);
+  expect(screen.getByLabelText('Entry exclude 0')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Entry kind 0'), { target: { value: 'nginx_alloy' } });
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+    entry_points: [expect.objectContaining({ kind: 'nginx_alloy' })] }));
+  rerender(<QueryClientProvider client={new QueryClient()}>
+    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [{ ...entry, kind: 'nginx_alloy' }] }} />
+  </QueryClientProvider>);
+  expect(screen.queryByLabelText('Entry exclude 0')).toBeNull();
+});
+
+it('offers no entry-point kind on Kubernetes profiles', () => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <HostTelemetryForm profileId="p1" driver="kubernetes" onChange={vi.fn()}
+      value={{ enabled: true, units: [{ ...unit, namespace: 'lab-monolith' }], entry_points: [{ name: 'web', job: 'app', instance: '', exclude_uri: '' }] }} />
+  </QueryClientProvider>);
+  expect(screen.queryByLabelText('Entry kind 0')).toBeNull();
+});

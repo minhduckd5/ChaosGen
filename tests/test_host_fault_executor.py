@@ -224,6 +224,24 @@ def test_probe_reads_error_share_and_skips_the_target_unit():
     assert hx.PrometheusProbe(Prom(), profile, target_unit="backend-jvm").sample()["down_units"] == ["frontend-host"]
 
 
+
+def test_probe_sees_nginx_502s_the_backend_never_counted():
+    from chaosgen.ingestion import system_profiles
+    from tests.test_host_evidence import NGINX, plan12_host
+
+    profile, _ = system_profiles.from_connect_profile("host", plan12_host(
+        entry_points=plan12_host()["telemetry"]["entry_points"] + [NGINX]))
+
+    class Prom:  # backend stopped: its HTTP metrics are gone; nginx answers 502 to every request
+        def vector(self, query):
+            if "http_server_requests" in query:
+                return []
+            if "nginx_api_server_errors_total" in query or "nginx_api_requests_total" in query:
+                return [{"value": [0, "0.0333"]}]
+            return [{"value": [0, "1"]}]
+    shares = hx.PrometheusProbe(Prom(), profile, target_unit="backend-jvm").sample()["error_share"]
+    assert shares == {"backend-api": None, "frontend-nginx": 1.0}
+
 def test_operator_halt_reverts_within_a_second(audit):
     clock = Clock()
     halt_at = clock.now + 20

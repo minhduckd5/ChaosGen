@@ -170,7 +170,25 @@ def identity_query(unit: Unit, identity: str = "host") -> str:
     return f"max({metric}{_sel(unit.selector)})"
 
 
+NGINX_ALLOY = "loki_process_custom_nginx_api_"  # Alloy stage.metrics names (Plan12 cs_frontend.alloy)
+
+
+def nginx_alloy_queries(entry: EntryPoint, window: str) -> dict[str, str]:
+    """Same four signals from Alloy's access-log counters. The error counters add 0 or 1 on every request,
+    so they exist from the first request and a single 502 shows in rate()."""
+    s = _sel(entry.selector)
+    request = f"sum(rate({NGINX_ALLOY}requests_total{s}[{window}]))"
+    return {
+        "request_rate": request,
+        "error_rate": f"(sum(rate({NGINX_ALLOY}server_errors_total{s}[{window}])) or ({request} * 0))",
+        "client_error_rate": f"(sum(rate({NGINX_ALLOY}client_errors_total{s}[{window}])) or ({request} * 0))",
+        "latency_p95": f"histogram_quantile(0.95, sum by (le) (rate({NGINX_ALLOY}request_seconds_bucket{s}[{window}])))",
+    }
+
+
 def http_queries(entry: EntryPoint, window: str) -> dict[str, str]:
+    if entry.kind == "nginx_alloy":
+        return nginx_alloy_queries(entry, window)
     extra = ("uri!~" + json.dumps(entry.exclude_uri),) if entry.exclude_uri else ()
     count = f"http_server_requests_seconds_count{_sel(entry.selector, *extra)}"
     errors = f'http_server_requests_seconds_count{_sel(entry.selector, *extra, "outcome=" + json.dumps("SERVER_ERROR"))}'

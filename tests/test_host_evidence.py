@@ -149,3 +149,35 @@ def test_capture_from_another_profile_is_refused():
     capture = host_evidence.collect_resources(FakePrometheus(), profile, digest, START, START + 600)
     with pytest.raises(ValueError, match="this system profile"):
         host_evidence.window({**capture, "profile_sha256": "0" * 64}, profile, digest)
+
+
+NGINX = {"name": "frontend-nginx", "kind": "nginx_alloy", "job": "alloy", "instance": "10.50.1.230:12345",
+         "exclude_uri": "/actuator.*"}  # the form's default URI filter survives a kind switch
+
+
+def test_nginx_alloy_entry_point_reads_alloy_access_log_metrics():
+    from chaosgen.ingestion.host_evidence import http_queries
+
+    profile, _ = system_profiles.from_host_profile(
+        plan12_host(entry_points=plan12_host()["telemetry"]["entry_points"] + [NGINX]))
+    nginx = profile.entry_points[1]
+    assert (nginx.kind, nginx.exclude_uri) == ("nginx_alloy", None)
+    queries = http_queries(nginx, "1m")
+    sel = '{instance="10.50.1.230:12345",job="alloy"}'
+    assert queries["request_rate"] == f"sum(rate(loki_process_custom_nginx_api_requests_total{sel}[1m]))"
+    assert f"loki_process_custom_nginx_api_server_errors_total{sel}" in queries["error_rate"] and "* 0" in queries["error_rate"]
+    assert f"loki_process_custom_nginx_api_client_errors_total{sel}" in queries["client_error_rate"]
+    assert queries["latency_p95"].startswith("histogram_quantile(0.95, sum by (le) (rate(loki_process_custom_nginx_api_request_seconds_bucket")
+    assert not any("uri" in q or "outcome" in q for q in queries.values())
+
+
+def test_entry_points_saved_before_kinds_keep_their_digest():
+    _, before = system_profiles.from_host_profile(plan12_host())
+    row = {**plan12_host()["telemetry"]["entry_points"][0], "kind": "micrometer_http"}
+    _, after = system_profiles.from_host_profile(plan12_host(entry_points=[row]))
+    assert before == after
+
+
+def test_nginx_entry_point_refuses_a_uri_filter():
+    with pytest.raises(ValueError, match="no URI label"):
+        system_profiles.EntryPoint(name="web", kind="nginx_alloy", selector={"job": "alloy"}, exclude_uri="/x")

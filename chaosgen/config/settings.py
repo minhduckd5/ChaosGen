@@ -612,6 +612,9 @@ class HostTelemetryUnit(BaseModel):
 
 class HostTelemetryEntryPoint(BaseModel):
     name: str = ""
+    # micrometer_http: the app's own Spring metrics. nginx_alloy: counters and a latency histogram that Alloy
+    # derives from an nginx access log (Plan12 VM230); exclude_uri does not apply to it.
+    kind: Literal["micrometer_http", "nginx_alloy"] = "micrometer_http"
     job: str = ""
     instance: str = ""
     namespace: str = ""

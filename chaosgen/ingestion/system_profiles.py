@@ -90,7 +90,7 @@ class Unit(_Strict):
 
 class EntryPoint(_Strict):
     name: str
-    kind: Literal["micrometer_http"]
+    kind: Literal["micrometer_http", "nginx_alloy"]
     selector: dict[str, str]
     exclude_uri: str | None = None
 
@@ -102,6 +102,12 @@ class EntryPoint(_Strict):
         if value is not None and not re.fullmatch(r"[A-Za-z0-9_/.*-]{1,64}", value):
             raise ValueError("exclude_uri allows a simple path pattern only")
         return value
+
+    @model_validator(mode="after")
+    def uri_filter_fits_kind(self) -> EntryPoint:
+        if self.kind == "nginx_alloy" and self.exclude_uri:
+            raise ValueError("An nginx access-log entry point has no URI label to exclude")
+        return self
 
 
 class AccessLog(_Strict):
@@ -194,6 +200,13 @@ def _selector_of(row: dict[str, Any], *keys: str) -> dict[str, str]:
     return {key: row.get(key) for key in keys if row.get(key)} | {"job": row.get("job")}
 
 
+def _entry_point(row: dict[str, Any]) -> dict[str, Any]:
+    kind = row.get("kind") or "micrometer_http"
+    # The form keeps its /actuator.* default when the kind is switched; it means nothing for nginx.
+    return {"name": row.get("name"), "kind": kind, "selector": _selector_of(row, "namespace", "instance"),
+            "exclude_uri": (row.get("exclude_uri") or None) if kind == "micrometer_http" else None}
+
+
 def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile, str]:
     """Build the Profile for a saved Connect profile; raise ValueError when its analysis setup is incomplete.
 
@@ -224,10 +237,7 @@ def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile,
         "units": [{"name": u.get("name"), "resources": u.get("resources"),
                    "selector": _selector_of(u, "instance") if host else _selector_of(u, "namespace", "instance")}
                   for u in telemetry.get("units") or []],
-        "entry_points": [{"name": e.get("name"), "kind": "micrometer_http",
-                          "selector": _selector_of(e, "namespace", "instance"),
-                          "exclude_uri": e.get("exclude_uri") or None}
-                         for e in telemetry.get("entry_points") or []],
+        "entry_points": [_entry_point(e) for e in telemetry.get("entry_points") or []],
         "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None},
         "blind_spots": [line for line in telemetry.get("blind_spots") or [] if line.strip()],
     }

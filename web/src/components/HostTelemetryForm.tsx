@@ -12,7 +12,9 @@ export interface HostTelemetryUnit {
   // Bare Metal fault target; a unit stays protected with no faults until these are set.
   ssh_host?: string; service?: string; role?: 'target' | 'protected'; allowed_faults?: HostFault[];
 }
-export interface HostTelemetryEntry { name: string; job: string; instance: string; namespace?: string; exclude_uri: string }
+// nginx_alloy: Alloy's counters and latency histogram from an nginx access log (Bare Metal only).
+export type HostEntryKind = 'micrometer_http' | 'nginx_alloy';
+export interface HostTelemetryEntry { name: string; kind?: HostEntryKind; job: string; instance: string; namespace?: string; exclude_uri: string }
 export interface HostTelemetryAccessLog {
   name: string; namespace?: string; container?: string; host?: string; service?: string; status_field: string; entry_point: string;
 }
@@ -168,20 +170,27 @@ export const HostTelemetryForm: React.FC<{
         </div>}
 
         <div className="flex items-center justify-between text-zinc-300">
-          <span>Entry points (Micrometer HTTP server metrics, for user impact)</span>
+          <span>Entry points ({k8s ? 'Micrometer HTTP server metrics' : 'Micrometer HTTP server metrics or nginx access-log metrics from Alloy'}, for user impact)</span>
           <button type="button" className="rounded border border-cyan-800 px-2 py-0.5 text-[11px] text-cyan-300"
             onClick={() => set({ entry_points: [...t.entry_points, { name: '', job: '', instance: '', namespace: '', exclude_uri: '/actuator.*' }] })}>
             Add entry point
           </button>
         </div>
         {t.entry_points.map((e, i) => (
-          <div key={i} className={row} data-testid={`host-entry-${profileId}-${i}`}>
+          <div key={i} className={k8s ? row : 'grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]'} data-testid={`host-entry-${profileId}-${i}`}>
             <Cell label="Name" aria={`Entry name ${i}`} value={e.name} placeholder={k8s ? 'petclinic-http' : 'backend-api'} onChange={v => setEntry(i, { name: v })} />
             <Cell label="job" aria={`Entry job ${i}`} value={e.job} onChange={v => setEntry(i, { job: v })} />
             {k8s
               ? <Cell label="namespace" aria={`Entry namespace ${i}`} value={e.namespace} placeholder="lab-monolith" onChange={v => setEntry(i, { namespace: v })} />
               : <Cell label="instance (optional)" aria={`Entry instance ${i}`} value={e.instance} onChange={v => setEntry(i, { instance: v })} />}
-            <Cell label="Exclude URI" aria={`Entry exclude ${i}`} value={e.exclude_uri} onChange={v => setEntry(i, { exclude_uri: v })} />
+            {!k8s && <label className="block text-[11px] text-zinc-400">Metrics
+              <select aria-label={`Entry kind ${i}`} value={e.kind || 'micrometer_http'} onChange={ev => setEntry(i, { kind: ev.target.value as HostEntryKind })} className={small}>
+                <option value="micrometer_http">Micrometer (app)</option>
+                <option value="nginx_alloy">nginx log via Alloy</option>
+              </select></label>}
+            {(e.kind || 'micrometer_http') === 'micrometer_http'
+              ? <Cell label="Exclude URI" aria={`Entry exclude ${i}`} value={e.exclude_uri} onChange={v => setEntry(i, { exclude_uri: v })} />
+              : <span className="text-[11px] text-zinc-500">No URI filter: only the API location is logged.</span>}
             <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ entry_points: t.entry_points.filter((_, j) => j !== i) })}>Remove</button>
           </div>
         ))}
