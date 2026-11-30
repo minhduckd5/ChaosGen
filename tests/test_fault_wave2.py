@@ -257,6 +257,38 @@ def test_the_first_failure_ever_on_a_link_is_seen_though_rate_misses_it():
     assert observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=zero) is None
 
 
+def test_an_uninstrumented_link_shows_as_failed_calls_into_one_side():
+    since = 10_000.0
+    def read(url, query, start, end):
+        # recommendation <-> catalog: neither emits client spans; frontend's calls into recommendation fail
+        if "service_name=" not in query and "recommendation/.*" in query and query.startswith("sum(rate("):
+            return _series([0.0] * 8, [0.0, 0.2, 0.3, 0.25])
+        return []
+    effect = observed_effect.measure_peer_failures("http://p", "recommendation", "catalog", since, since + 60, read=read)
+    assert effect["status"] == "observed" and effect["measured"] == ["dependent_call_failures"]
+    assert effect["detail"].startswith("calls into recommendation failed") and "dependent link" in effect["detail"]
+    assert 'service_name' not in observed_effect.peer_failure_query(None, "recommendation")
+
+
+def test_the_link_itself_wins_over_a_dependent_link():
+    since = 10_000.0
+    failing = lambda url, query, start, end: (_series([0.0] * 8, [0.0, 0.2, 0.3, 0.25])
+                                              if query.startswith("sum(rate(") else [])
+    effect = observed_effect.measure_peer_failures("http://p", "cart", "checkout", since, since + 60, read=failing)
+    assert effect["measured"] == ["peer_call_failures"] and effect["detail"].startswith("checkout's calls to cart")
+
+
+@pytest.mark.parametrize("direction", ["to", "from"])
+def test_a_one_way_partition_gets_the_same_fallbacks(monkeypatch, direction):
+    # Chaos Mesh installs rules on both sides for to/from too (selected pod OUTPUT or INPUT, targets the mirror),
+    # so both sides carry containerRecords; a one-way drop also breaks TCP both ways (replies are dropped).
+    none = {"status": "none", "detail": "no change", "measured": ["receive"]}
+    both = ["default/cart-1a2b3c4d5-abcde", "default/checkout-1a2b3c4d5-fghij"]
+    orch = _orch_with_effects(monkeypatch, {"cart": none, "checkout": none}, both)
+    orch.current_experiment = _exp({**PARTITION, "direction": direction})
+    assert orch._observed_effect(0.0)["measured"] == ["chaos_mesh_injection"]
+
+
 def test_measured_peer_failures_come_before_the_injection_record(monkeypatch):
     none = {"status": "none", "detail": "no change", "measured": ["receive"]}
     peer = {"status": "observed", "detail": "checkout's calls to cart failed", "measured": ["peer_call_failures"]}

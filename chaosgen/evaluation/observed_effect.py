@@ -154,35 +154,56 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
 
 
 PEER_RATE_WINDOW = "2m"  # the lab scrapes every 30 s; a 1m rate of a rare call is mostly zeros
+TRANSPORT_FAILURES = "UNAVAILABLE|DEADLINE_EXCEEDED"  # gRPC codes of a call that never reached its server
 
 
-def _peer_failures(caller: str, callee: str) -> str:
+def _peer_failures(caller: str | None, callee: str) -> str:
     """Failed calls one service made to the other, from the caller's OpenTelemetry client spans.
 
     Only that link is counted, so a peer whose calls are a sliver of either pod's traffic still shows.
+    caller None: calls into callee from any service that emits client spans (a dependent link).
     The status label is required: a series without it would otherwise match != "OK"."""
     method = f'rpc_method=~"(?i)([^/]*[.])?{callee}/.*"'
     status = 'rpc_response_status_code=~".+",rpc_response_status_code!="OK"'
-    return f'rpc_client_call_duration_seconds_count{{service_name="{caller}",{method},{status}}}'
+    if not caller:
+        # Calls into a service also fail for business reasons (Boutique: payment CODE(400) declines and the
+        # checkout INTERNAL they cause, 1.5% of quiet windows 11-26..28); a cut link fails in transport only.
+        status = f'rpc_response_status_code=~"{TRANSPORT_FAILURES}"'
+    who = f'service_name="{caller}",' if caller else ""
+    return f'rpc_client_call_duration_seconds_count{{{who}{method},{status}}}'
 
 
-def peer_failure_query(caller: str, callee: str) -> str:
+def peer_failure_query(caller: str | None, callee: str) -> str:
     return f"sum(rate({_peer_failures(caller, callee)}[{PEER_RATE_WINDOW}]))"
 
 
-def peer_failure_count_query(caller: str, callee: str) -> str:
+def peer_failure_count_query(caller: str | None, callee: str) -> str:
     return f"sum({_peer_failures(caller, callee)})"
 
 
 def measure_peer_failures(url: str, target: str, other: str, since: float, until: float,
                           read: Callable[[str, str, float, float], list[tuple[float, float]]] = _read_range
                           ) -> dict[str, Any] | None:
-    """Observed when calls across the partitioned link start failing in either direction, else None."""
+    """Observed when calls across the partitioned link start failing in either direction, else None.
+
+    When neither side emits client spans for the link (only frontend and checkoutservice do in Boutique),
+    calls into either side from any instrumented caller are read next: a partition between
+    recommendationservice and productcatalogservice fails frontend's calls to recommendationservice.
+    That is a dependent link, reported as such; pairs with no traffic between them show nothing here."""
     if not (_NAME.fullmatch(target) and _NAME.fullmatch(other)):
         return None
     from chaosgen.evaluation.telemetry_evidence import MATERIAL_FLOOR, MATERIAL_MARGIN
 
-    for caller, callee in ((other, target), (target, other)):
+    # The link itself first (both directions), then calls into either side from any instrumented caller.
+    for caller, callee in ((other, target), (target, other), (None, target), (None, other)):
+        def found(how: str) -> dict[str, Any]:
+            if caller:
+                return {"status": "observed", "measured": ["peer_call_failures"],
+                        "detail": f"{caller}'s calls to {callee} {how}"}
+            return {"status": "observed", "measured": ["dependent_call_failures"],
+                    "detail": (f"calls into {callee} {how}; the link between {target} and {other} carries no "
+                               f"client metric, so this is a dependent link breaking")}
+
         try:
             points = read(url, peer_failure_query(caller, callee), since - BEFORE_SECONDS, until)
         except Exception:
@@ -192,8 +213,7 @@ def measure_peer_failures(url: str, target: str, other: str, since: float, until
         p05, center, p95 = _band(before)
         limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
         if after and _longest(after, lambda value: value > limit) >= MIN_POINTS:
-            return {"status": "observed", "measured": ["peer_call_failures"],
-                    "detail": f"{caller}'s calls to {callee} failed ({max(after):.3f}/s, before {center:.3f}/s)"}
+            return found(f"failed ({max(after):.3f}/s, before {center:.3f}/s)")
         # rate() skips a counter's first sample, so the first failure ever on this link reads as zero
         # (live 2026-11-24 02:44:54: the series was born at count 1 inside the partition)
         try:
@@ -202,8 +222,7 @@ def measure_peer_failures(url: str, target: str, other: str, since: float, until
             continue
         born = [v for t, v in counts if t >= since]
         if not any(t < since for t, _ in counts) and born and max(born) > 0:
-            return {"status": "observed", "measured": ["peer_call_failures"],
-                    "detail": f"{caller}'s calls to {callee} started failing ({max(born):.0f} failed, none before)"}
+            return found(f"started failing ({max(born):.0f} failed, none before)")
     return None
 
 
