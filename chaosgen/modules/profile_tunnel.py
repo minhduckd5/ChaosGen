@@ -8,10 +8,13 @@ the profile's idle minutes. The login file is read only here; its contents never
 from __future__ import annotations
 
 import atexit
+import ctypes
 import json
 import logging
+import os
 import select
 import shlex
+import signal
 import socket
 import socketserver
 import subprocess
@@ -35,6 +38,76 @@ KEEPALIVE_S = 30
 API_PORT = 6443
 READY_TIMEOUT_S = 20.0
 KNOWN_HOSTS = Path.home() / ".ssh" / "known_hosts"
+
+
+_JOB = None  # Windows job handle; held open for the life of this process, never closed
+
+
+def _windows_kill_on_close_job():
+    """A job whose processes the OS kills when its last handle closes, i.e. when this process ends."""
+    global _JOB
+    if _JOB is None:
+        from ctypes import wintypes
+
+        class _Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class _Io(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_uint64) for name in ("ReadOperationCount", "WriteOperationCount",
+                        "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class _Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise OSError(ctypes.get_last_error(), "CreateJobObjectW failed")
+        info = _Extended()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):  # extended limits
+            raise OSError(ctypes.get_last_error(), "SetInformationJobObject failed")
+        _JOB = (kernel32, job)
+    return _JOB
+
+
+_LINUX = os.name == "posix" and os.uname().sysname == "Linux"
+# Loaded in the parent: the forked child of this threaded process must only make the one prctl call.
+_PRCTL = ctypes.CDLL(None, use_errno=True).prctl if _LINUX else None
+
+
+def _die_with_parent() -> None:  # runs in the Linux child between fork and exec
+    _PRCTL(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
+def _spawn(cmd: list[str], stderr) -> subprocess.Popen:
+    """Start a tunnel helper (ssh, kubectl) that cannot outlive this process.
+
+    atexit alone missed force-kills: seen 2026-11-30, a killed API left ssh.exe holding 19090 and the next open
+    failed with "port in use". Windows: the child joins a kill-on-close job. Linux: SIGTERM on parent death.
+    """
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            preexec_fn=_die_with_parent if _LINUX else None)  # noqa: PLW1509 - one async-signal-safe syscall
+    handle = getattr(proc, "_handle", None)  # test stand-ins have none
+    if os.name == "nt" and handle is not None:
+        try:
+            kernel32, job = _windows_kill_on_close_job()
+            if not kernel32.AssignProcessToJobObject(job, int(handle)):
+                raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
+        except OSError as exc:
+            # The tunnel still works; only a force-kill of AIO could then leave the helper running.
+            logger.warning("tunnel helper not bound to AIO's lifetime: %s", exc)
+    return proc
 
 
 class TunnelError(RuntimeError):
@@ -342,8 +415,7 @@ class _SshParts:
             cmd = base +["port-forward", "--address", "127.0.0.1", "-n", config.namespace,
                           f"svc/{service}", f"{local_port}:{service_port}"]
             try:
-                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                proc = _spawn(cmd, self._stderr)
             except FileNotFoundError:
                 raise TunnelError("kubectl not found on PATH.") from None
             self._procs.append(proc)
@@ -420,8 +492,7 @@ class _HostSshParts:
         cmd.append(f"{config.user}@{config.host}" if config.user else config.host)
         self._stderr = tempfile.TemporaryFile()
         try:
-            self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=self._stderr,
-                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self._proc = _spawn(cmd, self._stderr)
         except FileNotFoundError:
             self._stderr.close()
             raise TunnelError("ssh not found on PATH (OpenSSH client required).") from None

@@ -1,5 +1,6 @@
 """Bare Metal profile tunnel: config, OpenSSH command, failure messages and routes. No network or ssh is used."""
 import socket
+import sys
 from threading import Lock
 from types import SimpleNamespace
 
@@ -134,3 +135,60 @@ def test_host_profile_tunnel_is_listed_opened_and_held_by_test(client, monkeypat
     monkeypatch.setattr(live_evidence.Prometheus, "vector", vector)
     body = client.post(f"/v1/telemetry/systems/{PROFILE}/test", headers=HEADERS).json()
     assert body["ok"] is True and seen and all(n == 1 for n in seen)
+
+
+PARENT = """
+import subprocess, sys, tempfile, time
+from chaosgen.modules import profile_tunnel as pt
+child = pt._spawn([sys.executable, "-c", "import time; time.sleep(120)"], tempfile.TemporaryFile())
+print(child.pid, flush=True)
+time.sleep(120)
+"""
+
+
+def _alive(pid: int) -> bool:
+    import os
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # WAIT_TIMEOUT: still running
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    # A killed child of a dead parent may linger as a zombie until init reaps it.
+    try:
+        with open(f"/proc/{pid}/stat") as stat:
+            return stat.read().split(")")[-1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="no parent-death binding on macOS")
+def test_a_force_killed_aio_takes_its_tunnel_helper_with_it():
+    """2026-11-30: Stop-Process -Force on the API skipped atexit and left ssh.exe holding the tunnel port."""
+    import subprocess
+    import time
+    from pathlib import Path
+
+    parent = subprocess.Popen([sys.executable, "-c", PARENT], stdout=subprocess.PIPE, text=True,
+                              cwd=Path(__file__).resolve().parents[1])
+    try:
+        child = int(parent.stdout.readline())
+        assert _alive(child)
+        parent.kill()  # TerminateProcess / SIGKILL: no atexit, no cleanup in the parent
+        parent.wait(timeout=10)
+        deadline = time.monotonic() + 10
+        while _alive(child) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _alive(child)
+    finally:
+        if parent.poll() is None:
+            parent.kill()
