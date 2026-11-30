@@ -15,6 +15,10 @@ const label = (value: string) => value.replace(/_/g, ' ');
 
 const rate = (value: number | null) => (value == null ? 'none' : `${value.toFixed(2)}/s`);
 
+// latency_p95 is in seconds; error_rate and client_error_rate are errors per second (http_evidence.py).
+export const impactPeak = (signal: string, value: number) =>
+  signal.startsWith('latency') ? `${Number((value * 1000).toFixed(1))} ms` : `${Number(value.toFixed(3))}/s`;
+
 export function crossCheckText(check: LogCrossCheck): string {
   const pair = check.entry_point ? ` vs ${check.entry_point}` : '';
   const head = {
@@ -149,7 +153,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
                 longest {deviation.longest_episode_minutes} min</>}
           </li>)}
           {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
-            {window.service} {label(window.signal)}: {window.minutes} min above range from {clock(window.first_minute_end)}, peak {window.peak}
+            {window.service} {label(window.signal)}: {window.minutes} min above range from {clock(window.first_minute_end)}, peak {impactPeak(window.signal, window.peak)}
           </li>)}
           {triage.isolated_excursions?.map(item => <li key={`iso-${item.signal}`}>
             {label(item.signal)}: isolated excursion, {item.outside_minutes} min outside range

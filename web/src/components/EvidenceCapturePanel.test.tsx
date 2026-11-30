@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../lib/api';
 import { EvidenceCapturePanel, EvidenceResults } from './EvidenceCapturePanel';
+import { impactPeak } from './EvidenceResults';
 import type { EvidenceResult, EvidenceStrength } from '../lib/analyzeEvidence';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -210,6 +211,13 @@ it('orders eligible services by the backend evidence ranking and states each one
     'Seen on 2 days in 3 impact incidents; user impact peaked at 2.0x the material limit; 1 pod event.');
   fireEvent.click(screen.getByRole('button', { name: 'adservice' }));
   expect(screen.getByTestId('evidence-strength')).toHaveTextContent('resource peak 1.3x its reference limit');
+});
+
+it('shows impact peaks in their units instead of raw floats', () => {
+  expect(impactPeak('latency_p95', 0.09000000000000002)).toBe('90 ms');
+  expect(impactPeak('latency_p95', 0.09897540983606558)).toBe('99 ms');
+  expect(impactPeak('error_rate', 0.6)).toBe('0.6/s');
+  expect(impactPeak('client_error_rate', 1 / 3)).toBe('0.333/s');
 });
 
 it('drafts an eligible service into the Run builder without checking or queueing it', () => {
