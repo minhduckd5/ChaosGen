@@ -93,6 +93,8 @@ class EntryPoint(_Strict):
     kind: Literal["micrometer_http", "nginx_alloy"]
     selector: dict[str, str]
     exclude_uri: str | None = None
+    # The entry point this one forwards to (nginx -> backend-api): the pair splits latency onto the path between.
+    upstream: str | None = None
 
     _check = field_validator("selector")(classmethod(lambda cls, v: _selector(v)))
 
@@ -184,6 +186,8 @@ class Profile(_Strict):
         entries = {e.name for e in self.entry_points}
         if any(a.entry_point and a.entry_point not in entries for a in self.access_logs):
             raise ValueError("An access log's entry point must name one of the profile's entry points")
+        if any(e.upstream and (e.upstream == e.name or e.upstream not in entries) for e in self.entry_points):
+            raise ValueError("An entry point's upstream must name another of the profile's entry points")
         seconds = int(self.rate_window[:-1]) * 60
         if seconds < 4 * self.scrape_interval_seconds:
             raise ValueError("rate_window must hold at least four scrapes")
@@ -204,8 +208,10 @@ def _selector_of(row: dict[str, Any], *keys: str) -> dict[str, str]:
 def _entry_point(row: dict[str, Any]) -> dict[str, Any]:
     kind = row.get("kind") or "micrometer_http"
     # The form keeps its /actuator.* default when the kind is switched; it means nothing for nginx.
-    return {"name": row.get("name"), "kind": kind, "selector": _selector_of(row, "namespace", "instance"),
-            "exclude_uri": (row.get("exclude_uri") or None) if kind == "micrometer_http" else None}
+    entry = {"name": row.get("name"), "kind": kind, "selector": _selector_of(row, "namespace", "instance"),
+             "exclude_uri": (row.get("exclude_uri") or None) if kind == "micrometer_http" else None}
+    # Added only when set, so entry points without one keep the profile digest and earlier captures.
+    return entry | ({"upstream": row["upstream"]} if row.get("upstream") else {})
 
 
 def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile, str]:

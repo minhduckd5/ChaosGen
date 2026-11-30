@@ -60,3 +60,17 @@ it('offers no entry-point kind on Kubernetes profiles', () => {
   </QueryClientProvider>);
   expect(screen.queryByLabelText('Entry kind 0')).toBeNull();
 });
+
+it('lets an entry point name the other entry point it forwards to, never itself', () => {
+  const onChange = vi.fn();
+  const entries = [{ name: 'frontend-nginx', kind: 'nginx_alloy' as const, job: 'alloy', instance: '', exclude_uri: '' },
+    { name: 'backend-api', job: 'petclinic', instance: '', exclude_uri: '/actuator.*' }];
+  render(<QueryClientProvider client={new QueryClient()}>
+    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: entries }} />
+  </QueryClientProvider>);
+  const options = [...screen.getByLabelText('Entry upstream 0').querySelectorAll('option')].map(o => o.value);
+  expect(options).toEqual(['', 'backend-api']);
+  fireEvent.change(screen.getByLabelText('Entry upstream 0'), { target: { value: 'backend-api' } });
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+    entry_points: [expect.objectContaining({ upstream: 'backend-api' }), expect.objectContaining({ name: 'backend-api' })] }));
+});

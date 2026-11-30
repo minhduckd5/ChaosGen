@@ -436,6 +436,12 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
         report["log_cross_check"] = log_cross_check(profile, observed) if observed else []
         if any(http and http["services"].get(log.name) for log in profile.access_logs):
             unavailable.discard("logs")
+    paths = [(e.name, e.upstream) for e in profile.entry_points if e.upstream]
+    if paths:
+        eligible = [(row["service"], row["triage"]["corroborating_impact"])
+                    for row in report["services"] if row["triage"]["experiment_eligible"]]
+        report["network_paths"] = (http_evidence.network_paths(observed, impact, paths, eligible)
+                                   if impact and impact["status"] == "evaluated" else [])
     report["unavailable_inputs"] = sorted(unavailable)
     report["system_profile"] = {"id": profile.id, "sha256": digest, "architecture": profile.architecture,
                                 "identity": profile.identity, "calibration": profile.calibration,

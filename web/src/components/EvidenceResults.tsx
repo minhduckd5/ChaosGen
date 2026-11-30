@@ -3,7 +3,7 @@ import { Button } from './AnalyzePrimitives';
 import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
 import { appendToDraft } from '../lib/runDraft';
 import { draftStep, faultLabel } from '../lib/evidenceDraft';
-import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck } from '../lib/analyzeEvidence';
+import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck, NetworkPathFinding } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
 type Verdict = NonNullable<ServiceRow['triage']>['verdict'];
@@ -33,6 +33,16 @@ export function crossCheckText(check: LogCrossCheck): string {
     check.client_error_rate_minutes_only_in_logs ? `${check.client_error_rate_minutes_only_in_logs} min of 4xx` : '',
   ].filter(Boolean).join(' and ');
   return only ? `${head} ${only} seen only in the logs.` : head;
+}
+export function networkPathText(f: NetworkPathFinding): string {
+  const at = `${new Date(f.first_minute_end * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
+  const peaks = `${f.caller} p95 ${impactPeak('latency', f.caller_peak)}, ${f.callee} ${f.callee_peak == null ? 'no data' : impactPeak('latency', f.callee_peak)}`;
+  return `${at} (${peaks}): ` + {
+    path_suspected: `${f.callee} stayed inside its range, so the extra time is between them: the ${f.caller} host, the network, or the ${f.callee} host's network stack. No unit explains it.`,
+    unit_candidate: `${f.callee} stayed inside its range, but ${f.units.join(', ')} also deviated in this window; the path is one explanation, not the only one.`,
+    callee_slow: `${f.callee} was slow too, so the delay is at ${f.callee} or behind it, not on the path.`,
+    callee_unknown: `${f.callee} latency was not evaluated (no baseline or too few samples), so the path cannot be split.`,
+  }[f.status];
 }
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}/${row.service}`;
@@ -286,6 +296,8 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
         <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
       {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>
         <dt>Access log {check.access_log}</dt><dd>{crossCheckText(check)}</dd></div>)}
+      {report.network_paths?.map(f => <div key={`${f.caller}-${f.first_minute_end}`} data-testid={`network-path-${f.caller}-${f.first_minute_end}`}>
+        <dt>Path {f.caller} → {f.callee}</dt><dd>{networkPathText(f)}</dd></div>)}
       <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>
       <div><dt>Model</dt><dd>{inspectionLabel[result.inspection_status]}
         {inspection && ` ${inspection.usage.requests} model calls, ${inspection.usage.reserved_tokens.toLocaleString()} tokens reserved.`}</dd></div>

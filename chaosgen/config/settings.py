@@ -619,6 +619,7 @@ class HostTelemetryEntryPoint(BaseModel):
     instance: str = ""
     namespace: str = ""
     exclude_uri: str = "/actuator.*"
+    upstream: str = ""  # entry point this one forwards to, for network-path attribution
 
 
 class HostTelemetryAccessLog(BaseModel):

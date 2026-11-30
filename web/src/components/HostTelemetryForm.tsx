@@ -14,7 +14,7 @@ export interface HostTelemetryUnit {
 }
 // nginx_alloy: Alloy's counters and latency histogram from an nginx access log (Bare Metal only).
 export type HostEntryKind = 'micrometer_http' | 'nginx_alloy';
-export interface HostTelemetryEntry { name: string; kind?: HostEntryKind; job: string; instance: string; namespace?: string; exclude_uri: string }
+export interface HostTelemetryEntry { name: string; kind?: HostEntryKind; job: string; instance: string; namespace?: string; exclude_uri: string; upstream?: string }
 export interface HostTelemetryAccessLog {
   name: string; namespace?: string; container?: string; host?: string; service?: string; status_field: string; entry_point: string;
 }
@@ -177,7 +177,7 @@ export const HostTelemetryForm: React.FC<{
           </button>
         </div>
         {t.entry_points.map((e, i) => (
-          <div key={i} className={k8s ? row : 'grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]'} data-testid={`host-entry-${profileId}-${i}`}>
+          <div key={i} className={`grid grid-cols-2 items-end gap-2 ${k8s ? 'md:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]' : 'md:grid-cols-[1fr_1fr_1fr_1fr_1fr_1fr_auto]'}`} data-testid={`host-entry-${profileId}-${i}`}>
             <Cell label="Name" aria={`Entry name ${i}`} value={e.name} placeholder={k8s ? 'petclinic-http' : 'backend-api'} onChange={v => setEntry(i, { name: v })} />
             <Cell label="job" aria={`Entry job ${i}`} value={e.job} onChange={v => setEntry(i, { job: v })} />
             {k8s
@@ -191,6 +191,11 @@ export const HostTelemetryForm: React.FC<{
             {(e.kind || 'micrometer_http') === 'micrometer_http'
               ? <Cell label="Exclude URI" aria={`Entry exclude ${i}`} value={e.exclude_uri} onChange={v => setEntry(i, { exclude_uri: v })} />
               : <span className="text-[11px] text-zinc-500">No URI filter: only the API location is logged.</span>}
+            <label className="block text-[11px] text-zinc-400">Forwards to
+              <select aria-label={`Entry upstream ${i}`} value={e.upstream || ''} onChange={ev => setEntry(i, { upstream: ev.target.value })} className={small}>
+                <option value="">none</option>
+                {t.entry_points.filter((o, j) => o.name && j !== i).map(o => <option key={o.name} value={o.name}>{o.name}</option>)}
+              </select></label>
             <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ entry_points: t.entry_points.filter((_, j) => j !== i) })}>Remove</button>
           </div>
         ))}

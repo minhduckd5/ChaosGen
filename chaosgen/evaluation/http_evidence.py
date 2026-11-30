@@ -196,3 +196,33 @@ def _workload(observation: dict, baselines: Sequence[dict], window: range, exclu
         return {"status": "unknown", "services": {}}
     return {"status": "comparable" if all(r["status"] == "comparable" for r in rows.values()) else "different",
             "services": rows}
+
+
+def network_paths(observation: dict, impact: dict, paths: Sequence[tuple[str, str]],
+                  eligible: Sequence[tuple[str, list[dict]]] = ()) -> list[dict]:
+    """Split each caller latency impact window between the upstream it forwards to and the path to it.
+
+    A proxy's request time holds the upstream's own server time plus both hosts' network stacks and the link.
+    If the upstream's latency stays inside its limit while the caller's does not, the extra time is on that path.
+    eligible: (unit, corroborating impact windows) of eligible units; one that shares the window may explain it.
+    """
+    findings = []
+    for caller, callee in paths:
+        for w in impact["windows"]:
+            if (w["service"], w["signal"]) != (caller, "latency_p95"):
+                continue
+            first, last = w["first_minute_end"], w["last_minute_end"]
+            slow = any(v["service"] == callee and v["signal"] == "latency_p95" and v["first_minute_end"] <= last + MINUTE
+                       and v["last_minute_end"] >= first - MINUTE for v in impact["windows"])
+            units = sorted(unit for unit, windows in eligible if w in windows)
+            if slow:
+                status = "callee_slow"
+            elif f"{callee}:latency_p95" not in impact["evaluated_signals"]:
+                status = "callee_unknown"
+            else:
+                status = "unit_candidate" if units else "path_suspected"
+            during = observation["series"].get(callee, {}).get("latency_p95", pd.Series(dtype=float)).loc[first:last]
+            findings.append({"caller": caller, "callee": callee, "status": status, "first_minute_end": first,
+                             "last_minute_end": last, "caller_peak": w["peak"],
+                             "callee_peak": float(during.max()) if during.notna().any() else None, "units": units})
+    return findings

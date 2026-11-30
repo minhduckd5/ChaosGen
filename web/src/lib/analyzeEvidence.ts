@@ -71,6 +71,18 @@ export type LogCrossCheck = {
   client_error_rate_minutes_only_in_logs: number | null;
 };
 
+// A proxy entry point's latency impact window against the upstream it forwards to (http_evidence.network_paths).
+export type NetworkPathFinding = {
+  caller: string;
+  callee: string;
+  status: 'path_suspected' | 'unit_candidate' | 'callee_slow' | 'callee_unknown';
+  first_minute_end: number;
+  last_minute_end: number;
+  caller_peak: number;
+  callee_peak: number | null;
+  units: string[];
+};
+
 export type EvidenceResult = {
   analysis_mode: 'evidence';
   report: {
@@ -81,6 +93,7 @@ export type EvidenceResult = {
     baseline_experiments?: BaselineExperiments;
     unavailable_inputs: string[];
     log_cross_check?: LogCrossCheck[];
+    network_paths?: NetworkPathFinding[];
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
     eligible_ranking?: (Service & EvidenceStrength & { rank: number; common_cause_suspected: boolean })[];
