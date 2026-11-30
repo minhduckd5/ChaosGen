@@ -136,6 +136,31 @@ def test_app_down_shows_as_metrics_missing_while_the_gateway_still_reports():
     assert any(w["service"] == "gateway-log" for w in report["user_impact"]["windows"])
 
 
+def cross_check(log_counts, metric_rates):
+    import pandas as pd
+    from types import SimpleNamespace
+    ticks = [60 * (i + 1) for i in range(10)]
+    log = SimpleNamespace(name="gateway-log", entry_point="petclinic-http")
+    series = {"gateway-log": {"request_rate": pd.Series({t: c / 60 for t, c in zip(ticks, log_counts) if c})},
+              "petclinic-http": {"request_rate": pd.Series(dict(zip(ticks, metric_rates)))}}
+    return host_evidence.log_cross_check(SimpleNamespace(access_logs=[log]), {"start": 0, "end": 600, "series": series})[0]
+
+
+def test_low_traffic_rate_steps_agree_with_exact_log_counts():
+    # The 2026-11-30 Plan12 case: 2 req/min, Loki counts 2 per minute, rate() reads 1/45 or 2/45.
+    # An uneven split (6 low, 4 high) puts the median on the low step: 1/45 vs 1/30 is a 33% gap.
+    row = cross_check([2] * 10, [s / 45 for s in (1, 2, 1, 2, 1, 2, 1, 2, 1, 1)])
+    assert row["status"] == "agree"
+    assert row["log_requests_per_second"] == pytest.approx(1 / 30)
+    assert row["metric_requests_per_second"] == pytest.approx(14 / 450)
+
+
+def test_minutes_without_log_lines_count_as_zero():
+    row = cross_check([1, 0] * 5, [1 / 120] * 10)
+    assert row["log_requests_per_second"] == pytest.approx(1 / 120) and row["status"] == "agree"
+    assert cross_check([4] * 5 + [0] * 5, [4 / 60] * 10)["status"] == "disagree"
+
+
 def test_quiet_gateway_and_profile_without_access_logs():
     profile, digest = system_profiles.from_connect_profile("kubernetes", school())
     report, _ = host_evidence.collect(profile, digest, 30, 2, START, 120, prom=QuietAppPrometheus(),

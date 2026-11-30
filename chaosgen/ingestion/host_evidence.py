@@ -235,11 +235,13 @@ def log_cross_check(profile: Profile, observed: dict) -> list[dict]:
     for log in profile.access_logs:
         logs = observed["series"].get(log.name, {})
         metric = observed["series"].get(log.entry_point, {}) if log.entry_point else {}
-        log_rate = logs.get("request_rate", empty).reindex(window).dropna()
+        log_rate = logs.get("request_rate", empty).reindex(window)
+        # Loki returns no point for a minute without lines; once the log is seen in the window that minute is zero.
+        log_rate = log_rate.fillna(0.0) if log_rate.notna().any() else log_rate.dropna()
         metric_rate = metric.get("request_rate", empty).reindex(window).dropna()
         row = {"access_log": log.name, "entry_point": log.entry_point,
-               "log_requests_per_second": float(log_rate.median()) if len(log_rate) else None,
-               "metric_requests_per_second": float(metric_rate.median()) if len(metric_rate) else None}
+               "log_requests_per_second": http_evidence.mean_rate(log_rate) if len(log_rate) else None,
+               "metric_requests_per_second": http_evidence.mean_rate(metric_rate) if len(metric_rate) else None}
         for signal in ("error_rate", "client_error_rate"):
             seen = logs.get(signal, empty).reindex(window)
             known = metric.get(signal, empty).reindex(window)

@@ -171,6 +171,15 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
             "baseline_screen": screen}
 
 
+def mean_rate(series: pd.Series) -> float:
+    """Requests/second over a span: the mean of its per-minute rates, i.e. its total divided by its length.
+
+    Not the median: at a few requests per minute a 1m rate() over 15 s scrapes is quantized (2 rpm reads
+    only 1/45 or 2/45 per second), so the median lands on either step while the mean stays at the true rate.
+    """
+    return float(series.mean())
+
+
 def _workload(observation: dict, baselines: Sequence[dict], window: range, excluded: Sequence[int] = ()) -> dict:
     rows = {}
     for service, signals in sorted(observation["series"].items()):
@@ -179,9 +188,9 @@ def _workload(observation: dict, baselines: Sequence[dict], window: range, exclu
         now = signals.get("request_rate", pd.Series(dtype=float)).reindex(window).dropna()
         if not past or len(pd.concat(past)) < MIN_BASELINE_SAMPLES or now.empty:
             continue
-        before, current = float(pd.concat(past).median()), float(now.median())
+        before, current = mean_rate(pd.concat(past)), mean_rate(now)
         ratio = current / before if before > 0 else None
-        rows[service] = {"baseline_median": before, "observed_median": current, "ratio": ratio,
+        rows[service] = {"baseline_mean": before, "observed_mean": current, "ratio": ratio,
                          "status": "comparable" if ratio is not None and abs(ratio - 1) <= WORKLOAD_RATIO_LIMIT else "different"}
     if not rows:
         return {"status": "unknown", "services": {}}

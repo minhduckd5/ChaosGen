@@ -90,6 +90,23 @@ def test_silent_http_window_is_unknown_not_no_impact(captures):
     assert "errors" in report["unavailable_inputs"]
 
 
+def quantized(start, minutes, phase=0):
+    """2 requests/minute as a 1m rate() over 15 s scrapes reads it: 1/45 or 2/45 per second, never 1/30."""
+    doc = evidence(start, minutes)
+    doc["services"]["frontend"]["request_rate"] = [[t, (1 + (i + phase) % 2) / 45]
+                                                   for i, (t, _) in enumerate(doc["services"]["frontend"]["request_rate"])]
+    return doc
+
+
+@pytest.mark.parametrize("phase", [0, 1])
+def test_low_traffic_rate_steps_do_not_fake_a_workload_change(captures, phase):
+    obs, base = captures
+    report = build_report([obs], [base], http=quantized(OBS_START, 5, phase), http_baseline=[quantized(BASE_START, 60)])
+    row = report["user_impact"]["workload"]["services"]["frontend"]
+    assert report["user_impact"]["workload"]["status"] == "comparable"
+    assert row["baseline_mean"] == pytest.approx(1 / 30, rel=0.05) and row["observed_mean"] == pytest.approx(1 / 30, rel=0.25)
+
+
 def test_workload_change_is_reported_not_hidden(captures):
     obs, base = captures
     report = build_report([obs], [base], http=evidence(OBS_START, 5, rate=25.0),
