@@ -36,12 +36,14 @@ export function crossCheckText(check: LogCrossCheck): string {
 }
 export function networkPathText(f: NetworkPathFinding): string {
   const at = `${new Date(f.first_minute_end * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
-  const peaks = `${f.caller} p95 ${impactPeak('latency', f.caller_peak)}, ${f.callee} ${f.callee_peak == null ? 'no data' : impactPeak('latency', f.callee_peak)}`;
+  const upstream = f.caller_upstream_peak == null ? '' : `, ${f.caller} upstream time ${impactPeak('latency', f.caller_upstream_peak)}`;
+  const peaks = `${f.caller} p95 ${impactPeak('latency', f.caller_peak)}, ${f.callee} ${f.callee_peak == null ? 'no data' : impactPeak('latency', f.callee_peak)}${upstream}`;
   return `${at} (${peaks}): ` + {
     path_suspected: `${f.callee} stayed inside its range, so the extra time is between them: the ${f.caller} host, the network, or the ${f.callee} host's network stack. No unit explains it.`,
     unit_candidate: `${f.callee} stayed inside its range, but ${f.units.join(', ')} also deviated in this window; the path is one explanation, not the only one.`,
     callee_slow: `${f.callee} was slow too, so the delay is at ${f.callee} or behind it, not on the path.`,
     callee_unknown: `${f.callee} latency was not evaluated (no baseline or too few samples), so the path cannot be split.`,
+    proxy_internal: `${f.caller}'s own upstream time stayed low, so the extra time was spent inside ${f.caller} (the proxy or its host), not on the path or at ${f.callee}.`,
   }[f.status];
 }
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;

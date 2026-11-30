@@ -183,6 +183,8 @@ def nginx_alloy_queries(entry: EntryPoint, window: str) -> dict[str, str]:
         "error_rate": f"(sum(rate({NGINX_ALLOY}server_errors_total{s}[{window}])) or ({request} * 0))",
         "client_error_rate": f"(sum(rate({NGINX_ALLOY}client_errors_total{s}[{window}])) or ({request} * 0))",
         "latency_p95": f"histogram_quantile(0.95, sum by (le) (rate({NGINX_ALLOY}request_seconds_bucket{s}[{window}])))",
+        # nginx $upstream_response_time; empty before the 2026-11-30 Alloy histogram, then network_paths ignores it.
+        "upstream_latency_p95": f"histogram_quantile(0.95, sum by (le) (rate({NGINX_ALLOY}upstream_seconds_bucket{s}[{window}])))",
     }
 
 

@@ -20,7 +20,11 @@ MAX_SERVICES = 16
 MAX_POINTS = 11_000
 # error_rate is 5xx (and failed gRPC calls); client_error_rate is 4xx. A fault can surface as 4xx too
 # (auth dependency down -> 401/403, lost route -> 404, overload -> 429), so it is judged against its own baseline.
-SIGNALS = ("request_rate", "error_rate", "client_error_rate", "latency_p95")
+# upstream_latency_p95: a proxy's own time on the upstream exchange (nginx $upstream_response_time). Never an
+# impact signal; network_paths uses it to tell a stall inside the proxy from a slow path.
+SIGNALS = ("request_rate", "error_rate", "client_error_rate", "latency_p95", "upstream_latency_p95")
+# A proxy whose upstream time covers less than this share of its request-time peak spent the rest inside itself.
+PROXY_INTERNAL_SHARE = 0.5
 IMPACT_SIGNALS = ("error_rate", "client_error_rate", "latency_p95")
 WORKLOAD_RATIO_LIMIT = 0.25
 # A rise must be material: at least this multiple of the reference p95 and this absolute amount.
@@ -205,6 +209,8 @@ def network_paths(observation: dict, impact: dict, paths: Sequence[tuple[str, st
     A proxy's request time holds the upstream's own server time plus both hosts' network stacks and the link.
     If the upstream's latency stays inside its limit while the caller's does not, the extra time is on that path.
     eligible: (unit, corroborating impact windows) of eligible units; one that shares the window may explain it.
+    When the caller also reports its upstream time (nginx $upstream_response_time) and that stays well under its
+    request time, the extra time was spent inside the caller, not on the path: proxy_internal.
     """
     findings = []
     for caller, callee in paths:
@@ -222,7 +228,13 @@ def network_paths(observation: dict, impact: dict, paths: Sequence[tuple[str, st
             else:
                 status = "unit_candidate" if units else "path_suspected"
             during = observation["series"].get(callee, {}).get("latency_p95", pd.Series(dtype=float)).loc[first:last]
+            upstream = observation["series"].get(caller, {}).get("upstream_latency_p95", pd.Series(dtype=float)).loc[first:last]
+            upstream_peak = float(upstream.max()) if upstream.notna().any() else None
+            if (status in ("path_suspected", "unit_candidate") and upstream_peak is not None
+                    and upstream_peak < PROXY_INTERNAL_SHARE * w["peak"]):
+                status = "proxy_internal"
             findings.append({"caller": caller, "callee": callee, "status": status, "first_minute_end": first,
                              "last_minute_end": last, "caller_peak": w["peak"],
-                             "callee_peak": float(during.max()) if during.notna().any() else None, "units": units})
+                             "callee_peak": float(during.max()) if during.notna().any() else None,
+                             "caller_upstream_peak": upstream_peak, "units": units})
     return findings

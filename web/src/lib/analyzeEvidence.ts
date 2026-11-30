@@ -75,11 +75,12 @@ export type LogCrossCheck = {
 export type NetworkPathFinding = {
   caller: string;
   callee: string;
-  status: 'path_suspected' | 'unit_candidate' | 'callee_slow' | 'callee_unknown';
+  status: 'path_suspected' | 'unit_candidate' | 'callee_slow' | 'callee_unknown' | 'proxy_internal';
   first_minute_end: number;
   last_minute_end: number;
   caller_peak: number;
   callee_peak: number | null;
+  caller_upstream_peak?: number | null;   // the caller's own upstream time (nginx), when it reports one
   units: string[];
 };
 

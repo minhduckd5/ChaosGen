@@ -14,9 +14,11 @@ def _profile(**nginx):
     return system_profiles.from_host_profile(plan12_host(entry_points=entries))
 
 
-def _fake(callee_slow: bool):
+def _fake(callee_slow: bool, upstream_slow: bool | None = None):
     def value(query: str, t: int):
         slow = SLOW_FROM < t <= SLOW_TO
+        if "nginx_api_upstream_seconds_bucket" in query:
+            return None if upstream_slow is None else (0.45 if slow and upstream_slow else 0.04)
         if "nginx_api_request_seconds_bucket" in query:
             return 0.5 if slow else 0.05
         if "http_server_requests_seconds_bucket" in query:
@@ -40,9 +42,9 @@ def _answer(prom, value, params):
                                           "result": [{"metric": {}, "values": values}] if values else []}}
 
 
-def _paths(callee_slow: bool):
+def _paths(callee_slow: bool, upstream_slow: bool | None = None):
     profile, digest = _profile()
-    report, _ = host_evidence.collect(profile, digest, 30, 2, START, 120, prom=_fake(callee_slow))
+    report, _ = host_evidence.collect(profile, digest, 30, 2, START, 120, prom=_fake(callee_slow, upstream_slow))
     return report["network_paths"]
 
 
@@ -51,7 +53,23 @@ def test_proxy_slow_while_upstream_is_fine_points_at_the_path():
     assert (finding["caller"], finding["callee"], finding["status"]) == ("frontend-nginx", "backend-api", "path_suspected")
     assert (finding["first_minute_end"], finding["last_minute_end"]) == (SLOW_FROM + 60, SLOW_TO)
     assert finding["caller_peak"] == pytest.approx(0.5) and finding["callee_peak"] == pytest.approx(0.03)
-    assert finding["units"] == []
+    assert finding["units"] == [] and finding["caller_upstream_peak"] is None
+
+
+def test_proxy_upstream_time_covering_the_delay_keeps_the_path():
+    [finding] = _paths(callee_slow=False, upstream_slow=True)
+    assert finding["status"] == "path_suspected" and finding["caller_upstream_peak"] == pytest.approx(0.45)
+
+
+def test_proxy_upstream_time_low_means_the_stall_is_inside_the_proxy():
+    [finding] = _paths(callee_slow=False, upstream_slow=False)
+    assert finding["status"] == "proxy_internal" and finding["caller_upstream_peak"] == pytest.approx(0.04)
+
+
+def test_upstream_time_does_not_override_a_slow_callee_and_is_never_an_impact_signal():
+    [finding] = _paths(callee_slow=True, upstream_slow=False)
+    assert finding["status"] == "callee_slow"
+    assert "upstream_latency_p95" not in http_evidence.IMPACT_SIGNALS
 
 
 def test_upstream_slow_too_is_not_the_path():
