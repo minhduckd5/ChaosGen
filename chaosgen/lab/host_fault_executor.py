@@ -217,15 +217,24 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
     if receipt["abort_reason"]:
         emit("rollback", outcome="aborted", notes=receipt["abort_reason"])
 
-    # 5. Recovery: healthy for RECOVERY_HEALTHY_POLLS polls in a row, or the window ends.
-    healthy, deadline = 0, stopped + recovery_seconds
+    # 5. Recovery: healthy for RECOVERY_HEALTHY_POLLS polls in a row, or the window ends. An entry point with no
+    # traffic is not healthy here: a restarting service has no series yet, and silence must not pass as recovered.
+    healthy, deadline, polls = 0, stopped + recovery_seconds, []
     while clock() < deadline and healthy < RECOVERY_HEALTHY_POLLS:
         sleep(poll_seconds)
+        poll: dict[str, Any] = {"at": int(clock() - stopped)}
         try:
-            healthy = healthy + 1 if not _unhealthy(probe.sample(), limit) else 0
-        except Exception:  # noqa: BLE001
-            healthy = 0
-    receipt["recovery"] = {"recovered": healthy >= RECOVERY_HEALTHY_POLLS, "seconds": int(clock() - stopped)}
+            sample = probe.sample()
+            problems = _unhealthy(sample, limit) + [f"{name} no traffic" for name, share
+                                                    in sample["error_share"].items() if share is None]
+            poll.update(error_share=sample["error_share"], down_units=sample["down_units"])
+        except Exception as exc:  # noqa: BLE001
+            problems = [f"telemetry unreadable: {type(exc).__name__}"]
+        poll["problems"] = problems
+        polls.append(poll)
+        healthy = 0 if problems else healthy + 1
+    receipt["recovery"] = {"recovered": healthy >= RECOVERY_HEALTHY_POLLS, "seconds": int(clock() - stopped),
+                           "polls": polls}
     receipt["identity_after"] = identity()
     outcome = "aborted" if receipt["abort_reason"] else "success" if receipt["revert"]["ok"] else "partial"
     emit("inject_finished", outcome=outcome,

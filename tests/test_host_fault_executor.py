@@ -181,6 +181,30 @@ def test_blind_polls_do_not_abort(audit):
     assert receipt["outcome"] == "success"
 
 
+def test_recovery_needs_traffic_and_records_every_poll(audit):
+    # The 11-30 stop run: the restarting backend has no series for a while; that silence is not a recovery.
+    silent = {"error_share": {"web": 0.0, "api": None}, "down_units": []}
+    errors = {"error_share": {"web": 0.5, "api": 0.0}, "down_units": []}
+    both = {"error_share": {"web": 0.0, "api": 0.0}, "down_units": []}
+    rows = [both] * 5 + [errors, silent, silent]  # preflight + 4 watch polls, then recovery
+    receipt, _ = run(audit, FakeHost(), Samples(*rows, then=both))
+    recovery = receipt["recovery"]
+    assert recovery["recovered"] and recovery["seconds"] == 7 * 15
+    assert [p["at"] for p in recovery["polls"]] == [15, 30, 45, 60, 75, 90, 105]
+    assert recovery["polls"][0]["problems"] == ["web errors 50.0%"]
+    assert recovery["polls"][1]["problems"] == ["api no traffic"]
+    assert recovery["polls"][1]["error_share"] == {"web": 0.0, "api": None}
+    assert all(p["problems"] == [] for p in recovery["polls"][3:])
+
+
+def test_recovery_that_never_sees_traffic_is_not_recovered(audit):
+    silent = {"error_share": {"web": None}, "down_units": []}
+    receipt, _ = run(audit, FakeHost(), Samples(*[HEALTHY] * 5, then=silent))
+    assert receipt["outcome"] == "success"  # the fault itself ran and reverted cleanly
+    assert not receipt["recovery"]["recovered"] and receipt["recovery"]["seconds"] == 300
+    assert len(receipt["recovery"]["polls"]) == 20
+
+
 def test_ssh_argv_pins_host_keys_and_quotes_the_remote_command():
     seen = {}
 
