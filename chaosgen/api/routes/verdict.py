@@ -23,7 +23,16 @@ def verdict_last() -> dict[str, Any]:
 @router.get("/verdict/run/{run_id}", summary="The verdict of one run, for example one batch stage")
 def verdict_for_run(run_id: str) -> dict[str, Any]:
     from chaosgen.advisor.report_store import run_verdict_path
+    from chaosgen.evaluation import host_fault_verdict
 
+    if host_fault_verdict.RUN_ID.fullmatch(run_id):  # a Bare Metal fault: rebuilt from its receipt, never stored twice
+        from chaosgen.config.paths import CONFIG_DIR
+
+        try:
+            receipt = host_fault_verdict.load_receipt(CONFIG_DIR / "host_fault_receipts", run_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"No receipt saved for Bare Metal run {run_id}") from exc
+        return _presented(host_fault_verdict.verdict_from_receipt(receipt))
     try:
         report = load_verdict_report(run_verdict_path(run_id))
     except ValueError as exc:

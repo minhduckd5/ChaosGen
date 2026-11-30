@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { HostFaultPanel } from './HostFaultPanel';
 import type { HostFaultPlan, HostFaultRow } from '../lib/hostFaults';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
 const profile = { profile_id: 'p12', name: 'plan12', telemetry: { max_fault_seconds: 120, units: [
   { name: 'backend-jvm', resources: 'jvm_actuator', job: 'app', instance: '', ssh_host: '10.50.1.231',
@@ -67,4 +67,15 @@ it('renders nothing when no Bare Metal unit is a fault target', async () => {
   const { container } = render(<QueryClientProvider client={new QueryClient()}><HostFaultPanel /></QueryClientProvider>);
   await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
+});
+
+it('prefills a fault drafted on the Analyze page once, and still requires Check plan', async () => {
+  sessionStorage.setItem('chaosgen.host-fault-draft', JSON.stringify(
+    { profile_id: 'p12', request: { unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }, reason: 'restarts' }));
+  mount();
+  await screen.findByTestId('host-fault-drafted');
+  expect(screen.getByLabelText('Fault type')).toHaveValue('kill');
+  expect(screen.getByLabelText('Fault seconds')).toHaveValue(30);
+  expect(screen.getByRole('button', { name: 'Send to queue' })).toBeDisabled();
+  expect(sessionStorage.getItem('chaosgen.host-fault-draft')).toBeNull();
 });

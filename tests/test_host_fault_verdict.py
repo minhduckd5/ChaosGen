@@ -1,0 +1,96 @@
+"""Verdict of a Bare Metal fault, rebuilt from its receipt: resilient / recovered / collapsed / untested. No host."""
+import json
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from chaosgen.evaluation.host_fault_verdict import load_receipt, verdict_from_receipt
+
+PLAN = {"run_id": "0123456789abcdef", "unit": "backend-jvm", "fault": "cpu", "dose": 20, "seconds": 60,
+        "dose_unit": "% of one core"}
+HEALTHY = {"at": 15, "problems": []}
+
+
+def receipt(**change):
+    base = {"schema": "chaosgen-host-fault-receipt/1", "run_id": PLAN["run_id"], "plan": PLAN, "approved_by": "owner",
+            "abort_error_percent": 5.0, "fault_window": {"start": 100, "end": 160}, "abort_reason": None,
+            "revert": {"ok": True, "attempts": 1}, "outcome": "success",
+            "recovery": {"recovered": True, "seconds": 60, "polls": [HEALTHY] * 4}}
+    return {**base, **change}
+
+
+def test_a_clean_run_is_resilient_and_passes():
+    report = verdict_from_receipt(receipt())
+    assert report.verdict.value == "pass"
+    assert report.metadata["resilience"] == "resilient"
+    assert {c.id for c in report.checks} == {"revert_confirmed", "error_budget", "no_collateral", "recovered"}
+    assert "cpu 20 % of one core on backend-jvm for 60s" in report.claim
+
+
+def test_unhealthy_polls_after_the_revert_mean_recovered_not_resilient():
+    polls = [{"at": 15, "problems": ["frontend-nginx 502"]}] + [HEALTHY] * 4
+    report = verdict_from_receipt(receipt(recovery={"recovered": True, "seconds": 75, "polls": polls,
+        "access_logs": [{"first_clean_after_revert_s": 33}, {"first_clean_after_revert_s": None}]}))
+    assert (report.verdict.value, report.metadata["resilience"]) == ("pass", "recovered")
+    clean = next(c for c in report.checks if c.id == "first_clean_request")
+    assert (clean.required, clean.observed) == (False, 33.0)
+
+
+def test_an_error_budget_abort_fails_the_claim_but_records_the_recovery():
+    report = verdict_from_receipt(receipt(abort_reason="error share over 5.0% for 30s: frontend-nginx", outcome="aborted"))
+    assert report.verdict.value == "fail"
+    assert report.metadata["resilience"] == "recovered"
+    assert not next(c for c in report.checks if c.id == "error_budget").passed
+    assert "error_budget" in report.rationale
+
+
+def test_no_recovery_within_the_window_is_collapsed():
+    report = verdict_from_receipt(receipt(recovery={"recovered": False, "seconds": 300,
+                                                    "polls": [{"at": 15, "problems": ["no traffic"]}]}))
+    assert (report.verdict.value, report.metadata["resilience"]) == ("fail", "collapsed")
+
+
+def test_collateral_and_an_unconfirmed_revert_fail():
+    report = verdict_from_receipt(receipt(abort_reason="non-target unit restarted (identity changed): backend-host",
+                                          outcome="aborted", revert={"ok": False, "attempts": 3}))
+    failed = {c.id for c in report.checks if not c.passed}
+    assert failed == {"no_collateral", "revert_confirmed"}
+    assert report.metadata["cleanup_status"] == "host expiry"
+
+
+@pytest.mark.parametrize("change,run_outcome", [
+    ({"outcome": "blocked", "preflight": {"error": "telemetry unreadable: URLError"}, "recovery": None}, "INCONCLUSIVE"),
+    ({"abort_reason": "operator halt", "outcome": "aborted"}, "ABORTED"),
+    ({"abort_reason": "target host 10.50.1.231 unreachable over ssh on 2 polls in a row", "outcome": "aborted"}, "ABORTED"),
+])
+def test_runs_that_say_nothing_about_the_system_are_untested(change, run_outcome):
+    report = verdict_from_receipt(receipt(**change))
+    assert report.metadata["resilience"] == "untested"
+    assert report.metadata["run_outcome"] == run_outcome
+    assert [c.inconclusive for c in report.checks] == [True]
+
+
+def test_old_receipts_without_polls_never_claim_resilient():
+    report = verdict_from_receipt(receipt(recovery={"recovered": True, "seconds": 105}))
+    assert report.metadata["resilience"] == "recovered"
+
+
+def test_the_run_verdict_route_rebuilds_a_bare_metal_verdict_from_its_receipt(tmp_path, monkeypatch):
+    from chaosgen.api.routes import verdict as route
+    from chaosgen.config import paths
+
+    folder = tmp_path / "host_fault_receipts"
+    folder.mkdir()
+    (folder / f"host-fault-{PLAN['run_id']}.json").write_text(json.dumps(receipt()), encoding="utf-8")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    app = FastAPI()
+    app.include_router(route.router)
+    client = TestClient(app)
+    body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
+    assert body["metadata"]["resilience"] == "resilient"
+    assert body["presentation"]["status_label"] == "PASSED"
+    assert client.get("/v1/verdict/run/fedcba9876543210").status_code == 404
+    assert load_receipt(folder, PLAN["run_id"])["run_id"] == PLAN["run_id"]
+    with pytest.raises(ValueError):
+        load_receipt(folder, "../etc")

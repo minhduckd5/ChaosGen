@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { DOSE, type HostFaultPlanResult, type HostFaultRequest, type HostFaultRow } from '../lib/hostFaults';
+import { clearHostDraft, DOSE, peekHostDraft, type HostFaultPlanResult, type HostFaultRequest, type HostFaultRow } from '../lib/hostFaults';
 import type { HostFault, HostTelemetry } from './HostTelemetryForm';
 
 type HostProfile = { profile_id: string; name: string; telemetry?: Partial<HostTelemetry> };
@@ -16,10 +16,13 @@ export const HostFaultPanel: React.FC = () => {
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const profiles = (((settings.data?.settings as { connect?: { host_profiles?: HostProfile[] } })?.connect?.host_profiles) ?? [])
     .filter(p => p.telemetry?.units?.some(u => u.role === 'target' && u.allowed_faults?.length));
-  const [profileId, setProfileId] = useState('');
+  // A fault drafted on the Analyze page prefills the form once; it is only a starting point for Check plan.
+  const [drafted] = useState(peekHostDraft);
+  useEffect(() => { clearHostDraft(); }, []);
+  const [profileId, setProfileId] = useState(drafted?.profile_id ?? '');
   const profile = profiles.find(p => p.profile_id === profileId) ?? profiles[0];
   const targets = (profile?.telemetry?.units ?? []).filter(u => u.role === 'target' && u.allowed_faults?.length);
-  const [form, setForm] = useState<Partial<HostFaultRequest>>({});
+  const [form, setForm] = useState<Partial<HostFaultRequest>>(drafted?.request ?? {});
   const unit = targets.find(u => u.name === form.unit) ?? targets[0];
   const fault = (unit?.allowed_faults?.includes(form.fault as HostFault) ? form.fault : unit?.allowed_faults?.[0]) as HostFault | undefined;
   const dose = DOSE[fault ?? 'kill'];
@@ -80,6 +83,8 @@ export const HostFaultPanel: React.FC = () => {
         <button type="button" className={`${button} border-cyan-800 text-cyan-200`} disabled={!current?.valid || queue.isPending}
           onClick={() => queue.mutate()} title={current?.valid ? '' : 'Check the plan first'}>Send to queue</button>
       </div>
+      {drafted && profile?.profile_id === drafted.profile_id && <p className="mt-2 text-xs text-cyan-300" data-testid="host-fault-drafted">
+        Drafted from Analyze evidence ({drafted.reason}). Check the plan before sending it to the queue.</p>}
       {error && <p role="alert" className="mt-2 text-xs text-amber-300">{error.message}</p>}
       {current && <div className="mt-3 text-xs" data-testid="host-fault-check">
         <ul>{current.checks.map(c => <li key={c.check} className={c.status === 'pass' ? 'text-zinc-400' : 'text-amber-300'}>
@@ -111,6 +116,7 @@ export const HostFaultPanel: React.FC = () => {
                   onClick={() => arm.mutate(id)}>Confirm arm</button>
                 <button type="button" className={`${button} border-industrial-700 text-zinc-400`} onClick={() => setConfirming(null)}>Cancel</button>
               </>}
+              {row.state === 'done' && <a className="text-cyan-300 underline" href={`/evaluation?run=${id}`}>Verdict</a>}
               {row.state === 'running' && <button type="button" className={`${button} border-rose-600 bg-rose-900 text-white`}
                 onClick={() => halt.mutate(id)}>Halt</button>}
             </td>

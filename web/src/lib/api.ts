@@ -279,6 +279,8 @@ export const api = {
   // MODIFIED: use the persisted operational verdict contract across web views.
   getLastVerdict: () =>
     request<VerdictReport>('/v1/verdict/last'),
+  getRunVerdict: (runId: string) =>
+    request<VerdictReport>(`/v1/verdict/run/${encodeURIComponent(runId)}`),
 
   // Telemetry
   getTelemetryReady: () =>

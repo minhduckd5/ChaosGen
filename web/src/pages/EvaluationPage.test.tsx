@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EvaluationPage } from './EvaluationPage';
 
-vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn(), getRunVerdict: vi.fn(), listHostFaults: vi.fn() } }));
 import { api } from '../lib/api';
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -86,4 +86,36 @@ it('retains the last verdict under an explicit stale banner after refresh failur
   expect(await screen.findByText(/Operational verdict: Showing stale data/)).toBeInTheDocument();
   expect(screen.getByText('Checkout recovers after latency')).toBeInTheDocument();
   expect(document.querySelector('time[datetime]')).toBeTruthy();
+});
+
+describe('EvaluationPage Bare Metal verdicts', () => {
+  const hostVerdict = { ...failure, verdict: 'fail', experiment_name: 'Bare Metal stop on backend-jvm for 10s',
+    presentation: { ...failure.presentation, status_label: 'FAILED — IMPROVE' },
+    metadata: { run_id: 'fb4756e57e6b4f44', resilience: 'recovered', run_outcome: 'FAIL' } };
+  const row = { plan: { run_id: 'fb4756e57e6b4f44', fault: 'stop', unit: 'backend-jvm' }, state: 'done', outcome: 'success',
+    finished_at: 1796017517 };
+  beforeEach(() => { vi.resetAllMocks(); window.history.replaceState(null, '', '/evaluation'); });
+
+  it('opens a run from ?run= and shows its resilience class', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=fb4756e57e6b4f44');
+    vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
+    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
+    renderPage();
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
+    expect(api.getRunVerdict).toHaveBeenCalledWith('fb4756e57e6b4f44');
+    expect(api.getLastVerdict).not.toHaveBeenCalled();
+  });
+
+  it('switches from the last experiment to a finished Bare Metal run', async () => {
+    vi.mocked(api.getLastVerdict).mockResolvedValue(failure);
+    vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
+    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row, { ...row, plan: { ...row.plan, run_id: 'aaaaaaaaaaaaaaaa' },
+      state: 'queued' }], running: [] } as never);
+    renderPage();
+    const source = await screen.findByLabelText('Verdict source');
+    expect(source.querySelectorAll('option')).toHaveLength(2); // the latest run + the one finished Bare Metal run
+    fireEvent.change(source, { target: { value: 'fb4756e57e6b4f44' } });
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
+    expect(window.location.search).toBe('?run=fb4756e57e6b4f44');
+  });
 });

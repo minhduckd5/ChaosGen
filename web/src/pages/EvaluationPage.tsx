@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
@@ -14,6 +14,15 @@ const toneClasses: Record<VerdictTone, string> = {
   neutral: 'border-zinc-700 bg-zinc-900 text-zinc-300',
 };
 
+// Bare Metal verdicts (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
+const RESILIENCE_TONE: Record<string, VerdictTone> = { resilient: 'success', recovered: 'warning', collapsed: 'danger', untested: 'neutral' };
+const RESILIENCE_TEXT: Record<string, string> = {
+  resilient: 'Kept serving and was healthy right after the revert',
+  recovered: 'Degraded, then came back by itself within the recovery window',
+  collapsed: 'Not healthy again within the recovery window',
+  untested: 'The fault did not run to a usable answer',
+};
+
 function detail(value: unknown): string {
   return value === null || value === undefined || value === '' ? '—' : String(value);
 }
@@ -21,12 +30,22 @@ function detail(value: unknown): string {
 // --- START MODIFICATION ---
 // Present the persisted operational verdict using the legacy GUI's stakeholder fields.
 export const EvaluationPage: React.FC = () => {
+  // ?run=<16 hex> opens one Bare Metal fault's verdict (rebuilt from its receipt); otherwise the last experiment's.
+  const [hostRun, setHostRun] = useState<string | null>(() => new URLSearchParams(window.location.search).get('run'));
+  const choose = (runId: string | null) => {
+    setHostRun(runId);
+    const url = new URL(window.location.href);
+    if (runId) url.searchParams.set('run', runId); else url.searchParams.delete('run');
+    window.history.replaceState(window.history.state, '', url);
+  };
   const query = useQuery({
-    queryKey: ['last-verdict'],
-    queryFn: api.getLastVerdict,
+    queryKey: hostRun ? ['run-verdict', hostRun] : ['last-verdict'],
+    queryFn: () => (hostRun ? api.getRunVerdict(hostRun) : api.getLastVerdict()),
     retry: false,
-    refetchInterval: 10000,
+    refetchInterval: hostRun ? false : 10000,
   });
+  const hostRuns = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false });
+  const finished = [...(hostRuns.data?.items ?? [])].filter(row => row.state === 'done').reverse();
 
   // the saved verdict can be older than the newest run: a run that failed to inject saves none
   const history = useQuery({ queryKey: ['history'], queryFn: api.getHistory, refetchInterval: 5000, retry: false });
@@ -42,7 +61,8 @@ export const EvaluationPage: React.FC = () => {
   const passed = checks.filter((check) => check.passed).length;
   const missingReport = (error as Error & { status?: number } | null)?.status === 404;
   const latest = history.data?.runs?.[0];
-  const newerRun = report && latest && latest.run_id !== runId ? latest : null;
+  const newerRun = !hostRun && report && latest && latest.run_id !== runId ? latest : null;
+  const resilience = typeof report?.metadata?.resilience === 'string' ? report.metadata.resilience : null;
   // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
   const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
@@ -76,6 +96,19 @@ export const EvaluationPage: React.FC = () => {
         </Button>
       </Panel>
 
+      {finished.length > 0 && (
+        <Panel className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+          <label htmlFor="verdict-source">Show the verdict of</label>
+          <select id="verdict-source" aria-label="Verdict source" value={hostRun ?? ''} onChange={e => choose(e.target.value || null)}
+            className="rounded border border-industrial-800 bg-industrial-950 px-2 py-1 text-zinc-200">
+            <option value="">the latest experiment run</option>
+            {finished.map(row => <option key={row.plan.run_id} value={row.plan.run_id}>
+              Bare Metal {row.plan.fault} on {row.plan.unit}, {row.outcome ?? 'done'}
+              {row.finished_at ? `, ${new Date(row.finished_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
+            </option>)}
+          </select>
+        </Panel>
+      )}
       {!(missingReport && !report) && <QueryFeedback label="Operational verdict" query={query} />}
       {missingReport && !report && <StateBlock title="No chaos outcome yet.">Run an experiment with expectations, then refresh this page.</StateBlock>}
       {report && display ? (
@@ -95,6 +128,8 @@ export const EvaluationPage: React.FC = () => {
               <div className={`inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[display.tone]}`} data-testid="verdict-status">
                 {display.label}
               </div>
+              {resilience && <div className={`ml-2 inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[RESILIENCE_TONE[resilience] ?? 'neutral']}`}
+                data-testid="verdict-resilience" title={RESILIENCE_TEXT[resilience]}>{resilience.toUpperCase()}</div>}
               <h2 className="mt-3 text-lg font-semibold text-zinc-100">
                 {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
               </h2>

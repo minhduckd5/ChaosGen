@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from './AnalyzePrimitives';
 import { EvidenceSignalChart, formatValue } from './EvidenceSignalChart';
+import { api } from '../lib/api';
 import { appendToDraft } from '../lib/runDraft';
-import { draftStep, faultLabel } from '../lib/evidenceDraft';
+import { draftHostFault, draftPathFault, draftStep, faultLabel, type HostDraft } from '../lib/evidenceDraft';
+import { DOSE, saveHostDraft } from '../lib/hostFaults';
+import type { HostTelemetry } from './HostTelemetryForm';
 import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck, NetworkPathFinding } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
@@ -118,15 +121,58 @@ function Pill({ row }: { row: ServiceRow }) {
   return <span className="verdict-pill" data-tone={verdict.tone}>{verdict.label}</span>;
 }
 
+type HostProfile = { profile_id: string; telemetry?: Partial<HostTelemetry> };
+
+/** The saved Bare Metal profile's fault targets, read once: undefined while loading, null when the profile is gone. */
+function useHostProfile(profileId: string | undefined): HostProfile | null | undefined {
+  const [profile, setProfile] = useState<HostProfile | null | undefined>(undefined);
+  useEffect(() => {
+    if (!profileId) return;
+    let live = true;
+    api.getSettings().then(({ settings }) => {
+      const profiles = (settings as { connect?: { host_profiles?: HostProfile[] } }).connect?.host_profiles ?? [];
+      if (live) setProfile(profiles.find(p => p.profile_id === profileId) ?? null);
+    }).catch(() => { if (live) setProfile(null); });
+    return () => { live = false; };
+  }, [profileId]);
+  return profile;
+}
+
+const hostDose = ({ request }: HostDraft) => DOSE[request.fault]
+  ? ` ${request.dose} ${DOSE[request.fault]!.unit}` : '';
+
+function HostDraftButton({ profileId, draft, onDrafted }: { profileId: string; draft: HostDraft; onDrafted: () => void }) {
+  return <div className="evidence-draft">
+    <Button onClick={() => { saveHostDraft({ profile_id: profileId, ...draft }); onDrafted(); }}>Draft Bare Metal fault</Button>
+    <p>Fills the Bare Metal fault panel with {draft.request.fault}{hostDose(draft)} on {draft.request.unit} for {draft.request.seconds}s,
+      from {draft.reason}, at the lowest dose. Check plan, Send to queue and Arm stay with you.</p>
+  </div>;
+}
+
 function DraftButton({ row, scope, onDrafted }: { row: ServiceRow; scope?: string; onDrafted: () => void }) {
+  const host = scope === 'host';
+  const profile = useHostProfile(host ? row.namespace : undefined);
+  if (host) {
+    const draft = profile && draftHostFault(row, profile.telemetry?.units ?? [], profile.telemetry?.max_fault_seconds);
+    if (draft) return <HostDraftButton profileId={row.namespace} draft={draft} onDrafted={onDrafted} />;
+    return <p data-testid="draft-unavailable">{profile === undefined ? 'Reading the profile’s fault targets…'
+      : profile ? `No allowed Bare Metal fault on ${row.service} matches the deviating signals. Allowed faults are set in Settings > Connect.`
+      : 'This profile is no longer saved, so no fault can be drafted.'}</p>;
+  }
   const step = draftStep(row, scope);
   if (!step) return <p data-testid="draft-unavailable">{scope && scope !== 'pod'
-    ? 'No fault can be drafted for a host unit yet: the bare-metal fault executor is not built.'
+    ? 'No fault can be drafted for this resource scope.'
     : 'No builder fault matches the deviating signals. Build the experiment in the Run tab.'}</p>;
   return <div className="evidence-draft">
     <Button onClick={() => { appendToDraft(step); onDrafted(); }}>Draft in Run builder</Button>
     <p>Adds {faultLabel(step.fault)} on {row.service} for {step.duration} as a new stage, at the lowest dose. Check, Send to queue and Arm stay with you.</p>
   </div>;
+}
+
+function PathDraft({ finding, profileId, onDrafted }: { finding: NetworkPathFinding; profileId: string; onDrafted: () => void }) {
+  const profile = useHostProfile(finding.status === 'path_suspected' ? profileId : undefined);
+  const draft = profile && draftPathFault(finding, profile.telemetry?.units ?? [], profile.telemetry?.max_fault_seconds);
+  return draft ? <HostDraftButton profileId={profileId} draft={draft} onDrafted={onDrafted} /> : null;
 }
 
 function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
@@ -299,7 +345,9 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
       {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>
         <dt>Access log {check.access_log}</dt><dd>{crossCheckText(check)}</dd></div>)}
       {report.network_paths?.map(f => <div key={`${f.caller}-${f.first_minute_end}`} data-testid={`network-path-${f.caller}-${f.first_minute_end}`}>
-        <dt>Path {f.caller} → {f.callee}</dt><dd>{networkPathText(f)}</dd></div>)}
+        <dt>Path {f.caller} → {f.callee}</dt><dd>{networkPathText(f)}
+          {onDrafted && report.resource_scope === 'host' && namespace &&
+            <PathDraft finding={f} profileId={namespace} onDrafted={onDrafted} />}</dd></div>)}
       <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>
       <div><dt>Model</dt><dd>{inspectionLabel[result.inspection_status]}
         {inspection && ` ${inspection.usage.requests} model calls, ${inspection.usage.reserved_tokens.toLocaleString()} tokens reserved.`}</dd></div>

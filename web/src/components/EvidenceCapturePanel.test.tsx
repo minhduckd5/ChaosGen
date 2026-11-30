@@ -243,7 +243,31 @@ it('drafts an eligible service into the Run builder without checking or queueing
   expect(draft.stages[0].steps[0]).toMatchObject(
     { target: 'productcatalogservice', namespace: 'default', fault: 'resource_exhaustion', cpu: '10', duration: '120s' });
   unmount();
-  render(<EvidenceResults result={row('host')} onDrafted={onDrafted} />);
-  expect(screen.queryByRole('button', { name: 'Draft in Run builder' })).toBeNull();
-  expect(screen.getByTestId('draft-unavailable')).toHaveTextContent('bare-metal fault executor is not built');
+});
+
+it('drafts an eligible host unit into the Bare Metal fault panel, never checking or queueing it', async () => {
+  sessionStorage.clear();
+  vi.spyOn(api, 'getSettings').mockResolvedValue({ settings: { connect: { host_profiles: [{ profile_id: 'p12', telemetry: {
+    max_fault_seconds: 120, units: [{ name: 'backend-jvm', resources: 'jvm_actuator', job: 'app', instance: '', role: 'target',
+      allowed_faults: ['cpu', 'kill'] }, { name: 'backend-host', resources: 'node_exporter', job: 'node', instance: '',
+      role: 'protected', allowed_faults: [] }] } }] } } });
+  const plan = vi.spyOn(api, 'planHostFault');
+  const triage = (signal: string) => ({ verdict: 'eligible' as const, reason: 'deviation_with_user_impact' as const,
+    baseline_pod_binding: 'same_pod' as const, workload_match: 'comparable' as const, impact: 'observed' as const,
+    experiment_eligible: true, corroborating_impact: [], deviations: [{ signal, outside_minutes: 3, episodes: 1,
+      longest_episode_minutes: 3, below_p05_by: 0, above_p95_by: 0.2, unit: 'cores' }] });
+  const result = (service: string, signal: string): EvidenceResult => ({ analysis_mode: 'evidence', inspection_status: 'not_requested',
+    inspection: null, report: { observation_start: 3960, observation_end: 4260, resource_scope: 'host', baseline_capture_sha256: [],
+      unavailable_inputs: [], services: [{ namespace: 'p12', service, signals: {}, triage: triage(signal) }] } });
+  const onDrafted = vi.fn();
+  const { unmount } = render(<EvidenceResults result={result('backend-jvm', 'jvm_cpu')} onDrafted={onDrafted} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft Bare Metal fault' }));
+  expect(onDrafted).toHaveBeenCalledOnce();
+  expect(plan).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem('chaosgen.host-fault-draft')!)).toEqual(
+    { profile_id: 'p12', request: { unit: 'backend-jvm', fault: 'cpu', dose: 10, seconds: 60 }, reason: 'jvm_cpu' });
+  unmount();
+  render(<EvidenceResults result={result('backend-host', 'host_cpu_busy')} onDrafted={onDrafted} />);
+  expect(await screen.findByText(/No allowed Bare Metal fault on backend-host/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Draft Bare Metal fault' })).toBeNull();
 });
