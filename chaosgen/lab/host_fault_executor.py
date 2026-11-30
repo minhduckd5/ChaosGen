@@ -119,9 +119,11 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
             approved_by: str, abort_error_percent: float, poll_seconds: float = 15.0,
             recovery_seconds: float = 300.0, clock: Callable[[], float] = time.time,
             sleep: Callable[[float], None] = time.sleep,
-            halted: Callable[[], bool] = lambda: False) -> dict[str, Any]:
+            halted: Callable[[], bool] = lambda: False,
+            log_recovery: Optional[Callable[[int, int, int], Any]] = None) -> dict[str, Any]:
     """Run one approved plan from host_fault_plan.plan_host_fault. Returns the receipt; never raises for a host
-    problem (it is recorded instead)."""
+    problem (it is recorded instead). ``log_recovery(start, stopped, end)``, when given, measures recovery from
+    access-log counts (host_evidence.clean_request_recovery) and is kept beside the poll-based result."""
     if not plan.get("wrapper_argv") or not approved_by.strip():
         raise ValueError("execute needs a valid plan and the approving operator")
     from chaosgen.storage.audit import TargetClusterContext
@@ -235,6 +237,11 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         healthy = 0 if problems else healthy + 1
     receipt["recovery"] = {"recovered": healthy >= RECOVERY_HEALTHY_POLLS, "seconds": int(clock() - stopped),
                            "polls": polls}
+    if log_recovery is not None:
+        try:
+            receipt["recovery"]["access_logs"] = log_recovery(int(started), int(stopped), int(clock()))
+        except Exception as exc:  # noqa: BLE001 - a missing log measure never changes the run's outcome
+            receipt["recovery"]["access_logs"] = {"error": f"access logs unreadable: {type(exc).__name__}"}
     receipt["identity_after"] = identity()
     outcome = "aborted" if receipt["abort_reason"] else "success" if receipt["revert"]["ok"] else "partial"
     emit("inject_finished", outcome=outcome,

@@ -129,12 +129,18 @@ def _run(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event) 
         profile, _digest = _saved_system(row["profile_id"])
         transport = hx.SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"],
                                     plan["ssh"]["jump_hosts"], identity_file=saved.key_path)
+        log_recovery = None
+        if profile.access_logs and profile.log_source is not None:
+            loki = host_evidence.connect_logs(profile)
+            log_recovery = lambda start, stopped, end: host_evidence.clean_request_recovery(  # noqa: E731
+                loki, profile, start, stopped, end)
         with _held(_tunnel_config(row["profile_id"])):
             receipt = hx.execute(plan, transport=transport,
                                  probe=hx.PrometheusProbe(host_evidence.connect(profile), profile, plan["unit"]),
                                  audit=AuditStore(), actor=operator, profile_id=row["profile_id"],
                                  approved_by=row["queued_by"],
-                                 abort_error_percent=saved.telemetry.abort_error_percent, halted=halt.is_set)
+                                 abort_error_percent=saved.telemetry.abort_error_percent, halted=halt.is_set,
+                                 log_recovery=log_recovery)
         path = hx.save_receipt(receipt, CONFIG_DIR / "host_fault_receipts")
         q.update(run_id, state="done", outcome=receipt["outcome"], abort_reason=receipt["abort_reason"],
                  receipt=str(path), finished_at=int(time.time()))

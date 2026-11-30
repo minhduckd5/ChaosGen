@@ -274,3 +274,24 @@ def test_operator_halt_reverts_within_a_second(audit):
                          clock=clock, sleep=clock.sleep, halted=lambda: clock.now >= halt_at)
     assert receipt["outcome"] == "aborted" and receipt["abort_reason"] == "operator halt"
     assert receipt["fault_window"]["end"] - receipt["fault_window"]["start"] <= 21
+
+
+def test_access_log_recovery_is_kept_beside_the_polls(audit):
+    seen = []
+
+    def log_recovery(start, stopped, end):
+        seen.append((start, stopped, end))
+        return [{"access_log": "nginx", "first_clean_after_revert_s": 21}]
+    receipt, _ = run(audit, FakeHost(), Samples(), log_recovery=log_recovery)
+    [(start, stopped, end)] = seen
+    window = receipt["fault_window"]
+    assert (start, stopped) == (window["start"], window["end"]) and end - stopped == receipt["recovery"]["seconds"]
+    assert receipt["recovery"]["access_logs"] == [{"access_log": "nginx", "first_clean_after_revert_s": 21}]
+
+
+def test_unreadable_access_logs_do_not_change_the_outcome(audit):
+    def broken(*_):
+        raise OSError("loki timeout")
+    receipt, _ = run(audit, FakeHost(), Samples(), log_recovery=broken)
+    assert receipt["outcome"] == "success" and receipt["recovery"]["recovered"]
+    assert receipt["recovery"]["access_logs"] == {"error": "access logs unreadable: OSError"}

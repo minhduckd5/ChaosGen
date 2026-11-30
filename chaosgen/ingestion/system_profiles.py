@@ -111,7 +111,8 @@ class EntryPoint(_Strict):
 
 
 class AccessLog(_Strict):
-    """A gateway or web server access log in Loki. Only per-minute line counts by HTTP status class are read."""
+    """A gateway or web server access log in Loki. Only line counts by HTTP status class are read (per minute, and
+    per second around a host fault's recovery)."""
 
     name: str
     selector: dict[str, str]

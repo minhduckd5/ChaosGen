@@ -117,16 +117,16 @@ class Loki:
             raise ValueError("Loki query failed")
         return body
 
-    def series(self, query: str, start: int, end: int) -> list[list]:
-        """Per-minute counts in (start, end] of one aggregated query."""
+    def series(self, query: str, start: int, end: int, step: int = MINUTE) -> list[list]:
+        """Counts at each step in (start, end] of one aggregated query (per minute unless asked otherwise)."""
         body = self.get("/loki/api/v1/query_range",
-                        {"query": query, "start": start * 10**9, "end": end * 10**9, "step": MINUTE})
+                        {"query": query, "start": start * 10**9, "end": end * 10**9, "step": step})
         if body["data"]["resultType"] != "matrix":
             raise ValueError("Expected a matrix result")
         rows = body["data"]["result"]
         if len(rows) > 1:
             raise ValueError("An aggregated log query returned more than one series")
-        return _points(rows[0]["values"], start, end) if rows else []
+        return _points(rows[0]["values"], start, end, step) if rows else []
 
     def total(self, query: str) -> float | None:
         body = self.get("/loki/api/v1/query", {"query": query})
@@ -213,6 +213,25 @@ def access_log_queries(log: AccessLog) -> dict[str, str]:
             "client_error_rate": f'sum(count_over_time({base} | st=~"4.." [1m]))'}
 
 
+def clean_request_recovery(loki: Loki, profile: Profile, start: int, stopped: int, end: int) -> list[dict]:
+    """Per access log, from per-second line counts in (start, end]: the last 5xx second and the first second after
+    it with a request that was not a 5xx, both in seconds after the revert at ``stopped``. With no 5xx in the
+    window the first clean request after the revert is given. Times are Loki line timestamps; at a low request
+    rate the first clean request also waits for the next request to arrive."""
+    rows = []
+    for log in profile.access_logs:
+        base = f'{_sel(log.selector)} | json st="{log.status_field}" | __error__=""'
+        total = dict(loki.series(f"sum(count_over_time({base} [1s]))", start, end, step=1))
+        errors = {t: n for t, n in loki.series(f'sum(count_over_time({base} | st=~"5.." [1s]))',
+                                               start, end, step=1) if n > 0}
+        anchor = max(errors) if errors else stopped
+        clean = [t for t, n in sorted(total.items()) if t > anchor and n - errors.get(t, 0.0) > 0]
+        rows.append({"access_log": log.name, "entry_point": log.entry_point, "error_lines": int(sum(errors.values())),
+                     "last_error_after_revert_s": max(errors) - stopped if errors else None,
+                     "first_clean_after_revert_s": clean[0] - stopped if clean else None})
+    return rows
+
+
 def collect_access_logs(loki: Loki, profile: Profile, start: int, end: int) -> dict:
     """{access log: {signal: [[minute end, per second]]}}; error counts are zero where requests were logged."""
     services = {}
@@ -259,12 +278,12 @@ def log_cross_check(profile: Profile, observed: dict) -> list[dict]:
     return rows
 
 
-def _points(values, start: int, end: int) -> list[list]:
+def _points(values, start: int, end: int, step: int = MINUTE) -> list[list]:
     points = []
     for stamp, value in values:
         tick, number = int(float(stamp)), float(value)
         # histogram_quantile yields NaN for idle minutes; leave those minutes as gaps.
-        if tick % MINUTE == 0 and start < tick <= end and math.isfinite(number) and number >= 0:
+        if tick % step == 0 and start < tick <= end and math.isfinite(number) and number >= 0:
             points.append([tick, number])
     return points
 

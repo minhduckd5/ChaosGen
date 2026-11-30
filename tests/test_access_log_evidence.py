@@ -170,3 +170,44 @@ def test_quiet_gateway_and_profile_without_access_logs():
     plain, plain_digest = system_profiles.from_connect_profile("kubernetes", monolith())
     report, _ = host_evidence.collect(plain, plain_digest, 30, 2, START, 120, prom=SchoolPrometheus())
     assert "log_cross_check" not in report and "logs" in report["unavailable_inputs"]
+
+
+class SecondsOpener:
+    """Per-second Loki counts: one request every 10 s; 502s at the given seconds; nothing else is answered."""
+
+    def __init__(self, errors=(), requests_every=10):
+        self.urls, self.errors, self.every = [], set(errors), requests_every
+
+    def open(self, url, timeout):
+        self.urls.append(url)
+        params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        assert params["step"] == "1" and params["query"].startswith("sum(count_over_time(") and "[1s]" in params["query"]
+        start, end = int(params["start"]) // 10**9, int(params["end"]) // 10**9
+        wanted = self.errors if "5.." in params["query"] else self.errors | set(range(start + 1, end + 1, self.every))
+        values = [[t, "1"] for t in sorted(wanted) if start < t <= end]
+        result = [{"metric": {}, "values": values}] if values else []
+        return io.BytesIO(json.dumps({"status": "success", "data": {"resultType": "matrix", "result": result}}).encode())
+
+
+def test_clean_request_recovery_counts_from_the_last_5xx_to_the_next_good_request():
+    profile, _ = system_profiles.from_connect_profile("kubernetes", school())
+    stopped = START + 20
+    opener = SecondsOpener(errors={START + 15, START + 32})   # a 502 during the fault and one after the revert
+    [row] = host_evidence.clean_request_recovery(loki(opener), profile, START, stopped, START + 120)
+    assert row == {"access_log": "gateway-log", "entry_point": "petclinic-http", "error_lines": 2,
+                   "last_error_after_revert_s": 12, "first_clean_after_revert_s": 21}   # next request at START+41
+    assert len(opener.urls) == 2
+
+
+def test_clean_request_recovery_without_errors_reports_the_first_request_after_the_revert():
+    profile, _ = system_profiles.from_connect_profile("kubernetes", school())
+    [row] = host_evidence.clean_request_recovery(loki(SecondsOpener()), profile, START, START + 25, START + 90)
+    assert row["error_lines"] == 0 and row["last_error_after_revert_s"] is None
+    assert row["first_clean_after_revert_s"] == 6   # requests at START+1, +11, +21, +31
+
+
+def test_clean_request_recovery_with_no_good_request_yet_is_none():
+    profile, _ = system_profiles.from_connect_profile("kubernetes", school())
+    opener = SecondsOpener(errors={START + 55}, requests_every=1000)
+    [row] = host_evidence.clean_request_recovery(loki(opener), profile, START, START + 20, START + 60)
+    assert row["last_error_after_revert_s"] == 35 and row["first_clean_after_revert_s"] is None
