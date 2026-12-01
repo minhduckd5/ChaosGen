@@ -470,7 +470,9 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
                         "access_logs": [a.name for a in profile.access_logs],
                         "baseline_hours": profile.baseline_hours, "retention_seconds": profile.retention_seconds,
                         "blind_spots": list(profile.blind_spots)})
-    return {"default": "boutique-lab", "systems": systems}
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
+    return {"default": BOUTIQUE.id, "systems": systems}
 
 
 class ProfilePassword(BaseModel):

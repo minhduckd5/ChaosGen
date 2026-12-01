@@ -18,6 +18,7 @@ import math
 import re
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 
 from chaosgen.evaluation.http_evidence import MAX_POINTS, MINUTE, SCHEMA as HTTP_SCHEMA, load as load_http
 from chaosgen.evaluation.pod_lifecycle import SCHEMA as LIFECYCLE_SCHEMA
@@ -31,10 +32,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-ROSTER = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
-          "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
-          "redis-cart", "shippingservice")
-NAMESPACE = "default"
+@dataclass(frozen=True)
+class LabSystem:
+    """The built-in Boutique lab: the one system analyzed without a Connect profile, read through the pinned source."""
+    id: str
+    name: str
+    namespace: str
+    roster: tuple[str, ...]
+    http_service: str   # the HTTP entry point (OpenTelemetry service_name)
+    rpc_service: str    # the gRPC entry point
+
+
+BOUTIQUE = LabSystem(
+    id="boutique-lab", name="Boutique lab", namespace="default",
+    roster=("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
+            "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
+            "redis-cart", "shippingservice"),
+    http_service="frontend", rpc_service="checkoutservice")
+ROSTER = BOUTIQUE.roster
+NAMESPACE = BOUTIQUE.namespace
 MAX_RESPONSE = 6 * 1024 * 1024
 RESOURCE_METRICS = tuple(m for m in METRICS if not m.startswith("container_network"))
 NETWORK_METRICS = tuple(m for m in METRICS if m.startswith("container_network"))
@@ -161,8 +177,8 @@ def collect_resources(prom: Prometheus, start: int, end: int, roster=ROSTER) -> 
 
 
 
-HTTP = 'service_name="frontend"'
-RPC = 'service_name="checkoutservice"'
+HTTP = f'service_name="{BOUTIQUE.http_service}"'
+RPC = f'service_name="{BOUTIQUE.rpc_service}"'
 HC, HB = "http_server_request_duration_seconds_count", "http_server_request_duration_seconds_bucket"
 RC, RB = "rpc_server_call_duration_seconds_count", "rpc_server_call_duration_seconds_bucket"
 # Lab scrape interval is 30 s: a 1m rate window holds two samples and drops whole minutes of
