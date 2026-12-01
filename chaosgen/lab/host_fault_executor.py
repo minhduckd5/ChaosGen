@@ -21,6 +21,7 @@ ABORT_FOR_SECONDS = 120     # ADR section 5; shortened for short faults so an ab
 DOWN_POLLS = 2              # a non-target unit must read down on this many polls in a row
 REVERT_ATTEMPTS = 3         # reverting is retried; the fault itself never is
 RECOVERY_HEALTHY_POLLS = 4  # consecutive healthy polls that count as recovered
+PREFLIGHT_TRAFFIC_POLLS = 4  # preflight samples while waiting for a request to show up (only for "no traffic")
 
 
 class TransportError(RuntimeError):
@@ -98,6 +99,17 @@ class PrometheusProbe:
         identities = {u.name: value(host_evidence.identity_query(u)) for u in others}
         return {"error_share": shares, "down_units": down, "identities": identities}
 
+    def recent_traffic(self, window: str = "5m") -> bool:
+        """Every entry point had requests over ``window``. Preflight asks this when the 1-minute rate reads empty: at a
+        few requests a minute, a 1-minute rate from 15 s scrapes is often zero while traffic is flowing."""
+        from chaosgen.ingestion import host_evidence
+
+        for entry in self.profile.entry_points:
+            found = self.prom.vector(host_evidence.http_queries(entry, window)["request_rate"])
+            if not found or not float(found[0]["value"][1]):
+                return False
+        return True
+
 
 IDENTITY_TOLERANCE_SECONDS = 1.0  # start/boot times are whole seconds; anything larger is a restart or reboot
 
@@ -150,14 +162,27 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         except TransportError as exc:
             return {"error": str(exc)}
 
-    # 1. Preflight: read-only. Nothing is armed when the system already looks unwell.
-    try:
-        first = probe.sample()
-    except Exception as exc:  # noqa: BLE001 - any telemetry failure blocks the run
-        return {**receipt, "outcome": "blocked", "preflight": {"error": f"telemetry unreadable: {type(exc).__name__}"}}
-    problems = _unhealthy(first, limit) + ([] if all(v is not None for v in first["error_share"].values())
-                                           else ["an entry point has no traffic, so impact cannot be watched"])
-    receipt["preflight"] = {"sample": first, "problems": problems}
+    # 1. Preflight: read-only. Nothing is armed when the system already looks unwell. At a few requests a minute the
+    # 1-minute rate often reads empty, so "no traffic" alone waits a few polls for a request; it is never skipped.
+    attempts = 0
+    while True:
+        attempts += 1
+        try:
+            first = probe.sample()
+        except Exception as exc:  # noqa: BLE001 - any telemetry failure blocks the run
+            return {**receipt, "outcome": "blocked", "preflight": {"error": f"telemetry unreadable: {type(exc).__name__}"}}
+        unwell = _unhealthy(first, limit)
+        quiet = not all(v is not None for v in first["error_share"].values())
+        if quiet and not unwell and callable(getattr(probe, "recent_traffic", None)):
+            try:
+                quiet = not probe.recent_traffic()
+            except Exception:  # noqa: BLE001 - unreadable counts as quiet; the run stays blocked
+                pass
+        if unwell or not quiet or attempts >= PREFLIGHT_TRAFFIC_POLLS or halted():
+            break
+        sleep(poll_seconds)
+    problems = unwell + (["an entry point has no traffic, so impact cannot be watched"] if quiet else [])
+    receipt["preflight"] = {"sample": first, "problems": problems, "samples": attempts}
     receipt["identity_before"] = identity()
     if problems or "error" in (receipt["identity_before"] or {}) or "refused" in (receipt["identity_before"] or {}):
         return {**receipt, "outcome": "blocked"}

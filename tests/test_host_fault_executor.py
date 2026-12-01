@@ -89,9 +89,19 @@ def test_clean_run_arms_watches_reverts_and_leaves_an_audited_window(audit):
 ])
 def test_preflight_blocks_without_arming(audit, first, words):
     host = FakeHost()
-    receipt, _ = run(audit, host, Samples(first))
+    receipt, _ = run(audit, host, Samples(first, then=first))
     assert receipt["outcome"] == "blocked" and words in " ".join(receipt["preflight"]["problems"])
     assert "arm" not in host.verbs() and list(audit.iter_events()) == []
+
+
+def test_preflight_waits_a_few_polls_for_a_request_but_never_for_errors(audit):
+    quiet = {"error_share": {"web": None}, "down_units": []}
+    receipt, clock = run(audit, FakeHost(), Samples(quiet, quiet))
+    assert receipt["outcome"] == "success" and receipt["preflight"]["samples"] == 3
+    blocked, _ = run(audit, FakeHost(), Samples(then=quiet))
+    assert blocked["outcome"] == "blocked" and blocked["preflight"]["samples"] == hx.PREFLIGHT_TRAFFIC_POLLS
+    erroring, _ = run(audit, FakeHost(), Samples({"error_share": {"web": 0.5}, "down_units": []}))
+    assert erroring["outcome"] == "blocked" and erroring["preflight"]["samples"] == 1
 
 
 def test_wrapper_refusal_reverts_at_once_and_records_failure(audit):
@@ -295,3 +305,22 @@ def test_unreadable_access_logs_do_not_change_the_outcome(audit):
     receipt, _ = run(audit, FakeHost(), Samples(), log_recovery=broken)
     assert receipt["outcome"] == "success" and receipt["recovery"]["recovered"]
     assert receipt["recovery"]["access_logs"] == {"error": "access logs unreadable: OSError"}
+
+
+
+def test_preflight_trusts_recent_traffic_when_the_last_minute_reads_empty(audit):
+    quiet = {"error_share": {"web": None}, "down_units": []}
+
+    class Slow(Samples):
+        def __init__(self, recent):
+            super().__init__(then=HEALTHY)
+            self.rows, self.recent = [quiet], recent
+
+        def recent_traffic(self, window="5m"):
+            return self.recent
+    receipt, _ = run(audit, FakeHost(), Slow(True))
+    assert receipt["outcome"] == "success" and receipt["preflight"]["samples"] == 1
+    quiet_probe = Slow(False)
+    quiet_probe.then = quiet
+    blocked, _ = run(audit, FakeHost(), quiet_probe)
+    assert blocked["outcome"] == "blocked" and "no traffic" in " ".join(blocked["preflight"]["problems"])
