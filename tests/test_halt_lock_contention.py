@@ -152,8 +152,12 @@ class TestHaltLockContention:
     def test_secrets_put_not_blocked_by_claimed_run(
         self, orch: ChaosOrchestrator, lock: threading.Lock, monkeypatch, tmp_path: Path
     ):
-        """Shared lock must stay free for secrets while execution runs outside lock."""
-        monkeypatch.setenv("CHAOSGEN_SECRETS_DIR", str(tmp_path / "secrets"))
+        """Shared lock must stay free for secrets while execution runs outside lock. The secrets file is the
+        temporary one from conftest._isolate_secrets (CHAOSGEN_SECRETS_DIR was never read, so this wrote the
+        operator's real key until 2026-12-01)."""
+        from chaosgen.config import secrets as secrets_module
+
+        assert "secrets-home" in str(secrets_module._ENV_FILE)
         run_started = threading.Event()
         release_run = threading.Event()
         secrets_done = threading.Event()

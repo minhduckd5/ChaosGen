@@ -3,18 +3,56 @@
 The audit trail defaults to the user's config directory; tests must never
 append to a developer's real evidence file, so the path is redirected for the
 whole session.
+
+Secrets get the same treatment for every test: on 2026-12-01 a test that saved
+OPENAI_API_KEY=sk-test-not-real through the real secrets route overwrote the
+operator's key twice, because the secrets module binds its file path at import
+(patching paths.SECRETS_FILE alone never reached it).
 """
 
-import pytest
+import os
 import sys
 
-from chaosgen.storage.audit import AUDIT_PATH_ENV
+import pytest
+
 from chaosgen.advisor import report_store
+from chaosgen.config import paths
+from chaosgen.config import secrets as secrets_module
+from chaosgen.storage.audit import AUDIT_PATH_ENV
+
+# The operator's real files, captured before any test patches a path. Only their size and modification time are
+# read, never their contents.
+_REAL_FILES = (secrets_module._ENV_FILE, paths.SETTINGS_FILE)
+
+
+def _stat(path):
+    try:
+        info = os.stat(path)
+        return info.st_size, info.st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _real_config_untouched():
+    """Fail the run if any test wrote the operator's real secrets or settings."""
+    before = {path: _stat(path) for path in _REAL_FILES}
+    yield
+    changed = [str(path) for path in _REAL_FILES if _stat(path) != before[path]]
+    assert not changed, f"tests changed the operator's real config files: {changed}"
 
 
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_secrets(tmp_path_factory, monkeypatch):
+    secrets_dir = tmp_path_factory.mktemp("secrets-home")  # outside tmp_path: some tests assert it stays empty
+    monkeypatch.setattr(secrets_module, "_ENV_FILE", secrets_dir / ".env")
+    monkeypatch.setattr(secrets_module, "_CHAOSGEN_DIR", secrets_dir)
+    monkeypatch.setattr(paths, "SECRETS_FILE", secrets_dir / ".env")
 
 
 @pytest.fixture(autouse=True)
@@ -25,11 +63,9 @@ def _isolate_audit_log(tmp_path, monkeypatch, request):
     # MODIFIED: verdict persistence must not overwrite the operator's last run.
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     if getattr(sys, "_repository_synthetic_guard", False):
-        from chaosgen.config import paths
         from tests.synthetic_fixtures import write_export, write_journals
         monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path / "config")
         monkeypatch.setattr(paths, "SETTINGS_FILE", tmp_path / "config/settings.yaml")
-        monkeypatch.setattr(paths, "SECRETS_FILE", tmp_path / "config/.env")
         module = request.module
         if module.__name__.rsplit(".", 1)[-1] in {
             "test_ctk_journal_verdict", "test_run_catalog", "test_verdict_alignment"
