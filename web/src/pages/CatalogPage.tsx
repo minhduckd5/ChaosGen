@@ -21,6 +21,10 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replaceDraft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 import { summarizeFault, type FaultFamily } from '../lib/faultSummary';
+import { envOfInfraId } from '../lib/environments';
+import { hostRequestFromTemplate } from '../lib/catalogHost';
+import { appendHostStage } from '../components/HostScenarioBuilder';
+import type { HostTelemetry } from '../components/HostTelemetryForm';
 
 const PARAM_LABELS: Record<string, string> = {
   latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',
@@ -68,11 +72,17 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const settingsDoc = settingsData?.settings as SettingsDoc | undefined;
-  const profiles = listPrimaryConnectOptions(settingsDoc).filter((p) => p.type === 'kubernetes');
+  // every environment's profiles; a host profile's units and allowed faults come from its Connect settings
+  const profiles = listPrimaryConnectOptions(settingsDoc).filter((p) => p.type === 'kubernetes' || p.type === 'host');
   const activeProfile = resolvePrimaryInfraId(settingsDoc);
   const [chosenProfile, setChosenProfile] = useState('');
   const profile = chosenProfile || profiles.find((p) => p.id === activeProfile)?.id || profiles[0]?.id || '';
   const otherProfile = !!profile && profile !== activeProfile;
+  const env = envOfInfraId(profile);
+  const hostId = env.kind === 'host' ? profile.replace(/^connect-host:/, '') : null;
+  const hostTelemetry = hostId ? (settingsDoc as { connect?: { host_profiles?: { profile_id: string; telemetry?: Partial<HostTelemetry> }[] } } | undefined)
+    ?.connect?.host_profiles?.find(p => p.profile_id === hostId)?.telemetry : undefined;
+  const hostUnits = (hostTelemetry?.units ?? []).filter(u => u.role === 'target');
 
   // Cluster reads happen only when Refresh is clicked: no polling, no read on page load.
   const inventoryQuery = useQuery({
@@ -81,6 +91,10 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
     enabled: false,
     retry: false,
   });
+  /** The host request for a template on its chosen unit, or why it cannot fill one. */
+  const hostTemplate = (sc: CatalogScenario, override: CatalogOverride) => hostRequestFromTemplate(builderFault(sc),
+    { ...(sc.defaults?.params || {}), ...Object.fromEntries(Object.entries(override.params || {}).filter(([, v]) => v !== '' && v !== undefined)) },
+    override.duration || sc.defaults?.duration || '30s', hostUnits.find(u => u.name === override.target), hostTelemetry?.max_fault_seconds);
   const inventory = inventoryQuery.isError ? undefined : inventoryQuery.data;
   const scenarios = catalogData?.scenarios || [];
 
@@ -100,12 +114,21 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
 
   /** Why a template cannot fill the builder, or null. */
   const builderFault = (sc: CatalogScenario) => sc.defaults?.builder_fault || sc.fault_type;
-  const notAddable = (sc: CatalogScenario): string | null =>
-    sc.unavailable_reason ? sc.unavailable_reason
+  const notAddable = (sc: CatalogScenario, override: CatalogOverride = {}): string | null => {
+    if (!hostId) return sc.unavailable_reason ? sc.unavailable_reason
       : !isBuilderFault(builderFault(sc)) ? `The Run builder has no ${sc.fault_type} fault yet.`
         : !sc.defaults?.duration ? 'A template with several faults cannot fill one step.' : null;
+    if (!sc.defaults?.duration) return 'A template with several faults cannot fill one step.';
+    const host = hostTemplate(sc, override);
+    return 'reason' in host ? host.reason : null;
+  };
 
   function addToRun(sc: CatalogScenario, override: CatalogOverride) {
+    if (hostId) {
+      const host = hostTemplate(sc, override);
+      if ('request' in host) { appendHostStage(hostId, host.request, `catalog: ${sc.name}`); onAdded?.(); }
+      return;
+    }
     const params = { ...(sc.defaults?.params || {}), ...Object.fromEntries(
       Object.entries(override.params || {}).filter(([, v]) => v !== '' && v !== undefined)) } as Record<string, unknown>;
     const text = (key: string) => (params[key] != null ? { [key]: String(params[key]) } : {});
@@ -229,21 +252,23 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-3 flex flex-wrap items-end gap-3 text-xs">
         <label className="text-zinc-500">Target profile
           <select value={profile} onChange={(e) => changeProfile(e.target.value)} className={FIELD}>
-            {profiles.length === 0 && <option value="">No Kubernetes profile in Settings</option>}
+            {profiles.length === 0 && <option value="">No Connect profile in Settings</option>}
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.profileName || p.label}{p.id === activeProfile ? ' (execution profile)' : ''}
+                {p.profileName || p.label} · {envOfInfraId(p.id).name}{p.id === activeProfile ? ' (execution profile)' : ''}
               </option>
             ))}
           </select>
         </label>
-        <button type="button" disabled={!profile || inventoryQuery.isFetching} onClick={() => void inventoryQuery.refetch()}
+        <button type="button" disabled={!profile || !!hostId || inventoryQuery.isFetching} onClick={() => void inventoryQuery.refetch()}
+          title={hostId ? `Not needed for ${env.name}: its units come from the profile in Settings > Connect.` : undefined}
           className="flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-200 disabled:opacity-40">
           <RefreshCw className="w-3.5 h-3.5" />
           {inventoryQuery.isFetching ? 'Loading targets...' : 'Refresh namespaces and services'}
         </button>
         <p role="status" className="text-zinc-400">
-          {inventoryQuery.isError
+          {hostId ? `${hostUnits.length} fault target unit(s) from this ${env.name} profile; templates fill its Run builder draft.`
+            : inventoryQuery.isError
             ? `Could not load targets: ${inventoryQuery.error.message}. Typed targets are not verified.`
             : inventory
               ? `${Object.values(inventory.namespaces).flat().length} services in ${Object.keys(inventory.namespaces).length} namespaces, updated ${new Date(inventoryQuery.dataUpdatedAt).toLocaleTimeString([], { hour12: false })}.${inventory.scope === 'namespace' ? ' This profile can only list its default namespace.' : ''}`
@@ -276,6 +301,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredItems.map((item) => {
             if (item.kind === 'batch') return <BatchCard key={`batch:${item.t.name}`} t={item.t}
+              unavailable={hostId ? `Not available for ${env.name} yet: saved batches hold Kubernetes faults.` : undefined}
               onLoad={() => (hasDraftContent() ? setReplacing(item.t) : loadTemplate(item.t))} onDelete={() => setDeleting(item.t)} />;
             const sc = item.sc;
             const override = targetOverrides[sc.name] || {};
@@ -327,7 +353,22 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
 
                 {/* Target Override Inputs & Stage Button */}
                 <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
-                  <div className="grid grid-cols-2 gap-2">
+                  {hostId ? <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-zinc-500">Host
+                        <input readOnly className={FIELD} value={hostUnits.find(u => u.name === override.target)?.ssh_host || '—'} />
+                      </label>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-zinc-500">Unit
+                        <select aria-label={`${sc.name} unit`} value={override.target || ''} className={FIELD}
+                          onChange={(e) => patchOverride(sc.name, { target: e.target.value })}>
+                          <option value="" disabled>Choose a unit</option>
+                          {hostUnits.map((u) => <option key={u.name} value={u.name}>{u.name} ({u.service || 'no service'})</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  </div> : <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] text-zinc-500">Namespace
                         {inventory ? (
@@ -360,8 +401,8 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
                         )}
                       </label>
                     </div>
-                  </div>
-                  {selected && !otherProfile && (
+                  </div>}
+                  {!hostId && selected && !otherProfile && (
                     <TargetSetup key={`${profile}|${namespace}/${selected.name}`} profile={profile} namespace={namespace} target={selected} />
                   )}
 
@@ -386,10 +427,10 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
                     </details>
                   )}
 
-                  {notAddable(sc) && !sc.unavailable_reason && <p className="text-zinc-500">{notAddable(sc)}</p>}
+                  {notAddable(sc, override) && (hostId || !sc.unavailable_reason) && <p className="text-zinc-500">{notAddable(sc, override)}</p>}
                   <button
                     onClick={() => addToRun(sc, override)}
-                    disabled={Boolean(notAddable(sc))}
+                    disabled={Boolean(notAddable(sc, override))}
                     className="disabled:opacity-40 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
@@ -446,7 +487,7 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
 );
 
 /** A saved batch in the Catalog grid: its stages, filing and who saved it. Loading replaces the Run draft. */
-const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void }> = ({ t, onLoad, onDelete }) => (
+const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void; unavailable?: string }> = ({ t, onLoad, onDelete, unavailable }) => (
   <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
     data-testid={`batch-template-${t.name}`}>
     <div>
@@ -476,7 +517,8 @@ const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () =
       <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}</p>
     </div>
     <div className="pt-3 border-t border-industrial-800 flex gap-2 text-xs">
-      <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium" onClick={onLoad}>Load into run</button>
+      <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium disabled:opacity-40"
+        onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
       <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
     </div>
   </div>

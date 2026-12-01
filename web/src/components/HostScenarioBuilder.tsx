@@ -47,6 +47,14 @@ export function pendingProposals(): HostProposal[] {
   return out;
 }
 
+/** Add one fault as a new chained stage of this profile's draft (the Catalog's Add to run) and open the builder on it. */
+export function appendHostStage(profile: string, request: HostFaultRequest, origin: string): void {
+  const draft = load(profile) ?? { name: 'my-scenario', gap: 30, stages: [] };
+  const next: Draft = { ...draft, origin: draft.origin ?? origin, stages: [...draft.stages, { id: newId(), steps: [{ id: newId(), ...request }] }] };
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
+  openInBuilder(profile);
+}
+
 /** Keep the builder draft but stop listing it as a proposal. */
 export function dismissProposal(profile: string): void {
   const draft = load(profile);

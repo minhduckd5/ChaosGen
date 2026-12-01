@@ -231,3 +231,40 @@ describe('CatalogPage: one catalog of single faults and batches', () => {
     expect(loadDraft().filing).toEqual({ architecture: 'monolith', tags: ['autoscaling'], hypothesis: 'checkout survives' });
   });
 });
+
+describe('CatalogPage with a host profile', () => {
+  beforeEach(() => {
+    vi.mocked(api.getTargetInventory).mockReset();
+    vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { host_profiles: [{ profile_id: 'p12', name: 'plan12',
+      hostname: '10.50.1.230', telemetry: { max_fault_seconds: 120, units: [
+        { name: 'backend-jvm', role: 'target', ssh_host: '10.50.1.231', service: 'petclinic.service', allowed_faults: ['latency', 'kill'] },
+        { name: 'observer', role: 'protected', ssh_host: '10.50.1.232', service: 'prometheus.service', allowed_faults: [] }] } }] } } } as any);
+    vi.mocked(api.getCatalog).mockResolvedValue({ count: 2, scenarios: [
+      { name: 'latency', description: 'd', architecture: 'microservices', fault_type: 'network_latency', tags: [], source: 'builtin',
+        defaults: { name: 'latency', description: 'd', duration: '30s', params: { latency: '150ms' } } },
+      { name: 'corrupt', description: 'd', architecture: 'microservices', fault_type: 'packet_corrupt', tags: [], source: 'builtin',
+        defaults: { name: 'corrupt', description: 'd', duration: '30s', params: { corrupt_percentage: 10 } } }] });
+  });
+
+  it('fills the host profile Run builder draft from a template on an allowed unit, without reading a cluster', async () => {
+    const user = userEvent.setup();
+    const onAdded = vi.fn();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CatalogPage onAdded={onAdded} /></QueryClientProvider>);
+    expect(await screen.findByRole('option', { name: /plan12 · Bare Metal/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Refresh namespaces and services/ })).toBeDisabled();
+    expect(screen.getByLabelText('corrupt unit')).toBeInTheDocument();
+    expect(screen.getByText('No Bare Metal fault does what packet_corrupt does.')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('latency unit')).queryByRole('option', { name: /observer/ })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('latency unit'), 'backend-jvm');
+    const enabled = screen.getAllByRole('button', { name: /Add to run/ }).filter(b => !(b as HTMLButtonElement).disabled);
+    expect(enabled).toHaveLength(1);  // corrupt has no host fault
+    await user.click(enabled[0]);
+    expect(onAdded).toHaveBeenCalledOnce();
+    const draft = JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!);
+    expect(draft.origin).toBe('catalog: latency');
+    expect(draft.stages.at(-1).steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'latency', dose: 150, seconds: 30 });
+    expect(sessionStorage.getItem('chaosgen.host-open')).toBe('p12');
+    expect(api.getTargetInventory).not.toHaveBeenCalled();
+  });
+});
