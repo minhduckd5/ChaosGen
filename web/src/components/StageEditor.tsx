@@ -142,8 +142,8 @@ export function CheckSendBar({ checking, canCheck = true, onCheck, canSend, send
 }
 
 /** Save to catalog, Export and Import; an environment that cannot do them yet passes unavailable and keeps the buttons. */
-export function DraftExtras({ unavailable, canSave = false, onSave, onExport, onImport }: {
-  unavailable?: string; canSave?: boolean; onSave?: () => void; onExport?: () => void; onImport?: () => void;
+export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSave = false, onSave, onExport, onImport }: {
+  unavailable?: string; filesUnavailable?: string; canSave?: boolean; onSave?: () => void; onExport?: () => void; onImport?: () => void;
 }) {
   return <>
     <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
@@ -153,11 +153,11 @@ export function DraftExtras({ unavailable, canSave = false, onSave, onExport, on
     </button>
     <span className="ml-auto flex gap-2">
       <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
-        disabled={!!unavailable} onClick={onExport} title={unavailable ?? 'Download this draft as JSON, with its Catalog filing'}>
+        disabled={!!filesUnavailable} onClick={onExport} title={filesUnavailable ?? 'Download this draft as JSON, with its Catalog filing'}>
         <Download className="w-3.5 h-3.5" /> Export JSON
       </button>
       <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
-        disabled={!!unavailable} onClick={onImport} title={unavailable ?? 'Replace this draft with a JSON file: an export, a template or a batch'}>
+        disabled={!!filesUnavailable} onClick={onImport} title={filesUnavailable ?? 'Replace this draft with a JSON file: an export, a template or a batch'}>
         <Upload className="w-3.5 h-3.5" /> Import JSON
       </button>
     </span>

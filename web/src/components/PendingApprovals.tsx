@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ShieldAlert, Trash2, Play, RotateCcw, CheckCircle2, Cpu, Sparkles, Layers } from 'lucide-react';
+import { ShieldAlert, Trash2, Play, RotateCcw, CheckCircle2, Cpu, Sparkles, Layers, BookmarkPlus, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
 import { PendingExperiment, QueueStage } from '../types';
 import { inStage, stageOf } from '../lib/queueStage';
@@ -14,7 +14,8 @@ import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { hostInfraId, useQueueState } from '../lib/queue';
 import { ENVIRONMENTS, envOfInfraId, type EnvKind } from '../lib/environments';
 import type { HostFaultRow } from '../lib/hostFaults';
-import { dismissProposal, openInBuilder } from './HostScenarioBuilder';
+import { loadIntoBuilder } from './HostScenarioBuilder';
+import { anomalyLabel, type HostProposal } from '../lib/hostFaults';
 
 const clock = (epoch?: number) => (epoch ? new Date(epoch * 1000).toISOString().slice(11, 16) + ' UTC' : '');
 const hostDose = (p: { dose: number; dose_unit: string | null }) => (p.dose_unit ? ` ${p.dose} ${p.dose_unit}` : '');
@@ -49,6 +50,70 @@ const PLANNED: Array<[string, string]> = [
   ['Scheduled batch', 'Not built yet. Every run is armed by a person watching it.'],
 ];
 
+const when = (epoch: number) => new Date(epoch * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+
+/** A generated scenario in Pending approvals: Approve checks it again and queues it (never runs it), Reject drops it,
+ *  Add to Catalog saves it as a multi-stage template, Edit opens it in the Run builder. */
+function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
+  proposal: HostProposal; profileLabel: string; onEdit: () => void; onDone: (message: string) => void;
+  onError: (message: string | null) => void;
+}) {
+  const s = proposal.scenario;
+  const infraId = hostInfraId(proposal.profile_id);
+  const steps = s.request.stages.flatMap((stage, i) => stage.steps.map((st, j) =>
+    ({ key: `${i}-${j}`, label: `${i + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + j) : ''}`, st })));
+  const act = useMutation({
+    mutationFn: async (action: 'approve' | 'reject' | 'template') => {
+      onError(null);
+      if (action === 'approve') { await api.approveHostProposal(proposal.id); return `${s.name} moved to the pending queue after a fresh Check. Nothing was injected.`; }
+      if (action === 'reject') { await api.rejectHostProposal(proposal.id); return `${s.name} was rejected.`; }
+      const saved = await api.templateFromProposal(proposal.id);
+      return `${saved.name} was saved to the Catalog as a scenario template.`;
+    },
+    onSuccess: onDone,
+    onError: (err: Error) => onError(err.message || 'The proposal could not be updated'),
+  });
+  const button = 'px-3 py-1.5 rounded text-xs transition inline-flex items-center gap-1 disabled:opacity-40';
+  return <tr data-testid={`proposal-row-${proposal.id}`} className="hover:bg-industrial-850/50 transition-colors">
+    <td className="py-3.5 px-4 align-top max-w-sm">
+      <div className="font-semibold text-zinc-100">{s.name}</div>
+      {s.why && <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{s.why}</div>}
+      <div className="text-[10px] text-zinc-500 mt-1">Explains: {s.explains.map((id, i) =>
+        <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, proposal.anomalies)}</span>)}</div>
+    </td>
+    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+      <div className="text-[11px] text-cyan-300">{profileLabel}<EnvBadge infraId={infraId} /></div>
+      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">{infraId}</div>
+    </td>
+    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-industrial-950 border border-industrial-800 text-cyan-300">
+        <Cpu className="w-3 h-3 text-cyan-400" /><span>{[...new Set(steps.map(({ st }) => st.unit))].join(', ')}</span></div>
+    </td>
+    <td className="py-3.5 px-4 align-top">
+      <div className="flex flex-wrap gap-1">{steps.map(({ key, label, st }) => <span key={key}
+        className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]">{label} {st.fault}{st.dose ? ` ${st.dose}` : ''} {st.seconds}s</span>)}</div>
+      {!!s.adjustments?.length && <div className="text-[10px] text-amber-300 mt-1">{s.adjustments.join('; ')}</div>}
+    </td>
+    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
+        <Sparkles className="w-3 h-3" />{proposal.trigger === 'auto' ? 'Auto' : 'Generate'} · {proposal.source === 'model' ? proposal.model ?? 'model' : 'rules'}</span>
+      <div className="text-[10px] text-zinc-500 mt-1">{when(proposal.created_at)}</div>
+    </td>
+    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
+      <button type="button" data-testid={`approve-proposal-${proposal.id}`} disabled={act.isPending} onClick={() => act.mutate('approve')}
+        title="Check it again on the saved profile and send it to the pending queue. It never injects."
+        className={`${button} bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm`}><CheckCircle2 className="w-3 h-3" /><span>Approve</span></button>
+      <button type="button" disabled={act.isPending} onClick={() => act.mutate('template')} title="Save as a multi-stage scenario template in the Catalog"
+        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Add to Catalog</span></button>
+      <button type="button" disabled={act.isPending} onClick={onEdit} title="Open it in the Run builder to change it; Check and Send to queue there"
+        className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
+      <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
+        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
+        <Trash2 className="w-3.5 h-3.5" /></button>
+    </td>
+  </tr>;
+}
+
 /** One table for both gates: Approve in Analyze never injects, Arm in Experiments does. */
 export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const approval = stage === 'approval';
@@ -65,12 +130,12 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const { data: pendingData } = pendingQuery;
   const queue = useQueueState();
-  const [, setProposalTick] = useState(0);
+  const navigate = useNavigate();
   const [envFilter, setEnvFilter] = useState<'all' | EnvKind>('all');
   const shown = (infraId?: string | null) => envFilter === 'all' || envOfInfraId(infraId).kind === envFilter;
   const staged = inStage(pendingData?.pending || [], stage).filter(exp => shown(exp.infra_id));
   const experiments = staged.filter(exp => !exp.batch); // batch steps are armed as a batch, below
-  // Host rows join the same table: queued and running runs here, Run builder proposals in the approvals list.
+  // Host rows join the same table: queued and running runs here, generated proposals in the approvals list.
   const hostRows = approval ? [] : queue.host.filter(row => row.state !== 'done' && shown(hostInfraId(row.profile_id)));
   const hostQueued = hostRows.filter(row => row.state === 'queued');
   const proposals = approval ? queue.proposals.filter(row => shown(hostInfraId(row.profile_id))) : [];
@@ -229,9 +294,9 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
     mutationFn: async () => {
       if (staged.length) await api.rejectAllPending(stage);
       for (const row of hostQueued) await api.deleteHostFault(row.plan.run_id);
-      proposals.forEach(p => dismissProposal(p.profile_id));
-      setProposalTick(tick => tick + 1);
+      for (const p of proposals) await api.rejectHostProposal(p.id);
       if (hostQueued.length) refreshHost();
+      if (proposals.length) queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
     },
     onError: (error: Error) => setArmError(error.message || 'Reject all failed'),
     onSuccess: () => {
@@ -341,7 +406,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">{approval ? 'Approval queue' : 'Pending queue'} is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              {approval ? 'Generated scripts and Run builder proposals (Generate, Draft fault) appear here.'
+              {approval ? 'Generated scripts and scenarios appear here: after an Analyze that finds a real anomaly, or from Generate.'
                 : 'Approve a script in Analyze, add one from the Catalog, or send a batch or scenario from Run.'}
             </div>
           </div>
@@ -567,34 +632,12 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                     </td>
                   </tr>;
                 })}
-                {proposals.map(proposal => {
-                  const infraId = hostInfraId(proposal.profile_id);
-                  return <tr key={infraId} data-testid={`proposal-row-${proposal.profile_id}`} className="hover:bg-industrial-850/50 transition-colors">
-                    <td className="py-3.5 px-4 align-top max-w-sm">
-                      <div className="font-semibold text-zinc-100">{proposal.name}</div>
-                      <div className="text-[11px] text-zinc-400 mt-1">Proposal in the Run builder, not checked or queued yet.</div>
-                    </td>
-                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <div className="text-[11px] text-cyan-300">{labelForInfraId(connectedTargets, infraId)}<EnvBadge infraId={infraId} /></div>
-                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">{infraId}</div>
-                    </td>
-                    <td className="py-3.5 px-4 align-top text-zinc-500">—</td>
-                    <td className="py-3.5 px-4 align-top text-[11px] text-zinc-400">{proposal.stages} stage{proposal.stages === 1 ? '' : 's'}</td>
-                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
-                        <Sparkles className="w-3 h-3" />{proposal.origin}</span>
-                    </td>
-                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
-                      <Link to="/experiments?tab=run" onClick={() => openInBuilder(proposal.profile_id)} data-testid={`review-proposal-${proposal.profile_id}`}
-                        className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
-                        <CheckCircle2 className="w-3 h-3" /><span>Review in Run builder</span></Link>
-                      <button type="button" title="Dismiss the proposal; the Run builder draft stays"
-                        onClick={() => { dismissProposal(proposal.profile_id); setProposalTick(tick => tick + 1); }}
-                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
-                        <Trash2 className="w-3.5 h-3.5" /></button>
-                    </td>
-                  </tr>;
-                })}
+                {proposals.map(proposal => <ProposalRow key={proposal.id} proposal={proposal}
+                  profileLabel={labelForInfraId(connectedTargets, hostInfraId(proposal.profile_id))}
+                  onEdit={() => { loadIntoBuilder(proposal.profile_id, proposal.scenario.request); navigate('/experiments?tab=run'); }}
+                  onDone={message => { setApprovedName(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
+                    queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['scenario-templates'] }); }}
+                  onError={setArmError} />)}
               </tbody>
             </table>
           </div>

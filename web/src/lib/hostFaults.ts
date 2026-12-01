@@ -76,6 +76,19 @@ export function anomalyLabel(id: string, anomalies: GeneratedAnomaly[] = []): st
   return id;
 }
 
+/** A generated scenario waiting in Pending approvals (chaosgen/storage/host_proposals.py). */
+export interface HostProposal {
+  id: string; profile_id: string; state: 'proposed'; created_at: number; created_by: string; trigger: 'auto' | 'manual';
+  source?: 'model' | 'fallback'; model?: string | null;
+  window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
+  scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
+}
+/** A multi-stage scenario template in the Catalog (chaosgen/storage/scenario_templates.py). */
+export interface ScenarioTemplate {
+  name: string; environment: 'host'; architecture: string; description?: string | null; saved_by: string; saved_at: string;
+  checked_content_id: string; source_profile?: string | null; scenario: HostScenarioRequest;
+}
+
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {
   name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;
@@ -86,6 +99,7 @@ export interface GenerateResult {
   retried?: boolean;
   anomalies: GeneratedAnomaly[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
   scenarios: GeneratedScenario[]; rejected: { scenario: { name: string }; reason: string; round?: number }[];
+  filed?: string[];   // proposal ids filed in Pending approvals by this generation
 }
 export interface GenerateRequest {
   observation_start: number; observation_minutes: number; baseline_end: number; baseline_hours: number;

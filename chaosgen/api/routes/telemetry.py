@@ -390,8 +390,13 @@ async def analyze_live_evidence(
     if baseline_end is not None and baseline_end % 60:
         raise HTTPException(422, "The fixed baseline must end on a whole minute.")
     if system is not None:
-        return await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
-                                          baseline_end)
+        from chaosgen.api.routes.host_faults import auto_generate
+
+        result = await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
+                                            baseline_end)
+        # a real anomaly files generated scenarios in Pending approvals, in the background; nothing is queued
+        result["auto_generate"] = auto_generate(system, result, operator or "operator")
+        return result
     if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - LIVE_MAX_AGE_SECONDS:
         raise HTTPException(422, "That fixed baseline is older than the lab telemetry retention (about 13 days).")
     if observation_start is not None:

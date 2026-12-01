@@ -73,9 +73,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     let errorDetail = `HTTP ${res.status} ${res.statusText}`;
     try {
       const errJson = await res.json();
-      if (errJson && errJson.detail) {
-        errorDetail = errJson.detail;
-      }
+      const detail = errJson?.detail;
+      if (typeof detail === 'string' && detail) errorDetail = detail;
+      // e.g. a re-check that failed: {message, checks}; name the failed checks instead of "[object Object]"
+      else if (detail && typeof detail === 'object') errorDetail = typeof detail.message === 'string'
+        ? [detail.message, ...(Array.isArray(detail.checks) ? detail.checks : [])
+          .filter((c: { status?: string }) => c.status === 'fail')
+          .map((c: { where?: string; check?: string; detail?: string }) => `${c.where ? `${c.where} · ` : ''}${c.check}: ${c.detail}`)].join(' ')
+        : JSON.stringify(detail);
     } catch {
       // keep default message
     }
@@ -127,6 +132,21 @@ export const api = {
     request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
       { method: 'POST', body: JSON.stringify(body) }),
   listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
+  // Pending approvals: generated proposals. Approve checks again and queues (never runs); a proposal is never armable.
+  listHostProposals: () => request<{ items: import('./hostFaults').HostProposal[] }>('/v1/host-proposals'),
+  approveHostProposal: (id: string) => request<{ approved: boolean; run_id: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+  rejectHostProposal: (id: string) => request<{ rejected: boolean }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
+  templateFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/template`, { method: 'POST' }),
+  // Catalog: multi-stage scenario templates (a single fault is a one-stage scenario).
+  listScenarioTemplates: () => request<{ count: number; templates: import('./hostFaults').ScenarioTemplate[] }>('/v1/scenario-templates'),
+  saveHostScenarioTemplate: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string, description?: string) =>
+    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-template`,
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, description }) }),
+  deleteScenarioTemplate: (name: string) => request<{ deleted: boolean }>(
+    `/v1/scenario-templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
     `/v1/host-faults/${encodeURIComponent(runId)}/arm`, { method: 'POST' }),
   haltHostFault: (runId: string) => request<{ run_id: string; halt: string }>(

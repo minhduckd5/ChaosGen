@@ -148,7 +148,7 @@ export const DashboardPage: React.FC = () => {
 
   const pendingCount = queue.counts.waiting;
   const waitingNames = [...queue.pending.map(p => p.name), ...queue.host.filter(r => r.state === 'queued').map(r =>
-    r.kind === 'scenario' ? r.plan.name! : `${r.plan.fault} on ${r.plan.unit}`), ...queue.proposals.map(p => p.name)];
+    r.kind === 'scenario' ? r.plan.name! : `${r.plan.fault} on ${r.plan.unit}`), ...queue.proposals.map(p => p.scenario.name)];
 
   const outcomeCounts = countRunOutcomes(filteredRuns);
   const { pass: passCount, fail: failCount, halted: haltCount, error: errorCount, partial: partialCount,

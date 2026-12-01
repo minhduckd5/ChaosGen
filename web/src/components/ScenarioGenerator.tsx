@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import type { LiveWindow } from '../lib/analyzeEvidence';
@@ -45,15 +46,20 @@ export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
 
 /** Track A: chaos scenarios generated from the anomalies this Analyze window caught. Proposals only: loading one
  *  fills the Run builder, where Check, Send to queue and Arm stay with the operator. */
-export function ScenarioGenerator({ profileId, window: w, model, onLoaded }: {
+export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto }: {
   profileId: string; window: LiveWindow; model?: string; onLoaded: () => void;
+  auto?: { status: string; reason?: string; anomalies?: number };
 }) {
+  const client = useQueryClient();
+  // the old "ping the model": one tiny call to the Settings > AI provider, nothing about this system is sent
+  const ping = useMutation({ mutationFn: () => api.checkAi() });
   const [mode, setMode] = useState<'mix' | 'per_anomaly'>('mix');
   const [useModel, setUseModel] = useState(false);
   const generate = useMutation({ mutationFn: () => api.generateHostScenarios(profileId, {
     observation_start: w.observation_start, observation_minutes: Math.round((w.observation_end - w.observation_start) / 60),
     baseline_end: w.baseline_end, baseline_hours: Math.max(1, Math.round((w.baseline_end - w.baseline_start) / 3600)),
-    mode, use_model: useModel }) });
+    mode, use_model: useModel }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['host-proposals'] }) });
   const result: GenerateResult | undefined = generate.data;
 
   return <section className="ui-panel mt-4 space-y-3 text-xs" data-testid="scenario-generator" aria-labelledby="generator-title">
@@ -62,8 +68,9 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded }: {
     <p className="text-zinc-500">Groups come only from shared evidence (overlapping in time, a deviation during the user impact, a shared
       network path, or one signal on several units). The model decides within each group whether to combine; anything without shared
       evidence, or that would not pass Check, is rejected.</p>
-    <p className="text-zinc-400" data-testid="generator-purpose">Generate builds a multi-stage scenario across several linked findings;
-      Draft fault (above, per service) tests one finding. Both go to the Run builder; nothing is queued.</p>
+    <p className="text-zinc-400" data-testid="generator-purpose">Generate builds multi-stage scenarios across linked findings and files them in Pending approvals (it also runs by
+      itself after an Analyze that finds a real anomaly); Draft fault (above, per service) puts one finding in the Run builder. Nothing is
+      queued until you approve it.</p>
     <div className="flex flex-wrap items-center gap-3">
       <label className="text-zinc-400">Mode
         <select aria-label="Generation mode" className="ml-2 rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200"
@@ -77,9 +84,21 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded }: {
       </label>
       <button type="button" className={`${button} border-purple-800 text-purple-300`} disabled={generate.isPending}
         onClick={() => generate.mutate()}>{generate.isPending ? 'Generating…' : 'Generate'}</button>
+      <button type="button" className={`${button} border-industrial-700 text-zinc-300`} disabled={ping.isPending}
+        onClick={() => ping.mutate()}>{ping.isPending ? 'Testing…' : 'Test model'}</button>
+      {ping.data && <span role="status" data-testid="model-ping" className={ping.data.ok ? 'text-emerald-300' : 'text-amber-300'}>
+        {ping.data.ok ? 'Model answered' : 'Model failed'}: {ping.data.provider}{ping.data.model ? ` / ${ping.data.model}` : ''}. {ping.data.message}</span>}
+      {ping.error && <span role="alert" className="text-amber-300">{(ping.error as Error).message}</span>}
     </div>
+    {auto && <p data-testid="auto-generate" className={auto.status === 'started' ? 'text-cyan-300' : 'text-zinc-500'}>
+      {auto.status === 'started'
+        ? <>Automatic generation started for {auto.anomalies} anomal{auto.anomalies === 1 ? 'y' : 'ies'}: the configured model proposes inside the
+          generator's rules (rule draft if the model fails). Proposals appear in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
+        : <>Automatic generation: {auto.reason}</>}</p>}
     {generate.error && <p role="alert" className="text-amber-300">{(generate.error as Error).message}</p>}
     {result && <div className="space-y-2" data-testid="generator-result">
+      {!!result.filed?.length && <p className="text-cyan-300" data-testid="generator-filed">Filed {result.filed.length} proposal(s) in{' '}
+        <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>, where you approve, reject or save them.</p>}
       <p className="text-zinc-400">
         {result.anomalies.length} anomal{result.anomalies.length === 1 ? 'y' : 'ies'}, {result.groups.length} evidence group(s).{' '}
         {result.source === 'model' ? `Proposed by ${result.model ?? 'the model'}${result.retried ? ', after one retry with the rejection reasons' : ''}.` : 'Rule-based draft.'}

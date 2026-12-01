@@ -16,8 +16,7 @@ const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Me
 type Step = HostFaultRequest & { id: number };
 type Stage = { id: number; steps: Step[] };
 type HostProfile = { profile_id: string; name: string; telemetry?: Partial<HostTelemetry> };
-// origin: where a proposal came from (Generate, Draft fault); sent: the body last sent to the queue.
-type Draft = { name: string; gap: number; stages: Stage[]; origin?: string; sent?: string };
+type Draft = { name: string; gap: number; stages: Stage[] };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -30,36 +29,12 @@ function load(profile: string): Draft | null {
 const bodyOf = (draft: Draft): HostScenarioRequest => ({ name: draft.name.trim(), gap_seconds: draft.gap,
   stages: draft.stages.map(stage => ({ steps: stage.steps.map(({ unit, fault, dose, seconds }) => ({ unit, fault, dose, seconds })) })) });
 
-export interface HostProposal { profile_id: string; name: string; origin: string; stages: number }
-
-/** Drafts that came from Generate or Draft fault and are not in the queue as they stand: proposals awaiting Check. */
-export function pendingProposals(): HostProposal[] {
-  const out: HostProposal[] = [];
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (!key?.startsWith(KEY(''))) continue;
-      const draft = load(key.slice(KEY('').length));
-      if (draft?.origin && draft.stages.length && draft.sent !== JSON.stringify(bodyOf(draft)))
-        out.push({ profile_id: key.slice(KEY('').length), name: draft.name, origin: draft.origin, stages: draft.stages.length });
-    }
-  } catch { /* storage unavailable: no proposals */ }
-  return out;
-}
-
 /** Add one fault as a new chained stage of this profile's draft (the Catalog's Add to run) and open the builder on it. */
-export function appendHostStage(profile: string, request: HostFaultRequest, origin: string): void {
+export function appendHostStage(profile: string, request: HostFaultRequest): void {
   const draft = load(profile) ?? { name: 'my-scenario', gap: 30, stages: [] };
-  const next: Draft = { ...draft, origin: draft.origin ?? origin, stages: [...draft.stages, { id: newId(), steps: [{ id: newId(), ...request }] }] };
+  const next: Draft = { ...draft, stages: [...draft.stages, { id: newId(), steps: [{ id: newId(), ...request }] }] };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
   openInBuilder(profile);
-}
-
-/** Keep the builder draft but stop listing it as a proposal. */
-export function dismissProposal(profile: string): void {
-  const draft = load(profile);
-  if (!draft) return;
-  try { sessionStorage.setItem(KEY(profile), JSON.stringify({ ...draft, origin: undefined })); } catch { /* optional */ }
 }
 
 const OPEN = 'chaosgen.host-open';
@@ -71,7 +46,7 @@ export function openInBuilder(profile: string): void {
 
 /** Put a generated scenario into this profile's builder draft and ask the Run builder to open on the profile. */
 export function loadIntoBuilder(profile: string, request: HostScenarioRequest): void {
-  const draft: Draft = { name: request.name, gap: request.gap_seconds, origin: `generated: ${request.name}`, stages: request.stages.map(stage => ({ id: newId(),
+  const draft: Draft = { name: request.name, gap: request.gap_seconds, stages: request.stages.map(stage => ({ id: newId(),
     steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
 }
@@ -114,8 +89,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     const incoming = peekHostDraft();
     if (!incoming || incoming.profile_id !== profileId) return;
     clearHostDraft();
-    setDraft(d => ({ ...d, origin: d.origin ?? `drafted from ${incoming.reason}`,
-      stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
+    setDraft(d => ({ ...d, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
     setDrafted(incoming.reason);
   }, [profileId]);
   // never overwrite a stage that arrived in the same render (the Analyze draft above)
@@ -133,9 +107,14 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     onMutate: () => setMessage(null), onSuccess: result => setReport({ json, result }) });
   const send = useMutation({ mutationFn: () => api.queueHostScenario(profileId, body, current!.content_id!),
     onSuccess: row => {
-      setDraft(d => ({ ...d, sent: json }));
       setMessage(`Queued ${row.plan.name}. Nothing was injected. Arm it from the Pending queue tab.`);
       client.invalidateQueries({ queryKey: ['host-faults'] });
+    } });
+  // a multi-stage scenario template (a single fault is a one-stage scenario); checked again whenever it is used
+  const saveTemplate = useMutation({ mutationFn: () => api.saveHostScenarioTemplate(profileId, body, current!.content_id!),
+    onSuccess: saved => {
+      setMessage(`Saved ${saved.name} to the Catalog as a scenario template. Nothing was queued.`);
+      client.invalidateQueries({ queryKey: ['scenario-templates'] });
     } });
 
   const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, stages: update(d.stages) })); setMessage(null); };
@@ -145,7 +124,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
   if (settings.isLoading) return <p className="text-zinc-500">Loading the profile…</p>;
   if (!targets.length) return <p className="text-amber-300" data-testid="host-fault-no-targets">
     This profile has no fault targets yet. Mark a unit as a target and allow faults in Settings, Connect.</p>;
-  const error = [check.error, send.error].find(Boolean) as Error | undefined;
+  const error = [check.error, send.error, saveTemplate.error].find(Boolean) as Error | undefined;
   const failures = report?.json === json ? report.result.checks.filter(c => c.status !== 'pass') : [];
 
   return <div className="space-y-3" data-testid="host-scenario-builder">
@@ -202,7 +181,8 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       status={report && { valid: report.result.valid, text: report.result.valid
         ? `${report.result.checks.length} checks passed · ${report.result.content_id!.slice(0, 8)}${report.json !== json ? ' · edited since Check' : ''}`
         : `${report.result.checks.filter(c => c.status === 'fail').length} problem(s)` }}
-      extra={<DraftExtras unavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: the Catalog and JSON files hold Kubernetes batches.`} />} />
+      extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => saveTemplate.mutate()}
+        filesUnavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: JSON files hold Kubernetes batches.`} />} />
     {error && <p role="alert" className="text-rose-400">{error.message}</p>}
     {message && <p role="status" className="text-emerald-300">{message}</p>}
     {moveError && <p role="alert" className="text-rose-400">{moveError}</p>}

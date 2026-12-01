@@ -1,11 +1,10 @@
 // One source for what waits on the operator and what runs, across every environment: the Kubernetes pending list,
-// the Bare Metal host-fault queue and Run builder proposals. Every count and list reads from here.
+// the Bare Metal host-fault queue and generated proposals. Every count and list reads from here.
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { inStage } from './queueStage';
 import { matchesInfraFilter, type InfraTargetContext } from './connectedEnvironments';
-import { pendingProposals, type HostProposal } from '../components/HostScenarioBuilder';
-import type { HostFaultRow } from './hostFaults';
+import type { HostFaultRow, HostProposal } from './hostFaults';
 import type { PendingExperiment } from '../types';
 
 export const hostInfraId = (profileId: string) => `connect-host:${profileId}`;
@@ -42,5 +41,7 @@ export function useQueueState(filter?: Filter): QueueState {
   const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const host = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false,
     refetchInterval: query => (query.state.data?.running.length ? 2000 : 5000) });
-  return queueState(pending.data?.pending, host.data?.items, pendingProposals(), filter);
+  const proposals = useQuery({ queryKey: ['host-proposals'], queryFn: () => api.listHostProposals(), retry: false,
+    refetchInterval: 5000 });
+  return queueState(pending.data?.pending, host.data?.items, proposals.data?.items ?? [], filter);
 }

@@ -7,7 +7,7 @@ import { InfraProvider } from '../context/InfraContext';
 import { PendingApprovals } from './PendingApprovals';
 import { takeOpenRequest } from './HostScenarioBuilder';
 import { queueState } from '../lib/queue';
-import type { HostFaultRow } from '../lib/hostFaults';
+import type { HostFaultRow, HostProposal } from '../lib/hostFaults';
 import type { PendingExperiment } from '../types';
 
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
@@ -22,8 +22,9 @@ const scenario = (state: HostFaultRow['state'], run_id = '5c5c5c5c5c5c5c5c', tru
     { steps: [step('aaaaaaaaaaaaaaaa', 'backend-jvm', 'kill')] }, { steps: [step('bbbbbbbbbbbbbbbb', 'backend-jvm', 'kill')] }] } as never,
   steps: state === 'running' ? [{ run_id: 'aaaaaaaaaaaaaaaa', stage: 1, unit: 'backend-jvm', fault: 'kill', outcome: 'success' }] : [] });
 
-function mount(rows: HostFaultRow[], stage: 'queued' | 'approval' = 'queued') {
+function mount(rows: HostFaultRow[], stage: 'queued' | 'approval' = 'queued', proposals: HostProposal[] = []) {
   vi.spyOn(api, 'getSettings').mockResolvedValue({ settings: {} });
+  vi.spyOn(api, 'listHostProposals').mockResolvedValue({ items: proposals });
   vi.spyOn(api, 'getPending').mockResolvedValue({ pending: [], state: 'idle' } as never);
   vi.spyOn(api, 'listHostFaults').mockResolvedValue({ items: rows, running: rows.filter(r => r.state === 'running').map(r => r.plan.run_id) });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -84,32 +85,54 @@ describe('host runs in the shared pending queue', () => {
   });
 });
 
-describe('Run builder proposals in Pending approvals', () => {
-  const proposal = (sent?: string) => sessionStorage.setItem('chaosgen.host-scenario.p12', JSON.stringify({ name: 'gen-1', gap: 30,
-    origin: 'generated: gen-1', sent, stages: [{ id: 1, steps: [{ id: 2, unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }] }] }));
+const proposalOf = (id = 'a1b2c3d4e5f60718'): HostProposal => ({ id, profile_id: 'p12', state: 'proposed', created_at: 1796054700,
+  created_by: 'operator', trigger: 'auto', source: 'model', model: 'openai / openclaw-full',
+  window: { observation_start: 1796054100, observation_end: 1796054700 },
+  anomalies: [{ id: 'deviation:backend-jvm:restarts', kind: 'deviation' }],
+  scenario: { name: 'crash-under-load', mode: 'combined', group_id: 'group-1', explains: ['deviation:backend-jvm:restarts'],
+    why: 'restart caused the latency', content_id: 'c'.repeat(64), estimated_seconds: 30, adjustments: [],
+    request: { name: 'crash-under-load', gap_seconds: 30, stages: [{ steps: [{ unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }] }] } } });
 
-  it('lists an unsent generated proposal and opens the Run builder on its profile', async () => {
-    proposal();
-    mount([], 'approval');
-    const row = await screen.findByTestId('proposal-row-p12');
-    expect(row).toHaveTextContent('generated: gen-1');
+describe('generated proposals in Pending approvals', () => {
+  it('lists an automatic proposal with its anomaly, origin and environment, and approves it into the queue', async () => {
+    mount([], 'approval', [proposalOf()]);
+    const approve = vi.spyOn(api, 'approveHostProposal').mockResolvedValue({ approved: true, run_id: 'feedfeedfeedfeed' });
+    const row = await screen.findByTestId('proposal-row-a1b2c3d4e5f60718');
+    expect(row).toHaveTextContent('crash-under-load');
+    expect(row).toHaveTextContent('backend-jvm restarts');
+    expect(row).toHaveTextContent('Auto · openai / openclaw-full');
     expect(within(row).getByTestId('queue-env-badge')).toHaveTextContent('Bare Metal');
-    fireEvent.click(within(row).getByTestId('review-proposal-p12'));
-    expect(takeOpenRequest()).toBe('p12');
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
+    expect(await screen.findByText(/moved to the pending queue after a fresh Check/)).toBeInTheDocument();
   });
 
-  it('drops a proposal once it was sent as it stands, or dismissed', async () => {
-    proposal(JSON.stringify({ name: 'gen-1', gap_seconds: 30, stages: [{ steps: [{ unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }] }] }));
-    mount([], 'approval');
-    expect(await screen.findByText(/Approval queue is empty/)).toBeInTheDocument();
-    sessionStorage.clear();
+  it('shows why an approval was refused and keeps the proposal', async () => {
+    mount([], 'approval', [proposalOf()]);
+    vi.spyOn(api, 'approveHostProposal').mockRejectedValue(new Error('The scenario changed since it was checked. Check it again.'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/changed since it was checked/)).toBeInTheDocument();
+    expect(screen.getByTestId('proposal-row-a1b2c3d4e5f60718')).toBeInTheDocument();
+  });
+
+  it('rejects, saves to the Catalog, or opens a proposal in the Run builder', async () => {
+    mount([], 'approval', [proposalOf()]);
+    const reject = vi.spyOn(api, 'rejectHostProposal').mockResolvedValue({ rejected: true });
+    const template = vi.spyOn(api, 'templateFromProposal').mockResolvedValue({ saved: true, name: 'crash-under-load' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Catalog' }));
+    await waitFor(() => expect(template).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
+    fireEvent.click(screen.getByTitle('Reject this proposal'));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
+    expect(takeOpenRequest()).toBe('p12');
   });
 });
 
 it('counts every environment in one place', () => {
   const k8s = [{ name: 'a', infra_id: 'connect-kubernetes:x' }, { name: 'b', queue: 'queued', infra_id: 'connect-kubernetes:x' }] as unknown as PendingExperiment[];
   const host = [scenario('queued'), scenario('running', 'ffffffffffffffff'), scenario('done', 'dddddddddddddddd')];
-  const proposals = [{ profile_id: 'p12', name: 'gen', origin: 'generated: gen', stages: 1 }];
+  const proposals = [proposalOf()];
   expect(queueState(k8s, host, proposals).counts).toEqual({ approval: 2, queued: 2, running: 1, waiting: 4 });
   expect(queueState(undefined, host, proposals).loaded).toBe(false);
   const onlyHost = queueState(k8s, host, proposals, { id: 'connect-host:p12', isLegacySingleton: false, bareInfraId: undefined });

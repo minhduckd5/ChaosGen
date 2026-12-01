@@ -92,14 +92,18 @@ def check_host_scenario(system: str, body: HostScenarioRequest, _: GatewaySecret
              summary="Send a checked Bare Metal scenario to the queue (approves it; never runs it)")
 def queue_host_scenario(system: str, body: HostScenarioQueue, lock: MutatingLockDep = None,
                         operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    return _queue_checked(system, body.scenario.model_dump(), body.content_id, operator)
+
+
+def _queue_checked(system: str, request: dict[str, Any], content_id: str, operator: str) -> dict[str, Any]:
+    """Check the scenario again on the saved profile and queue exactly that plan, bound to the content id seen."""
     from chaosgen.evaluation.host_scenario import check_scenario
     from chaosgen.storage import host_fault_queue as q
 
-    request = body.scenario.model_dump()
     result = check_scenario(_host_profile(system), request, _max_parallel())
     if not result["valid"]:
         raise HTTPException(422, {"message": "The scenario does not pass its checks.", "checks": result["checks"]})
-    if result["content_id"] != body.content_id:
+    if result["content_id"] != content_id:
         raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
     plan = result["plan"]
     row = {"kind": "scenario", "plan": plan, "profile_id": system, "request": request,
@@ -334,8 +338,168 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, operator: 
     generated = await run_in_threadpool(generate, result["report"], saved, mode=body.mode, max_parallel=_max_parallel(),
                                         provider_factory=_provider_factory if body.use_model else None)
     if body.use_model:
-        from chaosgen.config.settings import load_settings
+        generated["model"] = _model_name()
+    from chaosgen.storage import host_proposals
 
-        settings = load_settings()
-        generated["model"] = f"{settings.llm_provider} / {settings.llm_model or 'default'}"
-    return {**generated, "live_window": result.get("live_window")}
+    filed = host_proposals.file(system, generated, _window(result.get("live_window") or {}), created_by=operator,
+                                trigger="manual")
+    return {**generated, "live_window": result.get("live_window"), "filed": [p["id"] for p in filed]}
+
+
+def _model_name() -> str:
+    from chaosgen.config.settings import load_settings
+
+    settings = load_settings()
+    return f"{settings.llm_provider} / {settings.llm_model or 'default'}"
+
+
+def _window(live: dict[str, Any]) -> dict[str, Any]:
+    return {k: live.get(k) for k in ("observation_start", "observation_end", "baseline_start", "baseline_end")}
+
+
+_AUTO_TASKS: set = set()   # keeps background generations alive until they finish
+
+
+def auto_generate(system: str, result: dict[str, Any], operator: str) -> dict[str, Any]:
+    """After an Analyze of a host system: when the report has a real anomaly (an eligible deviation, a user-impact
+    window or a suspected network path), generate scenarios in the background with the configured model inside the
+    generator's rules (rule draft when the model fails) and file them in Pending approvals. Never queues anything."""
+    import asyncio
+    import logging
+
+    from fastapi.concurrency import run_in_threadpool
+
+    from chaosgen.config.settings import load_settings
+    from chaosgen.evaluation.host_scenario_generator import anomalies, generate
+    from chaosgen.storage import host_proposals
+
+    saved = next((p for p in load_settings().connect.host_profiles if p.profile_id == system), None)
+    if saved is None:
+        return {"status": "not_available", "reason": "The generator plans Bare Metal faults only."}
+    found = anomalies(result["report"])
+    if not found:
+        return {"status": "skipped", "reason": "No real anomaly in this window."}
+
+    def work() -> int:
+        generated = generate(result["report"], saved, mode="mix", max_parallel=_max_parallel(),
+                             provider_factory=_provider_factory)
+        generated["model"] = _model_name() if generated.get("source") == "model" else None
+        return len(host_proposals.file(system, generated, _window(result.get("live_window") or {}),
+                                       created_by=operator, trigger="auto"))
+
+    async def run() -> None:
+        try:
+            await run_in_threadpool(work)
+        except Exception:  # noqa: BLE001 - a failed background generation must not touch the Analyze result
+            logging.getLogger(__name__).exception("Automatic scenario generation failed for %s", system)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _AUTO_TASKS.add(task)
+    task.add_done_callback(_AUTO_TASKS.discard)
+    return {"status": "started", "anomalies": len(found)}
+
+
+# --- Pending approvals: generated proposals (never armable) -------------------------------------------------------
+
+@router.get("/host-proposals", summary="Generated scenario proposals waiting in Pending approvals")
+def list_host_proposals() -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    return {"items": [r for r in host_proposals.load() if r["state"] == "proposed"]}
+
+
+def _open_proposal(proposal_id: str) -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    row = host_proposals.get(proposal_id)
+    if row is None or row["state"] != "proposed":
+        raise HTTPException(404, "No open proposal with that id.")
+    return row
+
+
+@router.post("/host-proposals/{proposal_id}/approve",
+             summary="Approve a proposal: check it again and send it to the Pending queue (never runs it)")
+def approve_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                          _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    row = _open_proposal(proposal_id)
+    scenario = row["scenario"]
+    # the content id the operator saw is the one generated; a changed profile makes it differ and refuses the approval
+    queued = _queue_checked(row["profile_id"], scenario["request"], scenario["content_id"], operator)
+    host_proposals.close(proposal_id, "approved", approved_by=operator, queued_run_id=queued["plan"]["run_id"])
+    return {"approved": True, "run_id": queued["plan"]["run_id"]}
+
+
+@router.post("/host-proposals/{proposal_id}/reject", summary="Reject a proposal (it leaves Pending approvals)")
+def reject_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                         _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    row = _open_proposal(proposal_id)
+    host_proposals.close(proposal_id, "rejected", rejected_by=operator)
+    _audit("rejected", operator, proposal_id, row["profile_id"], f"rejected proposal {row['scenario']['name']}")
+    return {"rejected": True}
+
+
+@router.post("/host-proposals/{proposal_id}/template",
+             summary="Save a proposal to the Catalog as a scenario template (never queues it)")
+def template_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                           _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    row = _open_proposal(proposal_id)
+    record = _save_template(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
+                            row["scenario"].get("why"))
+    host_proposals.close(proposal_id, "templated", templated_by=operator, template=record["name"])
+    return {"saved": True, "name": record["name"]}
+
+
+# --- Catalog: multi-stage scenario templates (a single fault is a one-stage scenario) ----------------------------
+
+class ScenarioTemplateRequest(BaseModel):
+    scenario: HostScenarioRequest
+    content_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    description: Optional[str] = Field(None, max_length=300)
+
+
+def _save_template(system: str, request: dict[str, Any], content_id: str, operator: str,
+                   description: Optional[str]) -> dict[str, Any]:
+    from chaosgen.evaluation.host_scenario import check_scenario
+    from chaosgen.storage import scenario_templates
+
+    profile = _host_profile(system)
+    result = check_scenario(profile, request, _max_parallel())
+    if not result["valid"]:
+        raise HTTPException(422, {"message": "Only a scenario that passes Check can be saved.", "checks": result["checks"]})
+    if result["content_id"] != content_id:
+        raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
+    return scenario_templates.save(request, environment="host", architecture=getattr(profile.architecture, "value", profile.architecture) or "unknown",
+                                   saved_by=operator, content_id=content_id, description=description,
+                                   source_profile=system)
+
+
+@router.post("/telemetry/systems/{system}/scenario-template",
+             summary="Save a checked scenario to the Catalog as a template (never queues it)")
+def save_scenario_template(system: str, body: ScenarioTemplateRequest, lock: MutatingLockDep = None,
+                           operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    record = _save_template(system, body.scenario.model_dump(), body.content_id, operator, body.description)
+    return {"saved": True, "name": record["name"]}
+
+
+@router.get("/scenario-templates", summary="Multi-stage scenario templates in the Catalog")
+def list_scenario_templates() -> dict[str, Any]:
+    from chaosgen.storage import scenario_templates
+
+    templates = scenario_templates.load()
+    return {"count": len(templates), "templates": templates}
+
+
+@router.delete("/scenario-templates/{name}", summary="Delete a scenario template")
+def delete_scenario_template(name: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                             _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.storage import scenario_templates
+
+    if not scenario_templates.delete(name):
+        raise HTTPException(404, f"No scenario template named {name!r}")
+    return {"deleted": True, "name": name}

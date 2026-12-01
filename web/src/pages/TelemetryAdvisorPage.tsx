@@ -425,7 +425,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             {liveResult && <EvidenceResults result={liveResult} onDrafted={toRun} />}
             {liveResult && (selectedProfile && liveResult.report.resource_scope === 'host'
               ? <ScenarioGenerator key={`${selectedProfile.id}-${liveResult.live_window.observation_start}`} profileId={selectedProfile.id}
-                window={liveResult.live_window} onLoaded={toRun} />
+                window={liveResult.live_window} onLoaded={toRun} auto={liveResult.auto_generate} />
               : <ScenarioGeneratorUnavailable envName={envOfScope(liveResult.report.resource_scope).name} />)}
       </section>}
       <div className="advanced-body" id="live-tools" style={{ padding: 0 }}>
