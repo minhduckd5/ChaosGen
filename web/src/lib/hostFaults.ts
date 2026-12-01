@@ -54,6 +54,28 @@ export function clearHostDraft(): void {
   try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
 }
 
+/** One anomaly the generator found; id formats are impact:svc:signal:epoch, deviation:unit:signal, path:caller:callee:epoch. */
+export interface GeneratedAnomaly { id: string; kind: string; service?: string; unit?: string; signal?: string;
+  caller?: string; callee?: string; start?: number; end?: number }
+
+const SIGNAL_NAMES: Record<string, string> = { latency_p95: 'p95 latency', error_rate: '5xx errors',
+  client_error_rate: '4xx errors', request_rate: 'request rate' };
+const minute = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16);
+
+/** A reader's name for an anomaly id ("backend-api p95 latency, 06:53–06:55 UTC"); the raw id stays in tooltips and JSON. */
+export function anomalyLabel(id: string, anomalies: GeneratedAnomaly[] = []): string {
+  const found = anomalies.find(a => a.id === id);
+  const [kind, a, b, at] = id.split(':');
+  const signal = (name?: string) => name ? SIGNAL_NAMES[name] ?? name.replace(/_/g, ' ') : '';
+  const start = found?.start ?? (at ? Number(at) : undefined);
+  const span = start && Number.isFinite(start)
+    ? `, ${minute(start)}${found?.end && found.end !== start ? `–${minute(found.end)}` : ''} UTC` : '';
+  if (kind === 'impact') return `${a} ${signal(b)}${span}`;
+  if (kind === 'deviation') return `${a} ${signal(b)}`;
+  if (kind === 'path') return `path ${a} → ${b}${span}`;
+  return id;
+}
+
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {
   name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;
@@ -62,7 +84,7 @@ export interface GeneratedScenario {
 export interface GenerateResult {
   status: 'generated' | 'none_valid' | 'no_anomalies'; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
   retried?: boolean;
-  anomalies: { id: string; kind: string }[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
+  anomalies: GeneratedAnomaly[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
   scenarios: GeneratedScenario[]; rejected: { scenario: { name: string }; reason: string; round?: number }[];
 }
 export interface GenerateRequest {

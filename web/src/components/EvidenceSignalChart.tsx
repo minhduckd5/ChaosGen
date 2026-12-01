@@ -78,6 +78,8 @@ function useWidth(fallback: number) {
 
 export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05, p95, threshold }: Props) {
   const [inspected, setInspected] = useState<number | null>(null);
+  // From zero by default, so a small step is not drawn as a cliff; zoom fits the axis to the data.
+  const [zoomed, setZoomed] = useState(false);
   const [viewport, WIDTH] = useWidth(720);
   const layout = useMemo(() => {
     const values = series.points.map(([, value]) => value).filter((value): value is number => value !== null);
@@ -88,7 +90,7 @@ export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05
     const drawThreshold = threshold != null && threshold <= high + 2 * Math.max(high - low, Math.abs(high) * 0.1);
     if (drawThreshold) high = Math.max(high, threshold);
     const pad = (high - low) * 0.08 || Math.abs(high) * 0.1 || 1;
-    low = Math.max(0, low - pad);
+    low = zoomed ? Math.max(0, low - pad) : Math.min(0, low);
     high += pad;
     const { factor, suffix } = scaleFor(Math.max(Math.abs(low), Math.abs(high)), unit);
     const ticks = niceTicks(low / factor, high / factor).map(tick => tick * factor);
@@ -108,7 +110,7 @@ export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05
     const bucket = series.bucket_minutes * 60;
     const flagged = threshold == null ? [] : series.points.filter(([, value]) => value !== null && value > threshold);
     return { path, ticks, factor, suffix, xOf, yOf, bucket, flagged, drawThreshold };
-  }, [series, start, end, p05, p95, threshold, unit, WIDTH]);
+  }, [series, start, end, p05, p95, threshold, unit, WIDTH, zoomed]);
 
   if (!layout) {
     return <div ref={viewport} className="evidence-chart-empty">{signalLabel} has no usable samples in this window.</div>;
@@ -154,7 +156,7 @@ export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05
           y={PAD.t} height={plotBottom - PAD.t} />)}
         {layout.drawThreshold && threshold != null && <g>
           <line className="evidence-chart-threshold" x1={PAD.l} x2={WIDTH - PAD.r} y1={layout.yOf(threshold)} y2={layout.yOf(threshold)} />
-          <text className="evidence-chart-tick" x={WIDTH - PAD.r - 4} y={layout.yOf(threshold) - 5} textAnchor="end">Flag threshold</text>
+          <text className="evidence-chart-tick" x={WIDTH - PAD.r - 4} y={layout.yOf(threshold) - 5} textAnchor="end">Threshold</text>
         </g>}
         <line className="evidence-chart-baseline" x1={PAD.l} x2={WIDTH - PAD.r} y1={plotBottom} y2={plotBottom} />
         <path className="evidence-chart-line" d={layout.path} />
@@ -171,9 +173,11 @@ export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05
     <figcaption className="evidence-chart-footer">
       <span className="evidence-chart-legend">
         <span><i className="swatch-line" />{signalLabel}</span>
-        {p05 !== undefined && p95 !== undefined && <span><i className="swatch-band" />Reference range (p05 to p95)</span>}
-        {layout.drawThreshold && <span><i className="swatch-threshold" />Flag threshold</span>}
+        {p05 !== undefined && p95 !== undefined && <span><i className="swatch-band" />Normal range (p05 to p95)</span>}
+        {layout.drawThreshold && <span><i className="swatch-threshold" />Threshold</span>}
         {layout.flagged.length > 0 && <span><i className="swatch-flag" />Above the threshold</span>}
+        <button type="button" className="evidence-chart-zoom" aria-pressed={zoomed} onClick={() => setZoomed(value => !value)}>
+          {zoomed ? 'Axis from zero' : 'Zoom to data'}</button>
       </span>
       <span className="evidence-chart-reading" aria-live="polite">
         {point ? <>
@@ -181,7 +185,7 @@ export function EvidenceSignalChart({ signalLabel, unit, series, start, end, p05
           {' at '}<time dateTime={new Date(point[0] * 1000).toISOString()}>{timeLabel(point[0], span)} UTC</time>
           {series.bucket_minutes > 1 && point[1] !== null && `, highest of ${series.bucket_minutes} min`}
         </> : !layout.drawThreshold && threshold != null
-          ? `Flag threshold ${formatValue(threshold, unit)} is above this scale.`
+          ? `Threshold ${formatValue(threshold, unit)} is above this scale.`
           : series.bucket_minutes > 1 ? `Each point is the highest of ${series.bucket_minutes} minutes.` : null}
       </span>
     </figcaption>

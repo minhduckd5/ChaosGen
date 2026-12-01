@@ -70,8 +70,11 @@ describe('TelemetryAdvisorPage default sources', () => {
     expect(screen.queryByText('Live tools (advanced)')).not.toBeInTheDocument();
     // Guided Discovery (with its Check connection) is commented out in the page.
     expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
-    expect(screen.getByTestId('advisor-target-banner')).toBeVisible();
+    // Frozen-path options and the execution profile live with the legacy path; Settings > AI tests the model.
+    expect(screen.queryByRole('button', { name: 'Test LLM connection' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('advisor-target-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('environment-badge')).toHaveTextContent('Kubernetes');
+    expect(screen.getByTestId('lab-mesh-panel')).toBeInTheDocument();
     expect(screen.queryByText('Synthetic lab capture')).not.toBeInTheDocument();
     expect(screen.queryByTestId('frozen-rollback')).not.toBeInTheDocument();
     expect(screen.queryByTestId('analyze-frozen-btn')).not.toBeInTheDocument();
@@ -79,9 +82,9 @@ describe('TelemetryAdvisorPage default sources', () => {
     await userEvent.click(within(source).getByLabelText('Offline (pulled dataset)'));
     expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
     expect(screen.queryByTestId('analyze-live-evidence-btn')).not.toBeInTheDocument();
-    // Golden-signal discovery needs Prometheus, so it is live only; model and profile tools stay.
+    // Golden-signal discovery needs Prometheus, so it is live only; environment preparation stays.
     expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
+    expect(screen.getByTestId('environment-preparation')).toBeVisible();
   });
 });
 

@@ -196,6 +196,8 @@
   .evidence-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .evidence-chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
   .evidence-chart-legend i { display: inline-block; width: 14px; flex: none; }
+  .evidence-chart-zoom { @apply rounded border border-industrial-700 text-xs text-zinc-400 hover:text-zinc-200; padding: 1px 8px; }
+  .evidence-table thead th[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
   .evidence-chart-legend .swatch-line { height: 2px; background: rgb(var(--c-cyan-400)); }
   .evidence-chart-legend .swatch-band { height: 10px; background: rgb(var(--c-zinc-400) / 0.24); }
   .evidence-chart-legend .swatch-threshold { height: 0; border-top: 1px dashed rgb(var(--c-amber-400)); }

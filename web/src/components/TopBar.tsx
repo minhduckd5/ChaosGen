@@ -29,8 +29,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
     <div className="topbar-identity"><span className="topbar-mark"><Activity aria-hidden="true" size={16} /></span><span className="topbar-brand">Chaos<span>Gen</span></span>
       <div className="topbar-readouts">
         <span className="topbar-state">{words(status?.state || 'unknown')}</span>
-        <span className="topbar-telemetry" title={`Prometheus ${connection(telemetry?.prometheus?.connected)}; Loki ${connection(telemetry?.loki?.connected)}`}>
-          Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
+        <span className="topbar-telemetry" title={`The Prometheus and Loki URLs in Settings: Prometheus ${connection(telemetry?.prometheus?.connected)}, Loki ${connection(telemetry?.loki?.connected)}. A system profile is read through its own source; test it in Settings > Connect.`}>
+          Settings Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
         </span>
         <span className="topbar-history">Last outcome: {(() => {
           if (!history) return 'Unavailable';
