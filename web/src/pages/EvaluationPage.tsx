@@ -23,6 +23,34 @@ const RESILIENCE_TEXT: Record<string, string> = {
   untested: 'The fault did not run to a usable answer',
 };
 
+type RunWindow = {
+  status: string; window: { observation_start: number; observation_minutes: number; baseline_end: number };
+  impact_windows?: { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number }[];
+  eligible?: { unit: string; rank: number | null; signals: string[] }[];
+  network_paths?: { caller: string; callee: string; status: string }[];
+};
+const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
+const peakText = (signal: string, peak: number) =>
+  signal.startsWith('latency') ? `${Number((peak * 1000).toFixed(1))} ms` : `${Number(peak.toFixed(3))}/s`;
+
+/** What Analyze saw over a Bare Metal run's own window: evidence for the verdict, with the exact window to re-run it. */
+function RunWindowEvidence({ effect }: { effect: RunWindow }) {
+  const { window: w } = effect;
+  return <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-run-window">
+    <h3 className="font-semibold text-zinc-400">Analyze over this run's window</h3>
+    <p className="mt-1 text-zinc-500">
+      {hhmm(w.observation_start)} for {w.observation_minutes} min, baseline the 2 h before {hhmm(w.baseline_end)}. Re-run it on the
+      Analyze page with Specific window and this fixed baseline end.</p>
+    {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
+      {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
+        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
+      {(effect.eligible ?? []).map(e => <li key={e.unit}>Flagged #{e.rank ?? '—'}: {e.unit}{e.signals.length ? ` (${e.signals.join(', ').replace(/_/g, ' ')})` : ''}</li>)}
+      {(effect.network_paths ?? []).map(n => <li key={`${n.caller}-${n.callee}`}>Path {n.caller} → {n.callee}: {n.status.replace(/_/g, ' ')}</li>)}
+      {!effect.impact_windows?.length && !effect.eligible?.length && !effect.network_paths?.length && <li>Nothing flagged in this window.</li>}
+    </ul>}
+  </div>;
+}
+
 function detail(value: unknown): string {
   return value === null || value === undefined || value === '' ? '—' : String(value);
 }
@@ -42,7 +70,9 @@ export const EvaluationPage: React.FC = () => {
     queryKey: hostRun ? ['run-verdict', hostRun] : ['last-verdict'],
     queryFn: () => (hostRun ? api.getRunVerdict(hostRun) : api.getLastVerdict()),
     retry: false,
-    refetchInterval: hostRun ? false : 10000,
+    // a Bare Metal verdict re-reads while its run-window Analyze is still waiting for the telemetry to settle
+    refetchInterval: q => (!hostRun ? 10000
+      : (q.state.data as VerdictReport | undefined)?.metadata?.effect && verdictEffect(q.state.data as VerdictReport)?.status === 'pending' ? 30000 : false),
   });
   const hostRuns = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false });
   const finished = [...(hostRuns.data?.items ?? [])].filter(row => row.state === 'done').reverse();
@@ -63,6 +93,7 @@ export const EvaluationPage: React.FC = () => {
   const latest = history.data?.runs?.[0];
   const newerRun = !hostRun && report && latest && latest.run_id !== runId ? latest : null;
   const resilience = typeof report?.metadata?.resilience === 'string' ? report.metadata.resilience : null;
+  const runWindow = (report?.metadata?.effect as RunWindow | undefined)?.window ? report!.metadata!.effect as RunWindow : null;
   // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
   const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
@@ -191,9 +222,10 @@ export const EvaluationPage: React.FC = () => {
             )}
           </div>
 
-          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300">
+          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-effect">
             Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
           </p>
+          {runWindow && <RunWindowEvidence effect={runWindow} />}
           {peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
               <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>

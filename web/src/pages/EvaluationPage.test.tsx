@@ -106,6 +106,23 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     expect(api.getLastVerdict).not.toHaveBeenCalled();
   });
 
+  it('shows what Analyze saw over the run window', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=fb4756e57e6b4f44');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...hostVerdict, metadata: { ...hostVerdict.metadata, effect: {
+      status: 'observed', detail: '1 user-impact window(s)', window: { observation_start: 1796054700, observation_minutes: 5, baseline_end: 1796054700 },
+      impact_windows: [{ service: 'frontend-nginx', signal: 'latency_p95', first_minute_end: 1796055000, last_minute_end: 1796055180, peak: 0.098 }],
+      eligible: [{ unit: 'backend-jvm', rank: 1, signals: ['restarts'] }],
+      network_paths: [{ caller: 'frontend-nginx', callee: 'backend-api', status: 'callee_unknown' }] } } });
+    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
+    renderPage();
+    const block = await screen.findByTestId('verdict-run-window');
+    expect(block).toHaveTextContent('16:05 UTC for 5 min');
+    expect(block).toHaveTextContent('User impact: frontend-nginx latency p95 16:10 UTC–16:13 UTC, peak 98 ms');
+    expect(block).toHaveTextContent('Flagged #1: backend-jvm (restarts)');
+    expect(block).toHaveTextContent('Path frontend-nginx → backend-api: callee unknown');
+    expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Observed fault effect: observed. 1 user-impact window(s)');
+  });
+
   it('switches from the last experiment to a finished Bare Metal run', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue(failure);
     vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);

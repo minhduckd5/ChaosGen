@@ -21,7 +21,7 @@ def verdict_last() -> dict[str, Any]:
 
 
 @router.get("/verdict/run/{run_id}", summary="The verdict of one run, for example one batch stage")
-def verdict_for_run(run_id: str) -> dict[str, Any]:
+async def verdict_for_run(run_id: str) -> dict[str, Any]:
     from chaosgen.advisor.report_store import run_verdict_path
     from chaosgen.evaluation import host_fault_verdict
 
@@ -32,7 +32,12 @@ def verdict_for_run(run_id: str) -> dict[str, Any]:
             receipt = host_fault_verdict.load_receipt(CONFIG_DIR / "host_fault_receipts", run_id)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=f"No receipt saved for Bare Metal run {run_id}") from exc
-        return _presented(host_fault_verdict.verdict_from_receipt(receipt))
+        report = host_fault_verdict.verdict_from_receipt(receipt)
+        if report.metadata.get("resilience") != "untested":
+            effect = await _run_effect(receipt, CONFIG_DIR / "host_fault_receipts")
+            if effect is not None:
+                host_fault_verdict.with_effect(report, effect)
+        return _presented(report)
     try:
         report = load_verdict_report(run_verdict_path(run_id))
     except ValueError as exc:
@@ -79,3 +84,40 @@ def _presented(report) -> dict[str, Any]:
             "improvement_notes": [f"{effect.get('detail')}. Establish the effect before accepting the resilience claim."],
         }
     return {**report.model_dump(mode="json"), "presentation": presentation}
+
+
+def _profile_of(run_id: str) -> str | None:
+    from chaosgen.storage import host_fault_queue
+
+    return next((row["profile_id"] for row in host_fault_queue.load() if row["plan"]["run_id"] == run_id), None)
+
+
+async def _run_effect(receipt: dict[str, Any], directory) -> dict[str, Any] | None:
+    """Analyze over the run's own window, once: cached beside the receipt. Pending until the window has settled."""
+    import json
+    import time
+
+    from chaosgen.api.routes import telemetry
+    from chaosgen.evaluation import host_fault_verdict as hv
+
+    window = hv.effect_window(receipt)
+    if window is None:
+        return None
+    cached = hv.effect_path(directory, receipt["run_id"])
+    if cached.exists():
+        return json.loads(cached.read_text(encoding="utf-8"))
+    ready = window["observation_start"] + window["observation_minutes"] * 60 + telemetry.LIVE_SETTLE_SECONDS
+    if time.time() < ready:
+        return {"status": "pending", "detail": f"Analyze runs on this run's window from {time.strftime('%H:%M UTC', time.gmtime(ready))}.",
+                "window": window}
+    profile_id = _profile_of(receipt["run_id"])
+    if profile_id is None:
+        return {"status": "not_measured", "detail": "The run's profile is no longer in the queue history.", "window": window}
+    try:
+        result = await telemetry._analyze_system_live(profile_id, window["observation_minutes"], telemetry.LIVE_BASELINE_HOURS,
+                                                       window["observation_start"], False, window["baseline_end"])
+    except HTTPException as exc:  # busy, tunnel or retention: shown, retried on the next request, never fails the verdict
+        return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
+    effect = hv.summarize_effect(result["report"], window, receipt["plan"]["unit"])
+    cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
+    return effect

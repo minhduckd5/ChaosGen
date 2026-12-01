@@ -124,3 +124,62 @@ def _metadata(receipt: dict[str, Any], resilience: str, run_outcome: str) -> dic
             "cleanup_status": "reverted" if (receipt.get("revert") or {}).get("ok") else "host expiry",
             "recovery_status": (f"{recovery.get('seconds')}s" if recovery.get("recovered") else "not recovered")
             if recovery else "not measured"}
+
+
+# --- G4: what Analyze saw over the run's own window (verification evidence, not anomaly discovery) ---
+EFFECT_LEAD_SECONDS = 60  # one minute before the fault, so the onset is inside the window
+EFFECT_TAIL_SECONDS = 300  # after-effects outlast the recovery polls: run 9ab20680's JVM warm-up latency came 2-5 min later
+MIN_EFFECT_MINUTES = 5    # the Analyze route's shortest window
+
+
+def effect_window(receipt: dict[str, Any]) -> dict[str, int] | None:
+    """Minute-aligned Analyze window over the fault and its recovery, with the baseline ending where the window starts."""
+    fault = receipt.get("fault_window")
+    if not fault:
+        return None
+    start = (int(fault["start"]) - EFFECT_LEAD_SECONDS) // 60 * 60
+    end = int(fault["end"]) + int((receipt.get("recovery") or {}).get("seconds") or 0) + EFFECT_TAIL_SECONDS
+    minutes = max(MIN_EFFECT_MINUTES, -(-(end - start) // 60))
+    return {"observation_start": start, "observation_minutes": minutes, "baseline_end": start}
+
+
+def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit: str) -> dict[str, Any]:
+    """The parts of an Analyze report a verdict needs; status observed when users or the target unit were affected."""
+    impact = (report.get("user_impact") or {}).get("windows") or []
+    ranking = report.get("eligible_ranking") or []
+    services = {row["service"]: row for row in report.get("services") or []}
+    eligible = [{"unit": row["service"], "rank": row.get("rank"),
+                 "signals": [d["signal"] for d in ((services.get(row["service"]) or {}).get("triage") or {}).get("deviations", [])]}
+                for row in ranking]
+    paths = [{"caller": p["caller"], "callee": p["callee"], "status": p["status"]} for p in report.get("network_paths") or []]
+    windows = [{"service": w["service"], "signal": w["signal"], "first_minute_end": w["first_minute_end"],
+                "last_minute_end": w["last_minute_end"], "peak": w["peak"]} for w in impact]
+    target_flagged = any(e["unit"] == target_unit for e in eligible)
+    parts = []
+    if windows:
+        parts.append(f"{len(windows)} user-impact window(s): " + ", ".join(f"{w['service']} {w['signal']}" for w in windows))
+    if eligible:
+        parts.append("flagged: " + ", ".join(f"#{e['rank']} {e['unit']}" for e in eligible))
+    if paths:
+        parts.append("paths: " + ", ".join(f"{p['caller']}→{p['callee']} {p['status']}" for p in paths))
+    return {"status": "observed" if windows or target_flagged else "none",
+            "detail": "; ".join(parts) or "Analyze saw no user impact and did not flag the target unit.",
+            "window": window, "impact_windows": windows, "eligible": eligible, "network_paths": paths,
+            "target_flagged": target_flagged, "log_cross_check": report.get("log_cross_check") or []}
+
+
+def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> ExpectationVerdictReport:
+    """Attach the run-window evidence. The optional check records whether the fault showed at all; it never flips the verdict."""
+    report.metadata["effect"] = effect
+    if effect.get("status") in ("observed", "none") and report.metadata.get("resilience") != "untested":
+        report.checks.append(ExpectationCheckResult(
+            id="effect_observed", check_type="live_evidence", required=False, passed=effect["status"] == "observed",
+            message=("Analyze over the run window saw it: " + effect["detail"]) if effect["status"] == "observed" else
+            "Analyze over the run window saw no user impact and did not flag the target; the fault may sit in a blind spot."))
+    return report
+
+
+def effect_path(directory: Path, run_id: str) -> Path:
+    if not RUN_ID.fullmatch(run_id):
+        raise ValueError("A Bare Metal run_id is 16 lowercase hex characters")
+    return directory / f"host-fault-effect-{run_id}.json"

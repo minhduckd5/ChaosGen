@@ -94,3 +94,94 @@ def test_the_run_verdict_route_rebuilds_a_bare_metal_verdict_from_its_receipt(tm
     assert load_receipt(folder, PLAN["run_id"])["run_id"] == PLAN["run_id"]
     with pytest.raises(ValueError):
         load_receipt(folder, "../etc")
+
+
+# --- G4: Analyze over the run's own window ---
+from chaosgen.evaluation.host_fault_verdict import effect_window, summarize_effect, with_effect  # noqa: E402
+
+REPORT = {"user_impact": {"windows": [{"service": "frontend-nginx", "signal": "latency_p95", "first_minute_end": 1260,
+                                       "last_minute_end": 1440, "peak": 0.098, "minutes": 4}]},
+          "eligible_ranking": [{"service": "backend-jvm", "rank": 1}],
+          "services": [{"service": "backend-jvm", "triage": {"deviations": [{"signal": "restarts"}]}},
+                       {"service": "frontend-host", "triage": {"deviations": []}}],
+          "network_paths": [{"caller": "frontend-nginx", "callee": "backend-api", "status": "callee_unknown"}],
+          "log_cross_check": [{"access_log": "nginx-access", "status": "agree"}]}
+
+
+def test_the_effect_window_covers_the_fault_and_recovery_with_a_baseline_before_it():
+    window = effect_window(receipt(fault_window={"start": 1000, "end": 1031}, recovery={"recovered": True, "seconds": 136}))
+    assert window == {"observation_start": 900, "observation_minutes": 10, "baseline_end": 900}  # +136 s recovery +300 s tail
+    long = effect_window(receipt(fault_window={"start": 1000, "end": 1120}, recovery={"recovered": True, "seconds": 400}))
+    assert long["observation_minutes"] == 16  # 900 → 1820 rounded up to whole minutes
+    assert effect_window(receipt(fault_window=None)) is None
+
+
+def test_the_summary_keeps_what_the_verdict_needs_and_marks_the_target():
+    effect = summarize_effect(REPORT, {"observation_start": 900}, "backend-jvm")
+    assert effect["status"] == "observed" and effect["target_flagged"]
+    assert effect["eligible"] == [{"unit": "backend-jvm", "rank": 1, "signals": ["restarts"]}]
+    assert "frontend-nginx latency_p95" in effect["detail"] and "#1 backend-jvm" in effect["detail"]
+    quiet = summarize_effect({"user_impact": {"windows": []}, "services": []}, {}, "backend-jvm")
+    assert quiet["status"] == "none"
+
+
+def test_the_effect_adds_an_optional_check_and_never_flips_the_verdict():
+    report = with_effect(verdict_from_receipt(receipt()), {"status": "none", "detail": "nothing"})
+    check = next(c for c in report.checks if c.id == "effect_observed")
+    assert (check.required, check.passed, report.verdict.value) == (False, False, "pass")
+    pending = with_effect(verdict_from_receipt(receipt()), {"status": "pending", "detail": "later"})
+    assert "effect_observed" not in {c.id for c in pending.checks}
+
+
+def _route(tmp_path, monkeypatch, **change):
+    from chaosgen.api.routes import verdict as route
+    from chaosgen.config import paths
+    from chaosgen.storage import host_fault_queue
+
+    folder = tmp_path / "host_fault_receipts"
+    folder.mkdir(exist_ok=True)
+    (folder / f"host-fault-{PLAN['run_id']}.json").write_text(json.dumps(receipt(**change)), encoding="utf-8")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(host_fault_queue, "load", lambda path=None: [{"plan": {"run_id": PLAN["run_id"]}, "profile_id": "p12"}])
+    app = FastAPI()
+    app.include_router(route.router)
+    return TestClient(app), folder
+
+
+def test_the_route_analyzes_the_settled_run_window_once_and_caches_it(tmp_path, monkeypatch):
+    from chaosgen.api.routes import telemetry
+
+    calls = []
+
+    async def analyze(system, minutes, hours, start, inspect, baseline_end):
+        calls.append((system, minutes, hours, start, inspect, baseline_end))
+        return {"report": REPORT}
+    monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    client, folder = _route(tmp_path, monkeypatch)
+    body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
+    assert calls == [("p12", 9, 2, 0, False, 0)]  # fault 100..160 + 60 s recovery + 300 s tail → 00:00 for 9 min
+    assert body["metadata"]["effect"]["status"] == "observed"
+    assert any(c["id"] == "effect_observed" and c["passed"] for c in body["checks"])
+    client.get(f"/v1/verdict/run/{PLAN['run_id']}")
+    assert len(calls) == 1 and (folder / f"host-fault-effect-{PLAN['run_id']}.json").exists()
+
+
+def test_the_route_reports_pending_before_the_window_settles_and_survives_a_failed_analyze(tmp_path, monkeypatch):
+    import time
+
+    from fastapi import HTTPException
+
+    from chaosgen.api.routes import telemetry
+
+    now = int(time.time())
+    client, _ = _route(tmp_path, monkeypatch, fault_window={"start": now - 30, "end": now})
+    assert client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()["metadata"]["effect"]["status"] == "pending"
+
+    async def busy(*args):
+        raise HTTPException(429, "Another analysis is running; try again after it finishes")
+    monkeypatch.setattr(telemetry, "_analyze_system_live", busy)
+    client, folder = _route(tmp_path, monkeypatch)
+    body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
+    assert body["metadata"]["effect"]["status"] == "not_measured"
+    assert body["presentation"]["status_label"] == "PASSED"
+    assert not (folder / f"host-fault-effect-{PLAN['run_id']}.json").exists()  # retried on the next request
