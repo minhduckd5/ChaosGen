@@ -7,7 +7,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from chaosgen.storage import host_fault_queue, host_proposals, scenario_templates
+from chaosgen.storage import batch_templates, host_fault_queue, host_proposals
+from chaosgen.api.routes.host_faults import auto_generate as REAL_AUTO_GENERATE  # conftest turns it off for other tests
 from tests.test_host_scenario import two_hosts
 from tests.test_host_scenario_generator import REPORT
 
@@ -78,14 +79,15 @@ def test_reject_and_add_to_catalog_close_the_proposal(client):
     generate(client)
     first, second = client.get("/v1/host-proposals").json()["items"]
     assert client.post(f"/v1/host-proposals/{first['id']}/reject", headers=H).json() == {"rejected": True}
-    saved = client.post(f"/v1/host-proposals/{second['id']}/template", headers=H).json()
+    saved = client.post(f"/v1/host-proposals/{second['id']}/batch", headers=H).json()
     assert saved == {"saved": True, "name": second["scenario"]["name"]}
     assert client.get("/v1/host-proposals").json()["items"] == []
-    [template] = client.get("/v1/scenario-templates").json()["templates"]
-    assert template["environment"] == "host" and template["scenario"] == second["scenario"]["request"]
-    assert template["checked_content_id"] == second["scenario"]["content_id"] and template["source_profile"] == SYSTEM
-    assert client.delete(f"/v1/scenario-templates/{template['name']}", headers=H).json()["deleted"]
-    assert scenario_templates.load() == [] and host_fault_queue.load() == []
+    [batch] = client.get("/v1/batch/templates").json()["templates"]
+    assert batch["environment"] == "host" and batch["source_profile"] == SYSTEM
+    assert batch["batch"]["stages"] == second["scenario"]["request"]["stages"]
+    assert batch["checked_content_id"] == second["scenario"]["content_id"]
+    assert client.delete(f"/v1/batch/templates/{batch['name']}", headers=H).json()["deleted"]
+    assert batch_templates.load() == [] and host_fault_queue.load() == []
 
 
 def test_open_proposals_are_capped(monkeypatch):
@@ -102,6 +104,7 @@ def test_automatic_generation_runs_only_on_a_real_anomaly_and_falls_back_to_rule
     def broken_model():
         raise RuntimeError("model offline")
     monkeypatch.setattr(host_faults, "_provider_factory", broken_model)
+    monkeypatch.setattr(host_faults, "auto_generate", REAL_AUTO_GENERATE)
     quiet = {"report": {"services": [], "user_impact": {"windows": []}}, "live_window": {}}
     assert host_faults.auto_generate(SYSTEM, quiet, "o")["status"] == "skipped"
     assert host_faults.auto_generate("not-a-host", quiet, "o")["status"] == "not_available"

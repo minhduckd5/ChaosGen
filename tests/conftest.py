@@ -56,12 +56,22 @@ def _isolate_secrets(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_background_generation(monkeypatch):
+    """An Analyze of a host system starts scenario generation in a background thread that builds the configured
+    model provider. In tests that thread outlives its test and raced others that patch openai.OpenAI (12-01), so it
+    is off; tests/test_host_proposals.py exercises the real function explicitly."""
+    from chaosgen.api.routes import host_faults
+
+    monkeypatch.setattr(host_faults, "auto_generate",
+                        lambda *a, **k: {"status": "off", "reason": "Automatic generation is off in tests."})
+
+
+@pytest.fixture(autouse=True)
 def _isolate_audit_log(tmp_path, monkeypatch, request):
     monkeypatch.setenv(AUDIT_PATH_ENV, str(tmp_path / "audit_events.jsonl"))
     monkeypatch.setenv("CHAOSGEN_QUEUE_FILE", str(tmp_path / "run_queue.json"))
     monkeypatch.setenv("CHAOSGEN_BATCH_TEMPLATES_FILE", str(tmp_path / "batch_templates.json"))
     monkeypatch.setenv("CHAOSGEN_HOST_PROPOSALS_FILE", str(tmp_path / "host_proposals.json"))
-    monkeypatch.setenv("CHAOSGEN_SCENARIO_TEMPLATES_FILE", str(tmp_path / "scenario_templates.json"))
     # MODIFIED: verdict persistence must not overwrite the operator's last run.
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     if getattr(sys, "_repository_synthetic_guard", False):
