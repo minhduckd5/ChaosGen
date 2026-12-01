@@ -98,7 +98,9 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
     if first_clean is not None:
         checks.append(ExpectationCheckResult(id="first_clean_request", check_type="access_log", required=False, passed=True,
                                              observed=first_clean,
-                                             message=f"First clean request {first_clean:g}s after the revert (access log)."))
+                                             message=f"First clean request {first_clean:g}s after the revert (access log)."
+                                             if first_clean >= 0 else f"Clean requests resumed {-first_clean:g}s before the revert: "
+                                             "the service came back by itself during the fault window (access log)."))
     failed = [c.id for c in checks if c.required and not c.passed]
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     rationale = {

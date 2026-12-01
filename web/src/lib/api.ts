@@ -123,6 +123,9 @@ export const api = {
   queueHostScenario: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string) =>
     request<import('./hostFaults').HostFaultRow>(`/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-queue`,
       { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId }) }),
+  generateHostScenarios: (id: string, body: import('./hostFaults').GenerateRequest) =>
+    request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
+      { method: 'POST', body: JSON.stringify(body) }),
   listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
   armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
     `/v1/host-faults/${encodeURIComponent(runId)}/arm`, { method: 'POST' }),

@@ -26,6 +26,20 @@ function load(profile: string): Draft | null {
   try { return JSON.parse(sessionStorage.getItem(KEY(profile)) ?? 'null'); } catch { return null; }
 }
 
+const OPEN = 'chaosgen.host-open';
+
+/** Put a generated scenario into this profile's builder draft and ask the Run builder to open on the profile. */
+export function loadIntoBuilder(profile: string, request: HostScenarioRequest): void {
+  const draft: Draft = { name: request.name, gap: request.gap_seconds, stages: request.stages.map(stage => ({ id: newId(),
+    steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
+
+/** The host profile a generated scenario asked to open on, once. */
+export function takeOpenRequest(): string | null {
+  try { const id = sessionStorage.getItem(OPEN); sessionStorage.removeItem(OPEN); return id; } catch { return null; }
+}
+
 /** Why a unit cannot run a fault, or null when it can. */
 export function blockedReason(unit: HostTelemetryUnit | undefined, fault: string): string | null {
   if (!HOST_FAULTS.includes(fault as HostFault)) return 'the host script does not run it yet';

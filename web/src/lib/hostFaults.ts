@@ -51,3 +51,18 @@ export function peekHostDraft(): HostFaultDraft | null {
 export function clearHostDraft(): void {
   try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
 }
+
+/** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
+export interface GeneratedScenario {
+  name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;
+  request: HostScenarioRequest; content_id: string; estimated_seconds: number;
+}
+export interface GenerateResult {
+  status: 'generated' | 'none_valid' | 'no_anomalies'; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
+  anomalies: { id: string; kind: string }[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
+  scenarios: GeneratedScenario[]; rejected: { scenario: { name: string }; reason: string }[];
+}
+export interface GenerateRequest {
+  observation_start: number; observation_minutes: number; baseline_end: number; baseline_hours: number;
+  mode: 'mix' | 'per_anomaly'; use_model: boolean;
+}

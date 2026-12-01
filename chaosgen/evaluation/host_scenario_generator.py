@@ -1,0 +1,274 @@
+"""Generate Bare Metal chaos scenarios from the anomalies one Analyze report caught (Track A).
+
+Grouping is the "mix" the user chose on 2026-12-01:
+1. This module proposes candidate groups from evidence only: impact windows that overlap in time, a deviation that
+   overlapped a user-impact window (the triage's corroborating impact), a shared network path, or one signal that
+   deviated on several units together (correlated_deviations). Every other anomaly stays alone.
+2. The configured model decides within those groups: one combined scenario per group, or one scenario per anomaly.
+   It must cite the anomaly ids each scenario explains and say why.
+3. A deterministic validator rejects anything that is not backed by shared evidence or does not pass the same
+   host_scenario.check_scenario the Run builder uses. Without a model, a rule-based draft gives one scenario per
+   anomaly that a unit's own signal can reproduce.
+Nothing here runs a fault: a generated scenario still goes through Check, Send to queue and Arm.
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Callable, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from chaosgen.evaluation.host_fault_plan import DOSES, FAULTS
+from chaosgen.evaluation.host_scenario import check_scenario
+
+MAX_SCENARIOS = 6
+SLACK_SECONDS = 60  # impact windows within a minute of each other count as overlapping
+
+
+class GenStep(BaseModel):
+    unit: str
+    fault: str
+    dose: int = 0
+    seconds: int = 60
+
+
+class GenStage(BaseModel):
+    steps: list[GenStep] = Field(min_length=1)
+
+
+class GenScenario(BaseModel):
+    name: str
+    mode: Literal["per_anomaly", "combined"]
+    group_id: Optional[str] = None
+    explains: list[str] = Field(min_length=1)
+    why: str = ""
+    stages: list[GenStage] = Field(min_length=1)
+
+
+class GenReply(BaseModel):
+    scenarios: list[GenScenario] = Field(default_factory=list)
+
+
+# --- 1. anomalies and evidence-backed groups ---------------------------------------------------------------------
+
+def anomalies(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every anomaly the report caught, with a stable id the model must cite."""
+    found: list[dict[str, Any]] = []
+    for w in (report.get("user_impact") or {}).get("windows") or []:
+        found.append({"id": f"impact:{w['service']}:{w['signal']}:{w['first_minute_end']}", "kind": "user_impact",
+                      "service": w["service"], "signal": w["signal"], "start": w["first_minute_end"],
+                      "end": w["last_minute_end"], "peak": w.get("peak")})
+    for row in report.get("services") or []:
+        triage = row.get("triage") or {}
+        if not triage.get("experiment_eligible"):
+            continue
+        for d in triage.get("deviations") or []:
+            found.append({"id": f"deviation:{row['service']}:{d['signal']}", "kind": "deviation", "unit": row["service"],
+                          "signal": d["signal"], "outside_minutes": d.get("outside_minutes"),
+                          "impact": [f"impact:{c['service']}:{c['signal']}:{c['first_minute_end']}"
+                                     for c in triage.get("corroborating_impact") or []]})
+    for p in report.get("network_paths") or []:
+        if p["status"] in ("path_suspected", "unit_candidate", "callee_slow"):
+            found.append({"id": f"path:{p['caller']}:{p['callee']}:{p['first_minute_end']}", "kind": "network_path",
+                          "caller": p["caller"], "callee": p["callee"], "status": p["status"], "start": p["first_minute_end"],
+                          "end": p["last_minute_end"], "units": list(p.get("units") or [])})
+    return found
+
+
+def groups(report: dict[str, Any], found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Connected anomalies, with the evidence that links each pair. Only groups of two or more are returned."""
+    ids = [a["id"] for a in found]
+    parent = {i: i for i in ids}
+    why: dict[str, set[str]] = {}
+
+    def root(i: str) -> str:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def link(a: str, b: str, reason: str) -> None:
+        if a in parent and b in parent and a != b:
+            parent[root(a)] = root(b)
+            why.setdefault(a, set()).add(reason)
+            why.setdefault(b, set()).add(reason)
+
+    timed = [a for a in found if "start" in a]
+    for i, a in enumerate(timed):
+        for b in timed[i + 1:]:
+            if a["start"] <= b["end"] + SLACK_SECONDS and b["start"] <= a["end"] + SLACK_SECONDS:
+                link(a["id"], b["id"], "overlapping in time")
+    for a in found:
+        for impact in a.get("impact") or []:
+            link(a["id"], impact, "deviation during the user impact")
+        if a["kind"] == "network_path":
+            for b in found:
+                # the same entry point an hour later is another incident: a path links only what overlaps it
+                if (b.get("kind") == "user_impact" and b["service"] in (a["caller"], a["callee"])
+                        and b["start"] <= a["end"] + SLACK_SECONDS and a["start"] <= b["end"] + SLACK_SECONDS):
+                    link(a["id"], b["id"], "same network path")
+                if b.get("kind") == "deviation" and b["unit"] in a["units"]:
+                    link(a["id"], b["id"], "unit on the slow path")
+    for signal, shared in (report.get("correlated_deviations") or {}).items():
+        members = [a["id"] for a in found if a.get("kind") == "deviation" and a["signal"] == signal
+                   and a["unit"] in shared.get("services", [])]
+        for other in members[1:]:
+            link(members[0], other, f"{signal} deviated on several units together")
+    buckets: dict[str, list[str]] = {}
+    for i in ids:
+        buckets.setdefault(root(i), []).append(i)
+    out = []
+    for n, members in enumerate(m for m in buckets.values() if len(m) > 1):
+        out.append({"id": f"group-{n + 1}", "anomalies": members,
+                    "evidence": sorted({r for m in members for r in why.get(m, ())})})
+    return out
+
+
+# --- 2. the model's proposal (or the rule-based fallback) ----------------------------------------------------------
+
+RULES = {  # a unit's own signal → the wrapper fault that reproduces it, lowest rung (same as the Run builder draft)
+    r"^(pod_lifecycle|restarts)$": ("kill", 0, 30),
+    r"^(host_cpu_busy|jvm_cpu)$": ("cpu", 10, 60),
+    r"^(host_memory_used|jvm_heap_used)$": ("memory", 64, 60),
+    r"^host_(rx|tx)_bytes$": ("latency", 100, 60),
+}
+
+
+def topology(profile: Any) -> dict[str, Any]:
+    t = profile.telemetry
+    return {"units": [{"name": u.name, "role": u.role, "host": u.ssh_host, "service": u.service,
+                       "allowed_faults": list(u.allowed_faults)} for u in t.units],
+            "entry_points": [{"name": e.name, "forwards_to": getattr(e, "upstream", "") or None} for e in t.entry_points],
+            "doses": {f: ({"unit": DOSES[f][0], "low": DOSES[f][1], "high": DOSES[f][2]} if DOSES[f] else None) for f in FAULTS},
+            "seconds": {"low": 10, "high": t.max_fault_seconds}}
+
+
+SYSTEM = """You design chaos-engineering scenarios for a bare-metal system. The anomalies below were observed in it.
+Propose scenarios that reproduce them in a controlled way, so the operator can test whether the system handles the
+incident and recovers. Reply with one JSON object: {"scenarios": [{"name", "mode", "group_id", "explains", "why",
+"stages": [{"steps": [{"unit", "fault", "dose", "seconds"}]}]}]}.
+Rules:
+- explains lists the anomaly ids the scenario reproduces; why says what links them and how the faults cause them.
+- mode "per_anomaly": exactly one anomaly id. mode "combined": two or more ids that are ALL in one candidate group
+  (set group_id). Never combine anomalies from different groups or ungrouped anomalies.
+- Use only units with role "target" and only their allowed_faults. Dose within the fault's range (0 for kill/stop);
+  seconds within the given range. Start low: the operator raises the dose after a clean run.
+- Stages run one after another; steps inside one stage run together and must be on different hosts.
+- At most 6 scenarios. No prose outside the JSON."""
+
+
+def ask_model(provider: Any, report_view: dict[str, Any], mode: str) -> GenReply:
+    data = json.dumps({**report_view, "requested_mode": "per_anomaly only" if mode == "per_anomaly" else
+                       "mix: decide per candidate group whether to combine or split"}, separators=(",", ":"))
+    return provider.complete(SYSTEM, data, GenReply)
+
+
+def fallback(found: list[dict[str, Any]], profile: Any) -> GenReply:
+    """One scenario per anomaly a unit's own signal (or one latency-capable unit for a slow path) can reproduce."""
+    units = {u.name: u for u in profile.telemetry.units if u.role == "target"}
+    latency = [u for u in units.values() if "latency" in u.allowed_faults]
+    out: list[GenScenario] = []
+    for a in found:
+        step = None
+        if a["kind"] == "deviation" and a["unit"] in units:
+            for pattern, (fault, dose, seconds) in RULES.items():
+                if re.match(pattern, a["signal"]) and fault in units[a["unit"]].allowed_faults:
+                    step = GenStep(unit=a["unit"], fault=fault, dose=dose, seconds=seconds)
+                    break
+        elif a["kind"] == "network_path" and a["status"] == "path_suspected" and len(latency) == 1:
+            step = GenStep(unit=latency[0].name, fault="latency", dose=100, seconds=60)
+        if step:
+            out.append(GenScenario(name=f"repro-{step.fault}-{step.unit}"[:60], mode="per_anomaly", explains=[a["id"]],
+                                   why=f"rule: {a.get('signal') or a.get('status')} on {step.unit}",
+                                   stages=[GenStage(steps=[step])]))
+    return GenReply(scenarios=out)
+
+
+# --- 3. validation --------------------------------------------------------------------------------------------------
+
+def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: list[dict[str, Any]], profile: Any,
+             mode: str, max_parallel: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    known = {a["id"] for a in found}
+    group_of = {m: g["id"] for g in candidate_groups for m in g["anomalies"]}
+    accepted: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for s in reply.scenarios[:MAX_SCENARIOS * 2]:
+        proposal = s.model_dump()
+
+        def refuse(reason: str) -> None:
+            rejected.append({"scenario": proposal, "reason": reason})
+        unknown = [e for e in s.explains if e not in known]
+        if unknown:
+            refuse(f"cites anomalies that were not observed: {', '.join(unknown)}")
+            continue
+        if s.mode == "per_anomaly" and len(s.explains) != 1:
+            refuse("one scenario per anomaly must explain exactly one anomaly")
+            continue
+        if s.mode == "combined":
+            if mode == "per_anomaly":
+                refuse("combined scenarios were not requested")
+                continue
+            owners = {group_of.get(e) for e in s.explains}
+            if len(s.explains) < 2 or None in owners or len(owners) != 1:
+                refuse("combines anomalies without shared evidence (they are not in one candidate group)")
+                continue
+        request = {"name": re.sub(r"[^A-Za-z0-9._-]+", "-", s.name).strip("-")[:60] or "generated",
+                   "gap_seconds": 30, "stages": [{"steps": [st.model_dump() for st in stage.steps]} for stage in s.stages]}
+        result = check_scenario(profile, request, max_parallel)
+        if not result["valid"]:
+            refuse("does not pass Check: " + "; ".join(f"{c['where']} {c['check']}: {c['detail']}"
+                                                      for c in result["checks"] if c["status"] != "pass"))
+            continue
+        if result["content_id"] in seen:
+            refuse("duplicate of another proposal")
+            continue
+        seen.add(result["content_id"])
+        accepted.append({"name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
+                         "explains": s.explains, "why": s.why, "request": request, "content_id": result["content_id"],
+                         "estimated_seconds": result["estimated_seconds"]})
+        if len(accepted) == MAX_SCENARIOS:
+            break
+    return accepted, rejected
+
+
+def _cause(exc: BaseException) -> str:
+    """The innermost error type and HTTP status, never its message (a provider message can echo request details).
+    Instructor wraps a refused request in its retry error, which would otherwise hide a 401."""
+    seen, inner = set(), exc
+    while inner is not None and id(inner) not in seen:
+        seen.add(id(inner))
+        nxt = inner.__cause__ or inner.__context__
+        if nxt is None:
+            failed = getattr(inner, "failed_attempts", None) or []
+            nxt = getattr(failed[-1], "exception", None) if failed else None
+        if nxt is None:
+            break
+        inner = nxt
+    status = getattr(inner, "status_code", None) or getattr(getattr(inner, "response", None), "status_code", None)
+    return f"{type(inner).__name__}{f' HTTP {status}' if status else ''}"
+
+
+def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_parallel: int = 3,
+             provider_factory: Optional[Callable[[], Any]] = None) -> dict[str, Any]:
+    """``provider_factory`` builds the configured LLM provider; None (or a failure) uses the rule-based fallback."""
+    found = anomalies(report)
+    candidate_groups = groups(report, found)
+    base = {"anomalies": found, "groups": candidate_groups, "mode": mode}
+    if not found:
+        return {**base, "status": "no_anomalies", "scenarios": [], "rejected": []}
+    view = {"topology": topology(profile), "anomalies": found, "candidate_groups": candidate_groups}
+    source, note = "fallback", None
+    reply = None
+    if provider_factory is not None:
+        try:
+            reply = ask_model(provider_factory(), view, mode)
+            source = "model"
+        except Exception as exc:  # noqa: BLE001 - a missing key, timeout or malformed reply falls back, and says so
+            note = f"model unavailable ({_cause(exc)}); used the rule-based draft"
+    if reply is None:
+        reply = fallback(found, profile)
+    accepted, rejected = validate(reply, found, candidate_groups, profile, mode, max_parallel)
+    return {**base, "status": "generated" if accepted else "none_valid", "source": source, "note": note,
+            "scenarios": accepted, "rejected": rejected}

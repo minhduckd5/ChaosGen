@@ -7,7 +7,7 @@ import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId }
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
-import { HostScenarioBuilder } from './HostScenarioBuilder';
+import { HostScenarioBuilder, takeOpenRequest } from './HostScenarioBuilder';
 import { peekHostDraft } from '../lib/hostFaults';
 import { ARCHITECTURES, FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
   type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
@@ -91,7 +91,8 @@ export function BatchBuilder() {
   // a fault drafted on the Analyze page for a Bare Metal profile opens the builder on that profile
   const [chosenProfile, setChosenProfile] = useState(() => {
     const drafted = peekHostDraft();
-    return drafted ? `connect-host:${drafted.profile_id}` : initial.profile;
+    const generated = takeOpenRequest();
+    return drafted ? `connect-host:${drafted.profile_id}` : generated ? `connect-host:${generated}` : initial.profile;
   });
   const profile = chosenProfile || activeProfile;
   // the form follows the profile's environment: Bare Metal faults go through the host's wrapper, not Chaos Mesh

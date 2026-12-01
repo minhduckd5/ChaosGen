@@ -205,3 +205,10 @@ def test_history_judges_bare_metal_runs_from_receipts_and_drops_unarmed_removals
                                          {**host("2222222222222222"), "status": "PENDING", "outcome": None},
                                          {**host("3333333333333333"), "status": "INTERRUPTED", "outcome": None}, pod])
     assert [(r["run_id"][:4], r["outcome"]) for r in runs] == [("0123", "PASS"), ("1111", "FAIL"), ("2222", None), ("0000", "NOT_JUDGED")]
+
+
+def test_a_service_that_came_back_during_the_window_says_so():
+    report = verdict_from_receipt(receipt(recovery={"recovered": True, "seconds": 105, "polls": [HEALTHY] * 4,
+                                                    "access_logs": [{"first_clean_after_revert_s": -22}]}))
+    check = next(c for c in report.checks if c.id == "first_clean_request")
+    assert check.observed == -22.0 and "22s before the revert" in check.message

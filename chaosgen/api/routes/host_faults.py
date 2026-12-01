@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -298,3 +298,44 @@ def halt_all() -> list[str]:
     for _run_id, flag in running:
         flag.set()
     return [run_id for run_id, _flag in running]
+
+
+class GenerateRequest(BaseModel):
+    """The Analyze window to generate from (the same window the operator just looked at)."""
+    observation_start: int = Field(ge=0)
+    observation_minutes: int = Field(ge=5, le=1440)
+    baseline_end: Optional[int] = Field(None, ge=0)
+    baseline_hours: int = Field(2, ge=1, le=24)
+    mode: Literal["mix", "per_anomaly"] = "mix"
+    use_model: bool = False
+
+
+def _provider_factory():
+    """The model set in Settings > AI. Built only when the operator asks for model generation."""
+    from chaosgen.advisor.llm_advisor import build_provider
+    from chaosgen.config.settings import load_settings
+
+    settings = load_settings()
+    return build_provider(settings.llm_provider, settings.llm_model)
+
+
+@router.post("/telemetry/systems/{system}/generate-scenarios",
+             summary="Generate Bare Metal chaos scenarios from one Analyze window (proposals only; nothing is queued)")
+async def generate_host_scenarios(system: str, body: GenerateRequest, operator: OperatorDep = None,
+                                  _: GatewaySecretDep = None) -> dict[str, Any]:
+    from fastapi.concurrency import run_in_threadpool
+
+    from chaosgen.api.routes import telemetry
+    from chaosgen.evaluation.host_scenario_generator import generate
+
+    saved = _host_profile(system)
+    result = await telemetry._analyze_system_live(system, body.observation_minutes, body.baseline_hours,
+                                                   body.observation_start, False, body.baseline_end)
+    generated = await run_in_threadpool(generate, result["report"], saved, mode=body.mode, max_parallel=_max_parallel(),
+                                        provider_factory=_provider_factory if body.use_model else None)
+    if body.use_model:
+        from chaosgen.config.settings import load_settings
+
+        settings = load_settings()
+        generated["model"] = f"{settings.llm_provider} / {settings.llm_model or 'default'}"
+    return {**generated, "live_window": result.get("live_window")}

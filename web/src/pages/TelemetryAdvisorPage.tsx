@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/
 import { api } from '../lib/api';
 import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
 import { EvidenceCapturePanel, EvidenceResults } from '../components/EvidenceCapturePanel';
+import { ScenarioGenerator } from '../components/ScenarioGenerator';
 import type { EvidenceResult, LiveWindow } from '../lib/analyzeEvidence';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
@@ -416,6 +417,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
               </p>;
             })()}
             {liveResult && <EvidenceResults result={liveResult} onDrafted={toRun} />}
+            {liveResult && selectedProfile && liveResult.report.resource_scope === 'host' &&
+              <ScenarioGenerator key={`${selectedProfile.id}-${liveResult.live_window.observation_start}`} profileId={selectedProfile.id}
+                window={liveResult.live_window} onLoaded={toRun} />}
       </section>}
       <div className="advanced-body" id="live-tools" style={{ padding: 0 }}>
           {legacy && <details className="ui-panel" data-testid="frozen-rollback">
