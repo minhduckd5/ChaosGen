@@ -8,8 +8,21 @@ export interface HostFaultPlan {
   wrapper_argv: string[]; revert_argv: string[]; executes: boolean;
 }
 export interface HostFaultPlanResult { valid: boolean; checks: HostFaultCheck[]; plan: HostFaultPlan | null }
+/** A multi-step Bare Metal scenario: stages run one after another, the faults inside a stage together. */
+export interface HostScenarioRequest { name: string; gap_seconds: number; stages: { steps: HostFaultRequest[] }[] }
+export interface HostScenarioPlan { run_id: string; name: string; gap_seconds: number; stages: { steps: HostFaultPlan[] }[] }
+export interface HostScenarioCheckItem { where: string; check: string; status: 'pass' | 'fail'; detail: string }
+export interface HostScenarioCheck {
+  valid: boolean; checks: HostScenarioCheckItem[]; plan: HostScenarioPlan | null; estimated_seconds: number | null;
+  content_id: string | null;
+}
+export interface HostScenarioStep {
+  run_id: string; stage: number; unit: string; fault: string; outcome: string; abort_reason?: string | null; error?: string;
+}
 export interface HostFaultRow {
-  plan: HostFaultPlan; profile_id: string; request: HostFaultRequest; approved_hash: string;
+  kind?: 'scenario';
+  plan: HostFaultPlan & Partial<Pick<HostScenarioPlan, 'name' | 'gap_seconds' | 'stages'>>;
+  profile_id: string; request: HostFaultRequest | HostScenarioRequest; approved_hash: string; steps?: HostScenarioStep[];
   queued_by: string; queued_at: number; state: 'queued' | 'running' | 'done'; trusted: boolean;
   armed_by?: string; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }

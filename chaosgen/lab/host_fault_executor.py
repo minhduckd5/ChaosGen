@@ -79,6 +79,7 @@ class PrometheusProbe:
     prom: Any                      # chaosgen.ingestion.live_evidence.Prometheus (vector queries)
     profile: Any                   # chaosgen.ingestion.system_profiles.Profile
     target_unit: str
+    also_targeted: tuple[str, ...] = ()  # a scenario's other targets: their own faults restart them on purpose
 
     def sample(self) -> dict[str, Any]:
         from chaosgen.ingestion import host_evidence
@@ -92,7 +93,7 @@ class PrometheusProbe:
             q = host_evidence.http_queries(entry, "1m")
             requests, errors = value(q["request_rate"]), value(q["error_rate"])
             shares[entry.name] = None if not requests else (errors or 0.0) / requests
-        others = [u for u in self.profile.units if u.name != self.target_unit]
+        others = [u for u in self.profile.units if u.name != self.target_unit and u.name not in self.also_targeted]
         down = [u.name for u in others if value(f"max(up{host_evidence._sel(u.selector)})") != 1]
         identities = {u.name: value(host_evidence.identity_query(u)) for u in others}
         return {"error_share": shares, "down_units": down, "identities": identities}
@@ -119,7 +120,7 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
             approved_by: str, abort_error_percent: float, poll_seconds: float = 15.0,
             recovery_seconds: float = 300.0, clock: Callable[[], float] = time.time,
             sleep: Callable[[float], None] = time.sleep,
-            halted: Callable[[], bool] = lambda: False,
+            halted: Callable[[], bool | str] = lambda: False,
             log_recovery: Optional[Callable[[int, int, int], Any]] = None) -> dict[str, Any]:
     """Run one approved plan from host_fault_plan.plan_host_fault. Returns the receipt; never raises for a host
     problem (it is recorded instead). ``log_recovery(start, stopped, end)``, when given, measures recovery from
@@ -182,8 +183,9 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         wake = clock() + min(poll_seconds, max(0.0, end - clock()))
         while clock() < wake and not halted():
             sleep(min(1.0, wake - clock()))  # short steps, so an operator Halt reverts within about a second
-        if halted():
-            receipt["abort_reason"] = "operator halt"
+        why = halted()
+        if why:  # True from an operator Halt, or a reason string when a scenario stops its other steps
+            receipt["abort_reason"] = why if isinstance(why, str) else "operator halt"
             break
         if "error" in identity():
             unreachable += 1

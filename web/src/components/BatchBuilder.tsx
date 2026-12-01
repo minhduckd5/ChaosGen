@@ -7,7 +7,7 @@ import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId }
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
-import { HostFaultPanel } from './HostFaultPanel';
+import { HostScenarioBuilder } from './HostScenarioBuilder';
 import { peekHostDraft } from '../lib/hostFaults';
 import { ARCHITECTURES, FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
   type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
@@ -256,9 +256,9 @@ export function BatchBuilder() {
       )}
       {hostProfile && <>
         <p className="text-zinc-500" data-testid="host-builder-note">
-          Bare Metal profile: one fault per run, on the host's own timer. Multi-step scenarios on this profile come with the scenario
-          builder; until then queue one fault at a time.</p>
-        <HostFaultPanel key={hostProfile} profileId={hostProfile} embedded />
+          Bare Metal profile: faults run through each host's aio-fault script and end on the host's own timer. Units, faults and
+          limits come from this profile in Settings, Connect.</p>
+        <HostScenarioBuilder key={hostProfile} profileId={hostProfile} />
       </>}
       {!hostProfile && <>
       <ConfirmDialog open={confirmActive} title="Change the active execution profile"

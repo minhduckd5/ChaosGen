@@ -40,6 +40,9 @@ def halt(
     # G2: accept cancel without waiting for long approve/run critical section.
     # request_cancellation is lock-free; mutating_lock only serializes FSM rollback.
     early = orch.request_cancellation(actor=operator)
+    from chaosgen.api.routes.host_faults import halt_all
+
+    host_halted = halt_all()  # lock-free like the cancel above: Bare Metal faults revert on their own threads
     with lock:
         # Keep path_used=api_halt; do not clobber long-run approve actor permanently —
         # halt_actor is recorded on the cancel/audit path inside halt_active_experiment.
@@ -51,6 +54,7 @@ def halt(
             **outcome,
             "path_used": "api_halt",
             "target_scope": scope,
+            "host_halted": host_halted,
         }
     # --- END MODIFICATION ---
 

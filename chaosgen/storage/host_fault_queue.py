@@ -28,6 +28,15 @@ def plan_hash(plan: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def row_hash(row: dict[str, Any]) -> str:
+    """The approval hash of a queue row: one fault's plan, or a whole multi-step scenario."""
+    if row.get("kind") == "scenario":
+        from chaosgen.evaluation.host_scenario import scenario_hash
+
+        return scenario_hash(row["plan"])
+    return plan_hash(row["plan"])
+
+
 def default_path() -> Path:
     return default_queue_path().with_name("host_fault_queue.json")
 
@@ -40,7 +49,7 @@ def load(path: Optional[Path] = None) -> list[dict[str, Any]]:
     rows = body.get("items", []) if body.get("schema") == SCHEMA else []
     trusted = body.get("signature") == _signature(_queue_key(default_queue_path()), rows)
     for row in rows:
-        row["trusted"] = trusted and row.get("approved_hash") == plan_hash(row["plan"])
+        row["trusted"] = trusted and row.get("approved_hash") == row_hash(row)
     return rows
 
 

@@ -144,8 +144,8 @@ const hostDose = ({ request }: HostDraft) => DOSE[request.fault]
 function HostDraftButton({ profileId, draft, onDrafted }: { profileId: string; draft: HostDraft; onDrafted: () => void }) {
   return <div className="evidence-draft">
     <Button onClick={() => { saveHostDraft({ profile_id: profileId, ...draft }); onDrafted(); }}>Draft Bare Metal fault</Button>
-    <p>Fills the Bare Metal fault panel with {draft.request.fault}{hostDose(draft)} on {draft.request.unit} for {draft.request.seconds}s,
-      from {draft.reason}, at the lowest dose. Check plan, Send to queue and Arm stay with you.</p>
+    <p>Adds {draft.request.fault}{hostDose(draft)} on {draft.request.unit} for {draft.request.seconds}s as a new stage in the Run
+      builder, from {draft.reason}, at the lowest dose. Check, Send to queue and Arm stay with you.</p>
   </div>;
 }
 

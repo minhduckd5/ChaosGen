@@ -19,7 +19,7 @@ from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, Expe
 from chaosgen.schemas.scenarios import ExperimentVerdict
 
 RUN_ID = re.compile(r"[0-9a-f]{16}")
-_UNTESTED_ABORTS = ("operator halt", "target host")  # the run stopped for a reason that says nothing about the system
+_UNTESTED_ABORTS = ("operator halt", "target host", "scenario stopped")  # the run stopped for a reason that says nothing about the system
 
 
 def receipt_path(directory: Path, run_id: str) -> Path:
@@ -143,7 +143,7 @@ def effect_window(receipt: dict[str, Any]) -> dict[str, int] | None:
     return {"observation_start": start, "observation_minutes": minutes, "baseline_end": start}
 
 
-def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit: str) -> dict[str, Any]:
+def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit: str | list[str]) -> dict[str, Any]:
     """The parts of an Analyze report a verdict needs; status observed when users or the target unit were affected."""
     impact = (report.get("user_impact") or {}).get("windows") or []
     ranking = report.get("eligible_ranking") or []
@@ -154,7 +154,8 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
     paths = [{"caller": p["caller"], "callee": p["callee"], "status": p["status"]} for p in report.get("network_paths") or []]
     windows = [{"service": w["service"], "signal": w["signal"], "first_minute_end": w["first_minute_end"],
                 "last_minute_end": w["last_minute_end"], "peak": w["peak"]} for w in impact]
-    target_flagged = any(e["unit"] == target_unit for e in eligible)
+    targets = [target_unit] if isinstance(target_unit, str) else list(target_unit)
+    target_flagged = any(e["unit"] in targets for e in eligible)
     parts = []
     if windows:
         parts.append(f"{len(windows)} user-impact window(s): " + ", ".join(f"{w['service']} {w['signal']}" for w in windows))
@@ -196,3 +197,88 @@ def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:
     if run_outcome == "INCONCLUSIVE":
         return "COMPLETED", "INCONCLUSIVE"
     return "COMPLETED", report.verdict.value.upper()
+
+
+# --- B1: one verdict for a multi-step scenario, from its steps' receipts ---
+_RESILIENCE_ORDER = ("resilient", "recovered", "collapsed")  # worst last
+
+
+def scenario_window(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """A receipt-shaped span over every step that ran, for effect_window: first start to the last end + recovery."""
+    ran = [r for r in receipts.values() if r.get("fault_window")]
+    if not ran:
+        return None
+    start = min(r["fault_window"]["start"] for r in ran)
+    end = max(r["fault_window"]["end"] + int((r.get("recovery") or {}).get("seconds") or 0) for r in ran)
+    units = sorted({r["plan"]["unit"] for r in ran})
+    return {"run_id": row["plan"]["run_id"], "plan": {"unit": units}, "fault_window": {"start": start, "end": end},
+            "recovery": {"seconds": 0}}
+
+
+def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> ExpectationVerdictReport:
+    """Every step's checks, tagged with its place (s1a, s1b, s2 ...); the scenario fails when any step fails and is
+    only as resilient as its worst step. Skipped steps are recorded, never counted as passed."""
+    plan = row["plan"]
+    checks: list[ExpectationCheckResult] = []
+    tested: list[ExpectationVerdictReport] = []
+    halted = row.get("abort_reason") == "operator halt"
+    for s, stage in enumerate(plan["stages"], 1):
+        for i, step in enumerate(stage["steps"]):
+            tag = f"s{s}{chr(97 + i) if len(stage['steps']) > 1 else ''}"
+            what = f"{tag} {step['fault']} on {step['unit']}"
+            receipt = receipts.get(step["run_id"])
+            if receipt is None:
+                checks.append(ExpectationCheckResult(id=f"{tag}:ran", check_type="host_fault", required=False, passed=False,
+                                                     inconclusive=True, message=f"{what}: skipped, an earlier step did not succeed"
+                                                     if not halted else f"{what}: skipped, the scenario was halted"))
+                continue
+            report = verdict_from_receipt(receipt)
+            checks += [c.model_copy(update={"id": f"{tag}:{c.id}", "message": f"{what}: {c.message}"}) for c in report.checks]
+            if report.metadata["resilience"] != "untested":
+                tested.append(report)
+    steps = sum(len(stage["steps"]) for stage in plan["stages"])
+    claim = (f"The system tolerates scenario {plan['name']} ({len(plan['stages'])} stage(s), {steps} fault(s)): every step stays "
+             "within its error budget and the system is healthy again after each revert.")
+    if not tested:
+        return ExpectationVerdictReport(
+            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Scenario {plan['name']}", checks=checks,
+            rationale="No step ran to a usable answer, so the claim was not tested.",
+            metadata=_scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE"))
+    resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index)
+    failed = [c.id for c in checks if c.required and not c.passed]
+    verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
+    skipped = len([c for c in checks if c.id.endswith(":ran")])
+    rationale = {"resilient": "Every step kept serving within its error budget and was healthy right after its revert.",
+                 "recovered": "The system degraded during the scenario but came back by itself after each step.",
+                 "collapsed": "After at least one step the system did not return to health within the recovery window."}[resilience]
+    if skipped:
+        rationale += f" {skipped} step(s) did not run."
+    if failed:
+        rationale += f" Missed: {', '.join(failed)}."
+    return ExpectationVerdictReport(claim=claim, verdict=verdict, rationale=rationale, checks=checks,
+                                    experiment_name=f"Scenario {plan['name']}",
+                                    metadata=_scenario_metadata(row, resilience, verdict.value.upper()))
+
+
+def _scenario_metadata(row: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:
+    return {"run_id": row["plan"]["run_id"], "source": "host_scenario", "resilience": resilience, "run_outcome": run_outcome,
+            "host_outcome": row.get("outcome"), "abort_reason": row.get("abort_reason"), "approved_by": row.get("queued_by"),
+            "steps": row.get("steps") or [], "cleanup_status": "per step, see checks", "recovery_status": "per step, see checks"}
+
+
+def scenario_history_outcome(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    report = scenario_verdict(row, receipts)
+    run_outcome = report.metadata["run_outcome"]
+    if run_outcome in ("ABORTED", "INCONCLUSIVE"):
+        return ("ABORTED", "ABORTED") if run_outcome == "ABORTED" else ("COMPLETED", "INCONCLUSIVE")
+    return "COMPLETED", report.verdict.value.upper()
+
+
+def scenario_receipts(row: dict[str, Any], directory: Path) -> dict[str, dict[str, Any]]:
+    found = {}
+    for step in row.get("steps") or []:
+        try:
+            found[step["run_id"]] = load_receipt(directory, step["run_id"])
+        except (FileNotFoundError, ValueError):
+            continue
+    return found

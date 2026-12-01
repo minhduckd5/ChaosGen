@@ -136,7 +136,7 @@ export const EvaluationPage: React.FC = () => {
             className="rounded border border-industrial-800 bg-industrial-950 px-2 py-1 text-zinc-200">
             <option value="">the latest experiment run</option>
             {finished.map(row => <option key={row.plan.run_id} value={row.plan.run_id}>
-              Bare Metal {row.plan.fault} on {row.plan.unit}, {row.outcome ?? 'done'}
+              {row.kind === 'scenario' ? `Scenario ${row.plan.name}` : `Bare Metal ${row.plan.fault} on ${row.plan.unit}`}, {row.outcome ?? 'done'}
               {row.finished_at ? `, ${new Date(row.finished_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
             </option>)}
           </select>

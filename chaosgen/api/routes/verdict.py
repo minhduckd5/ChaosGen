@@ -28,13 +28,26 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
     if host_fault_verdict.RUN_ID.fullmatch(run_id):  # a Bare Metal fault: rebuilt from its receipt, never stored twice
         from chaosgen.config.paths import CONFIG_DIR
 
+        folder = CONFIG_DIR / "host_fault_receipts"
+        scenario = _scenario_row(run_id)
+        if scenario is not None:  # a multi-step scenario: one verdict over its steps' receipts
+            if scenario.get("state") != "done":
+                raise HTTPException(status_code=409, detail=f"Scenario {run_id} is {scenario.get('state')}; its verdict comes when it ends")
+            receipts = host_fault_verdict.scenario_receipts(scenario, folder)
+            report = host_fault_verdict.scenario_verdict(scenario, receipts)
+            span = host_fault_verdict.scenario_window(scenario, receipts)
+            if span is not None and report.metadata.get("resilience") != "untested":
+                effect = await _run_effect(span, folder)
+                if effect is not None:
+                    host_fault_verdict.with_effect(report, effect)
+            return _presented(report)
         try:
-            receipt = host_fault_verdict.load_receipt(CONFIG_DIR / "host_fault_receipts", run_id)
+            receipt = host_fault_verdict.load_receipt(folder, run_id)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=f"No receipt saved for Bare Metal run {run_id}") from exc
         report = host_fault_verdict.verdict_from_receipt(receipt)
         if report.metadata.get("resilience") != "untested":
-            effect = await _run_effect(receipt, CONFIG_DIR / "host_fault_receipts")
+            effect = await _run_effect(receipt, folder)
             if effect is not None:
                 host_fault_verdict.with_effect(report, effect)
         return _presented(report)
@@ -84,6 +97,13 @@ def _presented(report) -> dict[str, Any]:
             "improvement_notes": [f"{effect.get('detail')}. Establish the effect before accepting the resilience claim."],
         }
     return {**report.model_dump(mode="json"), "presentation": presentation}
+
+
+def _scenario_row(run_id: str) -> dict[str, Any] | None:
+    from chaosgen.storage import host_fault_queue
+
+    return next((row for row in host_fault_queue.load()
+                 if row.get("kind") == "scenario" and row["plan"]["run_id"] == run_id), None)
 
 
 def _profile_of(run_id: str) -> str | None:

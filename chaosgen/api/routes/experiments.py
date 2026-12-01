@@ -47,12 +47,24 @@ def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     from chaosgen.evaluation import host_fault_verdict as hv
     from chaosgen.storage import host_fault_queue
 
+    from chaosgen.evaluation.host_scenario import step_ids
+
     folder = CONFIG_DIR / "host_fault_receipts"
     queued = {row["plan"]["run_id"]: row for row in host_fault_queue.load()}
+    # a scenario's steps are judged under the scenario, so they are not counted again on their own
+    in_scenarios = {sid for row in queued.values() if row.get("kind") == "scenario" for sid in step_ids(row["plan"])}
     kept = []
     for run in runs:
         run_id = str(run.get("run_id") or "")
         if not (str(run.get("infra_id") or "").startswith("connect-host:") and hv.RUN_ID.fullmatch(run_id)):
+            kept.append(run)
+            continue
+        if run_id in in_scenarios:
+            continue
+        row = queued.get(run_id)
+        if row is not None and row.get("kind") == "scenario":
+            if row.get("state") == "done":
+                run["status"], run["outcome"] = hv.scenario_history_outcome(row, hv.scenario_receipts(row, folder))
             kept.append(run)
             continue
         try:

@@ -10,9 +10,26 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep
 from chaosgen.api.routes.telemetry import HostFaultRequest
+
+
+class HostScenarioStage(BaseModel):
+    steps: list[HostFaultRequest] = Field(min_length=1, max_length=10)
+
+
+class HostScenarioRequest(BaseModel):
+    """Stages run one after another; the faults inside a stage run together, on different hosts."""
+    name: str = Field(min_length=1, max_length=60)
+    gap_seconds: int = Field(30, ge=0, le=300)
+    stages: list[HostScenarioStage] = Field(min_length=1, max_length=10)
+
+
+class HostScenarioQueue(BaseModel):
+    scenario: HostScenarioRequest
+    content_id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 router = APIRouter(prefix="/v1", tags=["host-faults"])
 _ACTIVE: dict[str, threading.Event] = {}   # run_id -> halt flag of the one running fault
@@ -57,6 +74,47 @@ def queue_host_fault(system: str, body: HostFaultRequest, lock: MutatingLockDep 
     return {**row, "trusted": True}
 
 
+def _max_parallel() -> int:
+    from chaosgen.config.settings import load_settings
+
+    return int(getattr(getattr(load_settings(), "batch", None), "max_parallel_faults", 3) or 3)
+
+
+@router.post("/telemetry/systems/{system}/scenario-check",
+             summary="Check a multi-step Bare Metal scenario (dry run: connects to nothing, executes nothing)")
+def check_host_scenario(system: str, body: HostScenarioRequest, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.evaluation.host_scenario import check_scenario
+
+    return check_scenario(_host_profile(system), body.model_dump(), _max_parallel())
+
+
+@router.post("/telemetry/systems/{system}/scenario-queue",
+             summary="Send a checked Bare Metal scenario to the queue (approves it; never runs it)")
+def queue_host_scenario(system: str, body: HostScenarioQueue, lock: MutatingLockDep = None,
+                        operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.evaluation.host_scenario import check_scenario
+    from chaosgen.storage import host_fault_queue as q
+
+    request = body.scenario.model_dump()
+    result = check_scenario(_host_profile(system), request, _max_parallel())
+    if not result["valid"]:
+        raise HTTPException(422, {"message": "The scenario does not pass its checks.", "checks": result["checks"]})
+    if result["content_id"] != body.content_id:
+        raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
+    plan = result["plan"]
+    row = {"kind": "scenario", "plan": plan, "profile_id": system, "request": request,
+           "approved_hash": result["content_id"], "queued_by": operator, "queued_at": int(time.time()), "state": "queued"}
+    with q.LOCK:
+        rows = q.load()
+        rows.append(row)
+        q.save(rows)
+    steps = sum(len(stage["steps"]) for stage in plan["stages"])
+    _audit("script_approved", operator, plan["run_id"], system,
+           f"queued scenario {plan['name']}: {len(plan['stages'])} stage(s), {steps} fault(s), "
+           f"plan {result['content_id'][:12]}")
+    return {**row, "trusted": True}
+
+
 @router.get("/host-faults", summary="Queued, running and finished Bare Metal faults")
 def list_host_faults(_: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.storage import host_fault_queue as q
@@ -94,8 +152,15 @@ def arm_host_fault(run_id: str, lock: MutatingLockDep = None, operator: Operator
     if not row["trusted"]:
         raise HTTPException(409, "Its approval does not verify (the saved queue was changed). Send it to the queue again.")
     saved = _host_profile(row["profile_id"])
-    again = plan_host_fault(saved, **row["request"])
-    if not again["valid"] or q.plan_hash(again["plan"]) != row["approved_hash"]:
+    if row.get("kind") == "scenario":
+        from chaosgen.evaluation.host_scenario import check_scenario
+
+        again = check_scenario(saved, row["request"], _max_parallel())
+        changed = not again["valid"] or again["content_id"] != row["approved_hash"]
+    else:
+        again = plan_host_fault(saved, **row["request"])
+        changed = not again["valid"] or q.plan_hash(again["plan"]) != row["approved_hash"]
+    if changed:
         raise HTTPException(409, "The profile changed since this fault was queued. Send it to the queue again.")
     with _ACTIVE_LOCK:
         if _ACTIVE:
@@ -103,7 +168,8 @@ def arm_host_fault(run_id: str, lock: MutatingLockDep = None, operator: Operator
         halt = _ACTIVE[run_id] = threading.Event()
     q.update(run_id, state="running", armed_by=operator, armed_at=int(time.time()))
     _audit("approved", operator, run_id, row["profile_id"], f"armed by {operator}")
-    threading.Thread(target=_run, args=(row, saved, operator, halt), name=f"host-fault-{run_id}", daemon=True).start()
+    target = _run_scenario if row.get("kind") == "scenario" else _run
+    threading.Thread(target=target, args=(row, saved, operator, halt), name=f"host-fault-{run_id}", daemon=True).start()
     return {"run_id": run_id, "state": "running"}
 
 
@@ -116,32 +182,38 @@ def halt_host_fault(run_id: str, operator: OperatorDep = None, _: GatewaySecretD
     return {"run_id": run_id, "halt": "requested"}
 
 
-def _run(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event) -> None:
+def _execute_step(plan: dict[str, Any], profile_id: str, saved: Any, operator: str, approved_by: str,
+                  halted, also_targeted: tuple[str, ...] = ()) -> tuple[dict[str, Any], Any]:
+    """Run one planned fault through the executor and save its receipt. Returns (receipt, receipt path)."""
     from chaosgen.api.routes.telemetry import _held, _saved_system, _tunnel_config
     from chaosgen.config.paths import CONFIG_DIR
     from chaosgen.ingestion import host_evidence
     from chaosgen.lab import host_fault_executor as hx
-    from chaosgen.storage import host_fault_queue as q
     from chaosgen.storage.audit import AuditStore
+
+    profile, _digest = _saved_system(profile_id)
+    transport = hx.SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"],
+                                plan["ssh"]["jump_hosts"], identity_file=saved.key_path)
+    log_recovery = None
+    if profile.access_logs and profile.log_source is not None:
+        loki = host_evidence.connect_logs(profile)
+        log_recovery = lambda start, stopped, end: host_evidence.clean_request_recovery(  # noqa: E731
+            loki, profile, start, stopped, end)
+    with _held(_tunnel_config(profile_id)):
+        receipt = hx.execute(plan, transport=transport,
+                             probe=hx.PrometheusProbe(host_evidence.connect(profile), profile, plan["unit"], also_targeted),
+                             audit=AuditStore(), actor=operator, profile_id=profile_id, approved_by=approved_by,
+                             abort_error_percent=saved.telemetry.abort_error_percent, halted=halted,
+                             log_recovery=log_recovery)
+    return receipt, hx.save_receipt(receipt, CONFIG_DIR / "host_fault_receipts")
+
+
+def _run(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event) -> None:
+    from chaosgen.storage import host_fault_queue as q
 
     plan, run_id = row["plan"], row["plan"]["run_id"]
     try:
-        profile, _digest = _saved_system(row["profile_id"])
-        transport = hx.SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"],
-                                    plan["ssh"]["jump_hosts"], identity_file=saved.key_path)
-        log_recovery = None
-        if profile.access_logs and profile.log_source is not None:
-            loki = host_evidence.connect_logs(profile)
-            log_recovery = lambda start, stopped, end: host_evidence.clean_request_recovery(  # noqa: E731
-                loki, profile, start, stopped, end)
-        with _held(_tunnel_config(row["profile_id"])):
-            receipt = hx.execute(plan, transport=transport,
-                                 probe=hx.PrometheusProbe(host_evidence.connect(profile), profile, plan["unit"]),
-                                 audit=AuditStore(), actor=operator, profile_id=row["profile_id"],
-                                 approved_by=row["queued_by"],
-                                 abort_error_percent=saved.telemetry.abort_error_percent, halted=halt.is_set,
-                                 log_recovery=log_recovery)
-        path = hx.save_receipt(receipt, CONFIG_DIR / "host_fault_receipts")
+        receipt, path = _execute_step(plan, row["profile_id"], saved, operator, row["queued_by"], halt.is_set)
         q.update(run_id, state="done", outcome=receipt["outcome"], abort_reason=receipt["abort_reason"],
                  receipt=str(path), finished_at=int(time.time()))
     except Exception as exc:  # noqa: BLE001 - recorded on the row; the host's armed expiry still ends any fault
@@ -150,3 +222,79 @@ def _run(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event) 
     finally:
         with _ACTIVE_LOCK:
             _ACTIVE.pop(run_id, None)
+
+
+# The first of these that any step reached is the scenario's outcome; otherwise it succeeded.
+SCENARIO_OUTCOMES = ("failure", "aborted", "partial", "blocked")
+
+
+def _run_scenario(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event,
+                  execute_step=None, sleep=time.sleep) -> None:
+    """Stages in order, the steps of a stage on their own threads. The first step that does not succeed stops its
+    siblings and skips the remaining stages; Halt stops everything. Every step keeps its own receipt."""
+    from chaosgen.evaluation.host_scenario import scenario_units
+    from chaosgen.storage import host_fault_queue as q
+
+    execute_step = execute_step or _execute_step
+    plan, run_id = row["plan"], row["plan"]["run_id"]
+    units = tuple(scenario_units(plan))
+    stop = threading.Event()
+    results: list[dict[str, Any]] = []
+
+    def halted():
+        if halt.is_set():
+            return "operator halt"
+        return "scenario stopped: another step did not succeed" if stop.is_set() else False
+
+    def step(p: dict[str, Any], stage: int, done: dict[str, dict[str, Any]]) -> None:
+        try:
+            receipt, path = execute_step(p, row["profile_id"], saved, operator, row["queued_by"], halted,
+                                         tuple(u for u in units if u != p["unit"]))
+            done[p["run_id"]] = {"run_id": p["run_id"], "stage": stage, "unit": p["unit"], "fault": p["fault"],
+                                 "outcome": receipt["outcome"], "abort_reason": receipt["abort_reason"], "receipt": str(path)}
+        except Exception as exc:  # noqa: BLE001 - recorded; the host's armed expiry still ends the fault
+            done[p["run_id"]] = {"run_id": p["run_id"], "stage": stage, "unit": p["unit"], "fault": p["fault"],
+                                 "outcome": "failure", "error": f"{type(exc).__name__}: {exc}"}
+        if done[p["run_id"]]["outcome"] != "success":
+            stop.set()
+
+    try:
+        for s, stage in enumerate(plan["stages"], 1):
+            if halt.is_set() or stop.is_set():
+                results += [{"run_id": p["run_id"], "stage": s, "unit": p["unit"], "fault": p["fault"],
+                             "outcome": "skipped"} for p in stage["steps"]]
+                continue
+            done: dict[str, dict[str, Any]] = {}
+            threads = [threading.Thread(target=step, args=(p, s, done), name=f"host-step-{p['run_id']}", daemon=True)
+                       for p in stage["steps"]]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            results += [done[p["run_id"]] for p in stage["steps"]]
+            q.update(run_id, steps=results)
+            if s < len(plan["stages"]):
+                wake = time.time() + plan["gap_seconds"]
+                while time.time() < wake and not (halt.is_set() or stop.is_set()):
+                    sleep(0.5)
+        outcome = next((o for o in SCENARIO_OUTCOMES if any(r["outcome"] == o for r in results)), "success")
+        if outcome == "success" and halt.is_set():
+            outcome = "aborted"
+        q.update(run_id, state="done", outcome=outcome, steps=results, finished_at=int(time.time()),
+                 abort_reason="operator halt" if halt.is_set() else
+                 next((r.get("abort_reason") for r in results if r.get("abort_reason")), None))
+    except Exception as exc:  # noqa: BLE001
+        q.update(run_id, state="done", outcome="failure", steps=results, error=f"{type(exc).__name__}: {exc}",
+                 finished_at=int(time.time()))
+    finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE.pop(run_id, None)
+
+
+def halt_all() -> list[str]:
+    """EMERGENCY HALT for Bare Metal: flag every running fault or scenario. Each reverts within about a second."""
+    with _ACTIVE_LOCK:
+        running = list(_ACTIVE.items())
+    for _run_id, flag in running:
+        flag.set()
+    return [run_id for run_id, _flag in running]
