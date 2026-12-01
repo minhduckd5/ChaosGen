@@ -85,8 +85,24 @@ def store(tmp_path) -> PromotedStore:
 
 
 @pytest.fixture
-def promoter(store) -> CatalogPromoter:
+def promoter(store, monkeypatch) -> CatalogPromoter:
+    # Promotion reads the architecture from settings.yaml; never the operator's real file (it named
+    # client_server once plan12 was the execution profile, and these tests broke on 2026-12-01).
+    from chaosgen.config import settings as settings_module
+
+    monkeypatch.setattr(settings_module, "load_settings", lambda *a, **k: settings_module.ChaosGenSettings())
     return CatalogPromoter(store=store)
+
+
+def test_promotion_files_the_entry_under_the_settings_architecture(store, monkeypatch):
+    from chaosgen.config import settings as settings_module
+
+    monkeypatch.setattr(settings_module, "load_settings", lambda *a, **k: settings_module.ChaosGenSettings(
+        hints=settings_module.UserHints(architecture=ArchitectureType.CLIENT_SERVER)))
+    entry = CatalogPromoter(store=store).promote(_description(), _experiment(), approved_by="op", verdict=ExperimentVerdict.PASS)
+    assert entry.architecture == ArchitectureType.CLIENT_SERVER
+    assert [e.name for e in ScenarioCatalog(promoted_store=store).get_all(ArchitectureType.CLIENT_SERVER)
+            if e.source == "promoted"] == [entry.name]
 
 
 # ---------------------------------------------------------------------------
