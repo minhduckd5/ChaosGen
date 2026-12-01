@@ -121,7 +121,7 @@ describe('generated proposals in Pending approvals', () => {
     const template = vi.spyOn(api, 'templateFromProposal').mockResolvedValue({ saved: true, name: 'crash-under-load' });
     fireEvent.click(await screen.findByRole('button', { name: 'Add to Catalog' }));
     await waitFor(() => expect(template).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
-    fireEvent.click(screen.getByTitle('Reject this proposal'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
