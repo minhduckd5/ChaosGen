@@ -599,10 +599,11 @@ HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partiti
 
 class HostTelemetryUnit(BaseModel):
     name: str = ""
-    resources: Literal["node_exporter", "jvm_actuator"] = "node_exporter"
+    resources: Literal["node_exporter", "jvm_actuator", "container"] = "node_exporter"
     job: str = ""
     instance: str = ""
     namespace: str = ""  # Kubernetes profiles: the app's namespace label
+    workload: str = ""   # container units: the Deployment or StatefulSet whose pods they read
     # Bare Metal fault target (docs/adr-bare-metal-fault-executor.md). A unit is protected, with no faults, until set.
     ssh_host: str = ""
     service: str = ""    # the systemd unit a fault targets, e.g. petclinic.service

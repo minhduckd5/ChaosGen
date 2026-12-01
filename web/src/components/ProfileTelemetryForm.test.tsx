@@ -74,3 +74,18 @@ it('lets an entry point name the other entry point it forwards to, never itself'
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
     entry_points: [expect.objectContaining({ upstream: 'backend-api' }), expect.objectContaining({ name: 'backend-api' })] }));
 });
+
+it('reads a Kubernetes unit by its containers and workload name, whatever runtime it uses', () => {
+  const onChange = view('kubernetes', { ...unit, namespace: 'default' });
+  expect(screen.getByLabelText('Unit job 0')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Unit metrics 0'), { target: { value: 'container' } });
+  expect(onChange.mock.lastCall![0].units[0]).toMatchObject({ resources: 'container', namespace: 'default' });
+});
+
+it('shows the workload field, not job and instance, for a container unit', () => {
+  const onChange = view('kubernetes', { name: 'cartservice', resources: 'container', job: '', instance: '', namespace: 'default' });
+  expect(screen.queryByLabelText('Unit job 0')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Unit workload 0'), { target: { value: 'cartservice' } });
+  expect(onChange.mock.lastCall![0].units[0]).toMatchObject({ resources: 'container', workload: 'cartservice' });
+  expect(screen.queryByRole('option', { name: /node_exporter/ })).toBeNull();   // host metrics are not offered in a cluster
+});

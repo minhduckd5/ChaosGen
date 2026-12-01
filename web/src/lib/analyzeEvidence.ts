@@ -98,7 +98,7 @@ export type EvidenceResult = {
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
     eligible_ranking?: (Service & EvidenceStrength & { rank: number; common_cause_suspected: boolean })[];
-    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage;
+    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage; kubernetes_namespace?: string;
       pod_lifecycle?: PodLifecycle })[];
   };
   inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';

@@ -58,3 +58,11 @@ it('drafts path latency only for a suspected path with exactly one unit that may
   expect(draftPathFault(path('callee_slow'), units)).toBeNull();
   expect(draftPathFault(path('path_suspected'), [...units, unit('edge', ['latency'])])).toBeNull();
 });
+
+it('drafts from container signals into the unit\'s own Kubernetes namespace, not the profile id', () => {
+  const row = { namespace: 'c0a7a1e2b3c4', kubernetes_namespace: 'default', service: 'cartservice',
+    triage: { deviations: [{ signal: 'container_cpu', outside_minutes: 5, longest_episode_minutes: 5 }] } };
+  expect(draftStep(row as never)).toMatchObject({ target: 'cartservice', namespace: 'default', fault: 'resource_exhaustion' });
+  const memory = { ...row, triage: { deviations: [{ signal: 'container_memory', outside_minutes: 5, longest_episode_minutes: 5 }] } };
+  expect(draftStep(memory as never)).toMatchObject({ fault: 'memory_stress', namespace: 'default' });
+});

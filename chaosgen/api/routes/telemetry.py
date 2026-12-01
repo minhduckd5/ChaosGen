@@ -496,7 +496,7 @@ def put_system_password(system: str, body: ProfilePassword, lock: MutatingLockDe
 
 @router.post("/telemetry/systems/{system}/test", summary="Check a saved profile's units and entry points against its Prometheus")
 async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[str, Any]:
-    """One read-only `up` query per unit and entry point of the saved profile. Nothing else is read."""
+    """One read-only query per unit (`up`, or a container start time) and entry point (`up`). Nothing else is read."""
     from chaosgen.ingestion import host_evidence, system_profiles
 
     from chaosgen.modules.profile_tunnel import TunnelConfigError, TunnelError
@@ -512,12 +512,12 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
         raise HTTPException(422, f"Profile is not usable yet: {system_profiles.problem(exc)}") from exc
 
     def check() -> dict[str, Any]:
-        targets = [("unit", u.name, u.selector) for u in profile.units]
-        targets += [("entry_point", e.name, e.selector) for e in profile.entry_points]
+        targets = [("unit", u.name, host_evidence.presence_query(u)) for u in profile.units]
+        targets += [("entry_point", e.name, f"max(up{host_evidence._sel(e.selector)})") for e in profile.entry_points]
         rows = []
         with _held(tunnel):
-            for kind, name, selector in targets:
-                found = prom.vector(f"max(up{host_evidence._sel(selector)})")
+            for kind, name, query in targets:
+                found = prom.vector(query)
                 value = float(found[0]["value"][1]) if found else None
                 rows.append({"kind": kind, "name": name,
                              "status": "up" if value == 1 else "down" if value == 0 else "not_found"})
