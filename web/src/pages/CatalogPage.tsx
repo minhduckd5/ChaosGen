@@ -7,6 +7,10 @@ import {
   Filter,
   Tag,
   RefreshCw,
+  Cpu as CpuIcon,
+  Network as NetworkIcon,
+  Skull,
+  Timer,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -16,6 +20,7 @@ import type { BatchTemplate, CatalogOverride, CatalogScenario } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replaceDraft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
+import { summarizeFault, type FaultFamily } from '../lib/faultSummary';
 
 const PARAM_LABELS: Record<string, string> = {
   latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',
@@ -401,6 +406,45 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   );
 };
 
+const FAMILY: Record<FaultFamily, { icon: typeof Skull; chip: string; name: string }> = {
+  process: { icon: Skull, chip: 'border-rose-800 bg-rose-950/40 text-rose-300', name: 'process' },
+  resource: { icon: CpuIcon, chip: 'border-amber-800 bg-amber-950/40 text-amber-300', name: 'resource' },
+  network: { icon: NetworkIcon, chip: 'border-cyan-800 bg-cyan-950/40 text-cyan-300', name: 'network' },
+};
+
+/** Stages top to bottom: chained stages run one after another, faults inside a stage run together. */
+const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({ stages }) => (
+  <ol className="mt-3 space-y-0" aria-label="Stages">
+    {stages.map((stage, i) => (
+      <li key={i} className="relative flex gap-3 pb-3 last:pb-0" data-testid={`template-stage-${i + 1}`}>
+        {i < stages.length - 1 && <span aria-hidden className="absolute left-[9px] top-5 bottom-0 w-px bg-industrial-700" />}
+        <span className="z-10 mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-industrial-600 bg-industrial-950 text-[10px] font-semibold text-zinc-300">
+          {i + 1}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">
+            {i === 0 ? 'starts' : 'then'}{stage.steps.length > 1 ? ` · ${stage.steps.length} together` : ''}</p>
+          <ul className="mt-1 space-y-1">
+            {stage.steps.map((step, j) => {
+              const fault = summarizeFault(step.faults[0]);
+              const { icon: Icon, chip, name } = FAMILY[fault.family];
+              return <li key={j} className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-[11px] ${chip}`}
+                title={`${name} fault`}>
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="font-semibold">{fault.label}</span>
+                {fault.dose && <span className="opacity-80">{fault.dose}</span>}
+                <span className="text-zinc-400">on</span>
+                <span className="rounded bg-industrial-950 px-1.5 text-zinc-200">{step.target.name}</span>
+                {fault.duration && <span className="ml-auto inline-flex items-center gap-0.5 text-zinc-400">
+                  <Timer className="h-3 w-3" aria-hidden />{fault.duration}</span>}
+              </li>;
+            })}
+          </ul>
+        </div>
+      </li>
+    ))}
+  </ol>
+);
+
 /** A saved batch in the Catalog grid: its stages, filing and who saved it. Loading replaces the Run draft. */
 const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void }> = ({ t, onLoad, onDelete }) => (
   <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
@@ -419,14 +463,7 @@ const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () =
       </div>
       {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
       {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
-      <ol className="mt-2 space-y-0.5 text-[11px] text-zinc-300">
-        {t.batch.stages.map((stage, i) => (
-          <li key={i}>
-            <span className="text-zinc-500">{i + 1}{stage.steps.length > 1 ? ' (parallel)' : ''}: </span>
-            {stage.steps.map(step => `${String(step.faults[0]?.fault_type)} on ${step.target.name}`).join(' + ')}
-          </li>
-        ))}
-      </ol>
+      <StageTimeline stages={t.batch.stages} />
       {(t.tags || []).length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {t.tags!.map(tag => (

@@ -10,16 +10,18 @@ const input = 'mt-1 w-full rounded border border-industrial-800 bg-industrial-95
 const button = 'rounded border px-2 py-1 text-xs disabled:opacity-40';
 const clock = (epoch?: number) => (epoch ? new Date(epoch * 1000).toISOString().slice(11, 16) + ' UTC' : '');
 
-/** Bare Metal faults: Check plan (dry run), Send to queue (approval), then Arm and Halt on the queued row. */
-export const HostFaultPanel: React.FC = () => {
+/** Bare Metal faults: Check plan (dry run), Send to queue (approval), then Arm and Halt on the queued row.
+ *  embedded with profileId: the Run builder already chose the profile, so the panel shows only that one, without its own frame. */
+export const HostFaultPanel: React.FC<{ profileId?: string; embedded?: boolean }> = ({ profileId: fixed, embedded }) => {
   const client = useQueryClient();
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const profiles = (((settings.data?.settings as { connect?: { host_profiles?: HostProfile[] } })?.connect?.host_profiles) ?? [])
-    .filter(p => p.telemetry?.units?.some(u => u.role === 'target' && u.allowed_faults?.length));
+    .filter(p => p.telemetry?.units?.some(u => u.role === 'target' && u.allowed_faults?.length))
+    .filter(p => !fixed || p.profile_id === fixed);
   // A fault drafted on the Analyze page prefills the form once; it is only a starting point for Check plan.
   const [drafted] = useState(peekHostDraft);
   useEffect(() => { clearHostDraft(); }, []);
-  const [profileId, setProfileId] = useState(drafted?.profile_id ?? '');
+  const [profileId, setProfileId] = useState(fixed ?? drafted?.profile_id ?? '');
   const profile = profiles.find(p => p.profile_id === profileId) ?? profiles[0];
   const targets = (profile?.telemetry?.units ?? []).filter(u => u.role === 'target' && u.allowed_faults?.length);
   const [form, setForm] = useState<Partial<HostFaultRequest>>(drafted?.request ?? {});
@@ -43,25 +45,26 @@ export const HostFaultPanel: React.FC = () => {
   const halt = useMutation({ mutationFn: api.haltHostFault, onSettled: refresh });
   const remove = useMutation({ mutationFn: api.deleteHostFault, onSettled: refresh });
 
-  if (!profiles.length) return null;
+  if (!profiles.length) return fixed && settings.data ? <p className="text-xs text-amber-300" data-testid="host-fault-no-targets">
+    This profile has no fault targets yet. Mark a unit as a target and allow faults in Settings, Connect.</p> : null;
   const current = checked?.key === key ? checked.result : null;
   const set = (patch: Partial<HostFaultRequest>) => setForm({ ...form, ...patch });
   const error = [plan, queue, arm, halt, remove].map(m => m.error).find(Boolean) as Error | undefined;
 
   return (
-    <section className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 text-sm" aria-labelledby="host-fault-title"
-      data-testid="host-fault-panel">
+    <section className={embedded ? 'text-sm' : 'rounded-lg border border-industrial-800 bg-industrial-900 p-4 text-sm'}
+      aria-labelledby="host-fault-title" data-testid="host-fault-panel">
       <h3 id="host-fault-title" className="font-medium text-zinc-200">Bare Metal fault</h3>
       <p className="mt-1 text-xs text-zinc-500">
         One fault on one host unit, through the host&apos;s aio-fault wrapper. Every fault ends on the host&apos;s own timer even if
         this app goes away. Check the plan, send it to the queue, then arm it.
       </p>
-      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
-        <label className="text-xs text-zinc-400">Profile
+      <div className={`mt-3 grid grid-cols-2 gap-2 ${fixed ? 'md:grid-cols-4' : 'md:grid-cols-5'}`}>
+        {!fixed && <label className="text-xs text-zinc-400">Profile
           <select aria-label="Fault profile" className={input} value={profile?.profile_id}
             onChange={e => { setProfileId(e.target.value); setForm({}); }}>
             {profiles.map(p => <option key={p.profile_id} value={p.profile_id}>{p.name}</option>)}
-          </select></label>
+          </select></label>}
         <label className="text-xs text-zinc-400">Unit
           <select aria-label="Fault unit" className={input} value={unit?.name} onChange={e => setForm({ unit: e.target.value })}>
             {targets.map(u => <option key={u.name} value={u.name}>{u.name} ({u.service || 'no service'})</option>)}

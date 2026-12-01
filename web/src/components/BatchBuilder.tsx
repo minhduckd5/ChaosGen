@@ -7,6 +7,8 @@ import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId }
 import { ConfirmDialog } from './ConfirmDialog';
 import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
+import { HostFaultPanel } from './HostFaultPanel';
+import { peekHostDraft } from '../lib/hostFaults';
 import { ARCHITECTURES, FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
   type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
 import type { ToolsDetect } from '../types';
@@ -86,9 +88,15 @@ export function BatchBuilder() {
   const settingsDoc = (settingsData?.settings || {}) as Record<string, any>;
   const activeProfile = resolvePrimaryInfraId(settingsDoc) || '';
   const profileOptions = useMemo(() => listPrimaryConnectOptions(settingsDoc), [settingsData]);
-  const [chosenProfile, setChosenProfile] = useState(initial.profile);
+  // a fault drafted on the Analyze page for a Bare Metal profile opens the builder on that profile
+  const [chosenProfile, setChosenProfile] = useState(() => {
+    const drafted = peekHostDraft();
+    return drafted ? `connect-host:${drafted.profile_id}` : initial.profile;
+  });
   const profile = chosenProfile || activeProfile;
-  const notActive = !!profile && profile !== activeProfile;
+  // the form follows the profile's environment: Bare Metal faults go through the host's wrapper, not Chaos Mesh
+  const hostProfile = profileOptions.find(o => o.id === profile)?.type === 'host' ? profile.replace(/^connect-host:/, '') : null;
+  const notActive = !hostProfile && !!profile && profile !== activeProfile;
   const maxParallel = Number(settingsDoc.batch?.max_parallel_faults ?? 3); // Settings, Batches; Check enforces it
   const defaultGap = settingsDoc.batch?.default_gap_seconds;
   useEffect(() => { if (initial.pristine && typeof defaultGap === 'number') setGap(defaultGap); }, [initial, defaultGap]);
@@ -246,6 +254,13 @@ export function BatchBuilder() {
             onClick={() => setConfirmActive(true)}>Make active</button>
         </div>
       )}
+      {hostProfile && <>
+        <p className="text-zinc-500" data-testid="host-builder-note">
+          Bare Metal profile: one fault per run, on the host's own timer. Multi-step scenarios on this profile come with the scenario
+          builder; until then queue one fault at a time.</p>
+        <HostFaultPanel key={hostProfile} profileId={hostProfile} embedded />
+      </>}
+      {!hostProfile && <>
       <ConfirmDialog open={confirmActive} title="Change the active execution profile"
         description={`Every run, Check and HALT will use ${profile} after this. Runs already queued for another profile will be refused until you switch back.`}
         confirmLabel="Make active" requireArm armLabel="I understand this changes the execution profile for every run."
@@ -496,6 +511,7 @@ export function BatchBuilder() {
           {report.estimated_seconds != null && <tfoot><tr><td colSpan={6} className="text-zinc-500">Total about {report.estimated_seconds}s</td></tr></tfoot>}
         </table>
       )}
+      </>}
     </section>
   );
 }

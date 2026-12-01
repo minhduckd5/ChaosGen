@@ -185,3 +185,23 @@ def test_the_route_reports_pending_before_the_window_settles_and_survives_a_fail
     assert body["metadata"]["effect"]["status"] == "not_measured"
     assert body["presentation"]["status_label"] == "PASSED"
     assert not (folder / f"host-fault-effect-{PLAN['run_id']}.json").exists()  # retried on the next request
+
+
+def test_history_judges_bare_metal_runs_from_receipts_and_drops_unarmed_removals(tmp_path, monkeypatch):
+    from chaosgen.api.routes import experiments
+    from chaosgen.config import paths
+    from chaosgen.storage import host_fault_queue
+
+    folder = tmp_path / "host_fault_receipts"
+    folder.mkdir()
+    aborted = receipt(abort_reason="error share over 5.0% for 30s: web", outcome="aborted")
+    for run_id, body in (("0123456789abcdef", receipt()), ("1111111111111111", {**aborted, "run_id": "1111111111111111"})):
+        (folder / f"host-fault-{run_id}.json").write_text(json.dumps(body), encoding="utf-8")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(host_fault_queue, "load", lambda path=None: [{"plan": {"run_id": "2222222222222222"}, "state": "queued"}])
+    host = lambda run_id: {"run_id": run_id, "infra_id": "connect-host:p12", "status": "COMPLETED", "outcome": "NOT_JUDGED"}  # noqa: E731
+    pod = {"run_id": "00000000-0000-0000-0000-000000000000", "infra_id": "connect-kubernetes:x", "status": "COMPLETED", "outcome": "NOT_JUDGED"}
+    runs = experiments._judge_host_runs([host("0123456789abcdef"), host("1111111111111111"),
+                                         {**host("2222222222222222"), "status": "PENDING", "outcome": None},
+                                         {**host("3333333333333333"), "status": "INTERRUPTED", "outcome": None}, pod])
+    assert [(r["run_id"][:4], r["outcome"]) for r in runs] == [("0123", "PASS"), ("1111", "FAIL"), ("2222", None), ("0000", "NOT_JUDGED")]

@@ -182,3 +182,39 @@ it('calls a kill duration a watch window and sends a repeat only when one is set
   await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
   await waitFor(() => expect(sentFault()).toEqual({ fault_type: 'pod_failure', duration: '30s' }));
 });
+
+it('switches to the Bare Metal form when the execution profile is a host, and back', async () => {
+  vi.mocked(api as unknown as { listHostFaults: unknown }).listHostFaults = vi.fn().mockResolvedValue({ items: [], running: [] });
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {
+    kubernetes_profiles: [{ profile_id: 'k1', name: 'kube boutique', kubeconfig_path: '/k', context: 'lab' }],
+    active_kubernetes_profile_id: 'k1',
+    host_profiles: [{ profile_id: 'p12', name: 'plan12', hostname: '10.50.1.231', telemetry: { max_fault_seconds: 120, units: [
+      { name: 'backend-jvm', resources: 'jvm_actuator', job: 'app', instance: '', role: 'target', service: 'petclinic.service',
+        allowed_faults: ['cpu', 'kill'] }] } }],
+  } } } as never);
+  renderBuilder();
+  const select = await screen.findByLabelText('Execution profile');
+  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+  expect(screen.getByLabelText('Stage 1 step 1 fault')).toBeInTheDocument();
+  await userEvent.selectOptions(select, 'connect-host:p12');
+  expect(await screen.findByTestId('host-fault-panel')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Stage 1 step 1 fault')).toBeNull();
+  expect(screen.queryByLabelText('Fault profile')).toBeNull(); // the builder's profile picker is the only one
+  expect(screen.getByLabelText('Fault unit')).toHaveValue('backend-jvm');
+  await userEvent.selectOptions(select, 'connect-kubernetes:k1');
+  expect(await screen.findByLabelText('Stage 1 step 1 fault')).toBeInTheDocument();
+});
+
+it('opens on the Bare Metal profile a fault was drafted for on the Analyze page', async () => {
+  vi.mocked(api as unknown as { listHostFaults: unknown }).listHostFaults = vi.fn().mockResolvedValue({ items: [], running: [] });
+  sessionStorage.setItem('chaosgen.host-fault-draft', JSON.stringify(
+    { profile_id: 'p12', request: { unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }, reason: 'restarts' }));
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: {
+    kubernetes_profiles: [{ profile_id: 'k1', name: 'kube', kubeconfig_path: '/k', context: 'lab' }], active_kubernetes_profile_id: 'k1',
+    host_profiles: [{ profile_id: 'p12', name: 'plan12', hostname: '10.50.1.231', telemetry: { units: [
+      { name: 'backend-jvm', resources: 'jvm_actuator', job: 'app', instance: '', role: 'target', allowed_faults: ['cpu', 'kill'] }] } }],
+  } } } as never);
+  renderBuilder();
+  expect(await screen.findByTestId('host-fault-drafted')).toBeInTheDocument();
+  expect(screen.getByLabelText('Fault type')).toHaveValue('kill');
+});

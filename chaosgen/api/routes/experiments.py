@@ -33,10 +33,37 @@ def get_experiment_history(
         if active and run.get("run_id") == active and run.get("outcome") in (None, "NOT_JUDGED", "UNKNOWN"):
             # the audit shows the injection ended, but verification is still deciding the outcome
             run["status"], run["outcome"] = "RUNNING", None
+    runs = _judge_host_runs(runs)
     return {
         "count": len(runs),
         "runs": runs,
     }
+
+
+def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bare Metal faults record no verdict event: take the outcome from the receipt's verdict, and drop queue rows
+    that were removed before they were ever armed (they never ran)."""
+    from chaosgen.config.paths import CONFIG_DIR
+    from chaosgen.evaluation import host_fault_verdict as hv
+    from chaosgen.storage import host_fault_queue
+
+    folder = CONFIG_DIR / "host_fault_receipts"
+    queued = {row["plan"]["run_id"]: row for row in host_fault_queue.load()}
+    kept = []
+    for run in runs:
+        run_id = str(run.get("run_id") or "")
+        if not (str(run.get("infra_id") or "").startswith("connect-host:") and hv.RUN_ID.fullmatch(run_id)):
+            kept.append(run)
+            continue
+        try:
+            receipt = hv.load_receipt(folder, run_id)
+        except (FileNotFoundError, ValueError):
+            if run_id in queued:  # still queued or running: its receipt comes when it ends
+                kept.append(run)
+            continue  # otherwise it was removed from the queue without being armed
+        run["status"], run["outcome"] = hv.history_outcome(receipt)
+        kept.append(run)
+    return kept
 
 
 @router.post(

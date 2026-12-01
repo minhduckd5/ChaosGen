@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 const user_click = (element: Element) => userEvent.setup().click(element);
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -200,7 +200,9 @@ describe('CatalogPage: one catalog of single faults and batches', () => {
     renderPage();
     const card = await screen.findByTestId('batch-template-shop-chain');
     expect(card).toHaveTextContent('batch · 1 stage');
-    expect(card).toHaveTextContent('1 (parallel): process_kill on cart + network_latency on email');
+    const stage = within(card).getByTestId('template-stage-1');
+    expect(stage).toHaveTextContent('starts · 2 together');
+    expect(within(stage).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Pod killoncart30s', 'Network latencyonemail60s']);
     expect(card).toHaveTextContent('Expect: checkout survives');
     expect(screen.getByText('restarts within 60 s').parentElement).toHaveTextContent('Expect: restarts within 60 s');
     await user.selectOptions(screen.getByLabelText('Filter kind'), 'batch');

@@ -97,7 +97,9 @@ export const EvaluationPage: React.FC = () => {
   // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
   const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
-  const verdictPending = !!newerRun && JUDGED.includes(runOutcome(newerRun));
+  // a Bare Metal run keeps its verdict with its receipt, never as the last saved verdict: offer it instead of waiting
+  const newerHost = !!newerRun && /^[0-9a-f]{16}$/.test(newerRun.run_id);
+  const verdictPending = !!newerRun && !newerHost && JUDGED.includes(runOutcome(newerRun));
   const newerId = newerRun?.run_id;
   useEffect(() => {
     if (!verdictPending) return;
@@ -146,7 +148,11 @@ export const EvaluationPage: React.FC = () => {
         <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
           {newerRun && (
             <p className="rounded border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300" data-testid="verdict-newer-run">
-              {runOutcome(newerRun) === 'running'
+              {newerHost && runOutcome(newerRun) !== 'running' ? <>
+                  Latest run {newerRun.name} is a Bare Metal fault that ended {outcomeLabel(runOutcome(newerRun)).toUpperCase()}.{' '}
+                  <button type="button" className="underline" onClick={() => choose(newerRun.run_id)}>Open its verdict</button>.{' '}
+                </>
+                : runOutcome(newerRun) === 'running'
                 ? `Latest run ${newerRun.name} is still running. `
                 : verdictPending
                   ? `Latest run ${newerRun.name} ended ${outcomeLabel(runOutcome(newerRun)).toUpperCase()}; loading its verdict. `

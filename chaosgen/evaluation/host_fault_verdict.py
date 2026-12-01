@@ -183,3 +183,16 @@ def effect_path(directory: Path, run_id: str) -> Path:
     if not RUN_ID.fullmatch(run_id):
         raise ValueError("A Bare Metal run_id is 16 lowercase hex characters")
     return directory / f"host-fault-effect-{run_id}.json"
+
+
+def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:
+    """(status, outcome) for run history: the receipt's verdict, so a finished Bare Metal run is never left NOT_JUDGED."""
+    if receipt.get("outcome") == "failure":
+        return "INJECTION_FAILED", "ERROR"
+    report = verdict_from_receipt(receipt)
+    run_outcome = report.metadata.get("run_outcome")
+    if run_outcome == "ABORTED":
+        return "ABORTED", "ABORTED"
+    if run_outcome == "INCONCLUSIVE":
+        return "COMPLETED", "INCONCLUSIVE"
+    return "COMPLETED", report.verdict.value.upper()
