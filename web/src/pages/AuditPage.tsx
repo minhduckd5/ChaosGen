@@ -14,10 +14,12 @@ import {
 } from '../lib/auditEnums';
 import { useInfraContext } from '../context/InfraContext';
 
-function infraHint(ev: AuditEvent): string {
+export function infraHint(ev: AuditEvent): string {
   const ctx = ev.target_cluster_context as Record<string, unknown> | null | undefined;
   if (!ctx) return 'unknown';
   const env = String(ctx.environment_hint || ctx.cluster_type || '').toLowerCase();
+  // host fault events carry infra_id connect-host:<profile> and hint bare_metal; the filter offers them as type host
+  if (String(ctx.infra_id || '').startsWith('connect-host') || env.includes('bare_metal')) return 'host';
   if (env.includes('k8s') || env.includes('kube')) return 'kubernetes';
   if (env.includes('docker')) return 'docker';
   if (env.includes('broker') || env.includes('kafka')) return 'broker';

@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-import { AuditPage } from './AuditPage';
+import { AuditPage, infraHint } from './AuditPage';
 import { InfraProvider } from '../context/InfraContext';
 import { api } from '../lib/api';
 
@@ -22,4 +22,11 @@ it('refreshes both Audit queries when existing mutations invalidate the audit pr
   expect(api.getAuditRecent).toHaveBeenCalledTimes(2);
   expect(api.getAuditSummary).toHaveBeenCalledTimes(2);
   expect(api.getHistory).toHaveBeenCalledTimes(1);
+});
+
+it('files host fault events under the host type the Infra filter offers', () => {
+  const event = (ctx: Record<string, unknown>) => ({ target_cluster_context: ctx }) as never;
+  expect(infraHint(event({ infra_id: 'connect-host:p12', environment_hint: 'bare_metal' }))).toBe('host');
+  expect(infraHint(event({ infra_id: 'connect-kubernetes:b', environment_hint: 'kubernetes' }))).toBe('kubernetes');
+  expect(infraHint(event({}))).toBe('unknown');
 });

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EvaluationPage } from './EvaluationPage';
 
-vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn(), getRunVerdict: vi.fn(), listHostFaults: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn(), getRunVerdict: vi.fn(), getHistory: vi.fn() } }));
 import { api } from '../lib/api';
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -92,14 +92,11 @@ describe('EvaluationPage Bare Metal verdicts', () => {
   const hostVerdict = { ...failure, verdict: 'fail', experiment_name: 'Bare Metal stop on backend-jvm for 10s',
     presentation: { ...failure.presentation, status_label: 'FAILED — IMPROVE' },
     metadata: { run_id: 'fb4756e57e6b4f44', resilience: 'recovered', run_outcome: 'FAIL' } };
-  const row = { plan: { run_id: 'fb4756e57e6b4f44', fault: 'stop', unit: 'backend-jvm' }, state: 'done', outcome: 'success',
-    finished_at: 1796017517 };
   beforeEach(() => { vi.resetAllMocks(); window.history.replaceState(null, '', '/evaluation'); });
 
   it('opens a run from ?run= and shows its resilience class', async () => {
     window.history.replaceState(null, '', '/evaluation?run=fb4756e57e6b4f44');
     vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
     renderPage();
     expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
     expect(api.getRunVerdict).toHaveBeenCalledWith('fb4756e57e6b4f44');
@@ -113,7 +110,6 @@ describe('EvaluationPage Bare Metal verdicts', () => {
       impact_windows: [{ service: 'frontend-nginx', signal: 'latency_p95', first_minute_end: 1796055000, last_minute_end: 1796055180, peak: 0.098 }],
       eligible: [{ unit: 'backend-jvm', rank: 1, signals: ['restarts'] }],
       network_paths: [{ caller: 'frontend-nginx', callee: 'backend-api', status: 'callee_unknown' }] } } });
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
     renderPage();
     const block = await screen.findByTestId('verdict-run-window');
     expect(block).toHaveTextContent('16:05 UTC for 5 min');
@@ -123,16 +119,34 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Observed fault effect: observed. 1 user-impact window(s)');
   });
 
-  it('switches from the last experiment to a finished Bare Metal run', async () => {
+  const runs = [
+    { run_id: 'fb4756e57e6b4f44', name: 'stop backend-jvm', infra_id: 'connect-host:p12', status: 'COMPLETED', outcome: 'pass', started_at: '2026-11-30T05:00:00Z' },
+    { run_id: 'live-run', name: 'still going', infra_id: 'connect-host:p12', status: 'RUNNING', started_at: '2026-11-30T06:00:00Z' },
+    { run_id: 'k8s-run-1', name: 'checkout-latency', infra_id: 'connect-kubernetes:boutique', status: 'COMPLETED', outcome: 'fail', started_at: '2026-11-29T05:00:00Z' },
+  ];
+
+  it('lists finished runs of every environment in one source list and switches to one', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue(failure);
     vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row, { ...row, plan: { ...row.plan, run_id: 'aaaaaaaaaaaaaaaa' },
-      state: 'queued' }], running: [] } as never);
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
     renderPage();
     const source = await screen.findByLabelText('Verdict source');
-    expect(source.querySelectorAll('option')).toHaveLength(2); // the latest run + the one finished Bare Metal run
+    await waitFor(() => expect(source.querySelectorAll('option')).toHaveLength(3)); // latest saved + 2 finished runs
+    expect(source).toHaveTextContent('stop backend-jvm · Bare Metal');
+    expect(source).toHaveTextContent('checkout-latency · Kubernetes');
     fireEvent.change(source, { target: { value: 'fb4756e57e6b4f44' } });
     expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
     expect(window.location.search).toBe('?run=fb4756e57e6b4f44');
+  });
+
+  it('keeps the resilience and run-window slots on a run that cannot fill them, with the reason', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, metadata: { run_id: 'k8s-run-1' } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    const badge = await screen.findByTestId('verdict-resilience');
+    expect(badge).toHaveTextContent('RESILIENCE NOT RATED');
+    await waitFor(() => expect(badge.getAttribute('title')).toMatch(/Not available for Kubernetes runs yet/));
+    expect(screen.getByTestId('verdict-run-window-unavailable')).toHaveTextContent('not available for Kubernetes runs yet');
   });
 });
