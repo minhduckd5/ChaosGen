@@ -6,7 +6,7 @@ import { appendToDraft } from '../lib/runDraft';
 import { draftHostFault, draftPathFault, draftStep, faultLabel, type HostDraft } from '../lib/evidenceDraft';
 import { DOSE, saveHostDraft } from '../lib/hostFaults';
 import { envOfScope } from '../lib/environments';
-import type { HostTelemetry } from './HostTelemetryForm';
+import type { HostTelemetry } from './ProfileTelemetryForm';
 import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck, NetworkPathFinding } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];

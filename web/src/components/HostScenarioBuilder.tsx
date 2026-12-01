@@ -4,7 +4,7 @@ import { CheckFindings, CheckSendBar, DraftExtras, PlanTable, StageEditor } from
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
 import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type HostScenarioRequest } from '../lib/hostFaults';
-import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit } from './HostTelemetryForm';
+import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit } from './ProfileTelemetryForm';
 
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
 

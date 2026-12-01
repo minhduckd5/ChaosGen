@@ -1,5 +1,5 @@
 // A Catalog single-fault template as a host wrapper fault (deploy/host/aio-fault), for a host profile's Run builder.
-import type { HostFault, HostTelemetryUnit } from '../components/HostTelemetryForm';
+import type { HostFault, HostTelemetryUnit } from '../components/ProfileTelemetryForm';
 import type { HostFaultRequest } from './hostFaults';
 import { DOSE } from './hostFaults';
 import { ENVIRONMENTS } from './environments';

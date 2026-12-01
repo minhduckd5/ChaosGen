@@ -1,4 +1,4 @@
-import type { HostFault } from '../components/HostTelemetryForm';
+import type { HostFault } from '../components/ProfileTelemetryForm';
 
 export interface HostFaultRequest { unit: string; fault: HostFault; dose: number; seconds: number }
 export interface HostFaultCheck { check: string; status: 'pass' | 'fail'; detail: string }

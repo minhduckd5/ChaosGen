@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { draftHostFault, draftPathFault, draftStep } from './evidenceDraft';
-import type { HostTelemetryUnit } from '../components/HostTelemetryForm';
+import type { HostTelemetryUnit } from '../components/ProfileTelemetryForm';
 import type { NetworkPathFinding } from './analyzeEvidence';
 
 const row = (...signals: [string, number][]) => ({ namespace: 'shop', service: 'cartservice',

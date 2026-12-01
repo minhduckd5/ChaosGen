@@ -1,14 +1,14 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { HostTelemetryForm, type HostTelemetryUnit } from './HostTelemetryForm';
+import { ProfileTelemetryForm, type HostTelemetryUnit } from './ProfileTelemetryForm';
 
 vi.mock('../lib/api', () => ({ api: { testSystemProfile: vi.fn() } }));
 
 const unit: HostTelemetryUnit = { name: 'backend-jvm', resources: 'jvm_actuator', job: 'app', instance: '10.50.1.231:9966' };
 const view = (driver: 'host' | 'kubernetes', u: HostTelemetryUnit, onChange = vi.fn()) => {
   render(<QueryClientProvider client={new QueryClient()}>
-    <HostTelemetryForm profileId="p1" driver={driver} onChange={onChange} value={{ enabled: true, units: [u] }} />
+    <ProfileTelemetryForm profileId="p1" driver={driver} onChange={onChange} value={{ enabled: true, units: [u] }} />
   </QueryClientProvider>);
   return onChange;
 };
@@ -41,21 +41,21 @@ it('switches a Bare Metal entry point to nginx log metrics and hides the URI fil
   const onChange = vi.fn();
   const entry = { name: 'frontend-nginx', job: 'alloy', instance: '10.50.1.230:12345', exclude_uri: '/actuator.*' };
   const { rerender } = render(<QueryClientProvider client={new QueryClient()}>
-    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [entry] }} />
+    <ProfileTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [entry] }} />
   </QueryClientProvider>);
   expect(screen.getByLabelText('Entry exclude 0')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Entry kind 0'), { target: { value: 'nginx_alloy' } });
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
     entry_points: [expect.objectContaining({ kind: 'nginx_alloy' })] }));
   rerender(<QueryClientProvider client={new QueryClient()}>
-    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [{ ...entry, kind: 'nginx_alloy' }] }} />
+    <ProfileTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: [{ ...entry, kind: 'nginx_alloy' }] }} />
   </QueryClientProvider>);
   expect(screen.queryByLabelText('Entry exclude 0')).toBeNull();
 });
 
 it('offers no entry-point kind on Kubernetes profiles', () => {
   render(<QueryClientProvider client={new QueryClient()}>
-    <HostTelemetryForm profileId="p1" driver="kubernetes" onChange={vi.fn()}
+    <ProfileTelemetryForm profileId="p1" driver="kubernetes" onChange={vi.fn()}
       value={{ enabled: true, units: [{ ...unit, namespace: 'lab-monolith' }], entry_points: [{ name: 'web', job: 'app', instance: '', exclude_uri: '' }] }} />
   </QueryClientProvider>);
   expect(screen.queryByLabelText('Entry kind 0')).toBeNull();
@@ -66,7 +66,7 @@ it('lets an entry point name the other entry point it forwards to, never itself'
   const entries = [{ name: 'frontend-nginx', kind: 'nginx_alloy' as const, job: 'alloy', instance: '', exclude_uri: '' },
     { name: 'backend-api', job: 'petclinic', instance: '', exclude_uri: '/actuator.*' }];
   render(<QueryClientProvider client={new QueryClient()}>
-    <HostTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: entries }} />
+    <ProfileTelemetryForm profileId="p1" driver="host" onChange={onChange} value={{ enabled: true, units: [unit], entry_points: entries }} />
   </QueryClientProvider>);
   const options = [...screen.getByLabelText('Entry upstream 0').querySelectorAll('option')].map(o => o.value);
   expect(options).toEqual(['', 'backend-api']);

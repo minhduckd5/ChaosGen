@@ -1,7 +1,7 @@
 import type { Step } from './runDraft';
 import { FAULTS } from './runDraft';
 import { DOSE, type HostFaultRequest } from './hostFaults';
-import type { HostFault, HostTelemetryUnit } from '../components/HostTelemetryForm';
+import type { HostFault, HostTelemetryUnit } from '../components/ProfileTelemetryForm';
 import type { NetworkPathFinding } from './analyzeEvidence';
 
 type Deviation = { signal: string; outside_minutes: number };

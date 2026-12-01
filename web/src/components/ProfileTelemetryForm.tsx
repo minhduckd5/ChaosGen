@@ -59,7 +59,7 @@ function Cell({ label, aria, value, placeholder, onChange }: { label: string; ar
   );
 }
 
-export const HostTelemetryForm: React.FC<{
+export const ProfileTelemetryForm: React.FC<{
   profileId: string;
   driver?: Driver;
   value?: Partial<HostTelemetry>;

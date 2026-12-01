@@ -24,7 +24,7 @@ import { summarizeFault, type FaultFamily } from '../lib/faultSummary';
 import { envOfInfraId } from '../lib/environments';
 import { hostRequestFromTemplate } from '../lib/catalogHost';
 import { appendHostStage } from '../components/HostScenarioBuilder';
-import type { HostTelemetry } from '../components/HostTelemetryForm';
+import type { HostTelemetry } from '../components/ProfileTelemetryForm';
 
 const PARAM_LABELS: Record<string, string> = {
   latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',

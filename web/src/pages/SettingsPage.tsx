@@ -21,7 +21,7 @@ import {
 } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
-import { HostTelemetryForm } from '../components/HostTelemetryForm';
+import { ProfileTelemetryForm } from '../components/ProfileTelemetryForm';
 import { HostTunnelFields, JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields,SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
@@ -1187,7 +1187,7 @@ export const SettingsPage: React.FC = () => {
                           fallback={{ prometheus: prom, loki }}
                           onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, patch))}
                         />
-                        <HostTelemetryForm
+                        <ProfileTelemetryForm
                           profileId={String(p.profile_id)}
                           driver="kubernetes"
                           value={p.telemetry}
@@ -1697,7 +1697,7 @@ export const SettingsPage: React.FC = () => {
                               fallback={{ prometheus: prom, loki }}
                               onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'host', p.profile_id, patch))}
                             />
-                            <HostTelemetryForm
+                            <ProfileTelemetryForm
                               profileId={String(p.profile_id)}
                               value={p.telemetry}
                               status={systemsData?.systems.find((row) => row.id === p.profile_id)}

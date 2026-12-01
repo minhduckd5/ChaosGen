@@ -21,7 +21,6 @@ import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
-import { envOfInfraId } from '../lib/environments';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -391,7 +390,7 @@ export const ExperimentsPage: React.FC = () => {
                         <div className="font-semibold text-zinc-100">{run.name}</div>
                         <div className="text-[10px] text-zinc-500 mt-0.5">
                           ID: <span className="text-zinc-400">{run.run_id.substring(0, 8)}...</span>
-                          {envOfInfraId(run.infra_id).kind === 'host' && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
+                          {runOutcome(run) !== 'running' && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
                         </div>
                       </td>
 
