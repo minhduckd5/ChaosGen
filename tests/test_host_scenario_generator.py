@@ -179,7 +179,7 @@ def test_doses_above_the_first_rung_are_lowered_and_noted():
 def test_a_scenario_of_effects_only_names_no_cause():
     only = scenario("effects", "combined", [LAT_API, LAT_NGX], [[{"unit": "backend-jvm", "fault": "cpu", "dose": 10, "seconds": 60}]])
     out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [only]}))
-    assert "which are effects" in out["rejected"][0]["reason"]
+    assert "only effects" in out["rejected"][0]["reason"]
 
 
 def test_one_retry_sends_the_reasons_back_and_keeps_what_passes():
@@ -205,3 +205,21 @@ def test_no_retry_without_rejections_or_without_a_model():
     provider = FakeProvider({"scenarios": [good]})
     assert not gen.generate(REPORT, two_hosts(), provider_factory=lambda: provider)["retried"] and len(provider.calls) == 1
     assert not gen.generate(REPORT, two_hosts())["retried"]
+
+
+def test_a_deviation_on_a_protected_unit_counts_as_an_effect_not_a_cause():
+    report = {**REPORT, "services": REPORT["services"] + [{"service": "backend-host", "triage": {
+        "experiment_eligible": True, "deviations": [{"signal": "host_cpu_busy", "outside_minutes": 2}],
+        "corroborating_impact": [{"service": "backend-api", "signal": "latency_p95", "first_minute_end": 1000}]}}]}
+    hosts = two_hosts()
+    hosts.telemetry.units.append(hosts.telemetry.units[0].model_copy(update={"name": "backend-host", "role": "protected",
+                                                                            "allowed_faults": []}))
+    held = "deviation:backend-host:host_cpu_busy"
+    ok = scenario("kill-with-collateral", "combined", [KILL, held, LAT_API],
+                  [[{"unit": "backend-jvm", "fault": "kill", "dose": 0, "seconds": 30}]], "group-1")
+    only_effects = scenario("collateral-only", "combined", [held, LAT_API],
+                            [[{"unit": "backend-jvm", "fault": "cpu", "dose": 10, "seconds": 60}]], "group-1")
+    out = gen.generate(report, hosts, provider_factory=lambda: FakeProvider({"scenarios": [ok, only_effects]}))
+    assert [s["name"] for s in out["scenarios"]] == ["kill-with-collateral"]
+    assert "only effects" in out["rejected"][0]["reason"]
+    assert next(a for a in out["anomalies"] if a["id"] == held)["reproducible"] is False

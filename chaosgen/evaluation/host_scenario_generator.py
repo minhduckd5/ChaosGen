@@ -157,8 +157,9 @@ Rules:
 - Stages run one after another; steps inside one stage run together and must be on different hosts.
 - Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
   a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
-  latency, a slow callee needs a resource fault behind it. User-impact windows are effects and need no fault of their
-  own, but a scenario must also explain at least one cause.
+  latency, a slow callee needs a resource fault behind it. Anomalies with reproducible=false (user-impact windows,
+  deviations on protected units) are effects and need no fault of their own, but a scenario must also explain at
+  least one reproducible cause.
 - At most 6 scenarios. No prose outside the JSON."""
 
 
@@ -205,6 +206,19 @@ LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100}  # the Run builder's fir
 RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop"}
 
 
+def reproducible(anomaly: dict[str, Any], profile: Any) -> bool:
+    """Whether some allowed fault could cause this anomaly. A deviation on a protected unit, or one no allowed fault on
+    its unit matches, can only be an effect of faults elsewhere (e.g. backend-host CPU while the JVM on the same VM
+    restarts). User-impact windows are always effects."""
+    if anomaly["kind"] == "user_impact":
+        return False
+    if anomaly["kind"] != "deviation":
+        return True
+    unit = next((u for u in profile.telemetry.units if u.name == anomaly["unit"]), None)
+    wanted = next((faults for pattern, faults in REPRODUCES if re.match(pattern, anomaly["signal"])), set())
+    return unit is not None and unit.role == "target" and bool(wanted & set(unit.allowed_faults))
+
+
 def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> list[str]:
     """Explained anomalies no step reproduces. A deviation needs a matching fault on its own unit; a suspected path
     needs added latency; a slow callee needs a resource fault on a unit of the path (any unit when the path names
@@ -212,6 +226,8 @@ def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str,
     missing = []
     for anomaly_id in explains:
         a = by_id[anomaly_id]
+        if not a.get("reproducible", True) and a["kind"] == "deviation":
+            continue  # an effect: no fault can run on that unit
         if a["kind"] == "deviation":
             wanted = next((faults for pattern, faults in REPRODUCES if re.match(pattern, a["signal"])), set())
             if not any(st["unit"] == a["unit"] and st["fault"] in wanted for st in steps):
@@ -226,8 +242,9 @@ def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str,
                 need = "a resource fault on " + (", ".join(a["units"]) if a["units"] else "a unit behind the callee")
             if not ok:
                 missing.append(f"{anomaly_id} needs {need}")
-    if all(by_id[e]["kind"] == "user_impact" for e in explains):
-        missing.append("it explains only user-impact windows, which are effects; name the deviation or path that causes them")
+    if not any(by_id[e].get("reproducible", by_id[e]["kind"] != "user_impact") for e in explains):
+        missing.append("it explains only effects (user-impact windows or deviations no allowed fault can cause); "
+                       "name the deviation or path that causes them")
     return missing
 
 
@@ -320,6 +337,8 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
     base = {"anomalies": found, "groups": candidate_groups, "mode": mode}
     if not found:
         return {**base, "status": "no_anomalies", "scenarios": [], "rejected": []}
+    for a in found:
+        a["reproducible"] = reproducible(a, profile)
     view = {"topology": topology(profile), "anomalies": found, "candidate_groups": candidate_groups}
     source, note = "fallback", None
     reply, provider = None, None
