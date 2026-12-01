@@ -382,6 +382,7 @@ async def analyze_live_evidence(
     baseline_end: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned: a fixed baseline of baseline_hours ending here. Omit for the hours right before the window."),
     inspect_model: bool = Query(False),
     system: Optional[str] = Query(None, max_length=64, description="Bare Metal profile id with telemetry enabled. Omit for the Boutique lab."),
+    auto_generate: bool = Query(True, description="Host systems: generate scenarios into Pending approvals when a real anomaly is found."),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -390,12 +391,13 @@ async def analyze_live_evidence(
     if baseline_end is not None and baseline_end % 60:
         raise HTTPException(422, "The fixed baseline must end on a whole minute.")
     if system is not None:
-        from chaosgen.api.routes.host_faults import auto_generate
+        from chaosgen.api.routes.host_faults import auto_generate as auto_generate_scenarios
 
         result = await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
                                             baseline_end)
         # a real anomaly files generated scenarios in Pending approvals, in the background; nothing is queued
-        result["auto_generate"] = auto_generate(system, result, operator or "operator")
+        result["auto_generate"] = (auto_generate_scenarios(system, result, operator or "operator") if auto_generate
+                                   else {"status": "off", "reason": "Turned off for this analysis."})
         return result
     if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - LIVE_MAX_AGE_SECONDS:
         raise HTTPException(422, "That fixed baseline is older than the lab telemetry retention (about 13 days).")

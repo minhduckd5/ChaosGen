@@ -51,8 +51,6 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
   auto?: { status: string; reason?: string; anomalies?: number };
 }) {
   const client = useQueryClient();
-  // the old "ping the model": one tiny call to the Settings > AI provider, nothing about this system is sent
-  const ping = useMutation({ mutationFn: () => api.checkAi() });
   const [mode, setMode] = useState<'mix' | 'per_anomaly'>('mix');
   const [useModel, setUseModel] = useState(false);
   const generate = useMutation({ mutationFn: () => api.generateHostScenarios(profileId, {
@@ -84,11 +82,6 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
       </label>
       <button type="button" className={`${button} border-purple-800 text-purple-300`} disabled={generate.isPending}
         onClick={() => generate.mutate()}>{generate.isPending ? 'Generating…' : 'Generate'}</button>
-      <button type="button" className={`${button} border-industrial-700 text-zinc-300`} disabled={ping.isPending}
-        onClick={() => ping.mutate()}>{ping.isPending ? 'Testing…' : 'Test model'}</button>
-      {ping.data && <span role="status" data-testid="model-ping" className={ping.data.ok ? 'text-emerald-300' : 'text-amber-300'}>
-        {ping.data.ok ? 'Model answered' : 'Model failed'}: {ping.data.provider}{ping.data.model ? ` / ${ping.data.model}` : ''}. {ping.data.message}</span>}
-      {ping.error && <span role="alert" className="text-amber-300">{(ping.error as Error).message}</span>}
     </div>
     {auto && <p data-testid="auto-generate" className={auto.status === 'started' ? 'text-cyan-300' : 'text-zinc-500'}>
       {auto.status === 'started'

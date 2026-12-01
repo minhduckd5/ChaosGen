@@ -114,3 +114,28 @@ def test_automatic_generation_runs_only_on_a_real_anomaly_and_falls_back_to_rule
     items = host_proposals.load()
     assert len(items) == 2 and {p["trigger"] for p in items} == {"auto"} and {p["source"] for p in items} == {"fallback"}
     assert host_fault_queue.load() == []
+
+
+def test_the_analyze_route_honours_the_auto_generate_switch(monkeypatch):
+    from chaosgen.api.routes import host_faults, telemetry
+    from chaosgen.config import settings as config
+    from chaosgen.config.settings import ChaosGenSettings
+
+    monkeypatch.delenv("CHAOSGEN_GATEWAY_SECRET", raising=False)
+    monkeypatch.setattr(config, "load_settings", lambda *a, **k: ChaosGenSettings.model_validate(
+        {"connect": {"host_profiles": [two_hosts().model_dump(mode="json")]}}))
+
+    async def analyze(system, minutes, hours, start, inspect, baseline_end):
+        return {"report": REPORT, "live_window": {"observation_start": 600}}
+    monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    called = []
+    monkeypatch.setattr(host_faults, "auto_generate", lambda *a: called.append(a) or {"status": "started"})
+    app = FastAPI()
+    app.include_router(telemetry.router)
+    app.state.mutating_lock = threading.Lock()
+    app.state.orchestrator = type("Idle", (), {"state": "idle"})()
+    client = TestClient(app)
+    off = client.post(f"/v1/telemetry/analyze-live-evidence?system={SYSTEM}&auto_generate=false", headers=H).json()
+    assert off["auto_generate"]["status"] == "off" and called == []
+    on = client.post(f"/v1/telemetry/analyze-live-evidence?system={SYSTEM}", headers=H).json()
+    assert on["auto_generate"] == {"status": "started"} and len(called) == 1

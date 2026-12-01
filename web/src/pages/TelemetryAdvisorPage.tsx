@@ -80,6 +80,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Live analysis with the current evidence pipeline (observation window + earlier baseline).
   const [observationMinutes, setObservationMinutes] = useState(15);
   const [liveInspect, setLiveInspect] = useState(false);
+  // host systems: generate scenarios into Pending approvals when the analysis finds a real anomaly
+  const [autoGenerate, setAutoGenerate] = useState(true);
   // 'lookback' ends now. 'specific' starts at a chosen time in the browser's local zone.
   const [windowKind, setWindowKind] = useState<'lookback' | 'specific'>('lookback');
   const [startLocal, setStartLocal] = useState('');
@@ -202,7 +204,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
       }
       // Model review is built for pod captures; a profiled system returns triage only.
       return api.analyzeLiveEvidence(observationMinutes, false,
-        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours });
+        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours, autoGenerate: autoGenerate && env.kind === 'host' });
     },
     onMutate: () => {
       setLiveResult(null);
@@ -395,6 +397,20 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 aria-describedby="live-inspect-note" onChange={event => setLiveInspect(event.target.checked)} />
               Also send flagged services to the configured model for review.
             </label>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-300" data-testid="auto-generate-controls">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={autoGenerate && env.kind === 'host'} disabled={anyAnalysisBusy || env.kind !== 'host'}
+                  aria-describedby="auto-generate-note" onChange={event => setAutoGenerate(event.target.checked)} />
+                Generate chaos scenarios automatically when a real anomaly is found.
+              </label>
+              <button type="button" className="ui-button" data-testid="test-model-btn" disabled={llmTestMutation.isPending}
+                onClick={() => llmTestMutation.mutate()}>{llmTestMutation.isPending ? 'Testing model…' : 'Test model'}</button>
+              {llmTestMsg && <span role="status" className="text-xs text-zinc-400" data-testid="test-model-result">{llmTestMsg}</span>}
+            </div>
+            <p id="auto-generate-note" className="-mt-2 text-[11px] text-zinc-500">
+              {env.kind === 'host'
+                ? `Uses the Settings → AI model (${activeProvider}${activeModel ? ` / ${activeModel}` : ''}) inside the generator's rules, rule draft if it fails. Proposals go to Pending approvals; nothing is queued.`
+                : `Not available for ${env.name} yet: the generator plans Bare Metal faults only.`}</p>
             <p id="live-inspect-note" className="-mt-2 text-[11px] text-zinc-500" data-testid="live-inspect-note">
               {selectedProfile
                 ? `Not available for ${selectedProfile.name || selectedProfile.id}: model review reads Kubernetes pod captures only. The scenario generator below uses the Settings → AI model.`

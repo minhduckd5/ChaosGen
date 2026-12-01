@@ -102,7 +102,7 @@ export type EvidenceResult = {
       pod_lifecycle?: PodLifecycle })[];
   };
   // host systems: whether a real anomaly started automatic scenario generation (proposals go to Pending approvals)
-  auto_generate?: { status: 'started' | 'skipped' | 'not_available'; reason?: string; anomalies?: number };
+  auto_generate?: { status: 'started' | 'skipped' | 'not_available' | 'off'; reason?: string; anomalies?: number };
   inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';
   inspection: { services: InspectionService[]; usage: { requests: number; reserved_tokens: number } } | null;
 };

@@ -835,5 +835,31 @@ it('analyzes a bare-metal system profile with its baseline and without model rev
   expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeDisabled();
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
   expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual(
-    [15, false, { system: 'client-server-plan12', baselineHours: 2 }]);
+    [15, false, { system: 'client-server-plan12', baselineHours: 2, autoGenerate: false }]);
+  // the profile has no host driver: automatic generation is shown, disabled, with the reason
+  expect(screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.')).toBeDisabled();
+  expect(screen.getByTestId('test-model-btn')).toBeVisible();
+});
+
+it('sends the automatic-generation choice for a host system before Analyze, and tests the model from the form', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { llm_provider: 'openai', llm_model: 'openclaw-full' } } as any);
+  vi.mocked(api.getPending).mockResolvedValue({ pending: [] } as any);
+  vi.mocked(api.listSystemProfiles).mockResolvedValueOnce({ default: 'boutique-lab', systems: [{ id: 'p12', name: 'plan12', driver: 'host',
+    status: 'ready', architecture: 'client_server', units: ['backend-jvm'], entry_points: [], baseline_hours: 2,
+    retention_seconds: 604800 }] } as any);
+  vi.mocked(api.checkAi).mockResolvedValue({ ok: true, provider: 'openai', model: 'openclaw-full', message: 'models.list OK' } as any);
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  renderPage();
+  await screen.findByRole('option', { name: /plan12/ });
+  await user.selectOptions(screen.getByTestId('live-system-select'), 'p12');
+  const auto = screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.');
+  expect(auto).toBeChecked();
+  expect(screen.getByText(/Uses the Settings → AI model \(openai \/ openclaw-full\)/)).toBeVisible();
+  await user.click(screen.getByTestId('test-model-btn'));
+  expect(await screen.findByTestId('test-model-result')).toHaveTextContent('ok openai/openclaw-full');
+  await user.click(auto);
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0][2]).toMatchObject({ system: 'p12', autoGenerate: false });
 });
