@@ -15,6 +15,7 @@ const result: GenerateResult = { status: 'generated', source: 'model', model: 'o
   groups: [{ id: 'group-1', anomalies: ['deviation:backend-jvm:restarts', 'impact:backend-api:latency_p95:1'], evidence: ['deviation during the user impact'] }],
   scenarios: [{ name: 'crash-under-load', mode: 'combined', group_id: 'group-1', why: 'restart caused the latency',
     explains: ['deviation:backend-jvm:restarts', 'impact:backend-api:latency_p95:1'], content_id: 'c'.repeat(64), estimated_seconds: 30,
+    adjustments: ['dose lowered to the first rung: stage 1: cpu on backend-jvm 50 -> 10'],
     request: { name: 'crash-under-load', gap_seconds: 30, stages: [{ steps: [{ unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }] }] } }],
   rejected: [{ scenario: { name: 'cross' }, reason: 'combines anomalies without shared evidence' }] };
 
@@ -29,6 +30,7 @@ it('generates from the Analyze window without the model unless asked, and loads 
   expect(await screen.findByTestId('generated-crash-under-load')).toHaveTextContent('combined · group-1');
   expect(screen.getByText(/Proposed by openai \/ openclaw-full/)).toBeInTheDocument();
   expect(screen.getByText('1 rejected')).toBeInTheDocument();
+  expect(screen.getByTestId('generated-adjustments')).toHaveTextContent('50 -> 10');
   fireEvent.click(screen.getByRole('button', { name: 'Load into Run builder' }));
   expect(onLoaded).toHaveBeenCalledOnce();
   expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });

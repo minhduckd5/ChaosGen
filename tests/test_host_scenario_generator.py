@@ -69,7 +69,7 @@ def test_the_model_decides_within_groups_and_the_validator_rejects_the_rest():
         scenario("cpu-spike", "per_anomaly", [CPU], [[{"unit": "frontend-host", "fault": "cpu", "dose": 10, "seconds": 60}]]),
         scenario("cross-group", "combined", [KILL, CPU], [[{"unit": "backend-jvm", "fault": "kill", "dose": 0, "seconds": 30}]]),
         scenario("invented", "per_anomaly", ["deviation:db:locks"], [[{"unit": "backend-jvm", "fault": "kill", "seconds": 30}]]),
-        scenario("bad-fault", "per_anomaly", [KILL], [[{"unit": "frontend-host", "fault": "kill", "dose": 0, "seconds": 30}]]),
+        scenario("bad-fault", "per_anomaly", [CPU], [[{"unit": "frontend-host", "fault": "cpu", "dose": 10, "seconds": 999}]]),
         scenario("two-ids", "per_anomaly", [KILL, LAT_API], [[{"unit": "backend-jvm", "fault": "kill", "seconds": 30}]]),
     ]}
     provider = FakeProvider(reply)
@@ -80,7 +80,7 @@ def test_the_model_decides_within_groups_and_the_validator_rejects_the_rest():
     reasons = {r["scenario"]["name"]: r["reason"] for r in out["rejected"]}
     assert "without shared evidence" in reasons["cross-group"]
     assert "not observed" in reasons["invented"]
-    assert "does not pass Check" in reasons["bad-fault"] and "not in frontend-host's allowed faults" in reasons["bad-fault"]
+    assert "does not pass Check" in reasons["bad-fault"] and "duration" in reasons["bad-fault"]
     assert "exactly one anomaly" in reasons["two-ids"]
     system, data = provider.calls[0]
     assert "candidate group" in system and '"allowed_faults"' in data and KILL in data
@@ -151,3 +151,57 @@ def test_the_fallback_note_names_the_refusal_behind_a_retry_wrapper():
         return P()
     out = gen.generate(REPORT, two_hosts(), provider_factory=provider)
     assert out["note"].startswith("model unavailable (Refused HTTP 401)") and "API key" not in out["note"]
+
+
+# The model's real 12-01 proposal for run 7798e97b: it cited the restart but held no kill, at 50 % and 30 % CPU.
+REAL = scenario("group-1-combined", "combined", [LAT_API, LAT_NGX, KILL, PATH],
+                [[{"unit": "backend-jvm", "fault": "cpu", "dose": 50, "seconds": 60},
+                  {"unit": "frontend-host", "fault": "cpu", "dose": 30, "seconds": 60}]], "group-1")
+
+
+def test_coverage_rejects_a_scenario_that_cites_a_restart_without_a_kill():
+    out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [REAL]}))
+    assert out["scenarios"] == []
+    assert f"{KILL} needs kill or stop on backend-jvm" in out["rejected"][0]["reason"]
+
+
+def test_doses_above_the_first_rung_are_lowered_and_noted():
+    fixed = {**REAL, "stages": [{"steps": [{"unit": "backend-jvm", "fault": "cpu", "dose": 50, "seconds": 60},
+                                           {"unit": "frontend-host", "fault": "cpu", "dose": 30, "seconds": 60}]},
+                                {"steps": [{"unit": "backend-jvm", "fault": "kill", "dose": 0, "seconds": 30}]}]}
+    out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [fixed]}))
+    scenario_ = out["scenarios"][0]
+    assert [st["dose"] for st in scenario_["request"]["stages"][0]["steps"]] == [10, 10]
+    assert scenario_["adjustments"] == ["dose lowered to the first rung: stage 1: cpu on backend-jvm 50 -> 10",
+                                        "dose lowered to the first rung: stage 1: cpu on frontend-host 30 -> 10"]
+
+
+def test_a_scenario_of_effects_only_names_no_cause():
+    only = scenario("effects", "combined", [LAT_API, LAT_NGX], [[{"unit": "backend-jvm", "fault": "cpu", "dose": 10, "seconds": 60}]])
+    out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [only]}))
+    assert "which are effects" in out["rejected"][0]["reason"]
+
+
+def test_one_retry_sends_the_reasons_back_and_keeps_what_passes():
+    good = {**REAL, "stages": [{"steps": [{"unit": "backend-jvm", "fault": "kill", "dose": 0, "seconds": 30}]}]}
+
+    class Twice:
+        def __init__(self):
+            self.calls = []
+
+        def complete(self, system, data, response_model):
+            self.calls.append(data)
+            return response_model.model_validate({"scenarios": [REAL] if len(self.calls) == 1 else [good]})
+    provider = Twice()
+    out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: provider)
+    assert len(provider.calls) == 2 and out["retried"]
+    assert "your_previous_proposals_were_rejected" in provider.calls[1] and "needs kill or stop" in provider.calls[1]
+    assert [s["name"] for s in out["scenarios"]] == ["group-1-combined"]
+    assert [r["round"] for r in out["rejected"]] == [1]
+
+
+def test_no_retry_without_rejections_or_without_a_model():
+    good = scenario("kill", "per_anomaly", [KILL], [[{"unit": "backend-jvm", "fault": "kill", "dose": 0, "seconds": 30}]])
+    provider = FakeProvider({"scenarios": [good]})
+    assert not gen.generate(REPORT, two_hosts(), provider_factory=lambda: provider)["retried"] and len(provider.calls) == 1
+    assert not gen.generate(REPORT, two_hosts())["retried"]

@@ -155,13 +155,20 @@ Rules:
 - Use only units with role "target" and only their allowed_faults. Dose within the fault's range (0 for kill/stop);
   seconds within the given range. Start low: the operator raises the dose after a clean run.
 - Stages run one after another; steps inside one stage run together and must be on different hosts.
+- Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
+  a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
+  latency, a slow callee needs a resource fault behind it. User-impact windows are effects and need no fault of their
+  own, but a scenario must also explain at least one cause.
 - At most 6 scenarios. No prose outside the JSON."""
 
 
-def ask_model(provider: Any, report_view: dict[str, Any], mode: str) -> GenReply:
-    data = json.dumps({**report_view, "requested_mode": "per_anomaly only" if mode == "per_anomaly" else
-                       "mix: decide per candidate group whether to combine or split"}, separators=(",", ":"))
-    return provider.complete(SYSTEM, data, GenReply)
+def ask_model(provider: Any, report_view: dict[str, Any], mode: str,
+              rejected: Optional[list[dict[str, Any]]] = None) -> GenReply:
+    body = {**report_view, "requested_mode": "per_anomaly only" if mode == "per_anomaly" else
+            "mix: decide per candidate group whether to combine or split"}
+    if rejected:  # the one retry: what the validator refused, and why
+        body["your_previous_proposals_were_rejected"] = [{"name": r["scenario"]["name"], "reason": r["reason"]} for r in rejected]
+    return provider.complete(SYSTEM, json.dumps(body, separators=(",", ":")), GenReply)
 
 
 def fallback(found: list[dict[str, Any]], profile: Any) -> GenReply:
@@ -187,9 +194,58 @@ def fallback(found: list[dict[str, Any]], profile: Any) -> GenReply:
 
 # --- 3. validation --------------------------------------------------------------------------------------------------
 
+# Which faults reproduce a unit's own signal. A user-impact window is an effect, so it needs no fault of its own.
+REPRODUCES = [
+    (r"^(pod_lifecycle|restarts)$", {"kill", "stop"}),
+    (r"^(host_cpu_busy|jvm_cpu)$", {"cpu"}),
+    (r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used)$", {"memory"}),
+    (r"^host_(rx|tx)_bytes$", {"latency"}),
+]
+LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100}  # the Run builder's first rung; raise it after a clean run
+RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop"}
+
+
+def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> list[str]:
+    """Explained anomalies no step reproduces. A deviation needs a matching fault on its own unit; a suspected path
+    needs added latency; a slow callee needs a resource fault on a unit of the path (any unit when the path names
+    none). A scenario that explains only user-impact windows names no cause, so it is uncovered too."""
+    missing = []
+    for anomaly_id in explains:
+        a = by_id[anomaly_id]
+        if a["kind"] == "deviation":
+            wanted = next((faults for pattern, faults in REPRODUCES if re.match(pattern, a["signal"])), set())
+            if not any(st["unit"] == a["unit"] and st["fault"] in wanted for st in steps):
+                missing.append(f"{anomaly_id} needs {' or '.join(sorted(wanted)) or 'a fault that no wrapper fault provides'}"
+                               f" on {a['unit']}")
+        elif a["kind"] == "network_path":
+            if a["status"] == "path_suspected":
+                ok = any(st["fault"] == "latency" for st in steps)
+                need = "added latency on the path"
+            else:
+                ok = any(st["fault"] in RESOURCE_FAULTS and (not a["units"] or st["unit"] in a["units"]) for st in steps)
+                need = "a resource fault on " + (", ".join(a["units"]) if a["units"] else "a unit behind the callee")
+            if not ok:
+                missing.append(f"{anomaly_id} needs {need}")
+    if all(by_id[e]["kind"] == "user_impact" for e in explains):
+        missing.append("it explains only user-impact windows, which are effects; name the deviation or path that causes them")
+    return missing
+
+
+def clamp(request: dict[str, Any]) -> list[str]:
+    """Lower every dose above the first rung to it, in place. Returns what changed."""
+    notes = []
+    for s_index, stage in enumerate(request["stages"], 1):
+        for step in stage["steps"]:
+            low = LOWEST_DOSE.get(step["fault"])
+            if low is not None and step["dose"] > low:
+                notes.append(f"stage {s_index}: {step['fault']} on {step['unit']} {step['dose']} -> {low}")
+                step["dose"] = low
+    return notes
+
 def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: list[dict[str, Any]], profile: Any,
              mode: str, max_parallel: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     known = {a["id"] for a in found}
+    by_id = {a["id"]: a for a in found}
     group_of = {m: g["id"] for g in candidate_groups for m in g["anomalies"]}
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
@@ -216,6 +272,11 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
                 continue
         request = {"name": re.sub(r"[^A-Za-z0-9._-]+", "-", s.name).strip("-")[:60] or "generated",
                    "gap_seconds": 30, "stages": [{"steps": [st.model_dump() for st in stage.steps]} for stage in s.stages]}
+        missing = uncovered(s.explains, [st for stage in request["stages"] for st in stage["steps"]], by_id)
+        if missing:
+            refuse("does not reproduce what it claims to explain: " + "; ".join(missing))
+            continue
+        clamped = clamp(request)
         result = check_scenario(profile, request, max_parallel)
         if not result["valid"]:
             refuse("does not pass Check: " + "; ".join(f"{c['where']} {c['check']}: {c['detail']}"
@@ -227,7 +288,8 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
         seen.add(result["content_id"])
         accepted.append({"name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
                          "explains": s.explains, "why": s.why, "request": request, "content_id": result["content_id"],
-                         "estimated_seconds": result["estimated_seconds"]})
+                         "estimated_seconds": result["estimated_seconds"],
+                         "adjustments": [f"dose lowered to the first rung: {n}" for n in clamped]})
         if len(accepted) == MAX_SCENARIOS:
             break
     return accepted, rejected
@@ -260,15 +322,28 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
         return {**base, "status": "no_anomalies", "scenarios": [], "rejected": []}
     view = {"topology": topology(profile), "anomalies": found, "candidate_groups": candidate_groups}
     source, note = "fallback", None
-    reply = None
+    reply, provider = None, None
     if provider_factory is not None:
         try:
-            reply = ask_model(provider_factory(), view, mode)
+            provider = provider_factory()
+            reply = ask_model(provider, view, mode)
             source = "model"
         except Exception as exc:  # noqa: BLE001 - a missing key, timeout or malformed reply falls back, and says so
             note = f"model unavailable ({_cause(exc)}); used the rule-based draft"
     if reply is None:
         reply = fallback(found, profile)
     accepted, rejected = validate(reply, found, candidate_groups, profile, mode, max_parallel)
+    retried = False
+    if source == "model" and rejected:
+        # one retry, never more: the model sees what the validator refused and why
+        try:
+            again, still = validate(ask_model(provider, view, mode, rejected), found, candidate_groups, profile, mode,
+                                    max_parallel)
+            retried = True
+            ids = {a["content_id"] for a in accepted}
+            accepted += [a for a in again if a["content_id"] not in ids][:max(0, MAX_SCENARIOS - len(accepted))]
+            rejected = [{**r, "round": 1} for r in rejected] + [{**r, "round": 2} for r in still]
+        except Exception as exc:  # noqa: BLE001
+            note = f"retry unavailable ({_cause(exc)}); kept the first answer"
     return {**base, "status": "generated" if accepted else "none_valid", "source": source, "note": note,
-            "scenarios": accepted, "rejected": rejected}
+            "retried": retried, "scenarios": accepted, "rejected": rejected}

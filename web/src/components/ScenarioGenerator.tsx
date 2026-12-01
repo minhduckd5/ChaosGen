@@ -19,6 +19,8 @@ function Card({ s, onLoad }: { s: GeneratedScenario; onLoad: () => void }) {
     </div>
     {s.why && <p className="mt-1 text-zinc-300">{s.why}</p>}
     <p className="mt-1 text-zinc-500">Explains: {s.explains.join(', ')}</p>
+    {!!s.adjustments?.length && <ul className="mt-1 text-amber-300" data-testid="generated-adjustments">
+      {s.adjustments.map(a => <li key={a}>{a}</li>)}</ul>}
     <ol className="mt-2 space-y-1">
       {s.request.stages.map((stage, i) => <li key={i} className="flex flex-wrap items-center gap-1">
         <span className="text-zinc-500">{i === 0 ? 'starts' : 'then'}</span>
@@ -66,7 +68,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded }: {
     {result && <div className="space-y-2" data-testid="generator-result">
       <p className="text-zinc-400">
         {result.anomalies.length} anomal{result.anomalies.length === 1 ? 'y' : 'ies'}, {result.groups.length} evidence group(s).{' '}
-        {result.source === 'model' ? `Proposed by ${result.model ?? 'the model'}.` : 'Rule-based draft.'}
+        {result.source === 'model' ? `Proposed by ${result.model ?? 'the model'}${result.retried ? ', after one retry with the rejection reasons' : ''}.` : 'Rule-based draft.'}
         {result.note ? ` ${result.note}.` : ''}</p>
       {result.groups.map(g => <p key={g.id} className="text-zinc-500">{g.id}: {g.anomalies.join(', ')} (linked by {g.evidence.join(', ')})</p>)}
       {result.status === 'no_anomalies' && <p className="text-zinc-400">This window has no anomalies to generate from.</p>}
@@ -74,7 +76,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded }: {
       <ul className="space-y-2">{result.scenarios.map(s => <Card key={s.content_id} s={s} onLoad={() => { loadIntoBuilder(profileId, s.request); onLoaded(); }} />)}</ul>
       {result.rejected.length > 0 && <details><summary className="cursor-pointer text-zinc-500">{result.rejected.length} rejected</summary>
         <ul className="mt-1 space-y-1">{result.rejected.map((r, i) => <li key={i} className="text-zinc-400">
-          <span className="text-zinc-200">{r.scenario.name}</span>: {r.reason}</li>)}</ul></details>}
+          <span className="text-zinc-200">{r.scenario.name}</span>{r.round ? ` (round ${r.round})` : ''}: {r.reason}</li>)}</ul></details>}
     </div>}
   </section>;
 }
