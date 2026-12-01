@@ -15,7 +15,11 @@ SOURCE = Path(__file__).resolve().parents[1] / "deploy/host/aio-fault"
 RUN_ID, OTHER = "0123456789abcdef", "fedcba9876543210"
 ALLOW = {"max_seconds": 120, "services": {
     "petclinic.service": {"cpu": {"max_percent": 80}, "memory": {"max_mib": 512}, "kill": {}, "stop": {}},
-    "nginx.service": {"latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}},
+    "nginx.service": {"latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
+                      "loss": {"max_percent": 30, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
+                      "partition": {"max_direction": 2, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}},
+    "postgresql@16-plan12.service": {"db_block": {"dev": "lo", "peer": "127.0.0.1", "port": 5432}, "db_pause": {},
+                                     "db_stop": {}},
 }}
 
 
@@ -47,6 +51,8 @@ class Host:
             stdout = self.runtime_max
         elif "is-active" in text and text.endswith(".timer"):
             stdout = self.timer
+        elif "qdisc show" in text and text.endswith(" ingress"):
+            stdout = ""  # real tc prints nothing when the device has no ingress qdisc
         elif "qdisc show" in text:
             stdout = f"qdisc {self.root_qdisc} 0: root refcnt 2"
         elif "is-active" in text:
@@ -189,3 +195,110 @@ def test_identity_is_read_only_and_allow_listed(wrapper, capsys):
     assert code == 0 and result["service"] == "petclinic.service"
     assert all(c[:2] == [wrapper.SYSTEMCTL, "show"] for c in wrapper.host.calls)
     assert call(wrapper, capsys, "identity", "postgresql.service")[0] == 2
+
+
+
+# --- v3: loss, partition and the three database faults ------------------------------------------------------------
+
+DB = "postgresql@16-plan12.service"
+
+
+def joined(wrapper):
+    return [" ".join(c) for c in wrapper.host.calls]
+
+
+@pytest.mark.parametrize("argv,words", [
+    (["arm", "loss", "nginx.service", "31", "60", RUN_ID], "dose must be 1-30"),
+    (["arm", "partition", "nginx.service", "3", "60", RUN_ID], "dose must be 1-2"),
+    (["arm", "partition", "nginx.service", "0", "60", RUN_ID], "dose must be 1-2"),
+    (["arm", "db_pause", DB, "5", "30", RUN_ID], "takes dose 0"),
+    (["arm", "db_stop", "petclinic.service", "0", "30", RUN_ID], "not allowed"),      # only the database unit
+    (["arm", "kill", DB, "0", "30", RUN_ID], "not allowed"),                          # never kill the retained DB
+    (["arm", "stop", DB, "0", "30", RUN_ID], "not allowed"),
+])
+def test_new_faults_keep_the_grammar_and_the_allow_list(wrapper, capsys, argv, words):
+    code, result = call(wrapper, capsys, *argv)
+    assert code == 2 and words in result["refused"]
+    assert not any(c[0] == wrapper.TC and "add" in c for c in wrapper.host.calls)
+
+
+def test_loss_drops_only_the_peer_port_after_the_removal_timer(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "loss", "nginx.service", "5", "60", RUN_ID)
+    calls = joined(wrapper)
+    timer = next(i for i, c in enumerate(calls) if "--on-active=60" in c and "qdisc del dev ens18 root" in c)
+    netem = next(i for i, c in enumerate(calls) if "netem loss 5%" in c)
+    assert code == 0 and armed["expiry"] == "qdisc removal timer" and timer < netem
+    assert any("match ip dst 10.50.1.231/32 match ip dport 9966 0xffff flowid 1:4" in c for c in calls)
+    assert not any("ingress" in c for c in calls)
+    assert call(wrapper, capsys, "revert", RUN_ID)[1]["reverted"]
+    assert [wrapper.TC, "qdisc", "del", "dev", "ens18", "root"] in wrapper.host.calls
+
+
+def test_one_way_partition_drops_every_request_and_nothing_inbound(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "partition", "nginx.service", "1", "43", RUN_ID)
+    calls = joined(wrapper)
+    assert code == 0 and armed["both_ways"] is False and any("netem loss 100%" in c for c in calls)
+    assert not any("ingress" in c for c in calls)
+
+
+def test_two_way_partition_adds_an_inbound_drop_with_its_own_timer_and_removes_both(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "partition", "nginx.service", "2", "43", RUN_ID)
+    calls = joined(wrapper)
+    inbound_timer = next(i for i, c in enumerate(calls) if "--on-active=43" in c and "qdisc del dev ens18 ingress" in c)
+    inbound = next(i for i, c in enumerate(calls) if "match ip src 10.50.1.231/32 match ip sport 9966" in c)
+    assert code == 0 and armed["both_ways"] and inbound_timer < inbound and "action drop" in calls[inbound]
+    assert not any("/bin/sh" in c for c in calls)
+    call(wrapper, capsys, "revert", RUN_ID)
+    assert [wrapper.TC, "qdisc", "del", "dev", "ens18", "ingress"] in wrapper.host.calls
+    assert [wrapper.SYSTEMCTL, "stop", f"aio-fault-{RUN_ID}-restore-in.timer"] in wrapper.host.calls
+
+
+def test_two_way_partition_never_touches_an_existing_ingress_qdisc(wrapper, capsys, monkeypatch):
+    real = wrapper.host
+
+    def host(argv, check=True):
+        if argv[-1] == "ingress" and "show" in argv:
+            return subprocess.CompletedProcess(argv, 0, "qdisc ingress ffff: parent ffff:fff1", "")
+        return real(argv, check)
+    monkeypatch.setattr(wrapper, "run", host)
+    code, result = call(wrapper, capsys, "arm", "partition", "nginx.service", "2", "43", RUN_ID)
+    assert code == 2 and "ingress qdisc" in result["refused"]
+
+
+def test_db_block_drops_the_app_to_database_port_on_loopback(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "db_block", DB, "0", "30", RUN_ID)
+    calls = joined(wrapper)
+    assert code == 0 and armed["dev"] == "lo" and any("netem loss 100%" in c for c in calls)
+    assert any("match ip dst 127.0.0.1/32 match ip dport 5432 0xffff" in c for c in calls)
+
+
+def test_db_pause_arms_the_resume_timer_before_it_stops_every_process(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "db_pause", DB, "0", "20", RUN_ID)
+    calls = joined(wrapper)
+    timer = next(i for i, c in enumerate(calls) if "--on-active=20" in c and "SIGCONT" in c)
+    pause = calls.index(f"{wrapper.SYSTEMCTL} kill --kill-whom=all -s SIGSTOP {DB}")
+    assert code == 0 and armed["expiry"] == "resume timer" and timer < pause
+    assert not any("SIGKILL" in c for c in calls)
+    call(wrapper, capsys, "revert", RUN_ID)
+    assert [wrapper.SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", DB] in wrapper.host.calls
+
+
+def test_db_pause_resumes_at_once_when_the_stop_signal_fails(wrapper, capsys):
+    wrapper.host.fail = "SIGSTOP"
+    code, _ = call(wrapper, capsys, "arm", "db_pause", DB, "0", "20", RUN_ID)
+    assert code == 1 and [wrapper.SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", DB] in wrapper.host.calls
+
+
+def test_db_stop_is_a_clean_stop_after_its_restart_timer(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "db_stop", DB, "0", "30", RUN_ID)
+    calls = joined(wrapper)
+    timer = next(i for i, c in enumerate(calls) if "--on-active=30" in c and f"start {DB}" in c)
+    assert code == 0 and timer < calls.index(f"{wrapper.SYSTEMCTL} stop {DB}") and armed["expiry"] == "restart timer"
+    call(wrapper, capsys, "revert", RUN_ID)
+    assert [wrapper.SYSTEMCTL, "start", DB] in wrapper.host.calls
+
+
+def test_a_timed_database_fault_still_blocks_a_second_fault_on_the_host(wrapper, capsys):
+    call(wrapper, capsys, "arm", "db_pause", DB, "0", "20", RUN_ID)
+    code, result = call(wrapper, capsys, "arm", "cpu", "petclinic.service", "10", "60", OTHER)
+    assert code == 2 and "another fault" in result["refused"]

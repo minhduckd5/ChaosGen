@@ -594,7 +594,7 @@ class HostConnectSettings(BaseModel):
         return _jump_hosts(value)
 
 
-HostFault = Literal["cpu", "memory", "kill", "stop", "latency"]
+HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop"]
 
 
 class HostTelemetryUnit(BaseModel):
@@ -607,7 +607,7 @@ class HostTelemetryUnit(BaseModel):
     ssh_host: str = ""
     service: str = ""    # the systemd unit a fault targets, e.g. petclinic.service
     role: Literal["target", "protected"] = "protected"
-    allowed_faults: list[HostFault] = Field(default_factory=list, max_length=5)
+    allowed_faults: list[HostFault] = Field(default_factory=list, max_length=10)
 
 
 class HostTelemetryEntryPoint(BaseModel):

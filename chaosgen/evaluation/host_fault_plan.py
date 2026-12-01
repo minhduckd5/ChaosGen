@@ -10,16 +10,22 @@ import uuid
 from typing import Any
 
 WRAPPER = "/usr/local/sbin/aio-fault"
-FAULTS = ("cpu", "memory", "kill", "stop", "latency")
+FAULTS = ("cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop")
 # (unit, low, high) of the dose; None means the fault takes no dose and the wrapper gets 0.
 DOSES: dict[str, tuple[str, int, int] | None] = {
     "cpu": ("% of one core", 1, 100), "memory": ("MiB", 16, 4096), "latency": ("ms", 1, 5000),
-    "kill": None, "stop": None,
+    "loss": ("% of packets", 1, 100), "partition": ("direction (1 one-way, 2 both)", 1, 2),
+    "kill": None, "stop": None, "db_block": None, "db_pause": None, "db_stop": None,
 }
 # How the host ends the fault if AIO disappears mid-run (ADR section 2).
 EXPIRY = {"cpu": "RuntimeMaxSec on the stress unit", "memory": "RuntimeMaxSec on the stress unit",
           "kill": "none needed: the service's own Restart= policy", "stop": "restart timer armed before the stop",
-          "latency": "qdisc removal timer armed before the change"}
+          "latency": "qdisc removal timer armed before the change",
+          "loss": "qdisc removal timer armed before the change",
+          "partition": "qdisc removal timer(s) armed before the change",
+          "db_block": "qdisc removal timer armed before the change",
+          "db_pause": "resume timer (SIGCONT) armed before the pause",
+          "db_stop": "restart timer armed before the stop"}
 _SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
 _HOST = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 _USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")

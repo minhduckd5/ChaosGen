@@ -8,10 +8,9 @@ import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
 
 const LABEL: Record<HostFault, string> = { cpu: 'CPU stress', memory: 'Memory stress', kill: 'Process kill', stop: 'Service stop',
-  latency: 'Network latency' };
-// Shown so the full list is visible; the host wrapper does not run these yet (B2 adds them).
-const PLANNED: [string, string][] = [['loss', 'Packet loss'], ['partition', 'Network partition'],
-  ['db_block', 'Database port block'], ['db_pause', 'Database pause'], ['db_stop', 'Database clean stop']];
+  latency: 'Network latency', loss: 'Packet loss', partition: 'Network partition', db_block: 'Database port block',
+  db_pause: 'Database pause', db_stop: 'Database clean stop' };
+const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Memory', latency: 'Latency', loss: 'Loss' };
 
 type Step = HostFaultRequest & { id: number };
 type Stage = { id: number; steps: Step[] };
@@ -150,9 +149,13 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
                 onChange={e => { const fault = e.target.value as HostFault; setStep(s, i, { fault, dose: DOSE[fault]?.start ?? 0 }); }}>
                 {HOST_FAULTS.map(f => { const why = blockedReason(unit, f);
                   return <option key={f} value={f} disabled={!!why}>{LABEL[f]}{why ? ` (${why})` : ''}</option>; })}
-                {PLANNED.map(([value, label]) => <option key={value} value={value} disabled>{label} (the host script does not run it yet)</option>)}
               </select></label>
-            {dose && <label className="text-zinc-500 w-32">{step.fault === 'cpu' ? 'CPU' : step.fault === 'memory' ? 'Memory' : 'Latency'} ({dose.unit})
+            {step.fault === 'partition' && <label className="text-zinc-500 w-40">Direction
+              <select aria-label={`${where} dose`} className={field} value={step.dose}
+                onChange={e => setStep(s, i, { dose: Number(e.target.value) })}>
+                <option value={1}>one-way (requests lost)</option><option value={2}>both ways</option>
+              </select></label>}
+            {dose && step.fault !== 'partition' && <label className="text-zinc-500 w-32">{DOSE_LABEL[step.fault]} ({dose.unit})
               <input aria-label={`${where} dose`} type="number" min={dose.low} max={dose.high} className={field} value={step.dose}
                 onChange={e => setStep(s, i, { dose: Number(e.target.value) })} /></label>}
             <label className="text-zinc-500 w-28" title={step.fault === 'kill' ? 'A kill happens once; this is how long AIO watches afterwards.' : undefined}>

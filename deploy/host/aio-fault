@@ -1,7 +1,9 @@
 #!/usr/bin/python3 -I
 """aio-fault: the only command the aio-chaos account may sudo (docs/adr-bare-metal-fault-executor.md, step 2).
 
-    aio-fault arm <cpu|memory|kill|stop|latency> <service> <dose> <seconds> <run-id>
+    aio-fault arm <fault> <service> <dose> <seconds> <run-id>
+        faults: cpu memory kill stop latency loss partition db_block db_pause db_stop
+        dose:   cpu %, memory MiB, latency ms, loss %, partition 1 (outbound only) or 2 (both ways), 0 otherwise
     aio-fault revert <run-id>
     aio-fault status <run-id>
     aio-fault identity <service>       (read-only: boot id, MainPID, InvocationID, state)
@@ -24,7 +26,9 @@ SYSTEMCTL, SYSTEMD_RUN, TC, STRESS = "/usr/bin/systemctl", "/usr/bin/systemd-run
 HARD_MAX_SECONDS = 600
 KILL_WAIT_SECONDS = 5
 POSIX = hasattr(os, "geteuid")  # root and file-owner checks; tests on other systems turn them off
-FAULTS = ("cpu", "memory", "kill", "stop", "latency")
+FAULTS = ("cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop")
+NETEM = ("latency", "loss", "partition", "db_block")  # tc on one peer:port only; a removal timer is armed first
+TIMED = ("stop", "db_stop", "db_pause") + NETEM       # faults that end on a restore timer, not on RuntimeMaxSec
 SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
 RUN_ID = re.compile(r"^[a-f0-9]{8,32}$")
 DEV = re.compile(r"^[A-Za-z0-9._-]{1,15}$")
@@ -78,7 +82,7 @@ def active_runs(now):
     runs = []
     for path in STATE_DIR.glob("*.json") if STATE_DIR.is_dir() else ():
         state = json.loads(path.read_text(encoding="utf-8"))
-        if state["expires_at"] > now or state["fault"] in ("stop", "latency") and timer_active(state):
+        if state["expires_at"] > now or state["fault"] in TIMED and timer_active(state):
             runs.append(state["run_id"])
     return runs
 
@@ -108,7 +112,8 @@ def arm(fault, service, dose_text, seconds_text, run_id):
     cap = min(int(config.get("max_seconds", HARD_MAX_SECONDS)), HARD_MAX_SECONDS)
     if not 10 <= seconds <= cap:
         raise Refused(f"seconds must be 10-{cap}")
-    limit = {"cpu": "max_percent", "memory": "max_mib", "latency": "max_ms"}.get(fault)
+    limit = {"cpu": "max_percent", "memory": "max_mib", "latency": "max_ms", "loss": "max_percent",
+             "partition": "max_direction"}.get(fault)
     if limit is None and dose != 0:
         raise Refused(f"{fault} takes dose 0")
     if limit is not None and not 1 <= dose <= int(rules.get(limit, 0)):
@@ -148,27 +153,58 @@ def arm(fault, service, dose_text, seconds_text, run_id):
         if main_pid(service) == before:
             raise RuntimeError(f"systemctl kill exited {killed.returncode} and MainPID {before} is still running")
         state.update(expiry=f"Restart={policy}", killed_pid=before)
-    elif fault == "stop":
+    elif fault in ("stop", "db_stop"):
         state["restore"] = f"{unit}-restore"
         arm_restore_timer(state["restore"], seconds, [SYSTEMCTL, "start", service])
         run([SYSTEMCTL, "stop", service])
         state.update(expiry="restart timer")
+    elif fault == "db_pause":
+        # Every process of the unit (postmaster and backends) stops; the timer resumes them all. Never a kill.
+        state["restore"] = f"{unit}-restore"
+        arm_restore_timer(state["restore"], seconds, [SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", service])
+        try:
+            run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGSTOP", service])
+        except subprocess.CalledProcessError:
+            run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", service], check=False)
+            run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+            raise
+        state.update(expiry="resume timer")
     else:
         dev, peer, port = rules.get("dev", ""), rules.get("peer", ""), int(rules.get("port", 0))
         if not (DEV.match(dev) and PEER.match(peer) and 0 < port < 65536) or port == 22:
-            raise Refused("latency needs dev, peer IPv4 and a port other than 22 in the allow list")
+            raise Refused(f"{fault} needs dev, peer IPv4 and a port other than 22 in the allow list")
         root = out([TC, "qdisc", "show", "dev", dev, "root"]).split()
         if len(root) < 2 or root[1] not in DEFAULT_ROOT_QDISCS:
             raise Refused(f"{dev} already has a custom root qdisc; not touching it")
-        state.update(restore=f"{unit}-restore", dev=dev, peer=peer, port=port)
-        arm_restore_timer(state["restore"], seconds, [TC, "qdisc", "del", "dev", dev, "root"])
+        both = fault == "partition" and dose == 2
+        if both and out([TC, "qdisc", "show", "dev", dev, "ingress"]):
+            raise Refused(f"{dev} already has an ingress qdisc; not touching it")
+        netem = {"latency": ["delay", f"{dose}ms"], "loss": ["loss", f"{dose}%"]}.get(fault, ["loss", "100%"])
+        state.update(restore=f"{unit}-restore", dev=dev, peer=peer, port=port, both_ways=both)
+        # The timer removes everything this fault may add, so a lost SSH session can never leave the port blocked.
+        removal = [TC, "qdisc", "del", "dev", dev, "root"]
+        arm_restore_timer(state["restore"], seconds, removal)
+        if both:  # a second timer for the inbound rule; still no shell
+            state["restore_in"] = f"{unit}-restore-in"
+            try:
+                arm_restore_timer(state["restore_in"], seconds, [TC, "qdisc", "del", "dev", dev, "ingress"])
+            except RuntimeError:
+                run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+                raise
         try:
             run([TC, "qdisc", "add", "dev", dev, "root", "handle", "1:", "prio", "bands", "4", "priomap", *PRIOMAP])
-            run([TC, "qdisc", "add", "dev", dev, "parent", "1:4", "handle", "40:", "netem", "delay", f"{dose}ms"])
+            run([TC, "qdisc", "add", "dev", dev, "parent", "1:4", "handle", "40:", "netem", *netem])
             run([TC, "filter", "add", "dev", dev, "protocol", "ip", "parent", "1:0", "prio", "1", "u32",
                  "match", "ip", "dst", f"{peer}/32", "match", "ip", "dport", str(port), "0xffff", "flowid", "1:4"])
+            if both:  # the answers from the peer's port are dropped on the way in, too
+                run([TC, "qdisc", "add", "dev", dev, "ingress"])
+                run([TC, "filter", "add", "dev", dev, "parent", "ffff:", "protocol", "ip", "prio", "1", "u32",
+                     "match", "ip", "src", f"{peer}/32", "match", "ip", "sport", str(port), "0xffff", "action", "drop"])
         except subprocess.CalledProcessError:
-            run([TC, "qdisc", "del", "dev", dev, "root"], check=False)
+            run(removal, check=False)
+            if both:
+                run([TC, "qdisc", "del", "dev", dev, "ingress"], check=False)
+                run([SYSTEMCTL, "stop", f"{state['restore_in']}.timer"], check=False)
             run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
             raise
         state.update(expiry="qdisc removal timer")
@@ -184,12 +220,18 @@ def revert(run_id):
     state = json.loads(path.read_text(encoding="utf-8"))
     if state["fault"] in ("cpu", "memory"):
         run([SYSTEMCTL, "stop", state["unit"]], check=False)
-    elif state["fault"] == "stop":
+    elif state["fault"] in ("stop", "db_stop"):
         run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
         run([SYSTEMCTL, "start", state["service"]])
-    elif state["fault"] == "latency":
+    elif state["fault"] == "db_pause":
+        run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+        run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", state["service"]])
+    elif state["fault"] in NETEM:
         run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
         run([TC, "qdisc", "del", "dev", state["dev"], "root"], check=False)
+        if state.get("both_ways"):
+            run([SYSTEMCTL, "stop", f"{state['restore_in']}.timer"], check=False)
+            run([TC, "qdisc", "del", "dev", state["dev"], "ingress"], check=False)
     path.unlink()
     return {"reverted": True, "run_id": run_id, "fault": state["fault"],
             "service_state": out([SYSTEMCTL, "is-active", state["service"]])}

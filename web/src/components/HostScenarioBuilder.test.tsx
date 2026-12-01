@@ -26,7 +26,7 @@ it('lists every Bare Metal fault and says why a unit cannot run one', async () =
   const options = within(fault).getAllByRole('option') as HTMLOptionElement[];
   expect(options.map(o => o.textContent)).toEqual(expect.arrayContaining([
     'CPU stress', 'Process kill', 'Memory stress (not allowed on backend-jvm)', 'Network latency (not allowed on backend-jvm)',
-    'Database clean stop (the host script does not run it yet)']));
+    'Database clean stop (not allowed on backend-jvm)', 'Packet loss (not allowed on backend-jvm)']));
   expect(options.filter(o => !o.disabled).map(o => o.value)).toEqual(['cpu', 'kill']);
   expect(blockedReason(units[1], 'latency')).toBeNull();
   expect(blockedReason(units[1], 'kill')).toBe('not allowed on frontend-host');

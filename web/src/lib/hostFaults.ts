@@ -31,6 +31,8 @@ export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: 
   cpu: { unit: '% of one core', low: 1, high: 100, start: 10 },
   memory: { unit: 'MiB', low: 16, high: 4096, start: 64 },
   latency: { unit: 'ms', low: 1, high: 5000, start: 100 },
+  loss: { unit: '% of packets', low: 1, high: 100, start: 5 },
+  partition: { unit: 'direction', low: 1, high: 2, start: 1 },
 };
 
 /** A fault drafted from Analyze evidence, waiting for the Run tab's Bare Metal panel. Never checked or queued by itself. */

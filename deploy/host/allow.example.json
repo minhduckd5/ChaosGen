@@ -9,8 +9,14 @@
     },
     "nginx.service": {
       "cpu": {"max_percent": 50},
-      "kill": {},
-      "latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}
+      "latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
+      "loss": {"max_percent": 30, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
+      "partition": {"max_direction": 2, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}
+    },
+    "postgresql@16-plan12.service": {
+      "db_block": {"dev": "lo", "peer": "127.0.0.1", "port": 5432},
+      "db_pause": {},
+      "db_stop": {}
     }
   }
 }

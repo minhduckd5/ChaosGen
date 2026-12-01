@@ -80,3 +80,16 @@ def test_route_plans_bare_metal_profiles_only(monkeypatch):
         assert ok.status_code == 200 and ok.json()["valid"] is True
         assert client.post("/v1/telemetry/systems/e4160290662c/fault-plan",
                            json={"unit": "application", "fault": "cpu", "dose": 10, "seconds": 60}).status_code == 404
+
+
+@pytest.mark.parametrize("fault,dose,ok", [
+    ("loss", 5, True), ("loss", 0, False), ("loss", 101, False),
+    ("partition", 1, True), ("partition", 2, True), ("partition", 3, False),
+    ("db_block", 0, True), ("db_pause", 0, True), ("db_stop", 0, True), ("db_pause", 5, False),
+])
+def test_new_faults_plan_with_their_dose_rules(fault, dose, ok):
+    profile = plan12(allowed_faults=[fault], service="postgresql@16-plan12.service" if fault.startswith("db_") else "nginx.service")
+    result = plan_host_fault(profile, "backend-jvm", fault, dose, 30)
+    assert result["valid"] is ok, failed(result)
+    if ok:
+        assert result["plan"]["wrapper_argv"][4:7] == [fault, profile.telemetry.units[0].service, str(dose)]

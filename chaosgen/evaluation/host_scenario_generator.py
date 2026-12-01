@@ -157,7 +157,8 @@ Rules:
 - Stages run one after another; steps inside one stage run together and must be on different hosts.
 - Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
   a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
-  latency, a slow callee needs a resource fault behind it. Anomalies with reproducible=false (user-impact windows,
+  latency, loss or partition, a slow callee needs a resource fault behind it (cpu, memory, kill, stop, or a database
+  fault db_block / db_pause / db_stop on the database unit). Anomalies with reproducible=false (user-impact windows,
   deviations on protected units) are effects and need no fault of their own, but a scenario must also explain at
   least one reproducible cause.
 - At most 6 scenarios. No prose outside the JSON."""
@@ -200,10 +201,11 @@ REPRODUCES = [
     (r"^(pod_lifecycle|restarts)$", {"kill", "stop"}),
     (r"^(host_cpu_busy|jvm_cpu)$", {"cpu"}),
     (r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used)$", {"memory"}),
-    (r"^host_(rx|tx)_bytes$", {"latency"}),
+    (r"^host_(rx|tx)_bytes$", {"latency", "loss", "partition"}),
 ]
-LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100}  # the Run builder's first rung; raise it after a clean run
-RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop"}
+LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100, "loss": 5}  # the Run builder's first rung; raise it after a clean run
+RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop"}
+NETWORK_FAULTS = {"latency", "loss", "partition"}
 
 
 def reproducible(anomaly: dict[str, Any], profile: Any) -> bool:
@@ -235,8 +237,8 @@ def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str,
                                f" on {a['unit']}")
         elif a["kind"] == "network_path":
             if a["status"] == "path_suspected":
-                ok = any(st["fault"] == "latency" for st in steps)
-                need = "added latency on the path"
+                ok = any(st["fault"] in NETWORK_FAULTS for st in steps)
+                need = "a network fault on the path (latency, loss or partition)"
             else:
                 ok = any(st["fault"] in RESOURCE_FAULTS and (not a["units"] or st["unit"] in a["units"]) for st in steps)
                 need = "a resource fault on " + (", ".join(a["units"]) if a["units"] else "a unit behind the callee")
