@@ -16,19 +16,19 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
-import { inStage } from '../lib/queueStage';
+import { useQueueState } from '../lib/queue';
 import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
-import { HostQueue } from '../components/HostQueue';
+import { envOfInfraId } from '../lib/environments';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const tabs = ['queue', 'run', 'history'] as const;
   const tab = tabs.find(value => value === params.get('tab')) || 'queue'; // also old ?tab=approvals links
-  const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const queue = useQueueState();
   const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown> } | null>(null);
   const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
@@ -129,10 +129,9 @@ export const ExperimentsPage: React.FC = () => {
   };
 
   // a batch holds the run between stages, so HALT must stay available in its gaps too
-  // EMERGENCY HALT also reaches Bare Metal faults, which run outside the orchestrator's state machine
-  const hostRunning = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), refetchInterval: 5000, retry: false });
+  // EMERGENCY HALT also reaches host faults, which run outside the orchestrator's state machine
   const isActive = !!status?.run_in_progress || (status?.state && status.state !== 'idle' && status.state !== 'pending_approval')
-    || !!hostRunning.data?.running.length;
+    || queue.counts.running > 0;
 
   const counts = countRunOutcomes(runs);
   const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
@@ -161,7 +160,7 @@ export const ExperimentsPage: React.FC = () => {
           </p>
         </div>
 
-        <button className="approval-shortcut" onClick={() => setParams({ tab: 'queue' })}>Pending queue <strong>{pendingQuery.data ? inStage(pendingQuery.data.pending, 'queued').length : '—'}</strong></button>
+        <button className="approval-shortcut" onClick={() => setParams({ tab: 'queue' })}>Pending queue <strong>{queue.loaded ? queue.counts.queued : '—'}</strong></button>
         {/* Emergency HALT & Operator Direct Hatch */}
         <div className="flex items-center gap-3">
           <button
@@ -195,7 +194,7 @@ export const ExperimentsPage: React.FC = () => {
           }}>
           {value === 'queue' ? 'Pending queue' : value[0].toUpperCase() + value.slice(1)}</button>)}
       </div>
-      {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /><HostQueue /></section>}
+      {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /></section>}
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />
       <BatchBuilder />
@@ -392,7 +391,7 @@ export const ExperimentsPage: React.FC = () => {
                         <div className="font-semibold text-zinc-100">{run.name}</div>
                         <div className="text-[10px] text-zinc-500 mt-0.5">
                           ID: <span className="text-zinc-400">{run.run_id.substring(0, 8)}...</span>
-                          {/^[0-9a-f]{16}$/.test(run.run_id) && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
+                          {envOfInfraId(run.infra_id).kind === 'host' && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
                         </div>
                       </td>
 

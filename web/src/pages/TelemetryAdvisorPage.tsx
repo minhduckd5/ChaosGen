@@ -10,7 +10,7 @@ import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
 import { TelemetryOutputLog } from '../components/TelemetryOutputLog';
 import { PendingApprovals } from '../components/PendingApprovals';
-import { inStage } from '../lib/queueStage';
+import { useQueueState } from '../lib/queue';
 import { LabMeshPanel } from '../components/LabMeshPanel';
 import { ANALYZE_MUTATION_KEY, ANALYZE_UI_IDLE, ANALYZE_UI_KEY, useAnalysisState,
   reviewWithModelDecision, type AnalyzeUiState } from '../lib/analyzeTelemetryJob';
@@ -130,7 +130,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const primaryOptions = listPrimaryConnectOptions(settingsDoc);
   const primaryInfraId = resolvePrimaryInfraId(settingsDoc);
   const { clusteringMode: clusterMode, nClusters: clusterCount } = analysisOpts;
-  const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const queue = useQueueState();
   const ui = useAnalysisState<AnalyzeUiState>(ANALYZE_UI_KEY, ANALYZE_UI_IDLE);
   const review = useAnalysisState<AnalyzeReview | null>(ANALYZE_REVIEW_KEY, null);
   const liveBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0 || ui.phase === 'running';
@@ -316,7 +316,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   return (
     <div className="analyze-workspace">
       <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry, or a dataset you pulled earlier. Both use the same evidence triage and optional model review.</p></div>
-        <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{pending.data ? inStage(pending.data.pending, 'approval').length : '—'}</strong></Link>
+        <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{queue.loaded ? queue.counts.approval : '—'}</strong></Link>
       </header>
       {legacy && <CaptureAnalyzePanel />}
       {!SYNTHETIC_DEMO && <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300" data-testid="analysis-source">

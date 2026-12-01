@@ -1,0 +1,46 @@
+// One source for what waits on the operator and what runs, across every environment: the Kubernetes pending list,
+// the Bare Metal host-fault queue and Run builder proposals. Every count and list reads from here.
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api';
+import { inStage } from './queueStage';
+import { matchesInfraFilter, type InfraTargetContext } from './connectedEnvironments';
+import { pendingProposals, type HostProposal } from '../components/HostScenarioBuilder';
+import type { HostFaultRow } from './hostFaults';
+import type { PendingExperiment } from '../types';
+
+export const hostInfraId = (profileId: string) => `connect-host:${profileId}`;
+
+export interface QueueState {
+  loaded: boolean;
+  pending: PendingExperiment[];
+  host: HostFaultRow[];
+  proposals: HostProposal[];
+  /** waiting: everything that needs the operator (approvals and queued runs); running: host runs in progress. */
+  counts: { approval: number; queued: number; running: number; waiting: number };
+}
+
+type Filter = Pick<InfraTargetContext, 'id' | 'isLegacySingleton' | 'bareInfraId'>;
+
+export function queueState(pending: PendingExperiment[] | undefined, host: HostFaultRow[] | undefined,
+  proposals: HostProposal[], filter?: Filter): QueueState {
+  const keep = (infraId?: string | null) => !filter || matchesInfraFilter(infraId, filter);
+  const k8s = (pending ?? []).filter(row => keep(row.infra_id));
+  const hostRows = (host ?? []).filter(row => keep(hostInfraId(row.profile_id)));
+  const props = proposals.filter(row => keep(hostInfraId(row.profile_id)));
+  return {
+    loaded: pending !== undefined, pending: k8s, host: hostRows, proposals: props,
+    counts: {
+      approval: inStage(k8s, 'approval').length + props.length,
+      queued: inStage(k8s, 'queued').length + hostRows.filter(row => row.state === 'queued').length,
+      running: hostRows.filter(row => row.state === 'running').length,
+      waiting: k8s.length + hostRows.filter(row => row.state === 'queued').length + props.length,
+    },
+  };
+}
+
+export function useQueueState(filter?: Filter): QueueState {
+  const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const host = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false,
+    refetchInterval: query => (query.state.data?.running.length ? 2000 : 5000) });
+  return queueState(pending.data?.pending, host.data?.items, pendingProposals(), filter);
+}

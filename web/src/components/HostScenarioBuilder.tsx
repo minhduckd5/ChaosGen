@@ -47,7 +47,19 @@ export function pendingProposals(): HostProposal[] {
   return out;
 }
 
+/** Keep the builder draft but stop listing it as a proposal. */
+export function dismissProposal(profile: string): void {
+  const draft = load(profile);
+  if (!draft) return;
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify({ ...draft, origin: undefined })); } catch { /* optional */ }
+}
+
 const OPEN = 'chaosgen.host-open';
+
+/** Ask the Run builder to open on this host profile (it reads the request once). */
+export function openInBuilder(profile: string): void {
+  try { sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
 
 /** Put a generated scenario into this profile's builder draft and ask the Run builder to open on the profile. */
 export function loadIntoBuilder(profile: string, request: HostScenarioRequest): void {

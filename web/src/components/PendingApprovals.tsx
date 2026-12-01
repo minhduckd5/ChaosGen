@@ -11,6 +11,35 @@ import { QueryFeedback } from './QueryFeedback';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import { resolvePrimaryInfraId } from '../lib/primaryConnect';
+import { hostInfraId, useQueueState } from '../lib/queue';
+import { ENVIRONMENTS, envOfInfraId, type EnvKind } from '../lib/environments';
+import type { HostFaultRow } from '../lib/hostFaults';
+import { dismissProposal, openInBuilder } from './HostScenarioBuilder';
+
+const clock = (epoch?: number) => (epoch ? new Date(epoch * 1000).toISOString().slice(11, 16) + ' UTC' : '');
+const hostDose = (p: { dose: number; dose_unit: string | null }) => (p.dose_unit ? ` ${p.dose} ${p.dose_unit}` : '');
+const hostTitle = (row: HostFaultRow) => row.kind === 'scenario' ? `Scenario ${row.plan.name}` : `${row.plan.fault}${hostDose(row.plan)} on ${row.plan.unit}`;
+const hostSteps = (row: HostFaultRow) => (row.plan.stages ?? [{ steps: [row.plan] }]).flatMap((stage, s) =>
+  stage.steps.map((p, i) => ({ p, label: `${s + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + i) : ''}` })));
+
+function EnvBadge({ infraId }: { infraId?: string | null }) {
+  return <span className="ml-1 rounded border border-industrial-700 px-1 text-[9px] uppercase tracking-wider text-zinc-400"
+    data-testid="queue-env-badge">{envOfInfraId(infraId).name}</span>;
+}
+
+/** One line per step: "1a latency 200 ms on frontend-host (10.50.1.230), 60s", with its outcome once it ran. */
+function HostSteps({ row }: { row: HostFaultRow }) {
+  return <ol className="mt-1 space-y-0.5 text-[11px] text-zinc-400">
+    {hostSteps(row).map(({ p, label }) => {
+      const done = row.steps?.find(s => s.run_id === p.run_id);
+      return <li key={p.run_id}><span className="text-zinc-500">{label}</span>{' '}
+        {p.fault}{hostDose(p)} on {p.unit} ({p.ssh.host}), {p.seconds}s
+        {done && <span className={done.outcome === 'success' ? 'text-emerald-400' : 'text-amber-300'}> · {done.outcome}
+          {done.abort_reason ? `: ${done.abort_reason}` : ''}</span>}
+      </li>;
+    })}
+  </ol>;
+}
 
 const DRAFT = 'Frozen Review draft; target and readiness require separate verification.';
 const PLANNED: Array<[string, string]> = [
@@ -35,8 +64,17 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const primaryInfraId = resolvePrimaryInfraId(settingsData?.settings || {});
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const { data: pendingData } = pendingQuery;
-  const staged = inStage(pendingData?.pending || [], stage);
+  const queue = useQueueState();
+  const [, setProposalTick] = useState(0);
+  const [envFilter, setEnvFilter] = useState<'all' | EnvKind>('all');
+  const shown = (infraId?: string | null) => envFilter === 'all' || envOfInfraId(infraId).kind === envFilter;
+  const staged = inStage(pendingData?.pending || [], stage).filter(exp => shown(exp.infra_id));
   const experiments = staged.filter(exp => !exp.batch); // batch steps are armed as a batch, below
+  // Host rows join the same table: queued and running runs here, Run builder proposals in the approvals list.
+  const hostRows = approval ? [] : queue.host.filter(row => row.state !== 'done' && shown(hostInfraId(row.profile_id)));
+  const hostQueued = hostRows.filter(row => row.state === 'queued');
+  const proposals = approval ? queue.proposals.filter(row => shown(hostInfraId(row.profile_id))) : [];
+  const itemCount = staged.length + hostQueued.length + proposals.length;
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
   const mismatched = experiments.filter(e => e.infra_id && activeInfraId && e.infra_id !== activeInfraId);
   // HITL Queue State
@@ -44,12 +82,14 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
     index: number;
     exp: PendingExperiment;
   } | null>(null);
+  const [selectedHost, setSelectedHost] = useState<HostFaultRow | null>(null);
   const [armConfirmed, setArmConfirmed] = useState(false);
   const [armError, setArmError] = useState<string | null>(null);
   const [armChecking, setArmChecking] = useState(false);
   const armDialog = useRef<HTMLDivElement>(null);
+  const dialogOpen = !!selectedExperiment || !!selectedHost;
   useEffect(() => {
-    if (!selectedExperiment || !armDialog.current) return;
+    if (!dialogOpen || !armDialog.current) return;
     const previous = document.activeElement as HTMLElement | null;
     const dialog = armDialog.current;
     dialog.querySelector<HTMLButtonElement>('button')?.focus();
@@ -62,7 +102,35 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
     };
     dialog.addEventListener('keydown', trap);
     return () => { dialog.removeEventListener('keydown', trap); if (previous?.isConnected) previous.focus(); };
-  }, [selectedExperiment]);
+  }, [dialogOpen]);
+
+  // Host gate 2: the same dialog; the check is the host queue's own (still queued, same approval, signature verifies).
+  const refreshHost = () => queryClient.invalidateQueries({ queryKey: ['host-faults'] });
+  function openHostArm(row: HostFaultRow) {
+    setArmConfirmed(false);
+    setArmError(null);
+    setSelectedHost(row);
+  }
+  const hostArm = useMutation({
+    mutationFn: async (row: HostFaultRow) => {
+      const fresh = await api.listHostFaults();
+      queryClient.setQueryData(['host-faults'], fresh);
+      const now = fresh.items.find(item => item.plan.run_id === row.plan.run_id);
+      if (!now || now.state !== 'queued' || now.approved_hash !== row.approved_hash)
+        throw new Error('The pending queue changed. Cancel and review the current scenario before confirming.');
+      if (!now.trusted) throw new Error('This approval does not verify. Queue it again from the Run builder.');
+      setArmError(null);
+      setSelectedHost(null);
+      return api.armHostFault(row.plan.run_id);
+    },
+    onSuccess: () => { setArmConfirmed(false); queryClient.invalidateQueries({ queryKey: ['history'] }); },
+    onError: (err: Error) => setArmError(err.message || 'Arm failed'),
+    onSettled: refreshHost,
+  });
+  const hostHalt = useMutation({ mutationFn: (id: string) => api.haltHostFault(id), onSettled: refreshHost,
+    onError: (err: Error) => setArmError(err.message || 'Halt failed') });
+  const hostRemove = useMutation({ mutationFn: (id: string) => api.deleteHostFault(id), onSettled: refreshHost,
+    onError: (err: Error) => setArmError(err.message || 'Remove failed') });
   const [rejectAllOpen, setRejectAllOpen] = useState(false);
 
   // Gate 2: arm
@@ -156,8 +224,15 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   });
 
   // Reject all mutation
+  // Clears what this list shows, whatever the environment: Kubernetes scripts, queued host runs, proposals.
   const rejectAllMutation = useMutation({
-    mutationFn: () => api.rejectAllPending(stage),
+    mutationFn: async () => {
+      if (staged.length) await api.rejectAllPending(stage);
+      for (const row of hostQueued) await api.deleteHostFault(row.plan.run_id);
+      proposals.forEach(p => dismissProposal(p.profile_id));
+      setProposalTick(tick => tick + 1);
+      if (hostQueued.length) refreshHost();
+    },
     onError: (error: Error) => setArmError(error.message || 'Reject all failed'),
     onSuccess: () => {
       setArmError(null);
@@ -175,6 +250,21 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
     panel.current?.scrollIntoView?.({ block: 'start' });
   }, [approval, requested, hash, pendingData]);
   const title = approval ? 'Pending approvals' : 'Pending queue';
+  const armView = selectedExperiment ? {
+    name: selectedExperiment.exp.name, target: selectedExperiment.exp.target, scope: selectedExperiment.exp.namespace || 'default',
+    faults: selectedExperiment.exp.fault_types, details: selectedExperiment.exp.fault_details ?? [],
+    infraId: selectedExperiment.exp.infra_id, hypothesis: selectedExperiment.exp.hypothesis,
+    pinWarning: !!selectedExperiment.exp.infra_id && !!activeInfraId && selectedExperiment.exp.infra_id !== activeInfraId,
+    abort: selectedExperiment.exp.automatic_abort
+      ? 'An automatic abort condition is set, and I will still watch the run.'
+      : 'There is NO automatic abort: I will watch the run and press HALT myself.',
+  } : selectedHost ? {
+    name: hostTitle(selectedHost), target: [...new Set(hostSteps(selectedHost).map(({ p }) => p.unit))].join(', '),
+    scope: [...new Set(hostSteps(selectedHost).map(({ p }) => p.ssh.host))].join(', '),
+    faults: hostSteps(selectedHost).map(({ p, label }) => `${label} ${p.fault}${hostDose(p)} ${p.seconds}s`), details: [],
+    infraId: hostInfraId(selectedHost.profile_id), hypothesis: undefined, pinWarning: false,
+    abort: "Every step ends on its host's own timer even if this app goes away. It aborts on its own when the entry-point error share stays over the limit, the target host is unreachable, or a protected unit goes down or restarts; EMERGENCY HALT stops it too.",
+  } : null;
   return <div className="approval-workspace">
     {armChecking && <p role="status">Checking the current pending queue…</p>}
     {approvedName && <p role="status">{approvedName} moved to the pending queue. Nothing was injected. <Link className="underline" to="/experiments?tab=queue">Open pending queue</Link></p>}
@@ -192,7 +282,14 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             </span>
           </div>
 
-          {staged.length > 0 && (
+          <span className="flex items-center gap-2">
+          <label className="text-[11px] text-zinc-500">Environment
+            <select aria-label="Environment filter" value={envFilter} onChange={e => setEnvFilter(e.target.value as 'all' | EnvKind)}
+              className="ml-2 rounded border border-industrial-700 bg-industrial-950 px-1.5 py-0.5 text-zinc-200">
+              <option value="all">All</option>
+              {Object.values(ENVIRONMENTS).map(env => <option key={env.kind} value={env.kind}>{env.name}</option>)}
+            </select></label>
+          {itemCount > 0 && (
             <button
               onClick={() => setRejectAllOpen(true)}
               disabled={rejectAllMutation.isPending}
@@ -202,6 +299,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
               <span>Reject All</span>
             </button>
           )}
+          </span>
         </div>
 
         {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
@@ -224,7 +322,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
           open={rejectAllOpen}
           mode="danger"
           title={approval ? 'Reject All Pending Approvals' : 'Clear Pending Queue'}
-          description={`Remove ${staged.length} script(s) from ${title}, batch steps included. The other list is not changed.`}
+          description={`Remove ${itemCount} item(s) from ${title}, batch steps and every environment included. Running runs and the other list are not changed.`}
           confirmLabel="REJECT ALL"
           requireArm
           armLabel={`I confirm clearing ${title}.`}
@@ -235,14 +333,16 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
 
         <QueryFeedback label={approval ? 'Approval queue' : 'Pending queue'} query={pendingQuery} />
         {!approval && <div className="p-4"><BatchQueue rows={staged} /></div>}
-        {armError && !selectedExperiment && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
+        {armError && !dialogOpen && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
         {/* Table Content */}
-        {!pendingData || (experiments.length === 0 && staged.length > 0) ? null : experiments.length === 0 ? (
+        {!pendingData || (experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 && staged.length > 0) ? null
+          : experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 ? (
           <div className="p-12 text-center font-mono space-y-2">
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">{approval ? 'Approval queue' : 'Pending queue'} is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
-              {approval ? 'Generated scripts appear here.' : 'Approve a script in Analyze, add one from the Catalog, or send a batch from Run.'}
+              {approval ? 'Generated scripts and Run builder proposals (Generate, Draft fault) appear here.'
+                : 'Approve a script in Analyze, add one from the Catalog, or send a batch or scenario from Run.'}
             </div>
           </div>
         ) : (
@@ -292,7 +392,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         }`}
                         data-testid={`queue-pin-${idx}`}
                       >
-                        {labelForInfraId(connectedTargets, exp.infra_id)}
+                        {labelForInfraId(connectedTargets, exp.infra_id)}<EnvBadge infraId={exp.infra_id} />
                       </div>
                       <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">
                         {exp.infra_id || '—'}
@@ -420,6 +520,81 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                     </td>
                   </tr>
                 ))}
+                {hostRows.map(row => {
+                  const id = row.plan.run_id;
+                  const infraId = hostInfraId(row.profile_id);
+                  const units = [...new Set(hostSteps(row).map(({ p }) => p.unit))];
+                  return <tr key={id} data-testid={`host-queue-row-${id}`} className="hover:bg-industrial-850/50 transition-colors">
+                    <td className="py-3.5 px-4 align-top max-w-sm">
+                      <div className="font-semibold text-zinc-100">{hostTitle(row)}</div>
+                      <HostSteps row={row} />
+                    </td>
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <div className="text-[11px] text-cyan-300">{labelForInfraId(connectedTargets, infraId)}<EnvBadge infraId={infraId} /></div>
+                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">{infraId}</div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-industrial-950 border border-industrial-800 text-cyan-300">
+                        <Cpu className="w-3 h-3 text-cyan-400" /><span>{units.join(', ')}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top">
+                      <div className="flex flex-wrap gap-1">{hostSteps(row).map(({ p, label }) => <span key={p.run_id}
+                        className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]">{label} {p.fault}{hostDose(p)}</span>)}</div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
+                        <Layers className="w-3 h-3" />Run builder</span>
+                      <div className="text-[10px] text-zinc-500 mt-1">queued by {row.queued_by} {clock(row.queued_at)}</div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
+                      {row.state === 'queued' && !row.trusted && <div className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto whitespace-normal">
+                        <span className="block font-semibold">not ready</span>The approval does not verify; queue it again.</div>}
+                      {row.state === 'running' ? <>
+                        <span className="text-[11px] text-rose-300">running</span>
+                        <button type="button" onClick={() => hostHalt.mutate(id)} disabled={hostHalt.isPending}
+                          className="px-3 py-1.5 bg-rose-900 hover:bg-rose-800 border border-rose-600 text-white rounded text-xs">Halt</button>
+                      </> : <>
+                        <button type="button" data-testid={`arm-run-host-${id}`} onClick={() => openHostArm(row)}
+                          disabled={!row.trusted || hostArm.isPending}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
+                          <Play className="w-3 h-3 fill-current" /><span>Arm & run</span></button>
+                        <button type="button" onClick={() => hostRemove.mutate(id)} disabled={hostRemove.isPending}
+                          title="Remove single scenario from queue"
+                          className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
+                          <Trash2 className="w-3.5 h-3.5" /></button>
+                      </>}
+                    </td>
+                  </tr>;
+                })}
+                {proposals.map(proposal => {
+                  const infraId = hostInfraId(proposal.profile_id);
+                  return <tr key={infraId} data-testid={`proposal-row-${proposal.profile_id}`} className="hover:bg-industrial-850/50 transition-colors">
+                    <td className="py-3.5 px-4 align-top max-w-sm">
+                      <div className="font-semibold text-zinc-100">{proposal.name}</div>
+                      <div className="text-[11px] text-zinc-400 mt-1">Proposal in the Run builder, not checked or queued yet.</div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <div className="text-[11px] text-cyan-300">{labelForInfraId(connectedTargets, infraId)}<EnvBadge infraId={infraId} /></div>
+                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono">{infraId}</div>
+                    </td>
+                    <td className="py-3.5 px-4 align-top text-zinc-500">—</td>
+                    <td className="py-3.5 px-4 align-top text-[11px] text-zinc-400">{proposal.stages} stage{proposal.stages === 1 ? '' : 's'}</td>
+                    <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
+                        <Sparkles className="w-3 h-3" />{proposal.origin}</span>
+                    </td>
+                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
+                      <Link to="/experiments?tab=run" onClick={() => openInBuilder(proposal.profile_id)} data-testid={`review-proposal-${proposal.profile_id}`}
+                        className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
+                        <CheckCircle2 className="w-3 h-3" /><span>Review in Run builder</span></Link>
+                      <button type="button" title="Dismiss the proposal; the Run builder draft stays"
+                        onClick={() => { dismissProposal(proposal.profile_id); setProposalTick(tick => tick + 1); }}
+                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
+                        <Trash2 className="w-3.5 h-3.5" /></button>
+                    </td>
+                  </tr>;
+                })}
               </tbody>
             </table>
           </div>
@@ -437,8 +612,8 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         </details>
       )}
 
-      {/* Arm Injection Confirmation Modal */}
-      {selectedExperiment && (
+      {/* Arm Injection Confirmation Modal: one dialog for every environment, each kind's own checks behind Confirm */}
+      {armView && (
         <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div ref={armDialog} role="dialog" aria-modal="true" aria-labelledby="arm-dialog-heading" className="arm-dialog bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
             <div className="flex items-center gap-3 text-amber-400">
@@ -456,46 +631,40 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             <div className="p-3.5 rounded bg-industrial-950 border border-industrial-800 space-y-2 text-xs">
               <div>
                 <span className="text-zinc-400">Experiment:</span>{' '}
-                <span className="text-zinc-100 font-semibold">{selectedExperiment.exp.name}</span>
+                <span className="text-zinc-100 font-semibold">{armView.name}</span>
               </div>
               <div>
                 <span className="text-zinc-400">Target Service:</span>{' '}
-                <span className="text-cyan-300">{selectedExperiment.exp.target}</span>{' '}
-                <span className="text-zinc-500">
-                  ({selectedExperiment.exp.namespace || 'default'})
-                </span>
+                <span className="text-cyan-300">{armView.target}</span>{' '}
+                <span className="text-zinc-500">({armView.scope})</span>
               </div>
               <div>
                 <span className="text-zinc-400">Fault Chain:</span>{' '}
-                <span className="text-rose-300">
-                  {selectedExperiment.exp.fault_types.join(', ')}
-                </span>
-                {selectedExperiment.exp.fault_details?.map((detail, i) => (
+                <span className="text-rose-300">{armView.faults.join(', ')}</span>
+                {armView.details.map((detail, i) => (
                   <div key={i} className="text-zinc-400 break-words">{detail}</div>
                 ))}
               </div>
               <div>
                 <span className="text-zinc-400">Execution profile:</span>{' '}
                 <span className="text-cyan-300">
-                  {labelForInfraId(connectedTargets, selectedExperiment.exp.infra_id)}
-                </span>
+                  {labelForInfraId(connectedTargets, armView.infraId)}
+                </span><EnvBadge infraId={armView.infraId} />
                 <div className="text-[10px] text-zinc-500 mt-0.5">
-                  {selectedExperiment.exp.infra_id}
+                  {armView.infraId}
                 </div>
               </div>
-              {selectedExperiment.exp.infra_id &&
-                activeInfraId &&
-                selectedExperiment.exp.infra_id !== activeInfraId && (
+              {armView.pinWarning && (
                   <div className="text-amber-300 text-[11px]">
                     Saved execution profile is {labelForInfraId(connectedTargets, activeInfraId)} —
                     Arm will be blocked (409) until the execution profile matches the pin.
                   </div>
                 )}
-              {selectedExperiment.exp.hypothesis && (
+              {armView.hypothesis && (
                 <div>
                   <span className="text-zinc-400">Resilience Hypothesis:</span>
                   <p className="text-zinc-300 italic text-[11px] mt-0.5">
-                    "{selectedExperiment.exp.hypothesis}"
+                    "{armView.hypothesis}"
                   </p>
                 </div>
               )}
@@ -510,10 +679,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 className="mt-0.5 rounded border-amber-600 text-amber-500 focus:ring-0 focus:ring-offset-0 bg-industrial-900 w-4 h-4"
               />
               <span>
-                I verify the blast radius boundaries and target namespace.{' '}
-                {selectedExperiment.exp.automatic_abort
-                  ? 'An automatic abort condition is set, and I will still watch the run.'
-                  : 'There is NO automatic abort: I will watch the run and press HALT myself.'}
+                I verify the blast radius boundaries and target namespace.{' '}{armView.abort}
               </span>
             </label>
 
@@ -531,18 +697,18 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             <div className="flex justify-end items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setSelectedExperiment(null)}
+                onClick={() => { setSelectedExperiment(null); setSelectedHost(null); }}
                 className="px-4 py-2 bg-industrial-800 hover:bg-industrial-700 text-zinc-300 rounded text-xs transition"
               >
                 Abort / Cancel
               </button>
               <button
                 type="button"
-                disabled={!armConfirmed || armMutation.isPending}
-                onClick={() => armMutation.mutate(selectedExperiment)}
+                disabled={!armConfirmed || armMutation.isPending || hostArm.isPending}
+                onClick={() => selectedHost ? hostArm.mutate(selectedHost) : armMutation.mutate(selectedExperiment!)}
                 className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
               >
-                {armMutation.isPending ? (
+                {armMutation.isPending || hostArm.isPending ? (
                   <RotateCcw className="w-4 h-4 animate-spin" />
                 ) : (
                   <Play className="w-4 h-4 fill-current" />

@@ -11,7 +11,6 @@ import {
   Waypoints,
   ExternalLink,
 } from 'lucide-react';
-import { inStage } from '../lib/queueStage';
 import { api } from '../lib/api';
 import { EvaluationPage } from './EvaluationPage';
 import { countRunOutcomes, runOutcome, outcomeLabel, type RunOutcome } from '../lib/runOutcome';
@@ -19,7 +18,8 @@ import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { matchesInfraFilter } from '../lib/connectedEnvironments';
-import { ExperimentRun, FsmState, PendingExperiment } from '../types';
+import { useQueueState } from '../lib/queue';
+import { ExperimentRun, FsmState } from '../types';
 
 const ACTIVE_DETAIL_STATES: FsmState[] = [
   'injecting',
@@ -98,6 +98,7 @@ export const DashboardPage: React.FC = () => {
     refetchInterval: 3000,
   });
   const { data: pendingData } = pendingQuery;
+  const queue = useQueueState(activeTarget);
 
   const historyQuery = useQuery({
     queryKey: ['history'],
@@ -145,9 +146,9 @@ export const DashboardPage: React.FC = () => {
   const filteredRuns = allRuns.filter((r) => matchesInfraFilter(r.infra_id, activeTarget));
   const recent = filteredRuns.slice(0, 8);
 
-  const allPending: PendingExperiment[] = pendingData?.pending || [];
-  const pending = allPending.filter((p) => matchesInfraFilter(p.infra_id, activeTarget));
-  const pendingCount = pending.length;
+  const pendingCount = queue.counts.waiting;
+  const waitingNames = [...queue.pending.map(p => p.name), ...queue.host.filter(r => r.state === 'queued').map(r =>
+    r.kind === 'scenario' ? r.plan.name! : `${r.plan.fault} on ${r.plan.unit}`), ...queue.proposals.map(p => p.name)];
 
   const outcomeCounts = countRunOutcomes(filteredRuns);
   const { pass: passCount, fail: failCount, halted: haltCount, error: errorCount, partial: partialCount,
@@ -486,9 +487,9 @@ export const DashboardPage: React.FC = () => {
           </div>
           <div className="text-2xl font-bold text-amber-300">{pendingData ? pendingCount : '—'}</div>
           <ul className="space-y-1 text-[11px] text-zinc-400">
-            {pending.slice(0, 3).map((p, i) => (
-              <li key={`${p.name}-${i}`} className="truncate">
-                {p.name}
+            {waitingNames.slice(0, 3).map((name, i) => (
+              <li key={`${name}-${i}`} className="truncate">
+                {name}
               </li>
             ))}
             {pendingData && pendingCount === 0 && (
@@ -496,10 +497,10 @@ export const DashboardPage: React.FC = () => {
             )}
           </ul>
           <Link to="/telemetry#approvals" className="block text-[11px] text-cyan-400 hover:text-cyan-300">
-            Pending approvals ({pendingData ? inStage(pending, 'approval').length : '—'}) →
+            Pending approvals ({pendingData ? queue.counts.approval : '—'}) →
           </Link>
           <Link to="/experiments?tab=queue" className="block text-[11px] text-cyan-400 hover:text-cyan-300">
-            Pending queue ({pendingData ? inStage(pending, 'queued').length : '—'}) →
+            Pending queue ({pendingData ? queue.counts.queued : '—'}) →
           </Link>
         </div>
       </section>
