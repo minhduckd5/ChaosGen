@@ -140,7 +140,7 @@ export function BatchBuilder() {
     onError: (err: Error) => setError(err.message),
   });
 
-  /** Replace the whole draft, as loading a Catalog template does; a new Check is needed after it. */
+  /** Replace the whole draft, as loading a Catalog batch does; a new Check is needed after it. */
   function applyDraft(draft: Draft) {
     setName(draft.name); setDescription(draft.description); setGap(draft.gap); setChosenProfile(draft.profile || '');
     setStages(draft.stages); setFiling(draft.filing || noFiling());

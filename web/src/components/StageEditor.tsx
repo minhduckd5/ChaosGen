@@ -149,7 +149,7 @@ export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSa
   return <>
     <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
       disabled={!!unavailable || !canSave} onClick={onSave}
-      title={unavailable ?? (canSave ? 'Save this batch as a Catalog template. Nothing is queued.' : 'Only a batch that passed Check can be saved.')}>
+      title={unavailable ?? (canSave ? 'Save this batch to the Catalog. Nothing is queued.' : 'Only a batch that passed Check can be saved.')}>
       <BookmarkPlus className="w-3.5 h-3.5" /> Save to catalog
     </button>
     <span className="ml-auto flex gap-2">

@@ -118,7 +118,7 @@ export function exportFile(batch: BatchBody & Record<string, unknown>, filing: F
   return JSON.stringify({ schema: DRAFT_SCHEMA, ...filing, batch: { ...rest, stages } }, null, 2);
 }
 
-/** Read an exported draft, a Catalog template record, or a bare batch, into a Run draft. */
+/** Read an exported draft, a Catalog batch record, or a bare batch, into a Run draft. */
 export function parseImport(text: string): Draft {
   let body: unknown;
   try { body = JSON.parse(text); } catch { throw new Error('The file is not JSON.'); }
