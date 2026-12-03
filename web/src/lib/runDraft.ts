@@ -26,6 +26,11 @@ export interface Stage { id: number; steps: Step[] }
 /** How a draft is filed when it is saved to the Catalog. None of it changes what the batch injects. */
 export interface Filing { architecture: string; tags: string[]; hypothesis: string }
 export const noFiling = (): Filing => ({ architecture: 'unknown', tags: [], hypothesis: '' });
+/** Tags as the server accepts them: lowercase words joined by dashes, no duplicates. */
+export function tagList(text: string): string[] {
+  const tags = text.split(',').map(t => t.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean);
+  return [...new Set(tags)].slice(0, 12);
+}
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
   filing?: Filing }
 export const ARCHITECTURES = ['microservices', 'modular_monolith', 'monolith', 'event_driven', 'client_server', 'serverless', 'unknown'];

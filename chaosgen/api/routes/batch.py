@@ -221,7 +221,7 @@ def save_template(
 
 @router.delete("/batch/templates/{name}", summary="Delete a batch template (mutating)")
 def delete_template(
-    name: str = Path(..., max_length=40),
+    name: str = Path(..., max_length=60),
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,

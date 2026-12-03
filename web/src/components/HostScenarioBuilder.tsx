@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckFindings, CheckSendBar, DraftExtras, PlanTable, StageEditor } from './StageEditor';
+import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, PlanTable, StageEditor } from './StageEditor';
+import { noFiling, type Filing } from '../lib/runDraft';
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
 import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type HostScenarioRequest } from '../lib/hostFaults';
@@ -15,8 +16,9 @@ const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Me
 
 type Step = HostFaultRequest & { id: number };
 type Stage = { id: number; steps: Step[] };
-type HostProfile = { profile_id: string; name: string; telemetry?: Partial<HostTelemetry> };
-type Draft = { name: string; gap: number; stages: Stage[] };
+type HostProfile = { profile_id: string; name: string; architecture?: string | null; telemetry?: Partial<HostTelemetry> };
+/** description and filing are optional: drafts saved before they existed still load. */
+type Draft = { name: string; gap: number; stages: Stage[]; description?: string; filing?: Filing };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -44,10 +46,12 @@ export function openInBuilder(profile: string): void {
   try { sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
 }
 
-/** Put a generated scenario into this profile's builder draft and ask the Run builder to open on the profile. */
-export function loadIntoBuilder(profile: string, request: HostScenarioRequest): void {
-  const draft: Draft = { name: request.name, gap: request.gap_seconds, stages: request.stages.map(stage => ({ id: newId(),
-    steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
+/** Put a scenario (generated, or a Catalog batch with its description and filing) into this profile's builder draft
+ *  and ask the Run builder to open on the profile. */
+export function loadIntoBuilder(profile: string, request: HostScenarioRequest,
+  meta: { description?: string | null; filing?: Filing } = {}): void {
+  const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
+    stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
 }
 
@@ -110,11 +114,16 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       setMessage(`Queued ${row.plan.name}. Nothing was injected. Arm it from the Pending queue tab.`);
       client.invalidateQueries({ queryKey: ['host-faults'] });
     } });
-  // a multi-stage scenario template (a single fault is a one-stage scenario); checked again whenever it is used
-  const saveTemplate = useMutation({ mutationFn: () => api.saveHostScenarioTemplate(profileId, body, current!.content_id!),
+  // a batch in the Catalog, beside the Kubernetes batches; checked again whenever it is used
+  const [filingOpen, setFilingOpen] = useState(false);
+  const filing = draft.filing || { ...noFiling(), architecture: profile?.architecture || 'unknown' };
+  const saveTemplate = useMutation({ mutationFn: () => api.saveHostBatch(profileId, body, current!.content_id!, {
+      description: draft.description?.trim() || undefined, architecture: filing.architecture, tags: filing.tags,
+      hypothesis: filing.hypothesis.trim() || undefined }),
     onSuccess: saved => {
-      setMessage(`Saved ${saved.name} to the Catalog as a scenario template. Nothing was queued.`);
-      client.invalidateQueries({ queryKey: ['scenario-templates'] });
+      setFilingOpen(false);
+      setMessage(`Saved ${saved.name} to the Catalog as a batch. Nothing was queued.`);
+      client.invalidateQueries({ queryKey: ['batch-templates'] });
     } });
 
   const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, stages: update(d.stages) })); setMessage(null); };
@@ -131,10 +140,13 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     <div className="grid md:grid-cols-3 gap-3">
       <label className="text-zinc-500">Name
         <input aria-label="Scenario name" className={field} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
+      <label className="text-zinc-500">Description
+        <input aria-label="Batch description" className={field} maxLength={300} value={draft.description || ''}
+          onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>
       <label className="text-zinc-500">Gap between stages (s)
         <input aria-label="Gap between stages" type="number" min={0} max={300} className={field} value={draft.gap}
           onChange={e => setDraft({ ...draft, gap: Number(e.target.value) })} /></label>
-      <p className="text-zinc-500 self-end">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
+      <p className="text-zinc-500 md:col-span-3">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
         {protectedUnits.length > 0 && <> Protected, never targeted: {protectedUnits.map(u => u.name).join(', ')}.</>}</p>
     </div>
     {drafted && <p className="text-cyan-300" data-testid="host-fault-drafted">
@@ -181,8 +193,10 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       status={report && { valid: report.result.valid, text: report.result.valid
         ? `${report.result.checks.length} checks passed · ${report.result.content_id!.slice(0, 8)}${report.json !== json ? ' · edited since Check' : ''}`
         : `${report.result.checks.filter(c => c.status === 'fail').length} problem(s)` }}
-      extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => saveTemplate.mutate()}
+      extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => setFilingOpen(open => !open)}
         filesUnavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: JSON files hold Kubernetes batches.`} />} />
+    {filingOpen && current && <FilingPanel filing={filing} onChange={f => setDraft({ ...draft, filing: f })}
+      saving={saveTemplate.isPending} onSave={() => saveTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
     {error && <p role="alert" className="text-rose-400">{error.message}</p>}
     {message && <p role="status" className="text-emerald-300">{message}</p>}
     {moveError && <p role="alert" className="text-rose-400">{moveError}</p>}

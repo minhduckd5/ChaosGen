@@ -1,0 +1,40 @@
+{
+  "schema": "chaosgen-batch-templates/1",
+  "name": "s5-dependency-outage",
+  "description": "S5 Dependency outage (AWS us-east-1 10-2025): PostgreSQL unreachable 60 s, then hung 30 s. Fail fast and reconnect, or hang?",
+  "saved_by": "Duke",
+  "saved_at": "2026-12-01T17:04:08Z",
+  "checked_content_id": "cb3faaae8902354b34af4259cf79a43c4ab09f9eea3757ce02b92da241a22c53",
+  "architecture": "client_server",
+  "tags": [],
+  "hypothesis": null,
+  "environment": "host",
+  "source_profile": "0a3597336475",
+  "batch": {
+    "name": "s5-dependency-outage",
+    "gap_seconds": 60,
+    "stages": [
+      {
+        "steps": [
+          {
+            "unit": "backend-host",
+            "fault": "db_block",
+            "dose": 0,
+            "seconds": 60
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "unit": "backend-host",
+            "fault": "db_pause",
+            "dose": 0,
+            "seconds": 30
+          }
+        ]
+      }
+    ],
+    "description": "S5 Dependency outage (AWS us-east-1 10-2025): PostgreSQL unreachable 60 s, then hung 30 s. Fail fast and reconnect, or hang?"
+  }
+}

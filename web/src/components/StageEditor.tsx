@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, BookmarkPlus, Download, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, Upload, X } from 'lucide-react';
+import { ARCHITECTURES, tagList, type Filing } from '../lib/runDraft';
 
 /** The Run builder's stage list for every environment: stages run one after another, the faults inside a stage together.
  *  An environment supplies only its step fields (renderFields) and a blank step (newStep). */
@@ -180,4 +181,35 @@ export function PlanTable({ headers, rows, foot }: { headers: string[]; rows: { 
     <tbody>{rows.map(row => <tr key={row.key} className="text-zinc-300">{row.cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
     {foot && <tfoot><tr><td colSpan={headers.length} className="text-zinc-500">{foot}</td></tr></tfoot>}
   </table>;
+}
+
+const FILING_FIELD = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
+
+/** How a batch is filed in the Catalog (architecture, tags, hypothesis), for every environment. Nothing here changes what
+ *  the batch injects; saving never queues it. */
+export function FilingPanel({ filing, onChange, saving, onSave, onCancel }: {
+  filing: Filing; onChange: (filing: Filing) => void; saving: boolean; onSave: () => void; onCancel: () => void;
+}) {
+  return <div className="rounded border border-purple-900 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
+    <label className="text-zinc-500">Architecture
+      <select aria-label="Template architecture" className={FILING_FIELD} value={filing.architecture}
+        onChange={e => onChange({ ...filing, architecture: e.target.value })}>
+        {ARCHITECTURES.map(a => <option key={a} value={a}>{a.replace(/_/g, ' ')}</option>)}
+      </select>
+    </label>
+    <label className="text-zinc-500 md:col-span-2">Tags (comma separated)
+      <input aria-label="Template tags" className={FILING_FIELD} placeholder="cpu, load, autoscaling"
+        defaultValue={filing.tags.join(', ')} onBlur={e => onChange({ ...filing, tags: tagList(e.target.value) })} />
+    </label>
+    <label className="text-zinc-500 md:col-span-3">Hypothesis: what should still hold while it runs
+      <input aria-label="Template hypothesis" className={FILING_FIELD} maxLength={300} value={filing.hypothesis}
+        placeholder="checkout keeps answering and recovers within 60s" onChange={e => onChange({ ...filing, hypothesis: e.target.value })} />
+    </label>
+    <div className="md:col-span-3 flex gap-2">
+      <button type="button" className="px-3 py-1.5 rounded bg-purple-700 text-white disabled:opacity-40"
+        disabled={saving} onClick={onSave}>Save batch</button>
+      <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onCancel}>Cancel</button>
+      <span className="self-center text-zinc-500">A batch with the same name is replaced. Nothing is queued.</span>
+    </div>
+  </div>;
 }

@@ -16,17 +16,16 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { TargetSetup } from '../components/TargetSetup';
-import type { BatchTemplate, CatalogOverride, CatalogScenario } from '../types';
+import type { BatchTemplate, CatalogBatch, CatalogOverride, CatalogScenario } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replaceDraft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
-import { summarizeFault, type FaultFamily } from '../lib/faultSummary';
+import { summarizeFault, summarizeHostFault, type FaultFamily, type FaultSummary } from '../lib/faultSummary';
 import { envOfInfraId } from '../lib/environments';
 import { hostRequestFromTemplate } from '../lib/catalogHost';
 import { appendHostStage } from '../components/HostScenarioBuilder';
 import type { HostTelemetry } from '../components/ProfileTelemetryForm';
 import { loadIntoBuilder } from '../components/HostScenarioBuilder';
-import type { ScenarioTemplate } from '../lib/hostFaults';
 
 const PARAM_LABELS: Record<string, string> = {
   latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',
@@ -34,19 +33,18 @@ const PARAM_LABELS: Record<string, string> = {
   duplicate_percentage: 'Duplicated (%)',
 };
 
-/** One Catalog: single-fault templates, saved batches and multi-stage scenario templates (a single fault is a one-stage
- *  scenario), filtered and sorted together. */
-type Item = { kind: 'scenario'; sc: CatalogScenario } | { kind: 'batch'; t: BatchTemplate } | { kind: 'template'; t: ScenarioTemplate };
+/** One Catalog: single-fault templates (nothing filled in) and saved batches (multi-stage, filled in, Kubernetes or
+ *  Bare Metal), filtered and sorted together. */
+type Item = { kind: 'scenario'; sc: CatalogScenario } | { kind: 'batch'; t: CatalogBatch };
 const itemName = (item: Item) => (item.kind === 'scenario' ? item.sc.name : item.t.name);
 const itemArch = (item: Item) => (item.kind === 'scenario' ? item.sc.architecture : item.t.architecture || 'unknown');
 const itemFaults = (item: Item): string[] => item.kind === 'scenario' ? [item.sc.fault_type]
-  : item.kind === 'template' ? [...new Set(item.t.scenario.stages.flatMap(stage => stage.steps.map(step => step.fault)))]
+  : item.t.environment === 'host' ? [...new Set(item.t.batch.stages.flatMap(stage => stage.steps.map(step => step.fault)))]
     : item.t.batch.stages.flatMap(stage => stage.steps.map(step => String(step.faults[0]?.fault_type ?? ''))).filter(Boolean);
-const itemTags = (item: Item) => (item.kind === 'scenario' ? item.sc.tags : item.kind === 'batch' ? item.t.tags || [] : []);
+const itemTags = (item: Item) => (item.kind === 'scenario' ? item.sc.tags : item.t.tags || []);
 const itemText = (item: Item) => (item.kind === 'scenario'
   ? [item.sc.name, item.sc.description, item.sc.hypothesis || '']
-  : item.kind === 'template' ? [item.t.name, item.t.description || '']
-    : [item.t.name, item.t.description || '', item.t.hypothesis || '']).join(' ').toLowerCase();
+  : [item.t.name, item.t.description || '', item.t.hypothesis || '']).join(' ').toLowerCase();
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
 
 export const CatalogRoute: React.FC = () => {
@@ -60,7 +58,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   const [selectedArch, setSelectedArch] = useState<string>('all');
   const [selectedFault, setSelectedFault] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
-  const [selectedKind, setSelectedKind] = useState<'all' | 'scenario' | 'batch' | 'template'>('all');
+  const [selectedKind, setSelectedKind] = useState<'all' | 'scenario' | 'batch'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Target customization state
@@ -104,15 +102,8 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   const scenarios = catalogData?.scenarios || [];
 
   const templatesQuery = useQuery({ queryKey: ['batch-templates'], queryFn: api.listBatchTemplates });
-  const scenarioTemplates = useQuery({ queryKey: ['scenario-templates'], queryFn: api.listScenarioTemplates, retry: false });
-  const [deletingScenario, setDeletingScenario] = useState<ScenarioTemplate | null>(null);
-  const deleteScenario = useMutation({
-    mutationFn: (name: string) => api.deleteScenarioTemplate(name),
-    onSuccess: () => { setDeletingScenario(null); queryClient.invalidateQueries({ queryKey: ['scenario-templates'] }); },
-    onError: (err: Error) => { setDeletingScenario(null); setFeedback(`Delete failed: ${err.message}`); },
-  });
   const [replacing, setReplacing] = useState<BatchTemplate | null>(null);
-  const [deleting, setDeleting] = useState<BatchTemplate | null>(null);
+  const [deleting, setDeleting] = useState<CatalogBatch | null>(null);
   const deleteTemplate = useMutation({
     mutationFn: (name: string) => api.deleteBatchTemplate(name),
     onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); },
@@ -158,8 +149,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   }
 
   const items: Item[] = [...scenarios.map((sc): Item => ({ kind: 'scenario', sc })),
-    ...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'batch', t })),
-    ...(scenarioTemplates.data?.templates || []).map((t): Item => ({ kind: 'template', t }))];
+    ...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'batch', t }))];
   const architectures = ['all', ...Array.from(new Set(items.map(itemArch))).sort()];
   const faultTypes = ['all', ...Array.from(new Set(items.flatMap(itemFaults))).sort()];
   const query = searchQuery.toLowerCase();
@@ -211,12 +201,11 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
             <select aria-label="Filter kind" value={selectedKind}
-              onChange={(e) => setSelectedKind(e.target.value as 'all' | 'scenario' | 'batch' | 'template')}
+              onChange={(e) => setSelectedKind(e.target.value as 'all' | 'scenario' | 'batch')}
               className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500">
               <option value="all">ALL TEMPLATES</option>
               <option value="scenario">SINGLE FAULT</option>
               <option value="batch">BATCHES</option>
-              <option value="template">SCENARIO TEMPLATES</option>
             </select>
             <select
               aria-label="Filter architecture"
@@ -301,11 +290,6 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
         confirmDisabled={deleteTemplate.isPending} onCancel={() => setDeleting(null)}
         onConfirm={() => deleting && deleteTemplate.mutate(deleting.name)} />
 
-      <ConfirmDialog open={!!deletingScenario} mode="danger" title="Delete scenario template" confirmLabel="Delete" requireArm
-        armLabel={`I want to delete ${deletingScenario?.name ?? ''}.`} description="The template is removed from the Catalog. Queued runs are not changed."
-        confirmDisabled={deleteScenario.isPending} onCancel={() => setDeletingScenario(null)}
-        onConfirm={() => deletingScenario && deleteScenario.mutate(deletingScenario.name)} />
-
       {/* Scenario Grid */}
       <QueryFeedback label="Scenario catalog" query={catalogQuery} />
       {isLoading ? (
@@ -319,13 +303,17 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredItems.map((item) => {
-            if (item.kind === 'template') return <ScenarioTemplateCard key={`template:${item.t.name}`} t={item.t}
-              unavailable={hostId ? undefined : `Not available for ${env.name} yet: this template holds Bare Metal faults. Choose a Bare Metal profile.`}
-              onLoad={() => { if (hostId) { loadIntoBuilder(hostId, item.t.scenario); onAdded?.(); } }}
-              onDelete={() => setDeletingScenario(item.t)} />;
-            if (item.kind === 'batch') return <BatchCard key={`batch:${item.t.name}`} t={item.t}
-              unavailable={hostId ? `Not available for ${env.name} yet: saved batches hold Kubernetes faults.` : undefined}
-              onLoad={() => (hasDraftContent() ? setReplacing(item.t) : loadTemplate(item.t))} onDelete={() => setDeleting(item.t)} />;
+            if (item.kind === 'batch') {
+              const b = item.t;
+              if (b.environment === 'host') return <BatchCard key={`batch:${b.name}`} t={b}
+                unavailable={hostId ? undefined : `Not available for ${env.name} yet: this batch holds Bare Metal faults. Choose a Bare Metal profile.`}
+                onLoad={() => { if (hostId) { loadIntoBuilder(hostId, b.batch, { description: b.description,
+                  filing: { architecture: b.architecture || 'unknown', tags: b.tags || [], hypothesis: b.hypothesis || '' } }); onAdded?.(); } }}
+                onDelete={() => setDeleting(b)} />;
+              return <BatchCard key={`batch:${b.name}`} t={b}
+                unavailable={hostId ? `Not available for ${env.name} yet: saved batches hold Kubernetes faults.` : undefined}
+                onLoad={() => (hasDraftContent() ? setReplacing(b) : loadTemplate(b))} onDelete={() => setDeleting(b)} />;
+            }
             const sc = item.sc;
             const override = targetOverrides[sc.name] || {};
             const namespace = override.namespace || inventory?.default_namespace || '';
@@ -476,8 +464,15 @@ const FAMILY: Record<FaultFamily, { icon: typeof Skull; chip: string; name: stri
   network: { icon: NetworkIcon, chip: 'border-cyan-800 bg-cyan-950/40 text-cyan-300', name: 'network' },
 };
 
+/** One fault on one target, the same shape for Kubernetes and Bare Metal batches. */
+type TimelineStage = { steps: { target: string; fault: FaultSummary }[] };
+
+const timelineOf = (t: CatalogBatch): TimelineStage[] => t.environment === 'host'
+  ? t.batch.stages.map(stage => ({ steps: stage.steps.map(step => ({ target: step.unit, fault: summarizeHostFault(step) })) }))
+  : t.batch.stages.map(stage => ({ steps: stage.steps.map(step => ({ target: step.target.name, fault: summarizeFault(step.faults[0]) })) }));
+
 /** Stages top to bottom: chained stages run one after another, faults inside a stage run together. */
-const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({ stages }) => (
+const StageTimeline: React.FC<{ stages: TimelineStage[]; gap?: number }> = ({ stages, gap }) => (
   <ol className="mt-3 space-y-0" aria-label="Stages">
     {stages.map((stage, i) => (
       <li key={i} className="relative flex gap-3 pb-3 last:pb-0" data-testid={`template-stage-${i + 1}`}>
@@ -486,10 +481,9 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
           {i + 1}</span>
         <div className="min-w-0 flex-1">
           <p className="text-[10px] uppercase tracking-wider text-zinc-500">
-            {i === 0 ? 'starts' : 'then'}{stage.steps.length > 1 ? ` · ${stage.steps.length} together` : ''}</p>
+            {i === 0 ? 'starts' : `then${gap ? ` (+${gap}s)` : ''}`}{stage.steps.length > 1 ? ` · ${stage.steps.length} together` : ''}</p>
           <ul className="mt-1 space-y-1">
-            {stage.steps.map((step, j) => {
-              const fault = summarizeFault(step.faults[0]);
+            {stage.steps.map(({ target, fault }, j) => {
               const { icon: Icon, chip, name } = FAMILY[fault.family];
               return <li key={j} className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-[11px] ${chip}`}
                 title={`${name} fault`}>
@@ -497,7 +491,7 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
                 <span className="font-semibold">{fault.label}</span>
                 {fault.dose && <span className="opacity-80">{fault.dose}</span>}
                 <span className="text-zinc-400">on</span>
-                <span className="rounded bg-industrial-950 px-1.5 text-zinc-200">{step.target.name}</span>
+                <span className="rounded bg-industrial-950 px-1.5 text-zinc-200">{target}</span>
                 {fault.duration && <span className="ml-auto inline-flex items-center gap-0.5 text-zinc-400">
                   <Timer className="h-3 w-3" aria-hidden />{fault.duration}</span>}
               </li>;
@@ -509,60 +503,25 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
   </ol>
 );
 
-/** A multi-stage scenario template: its stages top to bottom; loading it fills the chosen profile's Run builder draft. */
-const ScenarioTemplateCard: React.FC<{ t: ScenarioTemplate; unavailable?: string; onLoad: () => void; onDelete: () => void }> = ({ t, unavailable, onLoad, onDelete }) => (
-  <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
-    data-testid={`scenario-template-${t.name}`}>
-    <div>
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold text-zinc-100">{t.name}</h3>
-        <span className="flex gap-1 shrink-0">
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
-            scenario · {t.scenario.stages.length} stage{t.scenario.stages.length === 1 ? '' : 's'}</span>
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
-            {(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
-        </span>
-      </div>
-      {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
-      <ol className="mt-3 space-y-1 text-[11px]" aria-label="Stages">
-        {t.scenario.stages.map((stage, i) => <li key={i} className="flex flex-wrap items-center gap-1" data-testid={`scenario-template-stage-${i + 1}`}>
-          <span className="text-zinc-500">{i === 0 ? 'starts' : `then (+${t.scenario.gap_seconds}s)`}</span>
-          {stage.steps.map((st, j) => <span key={j} className="rounded border border-industrial-700 px-1.5 text-zinc-200">
-            {st.fault}{st.dose ? ` ${st.dose}` : ''} on {st.unit}, {st.seconds}s</span>)}
-        </li>)}
-      </ol>
-      <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}{t.source_profile ? ` · from ${t.source_profile}` : ''}</p>
-    </div>
-    <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
-      {unavailable && <p className="text-zinc-500">{unavailable}</p>}
-      <div className="flex gap-2">
-        <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium disabled:opacity-40"
-          onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
-        <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
-      </div>
-    </div>
-  </div>
-);
+const BADGE = 'text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border';
 
-/** A saved batch in the Catalog grid: its stages, filing and who saved it. Loading replaces the Run draft. */
-const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void; unavailable?: string }> = ({ t, onLoad, onDelete, unavailable }) => (
+/** A saved batch in the Catalog grid, Kubernetes or Bare Metal: its stages, filing and who saved it. */
+const BatchCard: React.FC<{ t: CatalogBatch; onLoad: () => void; onDelete: () => void; unavailable?: string }> = ({ t, onLoad, onDelete, unavailable }) => (
   <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
     data-testid={`batch-template-${t.name}`}>
     <div>
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold text-zinc-100">{t.name}</h3>
-        <span className="flex gap-1 shrink-0">
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-            batch · {t.batch.stages.length} stage{t.batch.stages.length === 1 ? '' : 's'}
-          </span>
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
-            {(t.architecture || 'unknown').replace(/_/g, ' ')}
-          </span>
-        </span>
+      <h3 className="text-sm font-semibold text-zinc-100 break-words">{t.name}</h3>
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        <span className={`${BADGE} bg-cyan-950 text-cyan-300 border-cyan-800`}>
+          batch · {t.batch.stages.length} stage{t.batch.stages.length === 1 ? '' : 's'}</span>
+        <span className={`${BADGE} bg-industrial-950 text-zinc-300 border-industrial-700`}>
+          {t.environment === 'host' ? 'bare metal' : 'kubernetes'}</span>
+        <span className={`${BADGE} bg-purple-950 text-purple-300 border-purple-800`}>
+          {(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
       </div>
       {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
       {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
-      <StageTimeline stages={t.batch.stages} />
+      <StageTimeline stages={timelineOf(t)} gap={t.batch.gap_seconds} />
       {(t.tags || []).length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {t.tags!.map(tag => (
@@ -572,12 +531,16 @@ const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () =
           ))}
         </div>
       )}
-      <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}</p>
+      <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}
+        {t.environment === 'host' && t.source_profile ? ` · from ${t.source_profile}` : ''}</p>
     </div>
-    <div className="pt-3 border-t border-industrial-800 flex gap-2 text-xs">
-      <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium disabled:opacity-40"
-        onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
-      <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
+    <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
+      {unavailable && <p className="text-zinc-500">{unavailable}</p>}
+      <div className="flex gap-2">
+        <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium disabled:opacity-40"
+          onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
+        <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
+      </div>
     </div>
   </div>
 );

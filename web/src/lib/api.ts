@@ -1,7 +1,7 @@
 import {
   ToolsDetect,
   BatchArmResult, BatchVerdict,
-  BatchTemplate,
+  CatalogBatch,
   BatchCheckReport,
   AuditSummary,
   AuditEvent,
@@ -139,15 +139,13 @@ export const api = {
     `/v1/host-proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
   rejectHostProposal: (id: string) => request<{ rejected: boolean }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
-  templateFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
-    `/v1/host-proposals/${encodeURIComponent(id)}/template`, { method: 'POST' }),
-  // Catalog: multi-stage scenario templates (a single fault is a one-stage scenario).
-  listScenarioTemplates: () => request<{ count: number; templates: import('./hostFaults').ScenarioTemplate[] }>('/v1/scenario-templates'),
-  saveHostScenarioTemplate: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string, description?: string) =>
-    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-template`,
-      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, description }) }),
-  deleteScenarioTemplate: (name: string) => request<{ deleted: boolean }>(
-    `/v1/scenario-templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  batchFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/batch`, { method: 'POST' }),
+  // Catalog: a checked Bare Metal batch, saved beside the Kubernetes batches (listed and deleted with them).
+  saveHostBatch: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
+    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/batch-template`,
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...filing }) }),
   armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
     `/v1/host-faults/${encodeURIComponent(runId)}/arm`, { method: 'POST' }),
   haltHostFault: (runId: string) => request<{ run_id: string; halt: string }>(
@@ -281,7 +279,7 @@ export const api = {
 
   // read-only: lists CRDs and probes the Chaos Mesh controller on the execution profile
   detectTools: () => request<ToolsDetect>('/v1/tools/detect', { method: 'POST' }),
-  listBatchTemplates: () => request<{ count: number; templates: BatchTemplate[] }>('/v1/batch/templates'),
+  listBatchTemplates: () => request<{ count: number; templates: CatalogBatch[] }>('/v1/batch/templates'),
   // Requires the content_id of a passing Check. Never queues or injects.
   saveBatchTemplate: (batch: unknown, expectedContentId: string,
     filing?: { architecture: string; tags: string[]; hypothesis?: string }) =>

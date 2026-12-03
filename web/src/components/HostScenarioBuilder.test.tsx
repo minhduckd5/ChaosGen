@@ -59,3 +59,25 @@ it('checks a parallel and chained scenario on the server and queues exactly what
   await waitFor(() => expect(queue).toHaveBeenCalledWith('p12', sent, 'c'.repeat(64)));
   expect(await screen.findByText(/Arm it from the Pending queue tab/)).toBeInTheDocument();
 });
+
+it('saves a checked batch with its description and filing, architecture from the profile by default', async () => {
+  vi.spyOn(api, 'getSettings').mockResolvedValue({ settings: { connect: { host_profiles: [
+    { profile_id: 'p12', name: 'plan12', architecture: 'client_server', telemetry: { max_fault_seconds: 120, units } }] } } });
+  render(<QueryClientProvider client={new QueryClient()}><HostScenarioBuilder profileId="p12" /></QueryClientProvider>);
+  vi.spyOn(api, 'checkHostScenario').mockResolvedValue({ valid: true, estimated_seconds: 60, content_id: 'd'.repeat(64),
+    checks: [{ where: 'scenario', check: 'name', status: 'pass', detail: 'ok' }] } as never);
+  const save = vi.spyOn(api, 'saveHostBatch').mockResolvedValue({ saved: true, name: 'my-scenario' });
+  await userEvent.type(await screen.findByLabelText('Batch description'), 'kill under load');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Save to catalog/ }));
+  expect(screen.getByLabelText('Template architecture')).toHaveValue('client_server');
+  const tags = screen.getByLabelText('Template tags');
+  await userEvent.type(tags, 'Kill, Load');
+  tags.blur();
+  await userEvent.type(screen.getByLabelText('Template hypothesis'), 'recovers within 60s');
+  await userEvent.click(screen.getByRole('button', { name: 'Save batch' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('p12', expect.objectContaining({ name: 'my-scenario' }), 'd'.repeat(64),
+    { description: 'kill under load', architecture: 'client_server', tags: ['kill', 'load'], hypothesis: 'recovers within 60s' }));
+  expect(await screen.findByText(/as a batch. Nothing was queued/)).toBeInTheDocument();
+  expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
+});

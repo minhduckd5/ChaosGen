@@ -1,4 +1,7 @@
-"""Batch templates saved to the Catalog from the Run builder after a passing Check.
+"""Batches saved to the Catalog from the Run builder after a passing Check: multi-stage faults with the form filled in.
+
+A Kubernetes batch holds targets and fault specs; a Bare Metal (host) batch holds units, faults, doses and seconds, with
+environment "host" and the profile it was checked on.
 
 A template is reusable knowledge, not an approval: it carries no profile pin and no success check
 (the gate fills those from the target's setup), and it is checked again every time it is used.
@@ -66,14 +69,15 @@ def _write(path: Path, templates: list[dict[str, Any]]) -> None:
 
 
 def save(batch: dict[str, Any], *, saved_by: str, content_id: str, architecture: str = "unknown",
-         tags: list[str] | None = None, hypothesis: str | None = None, path: Path | None = None) -> dict[str, Any]:
+         tags: list[str] | None = None, hypothesis: str | None = None, environment: str = "kubernetes",
+         source_profile: str | None = None, path: Path | None = None) -> dict[str, Any]:
     """Insert or replace the template with this batch name. Architecture and tags file it in the Catalog
     next to the built-in templates; the hypothesis says what a run of it should show."""
     path = path or default_path()
     record = {"name": batch["name"], "description": batch.get("description"), "saved_by": saved_by,
               "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checked_content_id": content_id,
               "architecture": architecture, "tags": sorted(set(tags or [])), "hypothesis": hypothesis,
-              "batch": as_template(batch)}
+              "environment": environment, "source_profile": source_profile, "batch": as_template(batch)}
     with _LOCK:
         templates = [t for t in load(path) if t["name"] != record["name"]]
         _write(path, templates + [record])

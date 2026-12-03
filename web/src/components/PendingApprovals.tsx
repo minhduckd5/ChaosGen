@@ -63,12 +63,12 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
   const steps = s.request.stages.flatMap((stage, i) => stage.steps.map((st, j) =>
     ({ key: `${i}-${j}`, label: `${i + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + j) : ''}`, st })));
   const act = useMutation({
-    mutationFn: async (action: 'approve' | 'reject' | 'template') => {
+    mutationFn: async (action: 'approve' | 'reject' | 'batch') => {
       onError(null);
       if (action === 'approve') { await api.approveHostProposal(proposal.id); return `${s.name} moved to the pending queue after a fresh Check. Nothing was injected.`; }
       if (action === 'reject') { await api.rejectHostProposal(proposal.id); return `${s.name} was rejected.`; }
-      const saved = await api.templateFromProposal(proposal.id);
-      return `${saved.name} was saved to the Catalog as a scenario template.`;
+      const saved = await api.batchFromProposal(proposal.id);
+      return `${saved.name} was saved to the Catalog as a batch.`;
     },
     onSuccess: onDone,
     onError: (err: Error) => onError(err.message || 'The proposal could not be updated'),
@@ -105,7 +105,7 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       <button type="button" data-testid={`approve-proposal-${proposal.id}`} disabled={act.isPending} onClick={() => act.mutate('approve')}
         title="Check it again on the saved profile and send it to the pending queue. It never injects."
         className={`${button} bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm`}><CheckCircle2 className="w-3 h-3" /><span>Approve</span></button>
-      <button type="button" disabled={act.isPending} onClick={() => act.mutate('template')} title="Save as a multi-stage scenario template in the Catalog"
+      <button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save as a batch in the Catalog"
         className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Add to Catalog</span></button>
       <button type="button" disabled={act.isPending} onClick={onEdit} title="Open it in the Run builder to change it; Check and Send to queue there"
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
@@ -639,7 +639,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                   profileLabel={labelForInfraId(connectedTargets, hostInfraId(proposal.profile_id))}
                   onEdit={() => { loadIntoBuilder(proposal.profile_id, proposal.scenario.request); navigate('/experiments?tab=run'); }}
                   onDone={message => { setApprovedName(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
-                    queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['scenario-templates'] }); }}
+                    queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); }}
                   onError={setArmError} />)}
               </tbody>
             </table>

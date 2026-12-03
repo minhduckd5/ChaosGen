@@ -1,4 +1,5 @@
 import { FAULTS, isBuilderFault } from './runDraft';
+import type { HostFaultRequest } from './hostFaults';
 
 export type FaultFamily = 'process' | 'resource' | 'network';
 export interface FaultSummary { family: FaultFamily; label: string; dose: string | null; duration: string | null }
@@ -22,4 +23,23 @@ export function summarizeFault(fault: Record<string, unknown> | undefined): Faul
     : type === 'network_partition' ? `from ${fault?.partition_target ?? '?'}${fault?.direction && fault.direction !== 'both' ? ` (${fault.direction})` : ''}`
     : fault?.repeat_every ? `every ${fault.repeat_every}` : null;
   return { family, label, dose: dose || null, duration: fault?.duration ? String(fault.duration) : null };
+}
+
+const HOST: Record<string, [FaultFamily, string, (dose: number) => string | null]> = {
+  cpu: ['resource', 'CPU stress', d => `${d}% CPU`],
+  memory: ['resource', 'Memory stress', d => `${d}Mi`],
+  kill: ['process', 'Process kill', () => null],
+  stop: ['process', 'Service stop', () => null],
+  latency: ['network', 'Network latency', d => `${d}ms`],
+  loss: ['network', 'Packet loss', d => `${d}% loss`],
+  partition: ['network', 'Network partition', d => (d === 2 ? 'both ways' : 'one-way')],
+  db_block: ['network', 'Database port block', () => null],
+  db_pause: ['process', 'Database pause', () => null],
+  db_stop: ['process', 'Database stop', () => null],
+};
+
+/** One Bare Metal step (unit, fault, dose, seconds) in the same words as a Kubernetes fault. */
+export function summarizeHostFault(step: Pick<HostFaultRequest, 'fault' | 'dose' | 'seconds'>): FaultSummary {
+  const [family, label, dose] = HOST[step.fault] ?? ['process', String(step.fault).replace(/_/g, ' '), () => null];
+  return { family, label, dose: dose(step.dose), duration: `${step.seconds}s` };
 }

@@ -30,8 +30,11 @@ def client(monkeypatch):
         return {"report": REPORT, "live_window": {"observation_start": start, "observation_end": start + 600,
                                                   "baseline_start": 0, "baseline_end": baseline_end}}
     monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    from chaosgen.api.routes import batch
+
     app = FastAPI()
     app.include_router(host_faults.router)
+    app.include_router(batch.router)
     app.state.mutating_lock = threading.Lock()
     return TestClient(app)
 
@@ -142,3 +145,20 @@ def test_the_analyze_route_honours_the_auto_generate_switch(monkeypatch):
     assert off["auto_generate"]["status"] == "off" and called == []
     on = client.post(f"/v1/telemetry/analyze-live-evidence?system={SYSTEM}", headers=H).json()
     assert on["auto_generate"] == {"status": "started"} and len(called) == 1
+
+
+def test_a_saved_batch_keeps_its_description_and_filing(client):
+    generate(client)
+    [proposal, *_] = client.get("/v1/host-proposals").json()["items"]
+    request, content_id = proposal["scenario"]["request"], proposal["scenario"]["content_id"]
+    body = {"scenario": request, "content_id": content_id, "description": "  kill under load ", "tags": ["kill", "load"],
+            "hypothesis": "recovers within 60s"}
+    assert client.post(f"/v1/telemetry/systems/{SYSTEM}/batch-template", json=body, headers=H).json()["saved"]
+    [saved] = batch_templates.load()
+    assert saved["description"] == saved["batch"]["description"] == "kill under load"
+    assert saved["tags"] == ["kill", "load"] and saved["hypothesis"] == "recovers within 60s"
+    assert saved["environment"] == "host" and saved["architecture"]          # the profile's, when none is chosen
+    chosen = client.post(f"/v1/telemetry/systems/{SYSTEM}/batch-template", json={**body, "architecture": "monolith"}, headers=H)
+    assert chosen.status_code == 200 and batch_templates.load()[0]["architecture"] == "monolith"
+    bad = client.post(f"/v1/telemetry/systems/{SYSTEM}/batch-template", json={**body, "architecture": "mainframe"}, headers=H)
+    assert bad.status_code == 422

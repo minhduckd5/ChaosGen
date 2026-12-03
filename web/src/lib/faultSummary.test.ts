@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { summarizeFault } from './faultSummary';
+import { summarizeFault, summarizeHostFault } from './faultSummary';
 
 it('names each saved fault with its family, dose and duration', () => {
   expect(summarizeFault({ fault_type: 'process_kill', duration: '30s' }))
@@ -13,4 +13,10 @@ it('names each saved fault with its family, dose and duration', () => {
   expect(summarizeFault({ fault_type: 'network_partition', partition_target: 'redis-cart', direction: 'to' }).dose).toBe('from redis-cart (to)');
   expect(summarizeFault({ fault_type: 'process_kill', repeat_every: '20s' }).dose).toBe('every 20s');
   expect(summarizeFault(undefined)).toMatchObject({ family: 'process', label: 'unknown' });
+});
+
+it('describes Bare Metal steps in the same words as Kubernetes faults', () => {
+  expect(summarizeHostFault({ fault: 'cpu', dose: 20, seconds: 120 })).toEqual({ family: 'resource', label: 'CPU stress', dose: '20% CPU', duration: '120s' });
+  expect(summarizeHostFault({ fault: 'partition', dose: 1, seconds: 43 })).toMatchObject({ family: 'network', dose: 'one-way' });
+  expect(summarizeHostFault({ fault: 'db_stop', dose: 0, seconds: 15 })).toEqual({ family: 'process', label: 'Database stop', dose: null, duration: '15s' });
 });

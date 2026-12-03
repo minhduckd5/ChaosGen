@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -442,64 +442,57 @@ def reject_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operato
     return {"rejected": True}
 
 
-@router.post("/host-proposals/{proposal_id}/template",
-             summary="Save a proposal to the Catalog as a scenario template (never queues it)")
-def template_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
-                           _: GatewaySecretDep = None) -> dict[str, Any]:
+@router.post("/host-proposals/{proposal_id}/batch",
+             summary="Save a proposal to the Catalog as a batch (never queues it)")
+def batch_from_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                             _: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.storage import host_proposals
 
     row = _open_proposal(proposal_id)
-    record = _save_template(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
-                            row["scenario"].get("why"))
-    host_proposals.close(proposal_id, "templated", templated_by=operator, template=record["name"])
+    record = _save_batch(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
+                         row["scenario"].get("why"))
+    host_proposals.close(proposal_id, "batched", batched_by=operator, batch=record["name"])
     return {"saved": True, "name": record["name"]}
 
 
-# --- Catalog: multi-stage scenario templates (a single fault is a one-stage scenario) ----------------------------
+# --- Catalog: Bare Metal batches, in the same store as Kubernetes batches ------------------------------------------
 
-class ScenarioTemplateRequest(BaseModel):
+class HostBatchRequest(BaseModel):
+    """How the batch is filed in the Catalog, as for Kubernetes batches. None of it changes what the batch injects."""
     scenario: HostScenarioRequest
     content_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     description: Optional[str] = Field(None, max_length=300)
+    architecture: Optional[str] = Field(None, max_length=40)   # None: the profile's architecture
+    tags: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")]] = Field(default_factory=list, max_length=12)
+    hypothesis: Optional[str] = Field(None, max_length=300)
 
 
-def _save_template(system: str, request: dict[str, Any], content_id: str, operator: str,
-                   description: Optional[str]) -> dict[str, Any]:
+def _save_batch(system: str, request: dict[str, Any], content_id: str, operator: str, description: Optional[str],
+                architecture: Optional[str] = None, tags: Optional[list[str]] = None,
+                hypothesis: Optional[str] = None) -> dict[str, Any]:
     from chaosgen.evaluation.host_scenario import check_scenario
-    from chaosgen.storage import scenario_templates
+    from chaosgen.storage import batch_templates
 
     profile = _host_profile(system)
     result = check_scenario(profile, request, _max_parallel())
     if not result["valid"]:
-        raise HTTPException(422, {"message": "Only a scenario that passes Check can be saved.", "checks": result["checks"]})
+        raise HTTPException(422, {"message": "Only a batch that passes Check can be saved.", "checks": result["checks"]})
     if result["content_id"] != content_id:
-        raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
-    return scenario_templates.save(request, environment="host", architecture=getattr(profile.architecture, "value", profile.architecture) or "unknown",
-                                   saved_by=operator, content_id=content_id, description=description,
-                                   source_profile=system)
+        raise HTTPException(409, "The batch changed since it was checked. Check it again.")
+    from chaosgen.schemas.discovery import ArchitectureType
+
+    if architecture is not None and architecture not in {a.value for a in ArchitectureType}:
+        raise HTTPException(422, f"Unknown architecture {architecture!r}.")
+    filed = architecture or getattr(profile.architecture, "value", profile.architecture) or "unknown"
+    return batch_templates.save({**request, "description": (description or "").strip() or None}, saved_by=operator,
+                                content_id=content_id, architecture=filed, tags=tags,
+                                hypothesis=(hypothesis or "").strip() or None, environment="host", source_profile=system)
 
 
-@router.post("/telemetry/systems/{system}/scenario-template",
-             summary="Save a checked scenario to the Catalog as a template (never queues it)")
-def save_scenario_template(system: str, body: ScenarioTemplateRequest, lock: MutatingLockDep = None,
-                           operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
-    record = _save_template(system, body.scenario.model_dump(), body.content_id, operator, body.description)
+@router.post("/telemetry/systems/{system}/batch-template",
+             summary="Save a checked Bare Metal batch to the Catalog (never queues it)")
+def save_host_batch(system: str, body: HostBatchRequest, lock: MutatingLockDep = None,
+                    operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    record = _save_batch(system, body.scenario.model_dump(), body.content_id, operator, body.description,
+                         body.architecture, body.tags, body.hypothesis)
     return {"saved": True, "name": record["name"]}
-
-
-@router.get("/scenario-templates", summary="Multi-stage scenario templates in the Catalog")
-def list_scenario_templates() -> dict[str, Any]:
-    from chaosgen.storage import scenario_templates
-
-    templates = scenario_templates.load()
-    return {"count": len(templates), "templates": templates}
-
-
-@router.delete("/scenario-templates/{name}", summary="Delete a scenario template")
-def delete_scenario_template(name: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
-                             _: GatewaySecretDep = None) -> dict[str, Any]:
-    from chaosgen.storage import scenario_templates
-
-    if not scenario_templates.delete(name):
-        raise HTTPException(404, f"No scenario template named {name!r}")
-    return {"deleted": True, "name": name}

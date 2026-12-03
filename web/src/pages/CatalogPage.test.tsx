@@ -14,8 +14,6 @@ vi.mock('../lib/api', () => ({
     getSettings: vi.fn(),
     getTargetInventory: vi.fn(),
     setUpTarget: vi.fn(),
-    listScenarioTemplates: vi.fn(),
-    deleteScenarioTemplate: vi.fn(),
   },
 }));
 
@@ -25,7 +23,6 @@ import { loadDraft } from '../lib/runDraft';
 beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
-  vi.mocked(api.listScenarioTemplates).mockResolvedValue({ count: 0, templates: [] });
 });
 
 function renderPage() {
@@ -271,37 +268,37 @@ describe('CatalogPage with a host profile', () => {
   });
 });
 
-describe('CatalogPage scenario templates', () => {
+describe('CatalogPage Bare Metal batches', () => {
   const template = { name: 'crash-under-load', environment: 'host' as const, architecture: 'client_server', description: 'restart under load',
     saved_by: 'operator', saved_at: '2026-12-01T15:00:00Z', checked_content_id: 'c'.repeat(64), source_profile: 'p12',
-    scenario: { name: 'crash-under-load', gap_seconds: 30, stages: [
+    batch: { name: 'crash-under-load', gap_seconds: 30, stages: [
       { steps: [{ unit: 'backend-jvm', fault: 'cpu' as const, dose: 10, seconds: 60 }] },
       { steps: [{ unit: 'backend-jvm', fault: 'kill' as const, dose: 0, seconds: 30 }] }] } };
   beforeEach(() => {
     vi.mocked(api.getCatalog).mockResolvedValue({ count: 0, scenarios: [] });
-    vi.mocked(api.listScenarioTemplates).mockResolvedValue({ count: 1, templates: [template] });
+    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [template] });
   });
 
-  it('loads a multi-stage template into a Bare Metal profile draft', async () => {
+  it('loads a Bare Metal batch into a Bare Metal profile draft', async () => {
     vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { host_profiles: [{ profile_id: 'p12', name: 'plan12',
       hostname: '10.50.1.230', telemetry: { units: [] } }] } } } as any);
     const onAdded = vi.fn();
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <CatalogPage onAdded={onAdded} /></QueryClientProvider>);
-    const card = await screen.findByTestId('scenario-template-crash-under-load');
-    expect(card).toHaveTextContent('scenario · 2 stages');
-    expect(within(card).getByTestId('scenario-template-stage-2')).toHaveTextContent('kill on backend-jvm, 30s');
+    const card = await screen.findByTestId('batch-template-crash-under-load');
+    expect(card).toHaveTextContent('batch · 2 stages');
+    expect(within(card).getByTestId('template-stage-2')).toHaveTextContent(/Process kill.*backend-jvm.*30s/);
     await user_click(within(card).getByRole('button', { name: 'Load into run' }));
     expect(onAdded).toHaveBeenCalledOnce();
     expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages).toHaveLength(2);
     expect(sessionStorage.getItem('chaosgen.host-open')).toBe('p12');
   });
 
-  it('keeps the template in place with the reason on a Kubernetes profile', async () => {
+  it('keeps the batch in place with the reason on a Kubernetes profile', async () => {
     vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { kubernetes_profiles: [{ profile_id: 'aaaa', profile_name: 'aaaa', kubeconfig: '/fake', context: 'aaaa' }],
       active_kubernetes_profile_id: 'aaaa' } } } as any);
     renderPage();
-    const card = await screen.findByTestId('scenario-template-crash-under-load');
+    const card = await screen.findByTestId('batch-template-crash-under-load');
     expect(within(card).getByRole('button', { name: 'Load into run' })).toBeDisabled();
     expect(card).toHaveTextContent('Not available for Kubernetes yet');
   });

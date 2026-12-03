@@ -226,7 +226,9 @@ export interface BatchVerdict {
   save_error?: string;
 }
 
+/** A Kubernetes batch saved to the Catalog (chaosgen/storage/batch_templates.py). */
 export interface BatchTemplate {
+  environment?: 'kubernetes';
   name: string;
   description?: string | null;
   saved_by: string;
@@ -238,6 +240,17 @@ export interface BatchTemplate {
   batch: { name: string; description?: string | null; gap_seconds?: number;
     stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
 }
+
+/** A Bare Metal batch in the same store: units, faults, doses and seconds, checked on source_profile. */
+export interface HostBatch {
+  environment: 'host';
+  name: string; description?: string | null; saved_by: string; saved_at: string; checked_content_id: string;
+  architecture?: string; tags?: string[]; hypothesis?: string | null; source_profile?: string | null;
+  batch: import('./lib/hostFaults').HostScenarioRequest & { description?: string | null };
+}
+
+/** Every saved batch in the Catalog, whichever environment it runs on. */
+export type CatalogBatch = BatchTemplate | HostBatch;
 
 export interface ToolsDetect {
   profile: string | null;

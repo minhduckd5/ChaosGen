@@ -83,12 +83,6 @@ export interface HostProposal {
   window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
   scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
 }
-/** A multi-stage scenario template in the Catalog (chaosgen/storage/scenario_templates.py). */
-export interface ScenarioTemplate {
-  name: string; environment: 'host'; architecture: string; description?: string | null; saved_by: string; saved_at: string;
-  checked_content_id: string; source_profile?: string | null; scenario: HostScenarioRequest;
-}
-
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {
   name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;

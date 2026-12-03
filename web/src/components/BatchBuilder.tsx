@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
-import { CheckFindings, CheckSendBar, DraftExtras, PlanTable, StageEditor } from './StageEditor';
+import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, PlanTable, StageEditor } from './StageEditor';
 import { envOfInfraId } from '../lib/environments';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
@@ -11,7 +11,7 @@ import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
 import { HostScenarioBuilder, takeOpenRequest } from './HostScenarioBuilder';
 import { peekHostDraft } from '../lib/hostFaults';
-import { ARCHITECTURES, FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
+import { FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
   type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
 import type { ToolsDetect } from '../types';
 
@@ -51,12 +51,6 @@ export function buildBatch(name: string, description: string, gap: number, stage
       })),
     })),
   };
-}
-
-/** Tags as the server accepts them: lowercase words joined by dashes, no duplicates. */
-export function tagList(text: string): string[] {
-  const tags = text.split(',').map(t => t.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean);
-  return [...new Set(tags)].slice(0, 12);
 }
 
 /** Build a batch, Check it like `terraform validate`, then send exactly what passed to the queue. */
@@ -321,30 +315,8 @@ export function BatchBuilder() {
           onExport={download} onImport={() => fileInput.current?.click()} />} />
       <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Import draft file"
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readImport(file); }} />
-      {filingOpen && current && (
-        <div className="rounded border border-purple-900 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
-          <label className="text-zinc-500">Architecture
-            <select aria-label="Template architecture" className={field} value={filing.architecture}
-              onChange={e => setFiling({ ...filing, architecture: e.target.value })}>
-              {ARCHITECTURES.map(a => <option key={a} value={a}>{a.replace(/_/g, ' ')}</option>)}
-            </select>
-          </label>
-          <label className="text-zinc-500 md:col-span-2">Tags (comma separated)
-            <input aria-label="Template tags" className={field} placeholder="cpu, load, autoscaling"
-              defaultValue={filing.tags.join(', ')} onBlur={e => setFiling({ ...filing, tags: tagList(e.target.value) })} />
-          </label>
-          <label className="text-zinc-500 md:col-span-3">Hypothesis: what should still hold while it runs
-            <input aria-label="Template hypothesis" className={field} maxLength={300} value={filing.hypothesis}
-              placeholder="checkout keeps answering and recovers within 60s" onChange={e => setFiling({ ...filing, hypothesis: e.target.value })} />
-          </label>
-          <div className="md:col-span-3 flex gap-2">
-            <button type="button" className="px-3 py-1.5 rounded bg-purple-700 text-white disabled:opacity-40"
-              disabled={saveTemplate.isPending} onClick={() => saveTemplate.mutate()}>Save template</button>
-            <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={() => setFilingOpen(false)}>Cancel</button>
-            <span className="self-center text-zinc-500">A template with the same name is replaced. Nothing is queued.</span>
-          </div>
-        </div>
-      )}
+      {filingOpen && current && <FilingPanel filing={filing} onChange={setFiling} saving={saveTemplate.isPending}
+        onSave={() => saveTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
       <ConfirmDialog open={!!imported} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
         description={`The Run builder already has a draft. Importing ${imported?.name ?? ''} replaces it.`}
         onCancel={() => setImported(null)} onConfirm={() => { if (imported) applyDraft(imported); setImported(null); }} />
