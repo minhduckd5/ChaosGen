@@ -455,6 +455,19 @@ def batch_from_host_proposal(proposal_id: str, lock: MutatingLockDep = None, ope
     return {"saved": True, "name": record["name"]}
 
 
+@router.post("/host-proposals/{proposal_id}/template",
+             summary="Save a proposal to the Catalog as a template: its units are left out (never queues it)")
+def template_from_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
+                                _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.storage import host_proposals
+
+    row = _open_proposal(proposal_id)
+    record = _save_host_template(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
+                                 row["scenario"].get("why"))
+    host_proposals.close(proposal_id, "templated", templated_by=operator, template=record["name"])
+    return {"saved": True, "name": record["name"]}
+
+
 # --- Catalog: Bare Metal batches, in the same store as Kubernetes batches ------------------------------------------
 
 class HostBatchRequest(BaseModel):
@@ -487,6 +500,42 @@ def _save_batch(system: str, request: dict[str, Any], content_id: str, operator:
     return batch_templates.save({**request, "description": (description or "").strip() or None}, saved_by=operator,
                                 content_id=content_id, architecture=filed, tags=tags,
                                 hypothesis=(hypothesis or "").strip() or None, environment="host", source_profile=system)
+
+
+def _save_host_template(system: str, request: dict[str, Any], content_id: str, operator: str,
+                        description: Optional[str], architecture: Optional[str] = None, tags: Optional[list[str]] = None,
+                        hypothesis: Optional[str] = None) -> dict[str, Any]:
+    """A checked Bare Metal scenario as a template: the same stages, faults, doses and seconds, without its units."""
+    from chaosgen.evaluation.host_scenario import check_scenario
+    from chaosgen.schemas.discovery import ArchitectureType
+    from chaosgen.storage import fault_templates
+
+    profile = _host_profile(system)
+    result = check_scenario(profile, request, _max_parallel())
+    if not result["valid"]:
+        raise HTTPException(422, {"message": "Only a scenario that passes Check can be saved.", "checks": result["checks"]})
+    if result["content_id"] != content_id:
+        raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
+    if architecture is not None and architecture not in {a.value for a in ArchitectureType}:
+        raise HTTPException(422, f"Unknown architecture {architecture!r}.")
+    try:
+        return fault_templates.save(request["name"], fault_templates.from_host_scenario(request), environment="host",
+                                    saved_by=operator, gap_seconds=request.get("gap_seconds", 30),
+                                    description=(description or "").strip() or None,
+                                    hypothesis=(hypothesis or "").strip() or None,
+                                    architecture=architecture or getattr(profile.architecture, "value", profile.architecture)
+                                    or "unknown", tags=tags or [])
+    except fault_templates.TemplateError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/telemetry/systems/{system}/template",
+             summary="Save a checked Bare Metal scenario to the Catalog as a template, without its units (never queues it)")
+def save_host_template(system: str, body: HostBatchRequest, lock: MutatingLockDep = None,
+                       operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    record = _save_host_template(system, body.scenario.model_dump(), body.content_id, operator, body.description,
+                                 body.architecture, body.tags, body.hypothesis)
+    return {"saved": True, "name": record["name"]}
 
 
 @router.post("/telemetry/systems/{system}/batch-template",

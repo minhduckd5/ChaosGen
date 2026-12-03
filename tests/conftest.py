@@ -71,6 +71,9 @@ def _isolate_audit_log(tmp_path, monkeypatch, request):
     monkeypatch.setenv(AUDIT_PATH_ENV, str(tmp_path / "audit_events.jsonl"))
     monkeypatch.setenv("CHAOSGEN_QUEUE_FILE", str(tmp_path / "run_queue.json"))
     monkeypatch.setenv("CHAOSGEN_BATCH_TEMPLATES_FILE", str(tmp_path / "batch_templates.json"))
+    monkeypatch.setenv("CHAOSGEN_TEMPLATES_FILE", str(tmp_path / "templates.json"))
+    from chaosgen.advisor import promoted_store
+    monkeypatch.setattr(promoted_store, "_default_store", promoted_store.PromotedStore(tmp_path / "promoted_scenarios.json"))
     monkeypatch.setenv("CHAOSGEN_HOST_PROPOSALS_FILE", str(tmp_path / "host_proposals.json"))
     # MODIFIED: verdict persistence must not overwrite the operator's last run.
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")

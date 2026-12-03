@@ -63,10 +63,14 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
   const steps = s.request.stages.flatMap((stage, i) => stage.steps.map((st, j) =>
     ({ key: `${i}-${j}`, label: `${i + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + j) : ''}`, st })));
   const act = useMutation({
-    mutationFn: async (action: 'approve' | 'reject' | 'batch') => {
+    mutationFn: async (action: 'approve' | 'reject' | 'batch' | 'template') => {
       onError(null);
       if (action === 'approve') { await api.approveHostProposal(proposal.id); return `${s.name} moved to the pending queue after a fresh Check. Nothing was injected.`; }
       if (action === 'reject') { await api.rejectHostProposal(proposal.id); return `${s.name} was rejected.`; }
+      if (action === 'template') {
+        const saved = await api.templateFromProposal(proposal.id);
+        return `${saved.name} was saved to the Catalog as a template, without its units.`;
+      }
       const saved = await api.batchFromProposal(proposal.id);
       return `${saved.name} was saved to the Catalog as a batch.`;
     },
@@ -105,8 +109,11 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       <button type="button" data-testid={`approve-proposal-${proposal.id}`} disabled={act.isPending} onClick={() => act.mutate('approve')}
         title="Check it again on the saved profile and send it to the pending queue. It never injects."
         className={`${button} bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm`}><CheckCircle2 className="w-3 h-3" /><span>Approve</span></button>
-      <button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save as a batch in the Catalog"
-        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Add to Catalog</span></button>
+      <button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save to the Catalog with its units, for this profile"
+        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as batch</span></button>
+      <button type="button" disabled={act.isPending} onClick={() => act.mutate('template')}
+        title="Save the same faults, doses and stages to the Catalog without units; they are chosen when it is loaded"
+        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button>
       <button type="button" disabled={act.isPending} onClick={onEdit} title="Open it in the Run builder to change it; Check and Send to queue there"
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
@@ -639,7 +646,8 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                   profileLabel={labelForInfraId(connectedTargets, hostInfraId(proposal.profile_id))}
                   onEdit={() => { loadIntoBuilder(proposal.profile_id, proposal.scenario.request); navigate('/experiments?tab=run'); }}
                   onDone={message => { setApprovedName(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
-                    queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); }}
+                    queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
+                    queryClient.invalidateQueries({ queryKey: ['templates'] }); }}
                   onError={setArmError} />)}
               </tbody>
             </table>

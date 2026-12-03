@@ -119,8 +119,11 @@ describe('generated proposals in Pending approvals', () => {
     mount([], 'approval', [proposalOf()]);
     const reject = vi.spyOn(api, 'rejectHostProposal').mockResolvedValue({ rejected: true });
     const saved = vi.spyOn(api, 'batchFromProposal').mockResolvedValue({ saved: true, name: 'crash-under-load' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add to Catalog' }));
+    const template = vi.spyOn(api, 'templateFromProposal').mockResolvedValue({ saved: true, name: 'crash-under-load' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as batch' }));
     await waitFor(() => expect(saved).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save as template' }));
+    await waitFor(() => expect(template).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

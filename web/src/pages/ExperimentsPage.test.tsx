@@ -11,7 +11,7 @@ import type { PendingExperiment } from '../types';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
-  getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
+  getCatalog: vi.fn(), queueCatalog: vi.fn(), listTemplates: vi.fn(), saveTemplate: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
   checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), removeBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
   listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
@@ -26,6 +26,7 @@ beforeEach(() => {
   queue = [];
   sessionStorage.clear();
   vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
+  vi.mocked(api.listTemplates).mockResolvedValue({ count: 0, templates: [] });
   vi.mocked(api.getBatchVerdict).mockRejectedValue(new Error('404'));
   vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { primary_driver: 'kubernetes',
     active_kubernetes_profile_id: 'synthetic', kubernetes_profiles: [{ profile_id: 'synthetic', name: 'Synthetic profile', kubeconfig: 'synthetic-config', context: 'synthetic' }] } } });
@@ -49,16 +50,22 @@ function setup(tab = 'library') {
   </QueryClientProvider>);
 }
 
-it('adds a Catalog script to the Run builder instead of the queue', async () => {
-  vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture',
-    architecture: 'synthetic', fault_type: 'network_latency', tags: [], source: 'synthetic',
-    defaults: { name: 'synthetic', description: 'd', duration: '45s', params: { latency: '150ms' } } }] });
+it('loads a Catalog template into the Run builder, where each shared target is filled once', async () => {
+  vi.mocked(api.listTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'latency-then-kill', description: 'd',
+    hypothesis: null, architecture: 'synthetic', tags: [], source: 'saved', environment: 'kubernetes', unavailable_reason: null,
+    gap_seconds: 30, saved_by: 'synthetic', saved_at: null, stages: [
+      { steps: [{ slot: 'A', faults: [{ fault_type: 'network_latency', duration: '45s', latency: '150ms' }] }] },
+      { steps: [{ slot: 'A', faults: [{ fault_type: 'process_kill', duration: '30s' }] }] }] }] });
   setup();
-  await userEvent.click(await screen.findByRole('button', { name: 'Add to run' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Load into run' }));
   expect(await screen.findByTestId('batch-builder')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByLabelText('Stage 1 step 1 fault')).toHaveValue('network_latency');
   expect(screen.getByLabelText('Stage 1 step 1 duration')).toHaveValue('45s');
+  expect(screen.getByTestId('fill-targets')).toHaveTextContent('Target A · 2 steps');
+  await userEvent.type(screen.getByLabelText('Target A'), 'cart');
+  expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('cart');
+  expect(screen.getByLabelText('Stage 2 step 1 target')).toHaveValue('cart');
   expect(api.queueCatalog).not.toHaveBeenCalled();
 });
 

@@ -24,13 +24,11 @@ const mebibytes = (value: unknown) => {
   return Math.round(Number(match[1]) * scale[unit]);
 };
 
-/** The host request, or why the template cannot fill this unit. Doses keep the template's value; Check enforces limits. */
-export function hostRequestFromTemplate(fault: string, params: Record<string, unknown>, duration: string,
-  unit: HostTelemetryUnit | undefined, maxSeconds = 120): { request: HostFaultRequest } | { reason: string } {
+/** The wrapper fault, dose and seconds for a Kubernetes fault, before any unit is chosen. */
+export function hostStepFromFault(fault: string, params: Record<string, unknown>, duration: string,
+  maxSeconds = 120): { step: Omit<HostFaultRequest, 'unit'> } | { reason: string } {
   const hostFault = HOST_FAULT_OF[fault];
   if (!hostFault) return { reason: `No ${ENVIRONMENTS.host.name} fault does what ${fault} does.` };
-  if (!unit) return { reason: 'Choose a unit.' };
-  if (!unit.allowed_faults?.includes(hostFault)) return { reason: `${hostFault} is not allowed on ${unit.name} (Settings > Connect).` };
   const secs = Math.min(seconds(duration), maxSeconds);
   if (!Number.isFinite(secs) || secs < 10) return { reason: `Duration ${duration} is not 10 s or more.` };
   const dose = hostFault === 'cpu' ? number(params.cpu_percent)
@@ -39,5 +37,16 @@ export function hostRequestFromTemplate(fault: string, params: Record<string, un
         : hostFault === 'loss' ? number(params.loss_percentage)
           : hostFault === 'partition' ? (params.direction === 'both' ? 2 : 1) : 0;
   if (DOSE[hostFault] && !Number.isFinite(dose)) return { reason: `The template has no usable ${DOSE[hostFault]!.unit} dose.` };
-  return { request: { unit: unit.name, fault: hostFault, dose: DOSE[hostFault] ? dose : 0, seconds: secs } };
+  return { step: { fault: hostFault, dose: DOSE[hostFault] ? dose : 0, seconds: secs } };
+}
+
+/** The host request, or why the template cannot fill this unit. Doses keep the template's value; Check enforces limits. */
+export function hostRequestFromTemplate(fault: string, params: Record<string, unknown>, duration: string,
+  unit: HostTelemetryUnit | undefined, maxSeconds = 120): { request: HostFaultRequest } | { reason: string } {
+  const hostFault = HOST_FAULT_OF[fault];
+  if (!hostFault) return { reason: `No ${ENVIRONMENTS.host.name} fault does what ${fault} does.` };
+  if (!unit) return { reason: 'Choose a unit.' };
+  if (!unit.allowed_faults?.includes(hostFault)) return { reason: `${hostFault} is not allowed on ${unit.name} (Settings > Connect).` };
+  const mapped = hostStepFromFault(fault, params, duration, maxSeconds);
+  return 'reason' in mapped ? mapped : { request: { unit: unit.name, ...mapped.step } };
 }

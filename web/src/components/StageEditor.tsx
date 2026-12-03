@@ -187,8 +187,10 @@ const FILING_FIELD = 'mt-1 w-full rounded border border-industrial-700 bg-indust
 
 /** How a batch is filed in the Catalog (architecture, tags, hypothesis), for every environment. Nothing here changes what
  *  the batch injects; saving never queues it. */
-export function FilingPanel({ filing, onChange, saving, onSave, onCancel }: {
-  filing: Filing; onChange: (filing: Filing) => void; saving: boolean; onSave: () => void; onCancel: () => void;
+export function FilingPanel({ filing, onChange, saving, onSave, onSaveTemplate, onCancel }: {
+  filing: Filing; onChange: (filing: Filing) => void; saving: boolean; onSave: () => void;
+  /** save the same configuration without its targets, as a Catalog template */
+  onSaveTemplate?: () => void; onCancel: () => void;
 }) {
   return <div className="rounded border border-purple-900 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
     <label className="text-zinc-500">Architecture
@@ -207,9 +209,28 @@ export function FilingPanel({ filing, onChange, saving, onSave, onCancel }: {
     </label>
     <div className="md:col-span-3 flex gap-2">
       <button type="button" className="px-3 py-1.5 rounded bg-purple-700 text-white disabled:opacity-40"
-        disabled={saving} onClick={onSave}>Save batch</button>
+        disabled={saving} onClick={onSave} title="With its targets, for this profile">Save batch</button>
+      {onSaveTemplate && <button type="button" className="px-3 py-1.5 rounded border border-purple-700 text-purple-200 disabled:opacity-40"
+        disabled={saving} onClick={onSaveTemplate} title="The same faults, doses and stages without targets; filled again when it is loaded">
+        Save as template</button>}
       <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onCancel}>Cancel</button>
-      <span className="self-center text-zinc-500">A batch with the same name is replaced. Nothing is queued.</span>
+      <span className="self-center text-zinc-500">An entry with the same name is replaced. Nothing is queued.</span>
+    </div>
+  </div>;
+}
+
+/** A draft loaded from a template has steps that share a target slot: choose each slot's target once, for every step
+ *  that uses it. Each step can still be edited on its own below. */
+export function FillTargets({ slots, uses, render }: {
+  slots: string[]; uses: (slot: string) => number; render: (slot: string) => ReactNode;
+}) {
+  if (!slots.length) return null;
+  return <div className="rounded border border-cyan-900 p-3 space-y-2" data-testid="fill-targets">
+    <p className="text-cyan-300">Fill targets: this draft came from a template, which keeps the faults and leaves the targets
+      to you. Each choice fills every step that uses that target.</p>
+    <div className="grid md:grid-cols-3 gap-3">
+      {slots.map(slot => <label key={slot} className="text-zinc-500">Target {slot}
+        <span className="text-zinc-600"> · {uses(slot)} step{uses(slot) === 1 ? '' : 's'}</span>{render(slot)}</label>)}
     </div>
   </div>;
 }

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
-import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, PlanTable, StageEditor } from './StageEditor';
+import { CheckFindings, CheckSendBar, DraftExtras, FillTargets, FilingPanel, PlanTable, StageEditor } from './StageEditor';
+import { slotsOf } from '../lib/templates';
 import { envOfInfraId } from '../lib/environments';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
@@ -140,6 +141,24 @@ export function BatchBuilder() {
     onError: (err: Error) => setError(err.message),
   });
 
+  const saveAsTemplate = useMutation({
+    mutationFn: () => api.saveTemplate(batch, { description: description.trim() || undefined, architecture: filing.architecture,
+      tags: filing.tags, hypothesis: filing.hypothesis.trim() || undefined }),
+    onSuccess: result => {
+      setFilingOpen(false);
+      setMessage(`Saved ${result.name} to the Catalog as a template, without its targets. Nothing was queued.`);
+      queryClient.invalidateQueries({ queryKey: ['templates'] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+  const slots = slotsOf(stages);
+  const slotSteps = (slot: string) => stages.flatMap(stage => stage.steps.filter(step => step.slot === slot));
+  const fillSlot = (slot: string, target: string) => {
+    const match = targets.find(t => t.name === target);
+    edit(all => all.map(stage => ({ ...stage, steps: stage.steps.map(step => step.slot !== slot ? step
+      : { ...step, target, ...(match ? { namespace: match.namespace } : {}) }) })));
+  };
+
   /** Replace the whole draft, as loading a Catalog batch does; a new Check is needed after it. */
   function applyDraft(draft: Draft) {
     setName(draft.name); setDescription(draft.description); setGap(draft.gap); setChosenProfile(draft.profile || '');
@@ -231,6 +250,10 @@ export function BatchBuilder() {
         <datalist id="batch-targets">{targets.map(t => <option key={`${t.namespace}/${t.name}`} value={t.name}>{t.namespace}</option>)}</datalist>
       </div>
 
+      <FillTargets slots={slots} uses={slot => slotSteps(slot).length} render={slot =>
+        <input aria-label={`Target ${slot}`} list="batch-targets" className={field} placeholder="workload name"
+          value={slotSteps(slot)[0]?.target ?? ''} onChange={e => fillSlot(slot, e.target.value)} />} />
+
       <StageEditor stages={stages} edit={edit} maxParallel={maxParallel} newStageId={newId} onError={setError}
         newStep={stage => newStep(stage ? { namespace: stage.steps[0]?.namespace } : undefined)}
         renderFields={(step, s, i) => <>
@@ -315,8 +338,8 @@ export function BatchBuilder() {
           onExport={download} onImport={() => fileInput.current?.click()} />} />
       <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Import draft file"
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readImport(file); }} />
-      {filingOpen && current && <FilingPanel filing={filing} onChange={setFiling} saving={saveTemplate.isPending}
-        onSave={() => saveTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
+      {filingOpen && current && <FilingPanel filing={filing} onChange={setFiling} saving={saveTemplate.isPending || saveAsTemplate.isPending}
+        onSave={() => saveTemplate.mutate()} onSaveTemplate={() => saveAsTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
       <ConfirmDialog open={!!imported} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
         description={`The Run builder already has a draft. Importing ${imported?.name ?? ''} replaces it.`}
         onCancel={() => setImported(null)} onConfirm={() => { if (imported) applyDraft(imported); setImported(null); }} />

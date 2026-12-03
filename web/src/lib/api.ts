@@ -142,6 +142,19 @@ export const api = {
   batchFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/batch`, { method: 'POST' }),
   // Catalog: a checked Bare Metal batch, saved beside the Kubernetes batches (listed and deleted with them).
+  saveHostTemplate: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
+    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/template`,
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...filing }) }),
+  templateFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/template`, { method: 'POST' }),
+  // Catalog templates: the fault configuration without targets (built-in, saved and promoted).
+  listTemplates: () => request<{ count: number; templates: import('../types').CatalogTemplate[] }>('/v1/templates'),
+  saveTemplate: (batch: unknown, filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>('/v1/templates', { method: 'POST', body: JSON.stringify({ batch, ...filing }) }),
+  deleteTemplate: (name: string) => request<{ deleted: boolean; name: string }>(
+    `/v1/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  restoreBuiltinTemplates: () => request<{ restored: string[] }>('/v1/templates/restore-builtins', { method: 'POST' }),
   saveHostBatch: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
     filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
     request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/batch-template`,

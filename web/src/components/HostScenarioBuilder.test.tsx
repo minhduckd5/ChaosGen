@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { blockedReason, HostScenarioBuilder } from './HostScenarioBuilder';
+import { blockedReason, HostScenarioBuilder, loadIntoBuilder } from './HostScenarioBuilder';
 
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
@@ -80,4 +80,34 @@ it('saves a checked batch with its description and filing, architecture from the
     { description: 'kill under load', architecture: 'client_server', tags: ['kill', 'load'], hypothesis: 'recovers within 60s' }));
   expect(await screen.findByText(/as a batch. Nothing was queued/)).toBeInTheDocument();
   expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
+});
+
+it('fills each template slot once and saves the checked scenario as a template without units', async () => {
+  loadIntoBuilder('p12', { name: 'from-template', gap_seconds: 30, stages: [
+    { steps: [{ unit: '', slot: 'A', fault: 'cpu', dose: 20, seconds: 60 }, { unit: '', slot: 'B', fault: 'cpu', dose: 20, seconds: 60 }] },
+    { steps: [{ unit: '', slot: 'A', fault: 'kill', dose: 0, seconds: 30 }] }] } as never);
+  mount();
+  expect(await screen.findByTestId('fill-targets')).toHaveTextContent('Target A · 2 steps');
+  await userEvent.selectOptions(screen.getByLabelText('Target A'), 'backend-jvm');
+  await userEvent.selectOptions(screen.getByLabelText('Target B'), 'frontend-host');
+  expect(screen.getByLabelText('Stage 1 step 1 unit')).toHaveValue('backend-jvm');
+  expect(screen.getByLabelText('Stage 2 step 1 unit')).toHaveValue('backend-jvm');
+  expect(screen.getByLabelText('Stage 1 step 2 unit')).toHaveValue('frontend-host');
+  vi.spyOn(api, 'checkHostScenario').mockResolvedValue({ valid: true, estimated_seconds: 60, content_id: 'e'.repeat(64),
+    checks: [{ where: 'scenario', check: 'name', status: 'pass', detail: 'ok' }] } as never);
+  const save = vi.spyOn(api, 'saveHostTemplate').mockResolvedValue({ saved: true, name: 'from-template' });
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Save to catalog/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save as template' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('p12', expect.objectContaining({ name: 'from-template' }), 'e'.repeat(64),
+    expect.objectContaining({ tags: [] })));
+  expect(await screen.findByText(/as a template, without its units/)).toBeInTheDocument();
+});
+
+it('shows an empty unit as empty, never as the first unit', async () => {
+  loadIntoBuilder('p12', { name: 'from-template', gap_seconds: 30, stages: [
+    { steps: [{ unit: '', slot: 'A', fault: 'cpu', dose: 20, seconds: 60 }] }] } as never);
+  mount();
+  expect(await screen.findByLabelText('Stage 1 step 1 unit')).toHaveValue('');
+  expect(screen.getByLabelText('Target A')).toHaveValue('');
 });

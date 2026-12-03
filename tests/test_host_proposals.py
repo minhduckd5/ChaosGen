@@ -162,3 +162,19 @@ def test_a_saved_batch_keeps_its_description_and_filing(client):
     assert chosen.status_code == 200 and batch_templates.load()[0]["architecture"] == "monolith"
     bad = client.post(f"/v1/telemetry/systems/{SYSTEM}/batch-template", json={**body, "architecture": "mainframe"}, headers=H)
     assert bad.status_code == 422
+
+
+def test_a_proposal_saved_as_a_template_keeps_its_faults_and_drops_its_units(client):
+    from chaosgen.storage import fault_templates
+
+    generate(client)
+    [proposal, *_] = client.get("/v1/host-proposals").json()["items"]
+    reply = client.post(f"/v1/host-proposals/{proposal['id']}/template", headers=H).json()
+    assert reply == {"saved": True, "name": proposal["scenario"]["name"]}
+    [saved] = [t for t in fault_templates.load_all() if t["name"] == reply["name"]]
+    request = proposal["scenario"]["request"]
+    assert saved["environment"] == "host" and saved["gap_seconds"] == request["gap_seconds"]
+    assert [[(s["fault"], s["seconds"]) for s in st["steps"]] for st in saved["stages"]] == \
+        [[(s["fault"], s["seconds"]) for s in st["steps"]] for st in request["stages"]]
+    assert all("unit" not in s and s["slot"] for st in saved["stages"] for s in st["steps"])
+    assert host_proposals.get(proposal["id"])["state"] == "templated"

@@ -17,7 +17,7 @@ from chaosgen.storage.atomic_io import replace_with_retry
 
 PATH_ENV = "CHAOSGEN_HOST_PROPOSALS_FILE"
 SCHEMA = "chaosgen-host-proposals/1"
-STATES = ("proposed", "approved", "rejected", "batched", "templated")   # templated: closed before batches held host faults
+STATES = ("proposed", "approved", "rejected", "batched", "templated")
 MAX_OPEN = 50          # oldest open proposals are dropped past this, so automatic generation cannot grow the file
 LOCK = threading.Lock()
 
@@ -80,7 +80,7 @@ def get(proposal_id: str, path: Path | None = None) -> dict[str, Any] | None:
 
 
 def close(proposal_id: str, state: str, path: Path | None = None, **changes: Any) -> dict[str, Any] | None:
-    """Move an open proposal to approved, rejected or batched. Returns None when it is not open any more."""
+    """Move an open proposal to approved, rejected, batched or templated. Returns None when it is not open any more."""
     if state not in STATES[1:]:
         raise ValueError(f"unknown state {state}")
     path = path or default_path()

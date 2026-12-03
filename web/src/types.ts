@@ -249,6 +249,20 @@ export interface HostBatch {
   batch: import('./lib/hostFaults').HostScenarioRequest & { description?: string | null };
 }
 
+/** One template step: a slot instead of a target, with Kubernetes fault specs or one Bare Metal fault. */
+export interface TemplateStep {
+  slot: string;
+  faults?: Record<string, unknown>[];
+  fault?: import('./components/ProfileTelemetryForm').HostFault; dose?: number; seconds?: number;
+}
+
+/** A Catalog template (chaosgen/storage/fault_templates.py): the whole fault configuration, no targets. */
+export interface CatalogTemplate {
+  name: string; description?: string | null; hypothesis?: string | null; architecture: string; tags: string[];
+  source: 'builtin' | 'saved' | 'promoted'; environment: 'kubernetes' | 'host'; unavailable_reason?: string | null;
+  gap_seconds: number; stages: { steps: TemplateStep[] }[]; saved_by?: string | null; saved_at?: string | null;
+}
+
 /** Every saved batch in the Catalog, whichever environment it runs on. */
 export type CatalogBatch = BatchTemplate | HostBatch;
 

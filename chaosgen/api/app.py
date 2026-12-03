@@ -33,6 +33,7 @@ from chaosgen.api.routes import (
     settings,
     status,
     telemetry,
+    templates,
     tools,
     verdict,
 )
@@ -112,6 +113,7 @@ def create_app(
     app.include_router(ml_models.router)
     app.include_router(modules.router)
     app.include_router(catalog.router)
+    app.include_router(templates.router)
     app.include_router(batch.router)
     app.include_router(tools.router)
     app.include_router(experiments.router)

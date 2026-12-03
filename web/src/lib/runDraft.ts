@@ -21,6 +21,8 @@ export interface Step {
   containers?: string;
   /** pod or container kill: kill again every N seconds of the window ('' = once, at the start) */
   repeat?: string;
+  /** from a template: the target slot this step shares with others, filled once in the builder */
+  slot?: string;
 }
 export interface Stage { id: number; steps: Step[] }
 /** How a draft is filed when it is saved to the Catalog. None of it changes what the batch injects. */
