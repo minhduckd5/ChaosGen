@@ -1,4 +1,4 @@
-"""Generate Bare Metal chaos scenarios from the anomalies one Analyze report caught (Track A).
+"""Generate chaos scenarios from the anomalies one Analyze report caught (Track A on Bare Metal, Track B on Kubernetes).
 
 Grouping is the "mix" the user chose on 2026-12-01:
 1. This module proposes candidate groups from evidence only: impact windows that overlap in time, a deviation that
@@ -7,8 +7,8 @@ Grouping is the "mix" the user chose on 2026-12-01:
 2. The configured model decides within those groups: one combined scenario per group, or one scenario per anomaly.
    It must cite the anomaly ids each scenario explains and say why.
 3. A deterministic validator rejects anything that is not backed by shared evidence or does not pass the same
-   host_scenario.check_scenario the Run builder uses. Without a model, a rule-based draft gives one scenario per
-   anomaly that a unit's own signal can reproduce.
+   host_scenario.check_scenario the Run builder uses (a Kubernetes target brings its own ``check``: the batch Check).
+   Without a model, a rule-based draft gives one scenario per anomaly that a unit's own signal can reproduce.
 Nothing here runs a fault: a generated scenario still goes through Check, Send to queue and Arm.
 """
 from __future__ import annotations
@@ -127,11 +127,15 @@ def groups(report: dict[str, Any], found: list[dict[str, Any]]) -> list[dict[str
 
 # --- 2. the model's proposal (or the rule-based fallback) ----------------------------------------------------------
 
-RULES = {  # a unit's own signal → the wrapper fault that reproduces it, lowest rung (same as the Run builder draft)
-    r"^(pod_lifecycle|restarts)$": ("kill", 0, 30),
-    r"^(host_cpu_busy|jvm_cpu)$": ("cpu", 10, 60),
-    r"^(host_memory_used|jvm_heap_used)$": ("memory", 64, 60),
-    r"^host_(rx|tx)_bytes$": ("latency", 100, 60),
+RESTART = r"^(pod_lifecycle|restarts)$"
+CPU = r"^(host_cpu_busy|jvm_cpu|cpu_usage_\w+|container_cpu|container_throttled)$"
+MEMORY = r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used|memory_usage|memory_working_set|container_memory)$"
+TRAFFIC = r"^(host_|container_)?(rx|tx)_bytes$"
+RULES = {  # a unit's own signal → the fault that reproduces it, lowest rung (same as the Run builder draft)
+    RESTART: ("kill", 0, 30),
+    CPU: ("cpu", 10, 60),
+    MEMORY: ("memory", 64, 60),
+    TRAFFIC: ("latency", 100, 60),
 }
 
 
@@ -140,11 +144,12 @@ def topology(profile: Any) -> dict[str, Any]:
     return {"units": [{"name": u.name, "role": u.role, "host": u.ssh_host, "service": u.service,
                        "allowed_faults": list(u.allowed_faults)} for u in t.units],
             "entry_points": [{"name": e.name, "forwards_to": getattr(e, "upstream", "") or None} for e in t.entry_points],
-            "doses": {f: ({"unit": DOSES[f][0], "low": DOSES[f][1], "high": DOSES[f][2]} if DOSES[f] else None) for f in FAULTS},
+            "doses": {f: ({"unit": DOSES[f][0], "low": DOSES[f][1], "high": DOSES[f][2]} if DOSES[f] else None)
+                      for f in FAULTS if any(f in u.allowed_faults for u in t.units)},
             "seconds": {"low": 10, "high": t.max_fault_seconds}}
 
 
-SYSTEM = """You design chaos-engineering scenarios for a bare-metal system. The anomalies below were observed in it.
+SYSTEM = """You design chaos-engineering scenarios for a running system. The anomalies below were observed in it.
 Propose scenarios that reproduce them in a controlled way, so the operator can test whether the system handles the
 incident and recovers. Reply with one JSON object: {"scenarios": [{"name", "mode", "group_id", "explains", "why",
 "stages": [{"steps": [{"unit", "fault", "dose", "seconds"}]}]}]}.
@@ -154,7 +159,7 @@ Rules:
   (set group_id). Never combine anomalies from different groups or ungrouped anomalies.
 - Use only units with role "target" and only their allowed_faults. Dose within the fault's range (0 for kill/stop);
   seconds within the given range. Start low: the operator raises the dose after a clean run.
-- Stages run one after another; steps inside one stage run together and must be on different hosts.
+- Stages run one after another; steps inside one stage run together and must be on different units.
 - Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
   a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
   latency, loss or partition, a slow callee needs a resource fault behind it (cpu, memory, kill, stop, or a database
@@ -198,10 +203,10 @@ def fallback(found: list[dict[str, Any]], profile: Any) -> GenReply:
 
 # Which faults reproduce a unit's own signal. A user-impact window is an effect, so it needs no fault of its own.
 REPRODUCES = [
-    (r"^(pod_lifecycle|restarts)$", {"kill", "stop"}),
-    (r"^(host_cpu_busy|jvm_cpu)$", {"cpu"}),
-    (r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used)$", {"memory"}),
-    (r"^host_(rx|tx)_bytes$", {"latency", "loss", "partition"}),
+    (RESTART, {"kill", "stop"}),
+    (CPU, {"cpu"}),
+    (MEMORY, {"memory"}),
+    (TRAFFIC, {"latency", "loss", "partition"}),
 ]
 LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100, "loss": 5}  # the Run builder's first rung; raise it after a clean run
 RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop"}
@@ -296,7 +301,8 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
             refuse("does not reproduce what it claims to explain: " + "; ".join(missing))
             continue
         clamped = clamp(request)
-        result = check_scenario(profile, request, max_parallel)
+        own_check = getattr(profile, "check", None)  # a Kubernetes target checks with the batch Check
+        result = own_check(request, max_parallel) if callable(own_check) else check_scenario(profile, request, max_parallel)
         if not result["valid"]:
             refuse("does not pass Check: " + "; ".join(f"{c['where']} {c['check']}: {c['detail']}"
                                                       for c in result["checks"] if c["status"] != "pass"))
@@ -305,7 +311,7 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
             refuse("duplicate of another proposal")
             continue
         seen.add(result["content_id"])
-        accepted.append({"name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
+        accepted.append({**({"batch": result["batch"]} if "batch" in result else {}), "name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
                          "explains": s.explains, "why": s.why, "request": request, "content_id": result["content_id"],
                          "estimated_seconds": result["estimated_seconds"],
                          "adjustments": [f"dose lowered to the first rung: {n}" for n in clamped]})
@@ -366,5 +372,6 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
             rejected = [{**r, "round": 1} for r in rejected] + [{**r, "round": 2} for r in still]
         except Exception as exc:  # noqa: BLE001
             note = f"retry unavailable ({_cause(exc)}); kept the first answer"
-    return {**base, "status": "generated" if accepted else "none_valid", "source": source, "note": note,
+    return {**base, "kind": getattr(profile, "kind", "host"), "status": "generated" if accepted else "none_valid",
+            "source": source, "note": note,
             "retried": retried, "scenarios": accepted, "rejected": rejected}

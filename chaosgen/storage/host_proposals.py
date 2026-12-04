@@ -1,4 +1,5 @@
-"""Generated chaos scenario proposals waiting in Pending approvals (Bare Metal profiles).
+"""Generated chaos scenario proposals waiting in Pending approvals (Bare Metal profiles and the
+Boutique lab, whose proposals carry the Chaos Mesh batch Approve sends to the queue).
 
 A proposal is not an approval and can never be armed: it lives in its own file, apart from the signed fault queue.
 Approve checks it again against the saved profile and queues the checked plan; Reject or Add to Catalog close it.
@@ -62,6 +63,7 @@ def file(profile_id: str, generated: dict[str, Any], window: dict[str, Any], *, 
             if (profile_id, scenario["content_id"]) in open_content:
                 continue
             added.append({"id": uuid.uuid4().hex[:16], "profile_id": profile_id, "state": "proposed",
+                          "kind": generated.get("kind", "host"),
                           "created_at": int(time.time()), "created_by": created_by, "trigger": trigger,
                           "source": generated.get("source"), "model": generated.get("model"), "window": window,
                           "scenario": scenario, "anomalies": [labels[e] for e in scenario["explains"] if e in labels]})

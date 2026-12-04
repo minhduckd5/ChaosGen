@@ -130,6 +130,25 @@ describe('generated proposals in Pending approvals', () => {
     expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
     expect(takeOpenRequest()).toBe('p12');
   });
+
+  it('shows a Boutique proposal as Kubernetes, without Bare Metal Catalog actions, and edits its batch in the Run builder', async () => {
+    const base = proposalOf('0f0f0f0f0f0f0f0f');
+    const batch = { name: 'repro-cpu', gap_seconds: 30, stages: [{ steps: [{ name: 'repro-cpu-s1', rollback: true,
+      pinned_infra_id: 'connect-kubernetes:boutiq01aaaa',
+      target: { type: 'service', name: 'productcatalogservice', namespace: 'default' },
+      faults: [{ fault_type: 'resource_exhaustion', duration: '60s', cpu_percent: 10 }] }] }] };
+    mount([], 'approval', [{ ...base, profile_id: 'boutique-lab', kind: 'kubernetes',
+      scenario: { ...base.scenario, batch } }]);
+    const row = await screen.findByTestId('proposal-row-0f0f0f0f0f0f0f0f');
+    expect(within(row).getByTestId('queue-env-badge')).toHaveTextContent('Kubernetes');
+    expect(row).toHaveTextContent('connect-kubernetes:boutiq01aaaa');
+    expect(within(row).queryByRole('button', { name: 'Save as batch' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Save as template' })).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    const draft = JSON.parse(sessionStorage.getItem('chaosgen.run-draft')!);
+    expect(draft.stages[0].steps[0]).toMatchObject({ target: 'productcatalogservice', fault: 'resource_exhaustion' });
+    expect(sessionStorage.getItem('chaosgen.host-scenario.boutique-lab')).toBeNull();
+  });
 });
 
 it('counts every environment in one place', () => {

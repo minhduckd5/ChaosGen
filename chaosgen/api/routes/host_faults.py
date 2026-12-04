@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep
@@ -333,16 +333,21 @@ def _provider_factory():
 
 @router.post("/telemetry/systems/{system}/generate-scenarios",
              summary="Generate Bare Metal chaos scenarios from one Analyze window (proposals only; nothing is queued)")
-async def generate_host_scenarios(system: str, body: GenerateRequest, operator: OperatorDep = None,
+async def generate_host_scenarios(system: str, body: GenerateRequest, request: Request, operator: OperatorDep = None,
                                   _: GatewaySecretDep = None) -> dict[str, Any]:
     from fastapi.concurrency import run_in_threadpool
 
     from chaosgen.api.routes import telemetry
     from chaosgen.evaluation.host_scenario_generator import generate
 
-    saved = _host_profile(system)
-    result = await telemetry._analyze_system_live(system, body.observation_minutes, body.baseline_hours,
-                                                   body.observation_start, False, body.baseline_end)
+    if _is_boutique(system):
+        saved = _kubernetes_target(system, _orchestrator(request))
+        result = await telemetry._analyze_boutique_live(body.observation_minutes, body.baseline_hours,
+                                                        body.observation_start, False, body.baseline_end)
+    else:
+        saved = _host_profile(system)
+        result = await telemetry._analyze_system_live(system, body.observation_minutes, body.baseline_hours,
+                                                       body.observation_start, False, body.baseline_end)
     generated = await run_in_threadpool(generate, result["report"], saved, mode=body.mode, max_parallel=_max_parallel(),
                                         provider_factory=_provider_factory if body.use_model else None)
     if body.use_model:
@@ -352,6 +357,44 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, operator: 
     filed = host_proposals.file(system, generated, _window(result.get("live_window") or {}), created_by=operator,
                                 trigger="manual")
     return {**generated, "live_window": result.get("live_window"), "filed": [p["id"] for p in filed]}
+
+
+def _is_boutique(system: str) -> bool:
+    """The Boutique lab, by its own id or a Kubernetes profile linked to its pinned Prometheus source."""
+    from chaosgen.api.routes.telemetry import _boutique_linked_profiles
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
+    return system == BOUTIQUE.id or system in {p.profile_id for p in _boutique_linked_profiles()}
+
+
+def _orchestrator(request: Request):
+    orch = getattr(request.app.state, "orchestrator", None)
+    if orch is None:
+        raise HTTPException(503, "orchestrator not initialized")
+    return orch
+
+
+def _kubernetes_target(system: str, orch):
+    """The Boutique lab as a generator target: its roster as units, scenarios checked by the Run builder's batch Check
+    (read-only). Steps are pinned to the linked Kubernetes profile, so Check refuses them unless that profile is the
+    active one: the operator makes it active, never the generator."""
+    from chaosgen.api.routes import batch
+    from chaosgen.api.routes.telemetry import _boutique_linked_profiles
+    from chaosgen.config.infra_id import profile_infra_id
+    from chaosgen.evaluation import k8s_scenario_target
+    from chaosgen.evaluation.batch_check import check_batch
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
+    linked = [p.profile_id for p in _boutique_linked_profiles()]
+    pin = system if system in linked else (linked[0] if linked else None)
+
+    def batch_check(payload: dict[str, Any]) -> dict[str, Any]:
+        return check_batch(payload, gate=orch._direct_run_block_reason,
+                           blast=orch.blast_radius_controller.validate_experiment, limits=batch._limits(orch),
+                           containers=batch._containers(orch), translate=orch.translator.translate)
+
+    return k8s_scenario_target.target(system, BOUTIQUE.namespace, list(BOUTIQUE.roster), batch_check,
+                                      infra_id=profile_infra_id("kubernetes", pin) if pin else None)
 
 
 def _model_name() -> str:
@@ -369,7 +412,7 @@ _AUTO_TASKS: set = set()   # keeps background generations alive until they finis
 _LAST_AUTO: dict[str, dict[str, Any]] = {}   # per system: how the latest automatic generation ended (in memory)
 
 
-def auto_generate(system: str, result: dict[str, Any], operator: str) -> dict[str, Any]:
+def auto_generate(system: str, result: dict[str, Any], operator: str, orch=None) -> dict[str, Any]:
     """After an Analyze of a host system: when the report has a real anomaly (an eligible deviation, a user-impact
     window or a suspected network path), generate scenarios in the background with the configured model inside the
     generator's rules (rule draft when the model fails) and file them in Pending approvals. Never queues anything."""
@@ -383,8 +426,10 @@ def auto_generate(system: str, result: dict[str, Any], operator: str) -> dict[st
     from chaosgen.storage import host_proposals
 
     saved = next((p for p in load_settings().connect.host_profiles if p.profile_id == system), None)
+    if saved is None and orch is not None and _is_boutique(system):
+        saved = _kubernetes_target(system, orch)
     if saved is None:
-        return {"status": "not_available", "reason": "The generator plans Bare Metal faults only."}
+        return {"status": "not_available", "reason": "The generator plans Bare Metal and Boutique lab faults only."}
     found = anomalies(result["report"])
     if not found:
         return {"status": "skipped", "reason": "No real anomaly in this window."}
@@ -445,12 +490,20 @@ def _open_proposal(proposal_id: str) -> dict[str, Any]:
 
 @router.post("/host-proposals/{proposal_id}/approve",
              summary="Approve a proposal: check it again and send it to the Pending queue (never runs it)")
-def approve_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
-                          _: GatewaySecretDep = None) -> dict[str, Any]:
+def approve_host_proposal(proposal_id: str, request: Request, lock: MutatingLockDep = None,
+                          operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.storage import host_proposals
 
     row = _open_proposal(proposal_id)
     scenario = row["scenario"]
+    if row.get("kind") == "kubernetes":
+        # the batch Send to queue: Check again on the server, the content id the operator saw, never injects
+        from chaosgen.api.routes import batch
+
+        queued = batch.queue(batch.BatchQueueRequest(batch=scenario["batch"], expected_content_id=scenario["content_id"]),
+                             _orchestrator(request), lock, operator)
+        host_proposals.close(proposal_id, "approved", approved_by=operator, queued_id=queued["queue_id"])
+        return {"approved": True, "queue_id": queued["queue_id"]}
     # the content id the operator saw is the one generated; a changed profile makes it differ and refuses the approval
     queued = _queue_checked(row["profile_id"], scenario["request"], scenario["content_id"], operator)
     host_proposals.close(proposal_id, "approved", approved_by=operator, queued_run_id=queued["plan"]["run_id"])
@@ -475,6 +528,8 @@ def batch_from_host_proposal(proposal_id: str, lock: MutatingLockDep = None, ope
     from chaosgen.storage import host_proposals
 
     row = _open_proposal(proposal_id)
+    if row.get("kind") == "kubernetes":
+        raise HTTPException(409, "Edit it in the Run builder and save it to the Catalog from there.")
     record = _save_batch(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
                          row["scenario"].get("why"))
     host_proposals.close(proposal_id, "batched", batched_by=operator, batch=record["name"])
@@ -488,6 +543,8 @@ def template_from_host_proposal(proposal_id: str, lock: MutatingLockDep = None, 
     from chaosgen.storage import host_proposals
 
     row = _open_proposal(proposal_id)
+    if row.get("kind") == "kubernetes":
+        raise HTTPException(409, "Edit it in the Run builder and save it to the Catalog from there.")
     record = _save_host_template(row["profile_id"], row["scenario"]["request"], row["scenario"]["content_id"], operator,
                                  row["scenario"].get("why"))
     host_proposals.close(proposal_id, "templated", templated_by=operator, template=record["name"])

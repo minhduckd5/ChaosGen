@@ -96,6 +96,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const picked = readySystems(systemProfiles.data).find(system => system.id === shownSystem);
   const selectedProfile = picked?.collector === 'builtin_boutique' ? undefined : picked;
   const env = envOfDriver(selectedProfile?.driver);
+  // The generator plans Bare Metal profiles and the Boutique lab (Chaos Mesh batches); other systems not yet.
+  const generates = env.kind === 'host' || !selectedProfile;
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
@@ -202,13 +204,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
         ...(windowKind === 'specific' && startEpoch !== null ? { observationStart: startEpoch } : {}),
         ...(baselineEndEpoch !== null ? { baselineEnd: baselineEndEpoch } : {}),
       };
-      if (!selectedProfile) {
-        return Object.keys(specific).length ? api.analyzeLiveEvidence(observationMinutes, liveInspect, specific)
-          : api.analyzeLiveEvidence(observationMinutes, liveInspect);
-      }
+      if (!selectedProfile) return api.analyzeLiveEvidence(observationMinutes, liveInspect, { ...specific, autoGenerate });
       // Model review is built for pod captures; a profiled system returns triage only.
       return api.analyzeLiveEvidence(observationMinutes, false,
-        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours, autoGenerate: autoGenerate && env.kind === 'host' });
+        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours, autoGenerate: autoGenerate && generates });
     },
     onMutate: () => {
       setLiveResult(null);
@@ -409,7 +408,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </label>
             <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-300" data-testid="auto-generate-controls">
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={autoGenerate && env.kind === 'host'} disabled={anyAnalysisBusy || env.kind !== 'host'}
+                <input type="checkbox" checked={autoGenerate && generates} disabled={anyAnalysisBusy || !generates}
                   aria-describedby="auto-generate-note" onChange={event => setAutoGenerate(event.target.checked)} />
                 Generate chaos scenarios automatically when a real anomaly is found.
               </label>
@@ -418,9 +417,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
               {llmTestMsg && <span role="status" className="text-xs text-zinc-400" data-testid="test-model-result">{llmTestMsg}</span>}
             </div>
             <p id="auto-generate-note" className="-mt-2 text-[11px] text-zinc-500">
-              {env.kind === 'host'
+              {generates
                 ? `Uses the Settings → AI model (${activeProvider}${activeModel ? ` / ${activeModel}` : ''}) inside the generator's rules, rule draft if it fails. Proposals go to Pending approvals; nothing is queued.`
-                : `Not available for ${env.name} yet: the generator plans Bare Metal faults only.`}</p>
+                : `Not available for ${env.name} yet: the generator plans Bare Metal and Boutique lab faults only.`}</p>
             <p id="live-inspect-note" className="-mt-2 text-[11px] text-zinc-500" data-testid="live-inspect-note">
               {selectedProfile
                 ? `Not available for ${selectedProfile.name || selectedProfile.id}: model review reads Kubernetes pod captures only. The scenario generator below uses the Settings → AI model.`
@@ -449,8 +448,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
               </p>;
             })()}
             {liveResult && <EvidenceResults result={liveResult} onDrafted={toRun} />}
-            {liveResult && (selectedProfile && liveResult.report.resource_scope === 'host'
-              ? <ScenarioGenerator key={`${selectedProfile.id}-${liveResult.live_window.observation_start}`} profileId={selectedProfile.id}
+            {liveResult && ((selectedProfile && liveResult.report.resource_scope === 'host') || !selectedProfile
+              ? <ScenarioGenerator key={`${selectedProfile?.id ?? BOUTIQUE_SYSTEM}-${liveResult.live_window.observation_start}`}
+                profileId={selectedProfile?.id ?? BOUTIQUE_SYSTEM}
                 window={liveResult.live_window} onLoaded={toRun} auto={liveResult.auto_generate} />
               : <ScenarioGeneratorUnavailable envName={envOfScope(liveResult.report.resource_scope).name} />)}
       </section>}

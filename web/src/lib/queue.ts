@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { inStage } from './queueStage';
 import { matchesInfraFilter, type InfraTargetContext } from './connectedEnvironments';
-import type { HostFaultRow, HostProposal } from './hostFaults';
+import { proposalInfraId, type HostFaultRow, type HostProposal } from './hostFaults';
 import type { PendingExperiment } from '../types';
 
 export const hostInfraId = (profileId: string) => `connect-host:${profileId}`;
@@ -25,7 +25,7 @@ export function queueState(pending: PendingExperiment[] | undefined, host: HostF
   const keep = (infraId?: string | null) => !filter || matchesInfraFilter(infraId, filter);
   const k8s = (pending ?? []).filter(row => keep(row.infra_id));
   const hostRows = (host ?? []).filter(row => keep(hostInfraId(row.profile_id)));
-  const props = proposals.filter(row => keep(hostInfraId(row.profile_id)));
+  const props = proposals.filter(row => keep(proposalInfraId(row)));
   return {
     loaded: pending !== undefined, pending: k8s, host: hostRows, proposals: props,
     counts: {

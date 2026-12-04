@@ -382,7 +382,7 @@ async def analyze_live_evidence(
     baseline_end: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned: a fixed baseline of baseline_hours ending here. Omit for the hours right before the window."),
     inspect_model: bool = Query(False),
     system: Optional[str] = Query(None, max_length=64, description="Bare Metal profile id with telemetry enabled. Omit for the Boutique lab."),
-    auto_generate: bool = Query(True, description="Host systems: generate scenarios into Pending approvals when a real anomaly is found."),
+    auto_generate: bool = Query(True, description="Generate scenarios into Pending approvals when a real anomaly is found (Bare Metal and the Boutique lab)."),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -390,17 +390,27 @@ async def analyze_live_evidence(
 ) -> dict[str, Any]:
     if baseline_end is not None and baseline_end % 60:
         raise HTTPException(422, "The fixed baseline must end on a whole minute.")
+    from chaosgen.api.routes.host_faults import auto_generate as auto_generate_scenarios
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
+    owner = system or BOUTIQUE.id   # who generated proposals belong to: the profile the operator picked, or the lab
     if system is not None and system in {p.profile_id for p in _boutique_linked_profiles()}:
         system = None  # the built-in Boutique collector, exactly as for the default system
     if system is not None:
-        from chaosgen.api.routes.host_faults import auto_generate as auto_generate_scenarios
-
         result = await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
                                             baseline_end)
-        # a real anomaly files generated scenarios in Pending approvals, in the background; nothing is queued
-        result["auto_generate"] = (auto_generate_scenarios(system, result, operator or "operator") if auto_generate
-                                   else {"status": "off", "reason": "Turned off for this analysis."})
-        return result
+    else:
+        result = await _analyze_boutique_live(observation_minutes, baseline_hours, observation_start, inspect_model,
+                                              baseline_end)
+    # a real anomaly files generated scenarios in Pending approvals, in the background; nothing is queued
+    result["auto_generate"] = (auto_generate_scenarios(owner, result, operator or "operator", orch) if auto_generate
+                               else {"status": "off", "reason": "Turned off for this analysis."})
+    return result
+
+
+async def _analyze_boutique_live(observation_minutes: int, baseline_hours: int, observation_start: Optional[int],
+                                 inspect_model: bool, baseline_end: Optional[int]) -> dict[str, Any]:
+    """The Boutique lab through the built-in collector (pinned Prometheus source), read-only."""
     if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - LIVE_MAX_AGE_SECONDS:
         raise HTTPException(422, "That fixed baseline is older than the lab telemetry retention (about 13 days).")
     if observation_start is not None:

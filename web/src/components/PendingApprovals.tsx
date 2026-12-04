@@ -14,8 +14,8 @@ import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { hostInfraId, useQueueState } from '../lib/queue';
 import { ENVIRONMENTS, envOfInfraId, type EnvKind } from '../lib/environments';
 import type { HostFaultRow } from '../lib/hostFaults';
-import { loadIntoBuilder } from './HostScenarioBuilder';
-import { anomalyLabel, type HostProposal } from '../lib/hostFaults';
+import { loadGenerated } from './HostScenarioBuilder';
+import { anomalyLabel, proposalInfraId, type HostProposal } from '../lib/hostFaults';
 
 const clock = (epoch?: number) => (epoch ? new Date(epoch * 1000).toISOString().slice(11, 16) + ' UTC' : '');
 const hostDose = (p: { dose: number; dose_unit: string | null }) => (p.dose_unit ? ` ${p.dose} ${p.dose_unit}` : '');
@@ -59,7 +59,8 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
   onError: (message: string | null) => void;
 }) {
   const s = proposal.scenario;
-  const infraId = hostInfraId(proposal.profile_id);
+  const infraId = proposalInfraId(proposal);
+  const kube = proposal.kind === 'kubernetes';
   const steps = s.request.stages.flatMap((stage, i) => stage.steps.map((st, j) =>
     ({ key: `${i}-${j}`, label: `${i + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + j) : ''}`, st })));
   const act = useMutation({
@@ -109,12 +110,12 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       <button type="button" data-testid={`approve-proposal-${proposal.id}`} disabled={act.isPending} onClick={() => act.mutate('approve')}
         title="Check it again on the saved profile and send it to the pending queue. It never injects."
         className={`${button} bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm`}><CheckCircle2 className="w-3 h-3" /><span>Approve</span></button>
-      <button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save to the Catalog with its units, for this profile"
+      {!kube && <><button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save to the Catalog with its units, for this profile"
         className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as batch</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('template')}
         title="Save the same faults, doses and stages to the Catalog without units; they are chosen when it is loaded"
-        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button>
-      <button type="button" disabled={act.isPending} onClick={onEdit} title="Open it in the Run builder to change it; Check and Send to queue there"
+        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button></>}
+      <button type="button" disabled={act.isPending} onClick={onEdit} title={kube ? 'Open it in the Run builder to change it; Check, Send to queue and Save to Catalog there' : 'Open it in the Run builder to change it; Check and Send to queue there'}
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
         className={`${button} border border-industrial-700 text-zinc-400 hover:text-rose-300 hover:border-rose-800`}>
@@ -148,7 +149,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   // Host rows join the same table: queued and running runs here, generated proposals in the approvals list.
   const hostRows = approval ? [] : queue.host.filter(row => row.state !== 'done' && shown(hostInfraId(row.profile_id)));
   const hostQueued = hostRows.filter(row => row.state === 'queued');
-  const proposals = approval ? queue.proposals.filter(row => shown(hostInfraId(row.profile_id))) : [];
+  const proposals = approval ? queue.proposals.filter(row => shown(proposalInfraId(row))) : [];
   const itemCount = staged.length + hostQueued.length + proposals.length;
   const activeInfraId = pendingData?.active_infra_id ?? primaryInfraId;
   const mismatched = experiments.filter(e => e.infra_id && activeInfraId && e.infra_id !== activeInfraId);
@@ -643,9 +644,10 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                   </tr>;
                 })}
                 {proposals.map(proposal => <ProposalRow key={proposal.id} proposal={proposal}
-                  profileLabel={labelForInfraId(connectedTargets, hostInfraId(proposal.profile_id))}
-                  onEdit={() => { loadIntoBuilder(proposal.profile_id, proposal.scenario.request); navigate('/experiments?tab=run'); }}
+                  profileLabel={labelForInfraId(connectedTargets, proposalInfraId(proposal))}
+                  onEdit={() => { loadGenerated(proposal.profile_id, proposal.scenario); navigate('/experiments?tab=run'); }}
                   onDone={message => { setApprovedName(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
+                    queryClient.invalidateQueries({ queryKey: ['pending'] });
                     queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
                     queryClient.invalidateQueries({ queryKey: ['templates'] }); }}
                   onError={setArmError} />)}

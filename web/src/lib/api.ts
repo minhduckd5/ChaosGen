@@ -137,7 +137,7 @@ export const api = {
   listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
   // Pending approvals: generated proposals. Approve checks again and queues (never runs); a proposal is never armable.
   listHostProposals: () => request<{ items: import('./hostFaults').HostProposal[] }>('/v1/host-proposals'),
-  approveHostProposal: (id: string) => request<{ approved: boolean; run_id: string }>(
+  approveHostProposal: (id: string) => request<{ approved: boolean; run_id?: string; queue_id?: string }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
   rejectHostProposal: (id: string) => request<{ rejected: boolean }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }),

@@ -5,7 +5,7 @@ import { Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import type { LiveWindow } from '../lib/analyzeEvidence';
 import { anomalyLabel, type AutoGeneration, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
-import { loadIntoBuilder } from './HostScenarioBuilder';
+import { loadGenerated } from './HostScenarioBuilder';
 
 const button = 'inline-flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-40';
 
@@ -40,7 +40,7 @@ export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
     <h3 id="generator-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
       <Sparkles className="h-4 w-4 text-purple-400" aria-hidden /> {TITLE}</h3>
     <p className="text-zinc-400" data-testid="generator-unavailable">Not available for {envName} yet: the generator plans faults
-      for systems with a saved fault-target profile. Use Draft fault on an eligible service to test one finding.</p>
+      for Bare Metal profiles and the Boutique lab. Use Draft fault on an eligible service to test one finding.</p>
   </section>;
 }
 
@@ -115,7 +115,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
       {result.groups.map(g => <p key={g.id} className="text-zinc-400">{g.id}: {g.anomalies.map((id, i) => <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, result.anomalies)}</span>)} (linked by {g.evidence.join(', ')})</p>)}
       {result.status === 'no_anomalies' && <p className="text-zinc-400">This window has no anomalies to generate from.</p>}
       {result.status === 'none_valid' && <p className="text-amber-300">No proposal passed validation. See the rejected ones below.</p>}
-      <ul className="space-y-2">{result.scenarios.map(s => <Card key={s.content_id} s={s} anomalies={result.anomalies} onLoad={() => { loadIntoBuilder(profileId, s.request); onLoaded(); }} />)}</ul>
+      <ul className="space-y-2">{result.scenarios.map(s => <Card key={s.content_id} s={s} anomalies={result.anomalies} onLoad={() => { loadGenerated(profileId, s); onLoaded(); }} />)}</ul>
       {result.rejected.length > 0 && <details><summary className="cursor-pointer text-zinc-500">{result.rejected.length} rejected</summary>
         <ul className="mt-1 space-y-1">{result.rejected.map((r, i) => <li key={i} className="text-zinc-400">
           <span className="text-zinc-200">{r.scenario.name}</span>{r.round ? ` (round ${r.round})` : ''}: {r.reason}</li>)}</ul></details>}

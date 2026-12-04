@@ -712,7 +712,7 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   });
   renderPage();
   await user.click(await screen.findByTestId('analyze-live-evidence-btn'));
-  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false);
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { autoGenerate: true });
   expect(screen.getByTestId('live-window-note')).toHaveTextContent(/UTC, compared with the 2 h before it/);
   expect(screen.queryByLabelText('Baseline hours')).not.toBeInTheDocument();
   expect(await screen.findByText('1 services in the capture')).toBeInTheDocument();
@@ -756,7 +756,7 @@ it('analyzes a specific window chosen in local time and says which window was us
   expect(screen.getByTestId('live-start-utc')).toHaveTextContent('UTC');
   expect(button).toBeEnabled();
   await user.click(button);
-  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { observationStart: expected });
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { observationStart: expected, autoGenerate: true });
   expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/Specific window: 2026-11-\d\d \d\d:\d\d to \d\d:\d\d UTC/);
 });
 
@@ -801,7 +801,7 @@ it('pins a fixed baseline before the window, refuses one after it, and says whic
   await user.click(button);
   expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, {
     observationStart: Math.floor(new Date(start).getTime() / 60000) * 60,
-    baselineEnd: Math.floor(new Date(pinned).getTime() / 60000) * 60 });
+    baselineEnd: Math.floor(new Date(pinned).getTime() / 60000) * 60, autoGenerate: true });
   expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/compared with the fixed baseline/);
 });
 
@@ -819,7 +819,7 @@ it('explains a specific window with no usable data and switching back to the lat
   vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
   await user.click(screen.getByLabelText('Last N minutes (ending now)'));
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
-  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false]);
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false, { autoGenerate: true }]);
 });
 
 
@@ -882,5 +882,5 @@ it('shows a Kubernetes profile on the pinned Boutique source in place of the bui
   expect(screen.queryByTestId('live-system-summary')).toBeNull();
   expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeEnabled();
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
-  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual([15, false]);     // exactly the built-in request
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual([15, false, { autoGenerate: true }]);     // exactly the built-in request
 });

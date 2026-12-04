@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
-import { freshSlots, noFiling, type Filing } from '../lib/runDraft';
+import { draftFromBatch, freshSlots, noFiling, saveDraft, type Filing } from '../lib/runDraft';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
-import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type HostScenarioRequest } from '../lib/hostFaults';
+import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type GeneratedScenario, type HostScenarioRequest } from '../lib/hostFaults';
 import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit } from './ProfileTelemetryForm';
 
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
@@ -56,6 +56,13 @@ export function loadIntoBuilder(profile: string, request: HostScenarioRequest & 
   const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
     stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
+
+/** Fill the Run builder with a generated scenario: a Kubernetes batch replaces the Kubernetes draft, a Bare Metal one the
+ *  profile's draft. Check, Send to queue and Arm stay in the Run builder. */
+export function loadGenerated(profileId: string, s: GeneratedScenario): void {
+  if (s.batch) { saveDraft(draftFromBatch(s.batch)); return; }
+  loadIntoBuilder(profileId, s.request);
 }
 
 /** Stages already in this profile's draft; an untouched draft counts as empty. */

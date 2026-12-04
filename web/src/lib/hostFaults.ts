@@ -1,4 +1,5 @@
 import UI from '../generated/ui-constants.json';
+import type { BatchBody } from './runDraft';
 import type { HostFault } from '../components/ProfileTelemetryForm';
 
 export interface HostFaultRequest { unit: string; fault: HostFault; dose: number; seconds: number }
@@ -78,7 +79,7 @@ export function anomalyLabel(id: string, anomalies: GeneratedAnomaly[] = []): st
 
 /** A generated scenario waiting in Pending approvals (chaosgen/storage/host_proposals.py). */
 export interface HostProposal {
-  id: string; profile_id: string; state: 'proposed'; created_at: number; created_by: string; trigger: 'auto' | 'manual';
+  id: string; profile_id: string; kind?: 'host' | 'kubernetes'; state: 'proposed'; created_at: number; created_by: string; trigger: 'auto' | 'manual';
   source?: 'model' | 'fallback'; model?: string | null;
   window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
   scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
@@ -87,11 +88,13 @@ export interface HostProposal {
 export interface GeneratedScenario {
   name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;
   request: HostScenarioRequest; content_id: string; estimated_seconds: number; adjustments?: string[];
+  batch?: BatchBody;   // Kubernetes: the Chaos Mesh batch that was checked; Approve queues exactly this
 }
 export interface GenerateResult {
   status: 'generated' | 'none_valid' | 'no_anomalies'; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
   retried?: boolean;
   anomalies: GeneratedAnomaly[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
+  kind?: 'host' | 'kubernetes';
   scenarios: GeneratedScenario[]; rejected: { scenario: { name: string }; reason: string; round?: number }[];
   filed?: string[];   // proposal ids filed in Pending approvals by this generation
 }
@@ -106,3 +109,9 @@ export type AutoGeneration = {
   started_at?: number; finished_at?: number; source?: 'model' | 'fallback'; note?: string | null;
   filed?: number; rejected?: string[];
 };
+
+/** Where a proposal would run: its Kubernetes batch pin, or its Bare Metal profile. */
+export const proposalInfraId = (p: HostProposal) => p.kind === 'kubernetes'
+  ? (p.scenario.batch?.stages[0]?.steps[0] as { pinned_infra_id?: string } | undefined)?.pinned_infra_id ?? `connect-kubernetes:${p.profile_id}`
+  : `connect-host:${p.profile_id}`;
+
