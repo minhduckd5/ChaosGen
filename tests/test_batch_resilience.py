@@ -84,6 +84,8 @@ def routes(tmp_path, monkeypatch):
 
     async def analyze(minutes, hours, start, inspect, baseline_end):
         calls.append((minutes, hours, start, inspect, baseline_end))
+        if minutes == 120:  # the clean-baseline check of the 2 h before the run: no impact of its own
+            return {"report": {"user_impact": {"windows": []}}}
         return {"report": {"user_impact": {"windows": [impact(960, 1080)]}, "eligible_ranking": [], "services": []}}
     monkeypatch.setattr(telemetry, "_analyze_boutique_live", analyze)
     app = FastAPI()
@@ -98,10 +100,10 @@ def test_batch_verdict_route_rates_the_batch_once_and_caches_the_analyze(routes)
     client, calls, _ = routes
     save_batch_verdict(verdict())
     body = client.get(f"/v1/batch/verdict/{CONTENT}").json()
-    assert calls == [(8, 2, 900, False, 900)]
+    assert calls == [(120, 2, -6300, False, -6300), (8, 2, 900, False, 900)]
     assert body["resilience"]["class"] == "recovered" and body["outcome"] == "PASS"
     assert client.get("/v1/batch/verdict").json()["resilience"]["class"] == "recovered"
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_batch_on_another_system_is_not_judged_and_not_analyzed(routes, monkeypatch):
@@ -128,6 +130,34 @@ def test_run_verdict_of_a_chaos_mesh_run_gets_a_resilience_class_and_run_window(
     assert meta["resilience"] == "recovered" and "frontend error_rate" in meta["resilience_reason"]
     assert meta["effect"]["detail"].startswith("Chaos Mesh killed")  # the injection effect is untouched
     assert meta["run_window"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
-    assert calls == [(8, 2, 900, False, 900)]
+    assert calls == [(120, 2, -6300, False, -6300), (8, 2, 900, False, 900)]
     stored = json.loads((routes[2] / "verdicts" / f"{RUN}.json").read_text(encoding="utf-8"))
     assert "resilience" not in stored["metadata"]  # rated on read, never written into the saved verdict
+
+
+def test_latest_verdict_is_rated_like_the_run_verdict(routes):
+    """The Verdict page's "latest saved verdict" and the batch view must agree on one run (was: NOT RATED vs RECOVERED)."""
+    from chaosgen.advisor.report_store import save_verdict_report
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    client, calls, tmp_path = routes
+    save_verdict_report(ExpectationVerdictReport(
+        claim="c", verdict="pass", rationale="r", checks=[], experiment_name="b-s1",
+        metadata={"run_id": RUN, "run_outcome": "PASS", "recovery_status": "pass", "cleanup_status": "pass"}))
+    last = client.get("/v1/verdict/last").json()["metadata"]
+    assert last["resilience"] == "recovered" and "frontend error_rate" in last["resilience_reason"]
+    assert last["run_window"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
+    assert client.get(f"/v1/verdict/run/{RUN}").json()["metadata"]["resilience"] == "recovered"
+    assert len(calls) == 2  # one cached Analyze (and its baseline check) serves both views
+    assert "resilience" not in json.loads((tmp_path / "last_verdict.json").read_text(encoding="utf-8"))["metadata"]
+
+
+def test_latest_verdict_without_a_kubernetes_run_id_is_left_unrated(routes):
+    from chaosgen.advisor.report_store import save_verdict_report
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    client, calls, _ = routes
+    save_verdict_report(ExpectationVerdictReport(
+        claim="c", verdict="pass", rationale="r", checks=[], experiment_name="legacy", metadata={}))
+    last = client.get("/v1/verdict/last").json()["metadata"]
+    assert "resilience" not in last and "resilience_pending" not in last and calls == []

@@ -35,6 +35,7 @@ type RunWindow = {
   impact_windows?: { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number }[];
   eligible?: { unit: string; rank: number | null; signals: string[] }[];
   network_paths?: { caller: string; callee: string; status: string }[];
+  baseline?: { status: 'clean' | 'moved' | 'contaminated' | 'unchecked'; detail: string };
 };
 const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
 const peakText = (signal: string, peak: number) =>
@@ -48,6 +49,8 @@ function RunWindowEvidence({ effect }: { effect: RunWindow }) {
     <p className="mt-1 text-zinc-500">
       {hhmm(w.observation_start)} for {w.observation_minutes} min, baseline the 2 h before {hhmm(w.baseline_end)}. Re-run it on the
       Analyze page with Specific window and this fixed baseline end.</p>
+    {effect.baseline && effect.baseline.status !== 'clean' && <p data-testid="verdict-run-window-baseline"
+      className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-amber-300'}`}>{effect.baseline.detail}</p>}
     {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
       {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
         User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}

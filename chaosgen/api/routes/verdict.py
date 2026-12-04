@@ -6,17 +6,20 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from chaosgen.advisor.report_store import load_verdict_report
+from chaosgen.advisor.report_store import _RUN_ID, load_verdict_report
 
 router = APIRouter(prefix="/v1", tags=["verdict"])
 
 
 @router.get("/verdict/last")
-def verdict_last() -> dict[str, Any]:
+async def verdict_last() -> dict[str, Any]:
     try:
         report = load_verdict_report()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    run_id = str(report.metadata.get("run_id") or "")
+    if _RUN_ID.fullmatch(run_id):  # rated like /verdict/run, so both views agree on one run
+        await _rate_kubernetes_run(report, run_id)
     return _presented(report)
 
 
@@ -147,6 +150,7 @@ async def _run_effect(receipt: dict[str, Any], directory) -> dict[str, Any] | No
 
     from chaosgen.api.routes import telemetry
     from chaosgen.evaluation import host_fault_verdict as hv
+    from chaosgen.evaluation import run_baseline
 
     window = hv.effect_window(receipt)
     if window is None:
@@ -161,11 +165,16 @@ async def _run_effect(receipt: dict[str, Any], directory) -> dict[str, Any] | No
     profile_id = _profile_of(receipt["run_id"])
     if profile_id is None:
         return {"status": "not_measured", "detail": "The run's profile is no longer in the queue history.", "window": window}
+    hours = telemetry.LIVE_BASELINE_HOURS
+
+    async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
+        return (await telemetry._analyze_system_live(profile_id, minutes, hours, start, False, baseline_end))["report"]
+    baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
+    window = {**window, "baseline_end": baseline["end"]}
     try:
-        result = await telemetry._analyze_system_live(profile_id, window["observation_minutes"], telemetry.LIVE_BASELINE_HOURS,
-                                                       window["observation_start"], False, window["baseline_end"])
+        report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
     except HTTPException as exc:  # busy, tunnel or retention: shown, retried on the next request, never fails the verdict
         return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
-    effect = hv.summarize_effect(result["report"], window, receipt["plan"]["unit"])
+    effect = {**hv.summarize_effect(report, window, receipt["plan"]["unit"]), "baseline": baseline}
     cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
     return effect

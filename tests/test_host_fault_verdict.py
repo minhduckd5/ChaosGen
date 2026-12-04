@@ -155,15 +155,15 @@ def test_the_route_analyzes_the_settled_run_window_once_and_caches_it(tmp_path, 
 
     async def analyze(system, minutes, hours, start, inspect, baseline_end):
         calls.append((system, minutes, hours, start, inspect, baseline_end))
-        return {"report": REPORT}
+        return {"report": {"user_impact": {"windows": []}} if minutes == 120 else REPORT}  # 120: the baseline check
     monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
     client, folder = _route(tmp_path, monkeypatch)
     body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
-    assert calls == [("p12", 9, 2, 0, False, 0)]  # fault 100..160 + 60 s recovery + 300 s tail → 00:00 for 9 min
+    assert calls == [("p12", 120, 2, -7200, False, -7200), ("p12", 9, 2, 0, False, 0)]  # fault 100..160 + 60 s recovery + 300 s tail → 00:00 for 9 min
     assert body["metadata"]["effect"]["status"] == "observed"
     assert any(c["id"] == "effect_observed" and c["passed"] for c in body["checks"])
     client.get(f"/v1/verdict/run/{PLAN['run_id']}")
-    assert len(calls) == 1 and (folder / f"host-fault-effect-{PLAN['run_id']}.json").exists()
+    assert len(calls) == 2 and (folder / f"host-fault-run-window-{PLAN['run_id']}.json").exists()
 
 
 def test_the_route_reports_pending_before_the_window_settles_and_survives_a_failed_analyze(tmp_path, monkeypatch):
@@ -184,7 +184,7 @@ def test_the_route_reports_pending_before_the_window_settles_and_survives_a_fail
     body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
     assert body["metadata"]["effect"]["status"] == "not_measured"
     assert body["presentation"]["status_label"] == "PASSED"
-    assert not (folder / f"host-fault-effect-{PLAN['run_id']}.json").exists()  # retried on the next request
+    assert not (folder / f"host-fault-run-window-{PLAN['run_id']}.json").exists()  # retried on the next request
 
 
 def test_history_judges_bare_metal_runs_from_receipts_and_drops_unarmed_removals(tmp_path, monkeypatch):

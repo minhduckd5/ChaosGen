@@ -185,7 +185,7 @@ def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> Exp
 def effect_path(directory: Path, run_id: str) -> Path:
     if not RUN_ID.fullmatch(run_id):
         raise ValueError("A Bare Metal run_id is 16 lowercase hex characters")
-    return directory / f"host-fault-effect-{run_id}.json"
+    return directory / f"host-fault-run-window-{run_id}.json"  # renamed with the clean-baseline check: old caches are redone
 
 
 def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:

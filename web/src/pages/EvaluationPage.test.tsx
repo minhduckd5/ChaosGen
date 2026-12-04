@@ -157,13 +157,15 @@ describe('EvaluationPage Bare Metal verdicts', () => {
       run_id: 'k8s-run-1', resilience: 'recovered',
       resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
       effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },
-      run_window: { status: 'observed', window: { observation_start: 1796396100, observation_minutes: 8, baseline_end: 1796396100 },
+      run_window: { status: 'observed', window: { observation_start: 1796396100, observation_minutes: 8, baseline_end: 1796388900 },
+        baseline: { status: 'moved', detail: 'Baseline moved back to the 2 h before 12:55 UTC: the 2 h before 14:55 UTC had user impact (frontend latency p95).' },
         impact_windows: [{ service: 'frontend', signal: 'error_rate', first_minute_end: 1796396220, last_minute_end: 1796396280, peak: 0.667 }] } } });
     vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
     renderPage();
     expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
     expect(screen.getByTestId('verdict-resilience-reason')).toHaveTextContent('frontend error_rate; 2 impact minute(s)');
-    expect(screen.getByTestId('verdict-run-window')).toHaveTextContent('14:55 UTC for 8 min');
+    expect(screen.getByTestId('verdict-run-window')).toHaveTextContent('14:55 UTC for 8 min, baseline the 2 h before 12:55 UTC');
+    expect(screen.getByTestId('verdict-run-window-baseline')).toHaveTextContent('had user impact (frontend latency p95)');
     expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Chaos Mesh killed default/productcatalogservice-x');
     expect(screen.getByRole('heading', { name: /Every check passed, but users were affected/ })).toBeInTheDocument();
     expect(screen.queryByText('System met the resilience claim')).not.toBeInTheDocument();
