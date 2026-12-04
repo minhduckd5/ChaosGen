@@ -107,14 +107,8 @@ class TestBuildProvider:
         assert ok is False
         assert "TCP failed" in msg
 
-    def test_openai_probe_falls_back_to_chat_when_models_list_fails(self):
+    def _openai_provider(self, mock_client):
         from chaosgen.advisor.llm_advisor import OpenAIProvider
-
-        mock_client = MagicMock()
-        mock_client.models.list.side_effect = RuntimeError("not implemented")
-        mock_resp = MagicMock()
-        mock_resp.choices = [MagicMock(message=MagicMock(content="OK"))]
-        mock_client.chat.completions.create.return_value = mock_resp
 
         with patch("chaosgen.advisor.llm_advisor.get_key", return_value="sk-test"):
             with patch("chaosgen.advisor.llm_advisor.load_secrets", return_value={}):
@@ -122,11 +116,30 @@ class TestBuildProvider:
                     with patch("openai.OpenAI", return_value=mock_client):
                         with patch("instructor.from_openai", return_value=MagicMock()):
                             provider = OpenAIProvider(model="openclaw-coding")
+        return provider
 
-        ok, msg = provider.probe()
+    def test_openai_probe_checks_chat_with_the_configured_model(self):
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.choices = [MagicMock(message=MagicMock(content="OK"))]
+        mock_client.chat.completions.create.return_value = mock_resp
+
+        with patch("chaosgen.advisor.llm_advisor._tcp_probe_base_url", return_value=(True, "TCP OK")):
+            ok, msg = self._openai_provider(mock_client).probe()
         assert ok is True
         assert "chat OK" in msg
-        mock_client.chat.completions.create.assert_called_once()
+        assert mock_client.chat.completions.create.call_args.kwargs["model"] == "openclaw-coding"
+        mock_client.models.list.assert_not_called()
+
+    def test_openai_probe_fails_on_chat_401_even_when_models_list_works(self):
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.side_effect = RuntimeError(
+            "Error code: 401 - API key required for remote API access")
+
+        with patch("chaosgen.advisor.llm_advisor._tcp_probe_base_url", return_value=(True, "TCP OK")):
+            ok, msg = self._openai_provider(mock_client).probe()
+        assert ok is False
+        assert "invalid API key" in msg
 
 
 class TestArchitectureSpecificPrompts:
