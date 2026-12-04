@@ -214,3 +214,23 @@ def test_history_shows_the_scenario_once_with_its_verdict(tmp_path, monkeypatch)
                            "outcome": "NOT_JUDGED"}
     runs = experiments._judge_host_runs([host(plan["run_id"])] + [host(s["run_id"]) for s in steps])
     assert [(r["run_id"], r["outcome"]) for r in runs] == [(plan["run_id"], "PASS")]
+
+
+def test_history_times_a_scenario_from_arm_to_finish(tmp_path, monkeypatch):
+    from chaosgen.api.routes import experiments
+    from chaosgen.config import paths
+
+    plan = check_scenario(two_hosts(), SCENARIO)["plan"]
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    row = {"kind": "scenario", "plan": plan, "state": "done", "outcome": "success", "steps": [], "profile_id": PROFILE_ID,
+           "queued_at": 1_000, "armed_at": 1_090, "finished_at": 1_214}
+    monkeypatch.setattr(q, "load", lambda path=None: [row])
+    run = lambda: {"run_id": plan["run_id"], "infra_id": f"connect-host:{PROFILE_ID}", "status": "COMPLETED",  # noqa: E731
+                   "outcome": "NOT_JUDGED", "started_at": "queued", "finished_at": None, "duration_seconds": None}
+    [judged] = experiments._judge_host_runs([run()])
+    assert judged["duration_seconds"] == 124.0
+    assert judged["started_at"].startswith("1970-01-01T00:18:10") and judged["finished_at"].startswith("1970-01-01T00:20:14")
+
+    row.update(state="running", finished_at=None)
+    [running] = experiments._judge_host_runs([run()])
+    assert running["duration_seconds"] is None and running["started_at"] == "queued"

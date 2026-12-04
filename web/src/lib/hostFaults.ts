@@ -25,7 +25,7 @@ export interface HostFaultRow {
   plan: HostFaultPlan & Partial<Pick<HostScenarioPlan, 'name' | 'gap_seconds' | 'stages'>>;
   profile_id: string; request: HostFaultRequest | HostScenarioRequest; approved_hash: string; steps?: HostScenarioStep[];
   queued_by: string; queued_at: number; state: 'queued' | 'running' | 'done'; trusted: boolean;
-  armed_by?: string; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
+  armed_by?: string; armed_at?: number; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }
 /** The builder's first value for a new step's dose; the units and limits come from the server. */
 const START: Partial<Record<HostFault, number>> = { cpu: 10, memory: 64, latency: 100, loss: 5, partition: 1 };

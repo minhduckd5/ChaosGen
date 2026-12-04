@@ -713,7 +713,7 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   renderPage();
   await user.click(await screen.findByTestId('analyze-live-evidence-btn'));
   expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false);
-  expect(screen.getByTestId('live-window-note')).toHaveTextContent('compared with the 2 h before it');
+  expect(screen.getByTestId('live-window-note')).toHaveTextContent(/UTC, compared with the 2 h before it/);
   expect(screen.queryByLabelText('Baseline hours')).not.toBeInTheDocument();
   expect(await screen.findByText('1 services in the capture')).toBeInTheDocument();
   expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();

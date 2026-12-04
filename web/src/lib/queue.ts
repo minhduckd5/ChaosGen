@@ -37,6 +37,16 @@ export function queueState(pending: PendingExperiment[] | undefined, host: HostF
   };
 }
 
+/** The Bare Metal run in progress, if any. Host runs live outside the Kubernetes orchestrator, so its state stays idle. */
+export function runningHost(state: QueueState): HostFaultRow | undefined {
+  return state.host.find(row => row.state === 'running');
+}
+
+/** A reader's name for a host run: the scenario name, or "cpu on backend-jvm" for a single fault. */
+export function hostRunName(row: HostFaultRow): string {
+  return row.plan.name ?? `${row.plan.fault} on ${row.plan.unit}`;
+}
+
 export function useQueueState(filter?: Filter): QueueState {
   const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
   const host = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false,

@@ -5,6 +5,7 @@ import { Activity, Radio, MessageSquare, UserCheck } from 'lucide-react';
 import { api, getStoredOperator, setStoredOperator } from '../lib/api';
 import { Button } from './AnalyzePrimitives';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
+import { hostRunName, runningHost, useQueueState } from '../lib/queue';
 
 interface TopBarProps {
   onToggleDrawer: () => void;
@@ -24,11 +25,17 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleDrawer, onToggleChat, st
   const { data: status } = useQuery({ queryKey: ['status'], queryFn: api.getStatus, refetchInterval: 2000 });
   const { data: history } = useQuery({ queryKey: ['history'], queryFn: api.getHistory, refetchInterval: 5000 });
   const { data: telemetry } = useQuery({ queryKey: ['telemetry-check'], queryFn: () => api.checkTelemetry(), refetchInterval: 15000 });
+  const queue = useQueueState();
+  const host = runningHost(queue);
   const connection = (connected?: boolean) => connected === undefined ? 'unknown' : connected ? 'connected' : 'disconnected';
+  // a Bare Metal run leaves the Kubernetes orchestrator idle, so idle alone would hide a live fault
+  const k8sBusy = !!status?.state && status.state !== 'idle';
+  const state = host ? `${k8sBusy ? `${words(status!.state)} · ` : ''}Bare Metal running` : words(status?.state || 'unknown');
   return <header className="app-topbar">
     <div className="topbar-identity"><span className="topbar-mark"><Activity aria-hidden="true" size={16} /></span><span className="topbar-brand">Chaos<span>Gen</span></span>
       <div className="topbar-readouts">
-        <span className="topbar-state">{words(status?.state || 'unknown')}</span>
+        <span className="topbar-state" data-testid="topbar-state"
+          title={host ? `Bare Metal run ${host.plan.run_id}: ${hostRunName(host)}` : undefined}>{state}</span>
         <span className="topbar-telemetry" title={`The Prometheus and Loki URLs in Settings: Prometheus ${connection(telemetry?.prometheus?.connected)}, Loki ${connection(telemetry?.loki?.connected)}. A system profile is read through its own source; test it in Settings > Connect.`}>
           Settings Prometheus: {connection(telemetry?.prometheus?.connected)} / Loki: {connection(telemetry?.loki?.connected)}
         </span>

@@ -15,7 +15,7 @@ vi.mock('../lib/api', () => ({ api: {
   listTemplates: vi.fn(), saveTemplate: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
   checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), removeBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
-  listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
+  listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(), listHostFaults: vi.fn(),
 } }));
 
 let queue: PendingExperiment[] = [];
@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.mocked(api.getPending).mockImplementation(async () => ({ state: queue.length ? 'pending_approval' : 'idle', count: queue.length, pending: queue }));
   vi.mocked(api.getStatus).mockResolvedValue({ state: 'idle', pending_count: 0 });
   vi.mocked(api.getHistory).mockResolvedValue({ count: 0, runs: [] });
+  vi.mocked(api.listHostFaults).mockResolvedValue({ items: [], running: [] });
   vi.mocked(api.getActiveRunLog).mockResolvedValue({ state: 'idle', active: false, lines: [], sources: [] });
   vi.mocked(api.armPending).mockResolvedValue({ ran: false, reason: 'Synthetic execution deliberately blocked' });
   vi.mocked(api.runDirect).mockResolvedValue({ status: 'synthetic', run_id: 'synthetic-run', result: {} });
@@ -131,6 +132,25 @@ it('keeps HALT armed and never calls it when the operator cancels', async () => 
   expect(screen.getByRole('button', { name: 'EXECUTE HALT' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Abort / Cancel' }));
   expect(api.halt).not.toHaveBeenCalled();
+});
+
+it('shows a running Bare Metal scenario in Active run detail while the orchestrator is idle', async () => {
+  const armed = Math.round(Date.now() / 1000) - 40;
+  vi.mocked(api.listHostFaults).mockResolvedValue({ running: ['9a9a9a9a9a9a9a9a'], items: [{ kind: 'scenario',
+    profile_id: 'p12', approved_hash: 'h', queued_by: 'owner', queued_at: armed - 60, state: 'running', trusted: true,
+    armed_by: 'owner', armed_at: armed, request: { name: 'cpu-then-kill', gap_seconds: 30, stages: [] },
+    plan: { run_id: '9a9a9a9a9a9a9a9a', name: 'cpu-then-kill', stages: [{ steps: [{}] }, { steps: [{}] }] } as never,
+    steps: [{ run_id: 'aaaaaaaaaaaaaaaa', stage: 1, unit: 'backend-jvm', fault: 'cpu', outcome: 'success' }] }] });
+  setup('run');
+  const detail = await screen.findByTestId('active-run-detail');
+  await waitFor(() => expect(within(detail).getByTestId('active-run-fsm')).toHaveTextContent('bare metal running'));
+  expect(detail).toHaveTextContent('9a9a9a9a9a9a9a9a');
+  expect(detail).toHaveTextContent('connect-host:p12');
+  expect(detail).toHaveTextContent('experiment: cpu-then-kill');
+  expect(detail).toHaveTextContent(/elapsed 4\ds/);
+  expect(screen.getByTestId('active-run-log')).toHaveTextContent('1 of 2 step(s) finished');
+  expect(screen.getByTestId('active-run-log')).toHaveTextContent('stage 1 · cpu on backend-jvm: success');
+  expect(screen.getByRole('button', { name: 'EMERGENCY HALT' })).toBeEnabled();
 });
 
 it('leaves HALT uncovered while a direct run is still in flight', async () => {

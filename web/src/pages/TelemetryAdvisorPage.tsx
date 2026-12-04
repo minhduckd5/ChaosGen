@@ -436,7 +436,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
               {liveResult.live_window.window_kind === 'specific' ? 'Specific window: ' : 'Latest window: '}
-              {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,
+              {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,{' '}
               {liveResult.live_window.baseline_kind === 'fixed'
                 ? `compared with the fixed baseline ${utcTime(liveResult.live_window.baseline_start)} to ${utcTime(liveResult.live_window.baseline_end).slice(11)} UTC.`
                 : `compared with the ${Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.`}

@@ -16,7 +16,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
-import { useQueueState } from '../lib/queue';
+import { hostInfraId, hostRunName, runningHost, useQueueState } from '../lib/queue';
 import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -131,6 +131,10 @@ export const ExperimentsPage: React.FC = () => {
   // EMERGENCY HALT also reaches host faults, which run outside the orchestrator's state machine
   const isActive = !!status?.run_in_progress || (status?.state && status.state !== 'idle' && status.state !== 'pending_approval')
     || queue.counts.running > 0;
+  // Active run detail follows the Kubernetes orchestrator; while it is idle, a running Bare Metal run takes its place
+  const host = isActiveRun ? undefined : runningHost(queue);
+  const hostSteps = host?.steps ?? [];
+  const hostTotal = host?.plan.stages?.reduce((n, stage) => n + stage.steps.length, 0) ?? (host ? 1 : 0);
 
   const counts = countRunOutcomes(runs);
   const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
@@ -217,25 +221,27 @@ export const ExperimentsPage: React.FC = () => {
             <div>
               <span className="text-zinc-500">state </span>
               <span className="text-amber-300" data-testid="active-run-fsm">
-                {status?.state || 'unknown'}
+                {host ? 'bare metal running' : status?.state || 'unknown'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">run_id </span>
               <span className="text-zinc-300">
-                {status?.active_run?.run_id || activeLog?.run_id || '—'}
+                {host?.plan.run_id || status?.active_run?.run_id || activeLog?.run_id || '—'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">infra </span>
               <span className="text-cyan-300">
-                {status?.active_run?.infra_id || activeLog?.infra_id || '—'}
+                {host ? hostInfraId(host.profile_id) : status?.active_run?.infra_id || activeLog?.infra_id || '—'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">elapsed </span>
               <span className="text-zinc-300">
-                {status?.active_run?.elapsed_seconds != null
+                {host?.armed_at != null
+                  ? `${Math.max(0, Math.round(Date.now() / 1000 - host.armed_at))}s`
+                  : status?.active_run?.elapsed_seconds != null
                   ? `${status.active_run.elapsed_seconds}s`
                   : '—'}
               </span>
@@ -243,14 +249,18 @@ export const ExperimentsPage: React.FC = () => {
           </div>
         </div>
         <div className="p-3 border-b border-industrial-800 text-xs font-mono text-zinc-400 flex flex-wrap gap-3">
-          <span>experiment: {status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
-          <span>sources: {(activeLog?.sources || []).join(', ') || '—'}</span>
+          <span>experiment: {host ? hostRunName(host) : status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
+          <span>sources: {host ? 'Bare Metal queue' : (activeLog?.sources || []).join(', ') || '—'}</span>
         </div>
         <pre
           className="p-4 max-h-[32rem] overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
           data-testid="active-run-log"
         >
-          {activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}
+          {host
+            ? [`Bare Metal run in progress, armed by ${host.armed_by || 'unknown'}: ${hostSteps.length} of ${hostTotal} step(s) finished.`,
+              ...hostSteps.map(s => `stage ${s.stage} · ${s.fault} on ${s.unit}: ${s.outcome}${s.abort_reason ? ` (${s.abort_reason})` : ''}`),
+              'Each step ends on its host\'s own timer; EMERGENCY HALT or the row\'s Halt in Pending queue reverts it now.'].join('\n')
+            : activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}
         </pre>
       </div>
 
