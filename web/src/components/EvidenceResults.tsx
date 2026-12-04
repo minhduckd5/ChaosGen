@@ -113,6 +113,8 @@ export function changeText(summary: { minimum: { value: number } | null; peak: {
   const [delta, bound] = summary.peak.value > p95 ? [summary.peak.value - p95, p95]
     : summary.minimum.value < p05 ? [summary.minimum.value - p05, p05] : [0, 0];
   if (!delta) return 'Inside';
+  // a share is already a percentage: its change is in percentage points, and a share of a share would mislead
+  if (summary.unit === 'share') return `${delta > 0 ? '+' : '−'}${Number(Math.abs(delta * 100).toFixed(1))} points`;
   const share = bound ? ` (${delta > 0 ? '+' : '−'}${Number(Math.abs(delta / bound * 100).toFixed(1))}%)` : '';
   return `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), summary.unit)}${share}`;
 }
@@ -279,7 +281,8 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
           return <tr key={signal}>
             <th scope="row">{label(signal)}</th>
             <td>{comparison.p05 !== undefined && comparison.p95 !== undefined
-              ? `${formatValue(comparison.p05, summary.unit)} to ${formatValue(comparison.p95, summary.unit)}` : label(comparison.status)}</td>
+              ? comparison.p05 === comparison.p95 ? `always ${formatValue(comparison.p05, summary.unit)}`
+                : `${formatValue(comparison.p05, summary.unit)} to ${formatValue(comparison.p95, summary.unit)}` : label(comparison.status)}</td>
             <td>{comparison.reference_high != null ? formatValue(comparison.reference_high, summary.unit) : '—'}</td>
             {[summary.minimum, summary.peak].map((point, index) => <td key={index}>{point
               ? <>{formatValue(point.value, summary.unit)}<time dateTime={utc(point.minute_end)}>{clock(point.minute_end)}</time></>

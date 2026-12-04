@@ -152,7 +152,8 @@ describe('EvaluationPage Bare Metal verdicts', () => {
 
   it('rates a Chaos Mesh run from run_window and keeps its injection effect apart', async () => {
     window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
-    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass', metadata: {
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass',
+      presentation: { status_label: 'PASSED', headline: 'System met the resilience claim', improvement_notes: [] }, metadata: {
       run_id: 'k8s-run-1', resilience: 'recovered',
       resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
       effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },
@@ -164,6 +165,8 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     expect(screen.getByTestId('verdict-resilience-reason')).toHaveTextContent('frontend error_rate; 2 impact minute(s)');
     expect(screen.getByTestId('verdict-run-window')).toHaveTextContent('14:55 UTC for 8 min');
     expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Chaos Mesh killed default/productcatalogservice-x');
+    expect(screen.getByRole('heading', { name: /Every check passed, but users were affected/ })).toBeInTheDocument();
+    expect(screen.queryByText('System met the resilience claim')).not.toBeInTheDocument();
   });
 
   it('says a Chaos Mesh run is pending until its window settles', async () => {
