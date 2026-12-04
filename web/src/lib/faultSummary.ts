@@ -36,6 +36,7 @@ const HOST: Record<string, [FaultFamily, string, (dose: number) => string | null
   db_block: ['network', 'Database port block', () => null],
   db_pause: ['process', 'Database pause', () => null],
   db_stop: ['process', 'Database stop', () => null],
+  heap: ['resource', 'JVM heap limit', d => `-Xmx${d}m`],
 };
 
 /** One Bare Metal step (unit, fault, dose, seconds) in the same words as a Kubernetes fault. */

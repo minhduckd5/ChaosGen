@@ -5,7 +5,8 @@
       "cpu": {"max_percent": 80},
       "memory": {"max_mib": 512},
       "kill": {},
-      "stop": {}
+      "stop": {},
+      "heap": {"min_mib": 32, "max_mib": 512}
     },
     "nginx.service": {
       "cpu": {"max_percent": 50},

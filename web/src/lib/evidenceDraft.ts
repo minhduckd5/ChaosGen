@@ -26,6 +26,7 @@ const HOST_BY_SIGNAL: [RegExp, HostFault, number][] = [
   [/^(pod_lifecycle|restarts)$/, 'kill', 30],
   [/^(host_cpu_busy|jvm_cpu)$/, 'cpu', 60],
   [/^(host_memory_used|jvm_heap_used)$/, 'memory', 60],
+  [/^(jvm_heap_after_gc|jvm_gc_per_minute)$/, 'heap', 120],
   [/^host_(rx|tx)_bytes$/, 'latency', 60],
 ];
 

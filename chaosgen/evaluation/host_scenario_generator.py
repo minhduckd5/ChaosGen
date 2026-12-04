@@ -131,11 +131,13 @@ RESTART = r"^(pod_lifecycle|restarts)$"
 CPU = r"^(host_cpu_busy|jvm_cpu|cpu_usage_\w+|cpu_throttled|container_cpu|container_throttled)$"
 MEMORY = r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used|memory_usage|memory_working_set|container_memory)$"
 TRAFFIC = r"^(host_|container_)?(rx|tx)_bytes$"
+HEAP = r"^(jvm_heap_after_gc|jvm_gc_per_minute)$"   # heap pressure: the heap fault, not a memory limit (OOM kill)
 RULES = {  # a unit's own signal → the fault that reproduces it, lowest rung (same as the Run builder draft)
     RESTART: ("kill", 0, 30),
     CPU: ("cpu", 10, 60),
     MEMORY: ("memory", 64, 60),
     TRAFFIC: ("latency", 100, 60),
+    HEAP: ("heap", 256, 120),
 }
 
 
@@ -161,7 +163,8 @@ Rules:
   seconds within the given range. Start low: the operator raises the dose after a clean run.
 - Stages run one after another; steps inside one stage run together and must be on different units.
 - Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
-  a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
+  a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, heap pressure (jvm_heap_after_gc,
+  jvm_gc_per_minute) needs heap on that unit (dose = the new heap limit in MiB; smaller is harsher), a suspected network path needs
   latency, loss or partition, a slow callee needs a resource fault behind it (cpu, memory, kill, stop, or a database
   fault db_block / db_pause / db_stop on the database unit). Anomalies with reproducible=false (user-impact windows,
   deviations on protected units) are effects and need no fault of their own, but a scenario must also explain at
@@ -207,9 +210,11 @@ REPRODUCES = [
     (CPU, {"cpu"}),
     (MEMORY, {"memory"}),
     (TRAFFIC, {"latency", "loss", "partition"}),
+    (HEAP, {"heap"}),
 ]
 LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100, "loss": 5}  # the Run builder's first rung; raise it after a clean run
-RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop"}
+MILDEST_HEAP = 256  # heap is the other way round: the first rung is the largest limit; lower it after a clean run
+RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop", "heap"}
 NETWORK_FAULTS = {"latency", "loss", "partition"}
 
 
@@ -260,6 +265,10 @@ def clamp(request: dict[str, Any]) -> list[str]:
     notes = []
     for s_index, stage in enumerate(request["stages"], 1):
         for step in stage["steps"]:
+            if step["fault"] == "heap" and step["dose"] < MILDEST_HEAP:
+                notes.append(f"stage {s_index}: heap on {step['unit']} {step['dose']} -> {MILDEST_HEAP}")
+                step["dose"] = MILDEST_HEAP
+                continue
             low = LOWEST_DOSE.get(step["fault"])
             if low is not None and step["dose"] > low:
                 notes.append(f"stage {s_index}: {step['fault']} on {step['unit']} {step['dose']} -> {low}")
@@ -314,7 +323,7 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
         accepted.append({**({"batch": result["batch"]} if "batch" in result else {}), "name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
                          "explains": s.explains, "why": s.why, "request": request, "content_id": result["content_id"],
                          "estimated_seconds": result["estimated_seconds"],
-                         "adjustments": [f"dose lowered to the first rung: {n}" for n in clamped]})
+                         "adjustments": [f"dose set to the first rung: {n}" for n in clamped]})
         if len(accepted) == MAX_SCENARIOS:
             break
     return accepted, rejected

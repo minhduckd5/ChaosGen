@@ -32,7 +32,7 @@ export interface HostFaultRow {
   armed_by?: string; armed_at?: number; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }
 /** The builder's first value for a new step's dose; the units and limits come from the server. */
-const START: Partial<Record<HostFault, number>> = { cpu: 10, memory: 64, latency: 100, loss: 5, partition: 1 };
+const START: Partial<Record<HostFault, number>> = { cpu: 10, memory: 64, latency: 100, loss: 5, partition: 1, heap: 256 };
 
 /** Faults that take a dose, with its unit and limits from DOSES in chaosgen/evaluation/host_fault_plan.py. */
 export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: number; start: number }>> =

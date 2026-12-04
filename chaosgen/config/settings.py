@@ -594,7 +594,8 @@ class HostConnectSettings(BaseModel):
         return _jump_hosts(value)
 
 
-HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop"]
+HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop",
+                    "heap"]
 
 
 class HostTelemetryUnit(BaseModel):

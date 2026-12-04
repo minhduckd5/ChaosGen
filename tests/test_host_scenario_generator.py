@@ -172,8 +172,8 @@ def test_doses_above_the_first_rung_are_lowered_and_noted():
     out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [fixed]}))
     scenario_ = out["scenarios"][0]
     assert [st["dose"] for st in scenario_["request"]["stages"][0]["steps"]] == [10, 10]
-    assert scenario_["adjustments"] == ["dose lowered to the first rung: stage 1: cpu on backend-jvm 50 -> 10",
-                                        "dose lowered to the first rung: stage 1: cpu on frontend-host 30 -> 10"]
+    assert scenario_["adjustments"] == ["dose set to the first rung: stage 1: cpu on backend-jvm 50 -> 10",
+                                        "dose set to the first rung: stage 1: cpu on frontend-host 30 -> 10"]
 
 
 def test_a_scenario_of_effects_only_names_no_cause():
@@ -223,3 +223,42 @@ def test_a_deviation_on_a_protected_unit_counts_as_an_effect_not_a_cause():
     assert [s["name"] for s in out["scenarios"]] == ["kill-with-collateral"]
     assert "only effects" in out["rejected"][0]["reason"]
     assert next(a for a in out["anomalies"] if a["id"] == held)["reproducible"] is False
+
+
+# Track A: the heap limit fell to 36 MiB; heap usage went down, heap-after-GC and the GC rate went up.
+HEAP_REPORT = {
+    "user_impact": {"windows": [{"service": "backend-api", "signal": "latency_p95", "first_minute_end": 1000,
+                                 "last_minute_end": 2800, "peak": 0.261}]},
+    "services": [{"service": "backend-jvm", "triage": {"experiment_eligible": True, "deviations": [
+        {"signal": "jvm_heap_after_gc", "outside_minutes": 30}, {"signal": "jvm_gc_per_minute", "outside_minutes": 28}],
+        "corroborating_impact": [{"service": "backend-api", "signal": "latency_p95", "first_minute_end": 1000}]}}],
+    "network_paths": [],
+}
+HEAP_AFTER_GC = "deviation:backend-jvm:jvm_heap_after_gc"
+
+
+def _heap_profile(allowed=("cpu", "memory", "kill", "stop", "heap")):
+    profile = two_hosts()
+    next(u for u in profile.telemetry.units if u.name == "backend-jvm").allowed_faults = list(allowed)
+    return profile
+
+
+def test_heap_pressure_is_reproduced_by_the_heap_fault_at_its_mildest_rung():
+    out = gen.generate(HEAP_REPORT, _heap_profile())   # no model: the rule draft
+    steps = [st for s in out["scenarios"] for stage in s["request"]["stages"] for st in stage["steps"]]
+    assert {(st["unit"], st["fault"], st["dose"]) for st in steps} == {("backend-jvm", "heap", 256)}
+
+
+def test_a_memory_limit_does_not_explain_heap_pressure_and_a_harsh_heap_dose_is_raised():
+    memory = scenario("oom", "per_anomaly", [HEAP_AFTER_GC], [[{"unit": "backend-jvm", "fault": "memory", "dose": 64, "seconds": 60}]])
+    harsh = scenario("small-heap", "per_anomaly", [HEAP_AFTER_GC], [[{"unit": "backend-jvm", "fault": "heap", "dose": 36, "seconds": 60}]])
+    out = gen.generate(HEAP_REPORT, _heap_profile(), provider_factory=lambda: FakeProvider({"scenarios": [memory, harsh]}))
+    assert [s["name"] for s in out["scenarios"]] == ["small-heap"]
+    assert out["scenarios"][0]["request"]["stages"][0]["steps"][0]["dose"] == 256
+    assert out["scenarios"][0]["adjustments"] == ["dose set to the first rung: stage 1: heap on backend-jvm 36 -> 256"]
+    assert any(r["scenario"]["name"] == "oom" and "needs heap on backend-jvm" in r["reason"] for r in out["rejected"])
+
+
+def test_without_the_heap_fault_allowed_heap_pressure_is_only_an_effect():
+    out = gen.generate(HEAP_REPORT, _heap_profile(("cpu", "memory", "kill", "stop")))
+    assert out["scenarios"] == []

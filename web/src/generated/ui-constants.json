@@ -18,7 +18,8 @@
     "partition",
     "db_block",
     "db_pause",
-    "db_stop"
+    "db_stop",
+    "heap"
   ],
   "host_doses": {
     "cpu": {
@@ -45,6 +46,11 @@
       "unit": "direction (1 one-way, 2 both)",
       "low": 1,
       "high": 2
+    },
+    "heap": {
+      "unit": "MiB heap limit (-Xmx)",
+      "low": 16,
+      "high": 4096
     }
   }
 }

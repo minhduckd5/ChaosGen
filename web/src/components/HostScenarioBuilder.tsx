@@ -12,8 +12,8 @@ const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-95
 
 const LABEL: Record<HostFault, string> = { cpu: 'CPU stress', memory: 'Memory stress', kill: 'Process kill', stop: 'Service stop',
   latency: 'Network latency', loss: 'Packet loss', partition: 'Network partition', db_block: 'Database port block',
-  db_pause: 'Database pause', db_stop: 'Database clean stop' };
-const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Memory', latency: 'Latency', loss: 'Loss' };
+  db_pause: 'Database pause', db_stop: 'Database clean stop', heap: 'JVM heap limit' };
+const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Memory', latency: 'Latency', loss: 'Loss', heap: 'Heap limit' };
 
 type Step = HostFaultRequest & { id: number; slot?: string };
 type Stage = { id: number; steps: Step[] };

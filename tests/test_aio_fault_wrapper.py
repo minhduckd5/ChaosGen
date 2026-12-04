@@ -14,7 +14,8 @@ import pytest
 SOURCE = Path(__file__).resolve().parents[1] / "deploy/host/aio-fault"
 RUN_ID, OTHER = "0123456789abcdef", "fedcba9876543210"
 ALLOW = {"max_seconds": 120, "services": {
-    "petclinic.service": {"cpu": {"max_percent": 80}, "memory": {"max_mib": 512}, "kill": {}, "stop": {}},
+    "petclinic.service": {"cpu": {"max_percent": 80}, "memory": {"max_mib": 512}, "kill": {}, "stop": {},
+                          "heap": {"min_mib": 32, "max_mib": 512}},
     "nginx.service": {"latency": {"max_ms": 500, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
                       "loss": {"max_percent": 30, "dev": "ens18", "peer": "10.50.1.231", "port": 9966},
                       "partition": {"max_direction": 2, "dev": "ens18", "peer": "10.50.1.231", "port": 9966}},
@@ -30,6 +31,7 @@ class Host:
         self.calls, self.restart, self.root_qdisc, self.timer = [], "on-failure", "fq_codel", "active"
         self.runtime_max, self.fail = "2min", None
         self.pids, self.kill_rc, self.kill_works = ["100"], 0, True
+        self.fragment, self.dropins = "", ""
 
     def __call__(self, argv, check=True):
         self.calls.append(argv)
@@ -45,6 +47,10 @@ class Host:
             return subprocess.CompletedProcess(argv, self.kill_rc, "", "")
         if "-p MainPID --value" in text:
             stdout = self.pids[-1]
+        elif "-p FragmentPath --value" in text:
+            stdout = self.fragment
+        elif "-p DropInPaths --value" in text:
+            stdout = self.dropins
         elif "-p Restart --value" in text:
             stdout = self.restart
         elif "RuntimeMaxUSec" in text:
@@ -70,6 +76,10 @@ def wrapper(tmp_path, monkeypatch):
     host = Host()
     monkeypatch.setattr(module, "CONFIG", tmp_path / "allow.json")
     monkeypatch.setattr(module, "STATE_DIR", tmp_path / "run")
+    monkeypatch.setattr(module, "RUNTIME_UNITS", tmp_path / "systemd")
+    unit = tmp_path / "petclinic.service"
+    unit.write_text("[Service]\nType=simple\nExecStart=/usr/bin/java -Xms128m -Xmx768m -jar /opt/petclinic/app.jar\n")
+    host.fragment = str(unit)
     monkeypatch.setattr(module, "STRESS", str(tmp_path / "stress-ng"))
     monkeypatch.setattr(module, "POSIX", False)
     monkeypatch.setattr(module, "run", host)
@@ -302,3 +312,71 @@ def test_a_timed_database_fault_still_blocks_a_second_fault_on_the_host(wrapper,
     call(wrapper, capsys, "arm", "db_pause", DB, "0", "20", RUN_ID)
     code, result = call(wrapper, capsys, "arm", "cpu", "petclinic.service", "10", "60", OTHER)
     assert code == 2 and "another fault" in result["refused"]
+
+
+# --- heap: a smaller -Xmx through a runtime drop-in, restore timer first (Track A's misconfiguration as a fault) ---
+
+def _dropin(wrapper):
+    return wrapper.RUNTIME_UNITS / "petclinic.service.d" / f"90-aio-fault-{RUN_ID}.conf"
+
+
+def test_heap_arms_the_restore_timer_then_writes_the_dropin_and_restarts(wrapper, capsys):
+    code, armed = call(wrapper, capsys, "arm", "heap", "petclinic.service", "64", "60", RUN_ID)
+    assert code == 0 and armed["armed"] and armed["old_xmx_mib"] == 768 and armed["expiry"] == "restore timer"
+    order = [" ".join(c) for c in wrapper.host.calls]
+    timer = next(i for i, c in enumerate(order) if "--on-active=60" in c and f"{wrapper.SELF} revert {RUN_ID}" in c)
+    restart = order.index(f"{wrapper.SYSTEMCTL} restart --no-block petclinic.service")
+    assert timer < order.index(f"{wrapper.SYSTEMCTL} daemon-reload") < restart
+    assert _dropin(wrapper).read_text() == (
+        "[Service]\nExecStart=\nExecStart=/usr/bin/java -Xms64m -Xmx64m -jar /opt/petclinic/app.jar\n")
+    status = call(wrapper, capsys, "status", RUN_ID)[1]
+    assert status["known"] and status["fault_unit_state"] == "active"
+
+
+def test_heap_revert_removes_the_dropin_and_restarts_once(wrapper, capsys):
+    call(wrapper, capsys, "arm", "heap", "petclinic.service", "256", "60", RUN_ID)
+    assert "-Xms128m -Xmx256m" in _dropin(wrapper).read_text()   # -Xms is only lowered when above the new limit
+    wrapper.host.calls.clear()
+    code, done = call(wrapper, capsys, "revert", RUN_ID)
+    assert code == 0 and done["reverted"] and not _dropin(wrapper).exists()
+    assert [" ".join(c) for c in wrapper.host.calls][:3] == [
+        f"{wrapper.SYSTEMCTL} stop aio-fault-{RUN_ID}-restore.timer", f"{wrapper.SYSTEMCTL} daemon-reload",
+        f"{wrapper.SYSTEMCTL} restart --no-block petclinic.service"]
+    assert call(wrapper, capsys, "revert", RUN_ID)[1]["reverted"] is False
+
+
+@pytest.mark.parametrize("change,dose,words", [
+    ({"exec": "ExecStart=/usr/bin/java -Xmx256m -jar a.jar"}, "300", "not below the current -Xmx"),
+    ({}, "16", "at least 32 MiB"),
+    ({}, "600", "dose must be 1-512"),
+    ({"dropins": "/etc/systemd/system/petclinic.service.d/override.conf"}, "64", "already has drop-ins"),
+    ({"exec": "ExecStart=/usr/bin/java -Xmx768m -Xmx512m -jar a.jar"}, "64", "exactly once"),
+    ({"exec": "ExecStart=/usr/bin/java -jar a.jar\nExecStart=/bin/true"}, "64", "exactly one ExecStart"),
+])
+def test_heap_refuses_what_it_cannot_change_exactly(wrapper, capsys, change, dose, words):
+    if "dropins" in change:
+        wrapper.host.dropins = change["dropins"]
+    if "exec" in change:
+        Path(wrapper.host.fragment).write_text("[Service]\n" + change["exec"] + "\n")
+    code, result = call(wrapper, capsys, "arm", "heap", "petclinic.service", dose, "60", RUN_ID)
+    assert code == 2 and words in result["refused"]
+    assert not (wrapper.RUNTIME_UNITS / "petclinic.service.d").exists() and not list(wrapper.STATE_DIR.glob("*.json"))
+    assert not any(c[0] == wrapper.SYSTEMD_RUN or "restart" in c for c in wrapper.host.calls)
+
+
+def test_heap_is_never_changed_when_the_timer_did_not_arm(wrapper, capsys):
+    wrapper.host.timer = "inactive"
+    code, result = call(wrapper, capsys, "arm", "heap", "petclinic.service", "64", "60", RUN_ID)
+    assert code == 1 and "did not arm" in result["error"]
+    assert not _dropin(wrapper).exists() and not list(wrapper.STATE_DIR.glob("*.json"))
+    assert not any("restart" in c for c in wrapper.host.calls)
+
+
+def test_heap_is_undone_when_the_restart_fails(wrapper, capsys):
+    wrapper.host.fail = "restart --no-block"
+    code, result = call(wrapper, capsys, "arm", "heap", "petclinic.service", "64", "60", RUN_ID)
+    assert code == 1 and "CalledProcessError" in result["error"]
+    assert not _dropin(wrapper).exists()
+    # the undo's own restart failed as well: state and restore timer stay, so the timer's revert finishes it
+    assert list(wrapper.STATE_DIR.glob("*.json"))
+    assert [wrapper.SYSTEMCTL, "stop", f"aio-fault-{RUN_ID}-restore.timer"] not in wrapper.host.calls
