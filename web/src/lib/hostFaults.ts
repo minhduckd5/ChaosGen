@@ -99,3 +99,10 @@ export interface GenerateRequest {
   observation_start: number; observation_minutes: number; baseline_end: number; baseline_hours: number;
   mode: 'mix' | 'per_anomaly'; use_model: boolean;
 }
+
+/** The latest automatic generation for one system, kept in API memory. */
+export type AutoGeneration = {
+  status: 'none' | 'running' | 'generated' | 'none_valid' | 'no_anomalies' | 'failed';
+  started_at?: number; finished_at?: number; source?: 'model' | 'fallback'; note?: string | null;
+  filed?: number; rejected?: string[];
+};

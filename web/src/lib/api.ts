@@ -131,6 +131,9 @@ export const api = {
   generateHostScenarios: (id: string, body: import('./hostFaults').GenerateRequest) =>
     request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
       { method: 'POST', body: JSON.stringify(body) }),
+  // how the latest automatic generation after an Analyze ended (running / generated / none_valid / failed)
+  getAutoGeneration: (id: string) => request<import('./hostFaults').AutoGeneration>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/auto-generation`),
   listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
   // Pending approvals: generated proposals. Approve checks again and queues (never runs); a proposal is never armable.
   listHostProposals: () => request<{ items: import('./hostFaults').HostProposal[] }>('/v1/host-proposals'),

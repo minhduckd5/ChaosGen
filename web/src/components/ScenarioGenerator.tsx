@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import type { LiveWindow } from '../lib/analyzeEvidence';
-import { anomalyLabel, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
+import { anomalyLabel, type AutoGeneration, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
 import { loadIntoBuilder } from './HostScenarioBuilder';
 
 const button = 'inline-flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-40';
@@ -48,7 +48,7 @@ export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
  *  fills the Run builder, where Check, Send to queue and Arm stay with the operator. */
 export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto }: {
   profileId: string; window: LiveWindow; model?: string; onLoaded: () => void;
-  auto?: { status: string; reason?: string; anomalies?: number };
+  auto?: { status: string; reason?: string; anomalies?: number; started_at?: number };
 }) {
   const client = useQueryClient();
   const [mode, setMode] = useState<'mix' | 'per_anomaly'>('mix');
@@ -59,6 +59,14 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
     mode, use_model: useModel }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['host-proposals'] }) });
   const result: GenerateResult | undefined = generate.data;
+  // a started automatic generation: poll until it ends, so 0 filed (and why) is shown instead of "started" forever
+  const autoRun = useQuery({ queryKey: ['auto-generation', profileId, auto?.started_at],
+    queryFn: () => api.getAutoGeneration(profileId), enabled: auto?.status === 'started',
+    refetchInterval: q => (!q.state.data || q.state.data.status === 'running' ? 3000 : false) });
+  const ended: AutoGeneration | undefined = autoRun.data && autoRun.data.status !== 'running'
+    && autoRun.data.started_at === auto?.started_at ? autoRun.data : undefined;
+  const filedNow = ended?.filed ?? 0;
+  useEffect(() => { if (filedNow) client.invalidateQueries({ queryKey: ['host-proposals'] }); }, [filedNow, client]);
 
   return <section className="ui-panel mt-4 space-y-3 text-xs" data-testid="scenario-generator" aria-labelledby="generator-title">
     <h3 id="generator-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
@@ -88,6 +96,14 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
         ? <>Automatic generation started for {auto.anomalies} anomal{auto.anomalies === 1 ? 'y' : 'ies'}: the configured model proposes inside the
           generator's rules (rule draft if the model fails). Proposals appear in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
         : <>Automatic generation: {auto.reason}</>}</p>}
+    {ended && <p data-testid="auto-generate-result" className={ended.filed ? 'text-cyan-300' : 'text-amber-300'}>
+      {ended.status === 'failed'
+        ? <>Automatic generation failed ({ended.note || 'unknown cause'}). Use Generate to try again.</>
+        : ended.filed
+          ? <>Automatic generation filed {ended.filed} proposal(s) ({ended.source === 'model' ? 'model' : 'rule draft'}) in{' '}
+            <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
+          : <>Automatic generation filed nothing{ended.rejected?.length ? `: every proposal broke the generator's rules (${ended.rejected.join('; ')})` : ''}.
+            {' '}Use Generate to try again.</>}</p>}
     {generate.error && <p role="alert" className="text-amber-300">{(generate.error as Error).message}</p>}
     {result && <div className="space-y-2" data-testid="generator-result">
       {!!result.filed?.length && <p className="text-cyan-300" data-testid="generator-filed">Filed {result.filed.length} proposal(s) in{' '}

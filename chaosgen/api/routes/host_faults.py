@@ -366,6 +366,7 @@ def _window(live: dict[str, Any]) -> dict[str, Any]:
 
 
 _AUTO_TASKS: set = set()   # keeps background generations alive until they finish
+_LAST_AUTO: dict[str, dict[str, Any]] = {}   # per system: how the latest automatic generation ended (in memory)
 
 
 def auto_generate(system: str, result: dict[str, Any], operator: str) -> dict[str, Any]:
@@ -388,23 +389,40 @@ def auto_generate(system: str, result: dict[str, Any], operator: str) -> dict[st
     if not found:
         return {"status": "skipped", "reason": "No real anomaly in this window."}
 
-    def work() -> int:
+    started_at = time.time()
+    _LAST_AUTO[system] = {"status": "running", "started_at": started_at}
+
+    def work() -> None:
         generated = generate(result["report"], saved, mode="mix", max_parallel=_max_parallel(),
                              provider_factory=_provider_factory)
         generated["model"] = _model_name() if generated.get("source") == "model" else None
-        return len(host_proposals.file(system, generated, _window(result.get("live_window") or {}),
-                                       created_by=operator, trigger="auto"))
+        filed = len(host_proposals.file(system, generated, _window(result.get("live_window") or {}),
+                                        created_by=operator, trigger="auto"))
+        # 0 filed is a result too: keep why, so the Analyze page can say it instead of "started" forever
+        _LAST_AUTO[system] = {"status": generated.get("status"), "started_at": started_at, "finished_at": time.time(),
+                              "source": generated.get("source"), "note": generated.get("note"), "filed": filed,
+                              "rejected": [r["reason"] for r in generated.get("rejected", [])][:5]}
 
     async def run() -> None:
         try:
             await run_in_threadpool(work)
-        except Exception:  # noqa: BLE001 - a failed background generation must not touch the Analyze result
+        except Exception as exc:  # noqa: BLE001 - a failed background generation must not touch the Analyze result
+            from chaosgen.evaluation.host_scenario_generator import _cause
+
             logging.getLogger(__name__).exception("Automatic scenario generation failed for %s", system)
+            _LAST_AUTO[system] = {"status": "failed", "started_at": started_at, "finished_at": time.time(),
+                                  "note": _cause(exc), "filed": 0, "rejected": []}
 
     task = asyncio.get_running_loop().create_task(run())
     _AUTO_TASKS.add(task)
     task.add_done_callback(_AUTO_TASKS.discard)
-    return {"status": "started", "anomalies": len(found)}
+    return {"status": "started", "anomalies": len(found), "started_at": started_at}
+
+
+@router.get("/telemetry/systems/{system}/auto-generation",
+            summary="How the latest automatic scenario generation for this system ended")
+def last_auto_generation(system: str) -> dict[str, Any]:
+    return _LAST_AUTO.get(system) or {"status": "none"}
 
 
 # --- Pending approvals: generated proposals (never armable) -------------------------------------------------------

@@ -120,6 +120,29 @@ def test_automatic_generation_runs_only_on_a_real_anomaly_and_falls_back_to_rule
     items = host_proposals.load()
     assert len(items) == 2 and {p["trigger"] for p in items} == {"auto"} and {p["source"] for p in items} == {"fallback"}
     assert host_fault_queue.load() == []
+    last = client.get(f"/v1/telemetry/systems/{SYSTEM}/auto-generation").json()
+    assert last["status"] == "generated" and last["filed"] == 2 and last["source"] == "fallback"
+    assert client.get("/v1/telemetry/systems/nobody/auto-generation").json() == {"status": "none"}
+
+
+def test_automatic_generation_that_files_nothing_keeps_why(client, monkeypatch):
+    from chaosgen.api.routes import host_faults
+    from chaosgen.evaluation import host_scenario_generator
+
+    monkeypatch.setattr(host_faults, "auto_generate", REAL_AUTO_GENERATE)
+    monkeypatch.setattr(host_scenario_generator, "generate", lambda *a, **k: {
+        "status": "none_valid", "source": "model", "note": None, "scenarios": [],
+        "rejected": [{"scenario": {}, "reason": "does not pass Check: s1 dose"}]})
+
+    async def run():
+        started = host_faults.auto_generate(SYSTEM, {"report": REPORT, "live_window": {}}, "o")
+        await asyncio.gather(*host_faults._AUTO_TASKS)
+        return started
+    started = asyncio.run(run())
+    last = client.get(f"/v1/telemetry/systems/{SYSTEM}/auto-generation").json()
+    assert last["started_at"] == started["started_at"] and last["status"] == "none_valid"
+    assert last["filed"] == 0 and last["rejected"] == ["does not pass Check: s1 dose"]
+    assert host_proposals.load() == []
 
 
 def test_the_analyze_route_honours_the_auto_generate_switch(monkeypatch):
