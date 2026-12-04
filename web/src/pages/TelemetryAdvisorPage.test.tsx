@@ -863,3 +863,24 @@ it('sends the automatic-generation choice for a host system before Analyze, and 
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
   expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0][2]).toMatchObject({ system: 'p12', autoGenerate: false });
 });
+
+it('shows a Kubernetes profile on the pinned Boutique source in place of the built-in lab and analyzes it the same way', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const user = userEvent.setup();
+  vi.mocked(api.listSystemProfiles).mockResolvedValueOnce({ default: 'boutique-lab', systems: [
+    { id: 'boutiq01aaaa', name: 'kube boutique', driver: 'kubernetes', status: 'ready', collector: 'builtin_boutique',
+      architecture: 'microservices', units: ['adservice'], entry_points: ['frontend', 'checkoutservice'], baseline_hours: 2,
+      retention_seconds: 13 * 86400 }] });
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  renderPage();
+  const option = await screen.findByRole('option', { name: /kube boutique \(Kubernetes, built-in Boutique collector/ });
+  expect(screen.queryByRole('option', { name: /^Boutique lab/ })).toBeNull();          // listed once
+  expect(screen.getByTestId('live-system-select')).toHaveValue('boutiq01aaaa');
+  expect(option).toBeInTheDocument();
+  expect(screen.getByTestId('live-system-linked')).toHaveTextContent('built-in Boutique collector');
+  expect(screen.queryByTestId('live-system-summary')).toBeNull();
+  expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeEnabled();
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual([15, false]);     // exactly the built-in request
+});

@@ -390,6 +390,8 @@ async def analyze_live_evidence(
 ) -> dict[str, Any]:
     if baseline_end is not None and baseline_end % 60:
         raise HTTPException(422, "The fixed baseline must end on a whole minute.")
+    if system is not None and system in {p.profile_id for p in _boutique_linked_profiles()}:
+        system = None  # the built-in Boutique collector, exactly as for the default system
     if system is not None:
         from chaosgen.api.routes.host_faults import auto_generate as auto_generate_scenarios
 
@@ -439,6 +441,30 @@ def _saved_profiles():
                 yield driver, saved
 
 
+def _pinned_boutique_origin() -> str | None:
+    """The approved lab Prometheus the built-in Boutique collector reads, or None when the pin is missing or altered."""
+    from chaosgen.ingestion.frozen_prometheus import SOURCE_APPROVAL_SHA256, load_source
+    from chaosgen.ml import frozen_pilot as pilot
+
+    try:
+        return str(load_source(pilot.PROJECT_ROOT, SOURCE_APPROVAL_SHA256)["origin"]).rstrip("/")
+    except Exception:  # noqa: BLE001 - no pin means no link; the built-in path itself still refuses on its own
+        return None
+
+
+def _boutique_linked_profiles() -> list:
+    """Kubernetes Connect profiles whose Prometheus is exactly the pinned Boutique source. Analyze reads them through
+    the built-in Boutique collector, unchanged; a profile with any other URL, and every Bare Metal profile, keeps the
+    profile path."""
+    from chaosgen.config.settings import load_settings
+
+    origin = _pinned_boutique_origin()
+    if not origin:
+        return []
+    return [p for p in load_settings().connect.kubernetes_profiles
+            if (p.prometheus_url or "").strip().rstrip("/") == origin]
+
+
 def _connection_error(exc: Exception) -> HTTPException:
     """Readable cause for a failed Prometheus call, without echoing credentials or URLs."""
     import ssl
@@ -458,8 +484,21 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.config.secrets import read_profile_password
     from chaosgen.ingestion import system_profiles
 
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
     systems = []
+    linked = {p.profile_id for p in _boutique_linked_profiles()}
+    for saved in _boutique_linked_profiles():
+        # listed whether or not its own analysis setup is on: the built-in collector needs none of it
+        systems.append({"id": saved.profile_id, "name": saved.name, "driver": "kubernetes", "status": "ready",
+                        "collector": "builtin_boutique", "architecture": "microservices", "site": "kubernetes",
+                        "identity": "kubernetes_pod", "units": list(BOUTIQUE.roster),
+                        "entry_points": [BOUTIQUE.http_service, BOUTIQUE.rpc_service], "access_logs": [],
+                        "baseline_hours": LIVE_BASELINE_HOURS, "retention_seconds": LIVE_MAX_AGE_SECONDS,
+                        "blind_spots": []})
     for driver, saved in _saved_profiles():
+        if saved.profile_id in linked:
+            continue
         row = {"id": saved.profile_id, "name": saved.name, "driver": driver}
         try:
             profile, _digest = system_profiles.from_connect_profile(driver, saved.model_dump(mode="json"))
@@ -477,8 +516,6 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
                         "access_logs": [a.name for a in profile.access_logs],
                         "baseline_hours": profile.baseline_hours, "retention_seconds": profile.retention_seconds,
                         "blind_spots": list(profile.blind_spots)})
-    from chaosgen.ingestion.live_evidence import BOUTIQUE
-
     return {"default": BOUTIQUE.id, "systems": systems}
 
 

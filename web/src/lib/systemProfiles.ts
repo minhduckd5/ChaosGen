@@ -16,6 +16,9 @@ export interface SystemProfile {
   baseline_hours?: number;
   retention_seconds?: number;
   blind_spots?: string[];
+  /** builtin_boutique: a Kubernetes profile whose Prometheus is the pinned Boutique source; Analyze reads it with the
+   *  built-in Boutique collector, unchanged, and ignores the profile's own units */
+  collector?: 'builtin_boutique';
 }
 
 export interface SystemProfilesResponse {
@@ -43,6 +46,9 @@ export interface TunnelStatus {
 }
 
 export const BOUTIQUE_SYSTEM = 'boutique-lab';
+
+/** The Kubernetes profile linked to the built-in Boutique lab, if one is saved. */
+export const linkedBoutique = (data?: SystemProfilesResponse) => data?.systems.find(system => system.collector === 'builtin_boutique');
 
 export const readySystems = (data?: SystemProfilesResponse) =>
   (data?.systems || []).filter(system => system.status === 'ready');

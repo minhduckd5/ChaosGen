@@ -245,3 +245,53 @@ def test_gateway_login_refusal_is_explained(client, monkeypatch):
     monkeypatch.setattr(live_evidence.Prometheus, "vector", refused)
     response = client.post(f"/v1/telemetry/systems/{PROFILE}/test", headers=HEADERS)
     assert response.status_code == 502 and "login" in response.json()["detail"]
+
+
+PINNED = "http://10.50.1.220:9090"
+
+
+@pytest.fixture
+def linked(monkeypatch):
+    """A Kubernetes profile on the pinned Boutique source, a school profile on its own tunnel, and a Bare Metal profile
+    that points at the same URL (it must never be linked: only Kubernetes profiles are)."""
+    from chaosgen.config import settings as config
+    from tests.test_host_evidence import plan12_host
+    from tests.test_k8s_profile_evidence import monolith
+
+    document = config.ChaosGenSettings.model_validate({"connect": {
+        "kubernetes_profiles": [{"profile_id": "boutiq01aaaa", "name": "kube boutique", "kubeconfig": "unused",
+                                 "context": "fake", "prometheus_url": PINNED + "/"}, monolith()],
+        "host_profiles": [{**plan12_host(), "hostname": "10.50.1.231", "user": "vagrant", "prometheus_url": PINNED}]}})
+    monkeypatch.setattr(config, "load_settings", lambda: document)
+    monkeypatch.setattr(telemetry, "_pinned_boutique_origin", lambda: PINNED)
+    return document
+
+
+def test_a_kubernetes_profile_on_the_pinned_source_is_the_boutique_lab_and_nothing_else_is(client, linked):
+    from tests.test_host_evidence import PROFILE as HOST
+    from tests.test_k8s_profile_evidence import PROFILE as SCHOOL
+
+    rows = {row["id"]: row for row in client.get("/v1/telemetry/systems", headers=HEADERS).json()["systems"]}
+    assert rows["boutiq01aaaa"]["collector"] == "builtin_boutique" and rows["boutiq01aaaa"]["status"] == "ready"
+    assert "adservice" in rows["boutiq01aaaa"]["units"]                       # its telemetry is off: not needed
+    assert "collector" not in rows[SCHOOL] and "collector" not in rows[HOST]  # other URL / Bare Metal: profile path
+
+
+def test_analyzing_the_linked_profile_runs_the_built_in_collector_unchanged(client, monkeypatch, linked, tmp_path):
+    calls = []
+    monkeypatch.setattr(telemetry, "_collect_live_payload",
+                        lambda m, h, s=None, b=None: (calls.append((m, h)), _payload(tmp_path))[1])
+    async def profile_path(*a, **k):
+        pytest.fail("profile path used")
+    monkeypatch.setattr(telemetry, "_analyze_system_live", profile_path)
+    response = client.post(URL + "?system=boutiq01aaaa&observation_minutes=30", headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert calls == [(30, 2)] and response.json()["analysis_mode"] == "evidence"
+
+
+def test_without_the_pin_nothing_is_linked(client, monkeypatch, linked):
+    monkeypatch.setattr(telemetry, "_pinned_boutique_origin", lambda: None)
+    rows = client.get("/v1/telemetry/systems", headers=HEADERS).json()["systems"]
+    assert all("collector" not in row for row in rows) and "boutiq01aaaa" not in {row["id"] for row in rows}
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *a, **k: pytest.fail("Boutique path used"))
+    assert client.post(URL + "?system=boutiq01aaaa", headers=HEADERS).status_code == 404

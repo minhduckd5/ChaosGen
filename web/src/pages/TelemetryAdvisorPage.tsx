@@ -28,7 +28,7 @@ import {
 } from '../components/TelemetryAnalysisOptions';
 import { SystemProfileSummary } from '../components/SystemProfileSummary';
 import { envOfDriver, envOfScope } from '../lib/environments';
-import { BOUTIQUE_SYSTEM, readySystems } from '../lib/systemProfiles';
+import { BOUTIQUE_SYSTEM, linkedBoutique, readySystems } from '../lib/systemProfiles';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import {
@@ -90,7 +90,11 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Which system to read: the Boutique lab (default, no profile) or a repo-pinned evidence profile.
   const [liveSystem, setLiveSystem] = useState(BOUTIQUE_SYSTEM);
   const systemProfiles = useQuery({ queryKey: ['system-profiles'], queryFn: api.listSystemProfiles, retry: false });
-  const selectedProfile = readySystems(systemProfiles.data).find(system => system.id === liveSystem);
+  // A Kubernetes profile on the pinned Boutique source stands in for the built-in lab and runs exactly like it.
+  const linkedLab = linkedBoutique(systemProfiles.data);
+  const shownSystem = liveSystem === BOUTIQUE_SYSTEM && linkedLab ? linkedLab.id : liveSystem;
+  const picked = readySystems(systemProfiles.data).find(system => system.id === shownSystem);
+  const selectedProfile = picked?.collector === 'builtin_boutique' ? undefined : picked;
   const env = envOfDriver(selectedProfile?.driver);
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
@@ -341,16 +345,21 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
             <label className="block text-sm text-zinc-300">System
-              <select data-testid="live-system-select" value={liveSystem} disabled={anyAnalysisBusy}
+              <select data-testid="live-system-select" value={shownSystem} disabled={anyAnalysisBusy}
                 onChange={event => { setLiveSystem(event.target.value); setLiveResult(null); }}
                 className="mt-1 block rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200">
-                <option value={BOUTIQUE_SYSTEM} title="Built in, read through the approved lab Prometheus that the thesis evidence came from; it knows the 12 Boutique services only. Any other system is analyzed through its Connect profile.">
-                  Boutique lab (Kubernetes, pinned thesis source)</option>
+                {!linkedLab && <option value={BOUTIQUE_SYSTEM} title="Built in, read through the approved lab Prometheus that the thesis evidence came from; it knows the 12 Boutique services only. Any other system is analyzed through its Connect profile.">
+                  Boutique lab (Kubernetes, pinned thesis source)</option>}
                 {readySystems(systemProfiles.data).map(system => (
-                  <option key={system.id} value={system.id}>{system.name || system.id} ({String(system.architecture).replace(/_/g, ' ')})</option>
+                  <option key={system.id} value={system.id}>{system.name || system.id} ({system.collector === 'builtin_boutique'
+                    ? 'Kubernetes, built-in Boutique collector, pinned thesis source'
+                    : String(system.architecture).replace(/_/g, ' ')})</option>
                 ))}
               </select>
             </label>
+            {picked?.collector === 'builtin_boutique' && <p className="text-[11px] text-zinc-500" data-testid="live-system-linked">
+              {picked.name || picked.id} uses the pinned Boutique lab Prometheus, so it is read by the built-in Boutique collector:
+              the same queries and services as the thesis evidence. The profile&apos;s own units are not used.</p>}
             {selectedProfile && <div className="rounded border border-industrial-800 p-2" data-testid="live-system-summary">
               <SystemProfileSummary profile={selectedProfile} />
               <p className="mt-1 text-[11px] text-zinc-500">Its Prometheus is read through a local tunnel: the profile&apos;s own SSH tunnel if turned on in Settings, otherwise one you open by hand.</p>

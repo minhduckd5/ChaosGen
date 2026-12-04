@@ -83,6 +83,9 @@ export const ProfileTelemetryForm: React.FC<{
 
   return (
     <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`host-telemetry-${profileId}`}>
+      {status?.collector === 'builtin_boutique' && <p className="text-[11px] text-cyan-300" data-testid={`host-telemetry-linked-${profileId}`}>
+        This profile&apos;s Prometheus is the pinned Boutique lab source, so Analyze already lists it and reads it with the
+        built-in Boutique collector. The setup below is not needed and its units are not used.</p>}
       <label className="flex items-center gap-2 text-zinc-300">
         <input type="checkbox" checked={t.enabled} aria-label={`Use for live evidence analysis ${profileId}`}
           onChange={e => set({ enabled: e.target.checked })} />
