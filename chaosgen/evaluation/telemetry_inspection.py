@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Protocol, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from chaosgen.evaluation import pod_lifecycle
+from chaosgen.evaluation import cpu_throttling, pod_lifecycle
 from chaosgen.evaluation.telemetry_evidence import _detail_page, _excluded, _impact, _load_windows, _report_from_windows
 
 
@@ -182,14 +182,15 @@ def _assessment_conflict(decision: dict, signals: dict, deviations: list[dict]) 
 
 def prepare_saved_captures(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
                            http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None,
-                           experiments: Sequence[dict] = ()):
+                           experiments: Sequence[dict] = (), throttling: dict | None = None):
     """Normalize a single snapshot for deterministic and optional model review."""
     windows = _load_windows(observations)
     history = _load_windows(baseline) if baseline else []
     return windows, _report_from_windows(windows, history, _impact(windows, http, http_baseline, experiments),
                                          _excluded(http_baseline),
                                          pod_lifecycle.load(lifecycle) if lifecycle is not None else None,
-                                         experiments=experiments)
+                                         experiments=experiments,
+                                         throttling=cpu_throttling.load(throttling) if throttling is not None else None)
 
 
 async def inspect_saved_captures(observations: Sequence[Path], transport: InspectionTransport, *,

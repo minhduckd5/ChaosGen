@@ -248,6 +248,8 @@ class EvidenceCaptureUpload(BaseModel):
     http_baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
     # Optional pod restarts and replacements covering baseline and observation (schema lab-pod-lifecycle/1).
     lifecycle: dict[str, Any] | None = None
+    # Optional share of CPU periods throttled per service, covering baseline and observation (lab-cpu-throttling/1).
+    throttling: dict[str, Any] | None = None
     experiments: list[ExperimentWindow] = Field(default_factory=list, max_length=1000)
 
 
@@ -265,7 +267,7 @@ def _prepare_evidence_upload(payload, directory: Path):
             paths.append(path)
         groups.append(paths)
     return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline,
-                                  lifecycle=captures.lifecycle,
+                                  lifecycle=captures.lifecycle, throttling=captures.throttling,
                                   experiments=[run.model_dump() for run in captures.experiments])
 
 
@@ -366,6 +368,7 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int,
                "http": live.collect_http(origin, start, end),
                "http_baseline": [live.collect_http(origin, base_start, base_end)],
                "lifecycle": live.collect_lifecycle(prom, base_start, end),
+               "throttling": live.collect_throttling(prom, base_start, end),
                "experiments": experiments}
     window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
               "baseline_end": base_end, "source": "approved lab Prometheus", "mode": "read-only queries",

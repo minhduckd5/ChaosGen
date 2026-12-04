@@ -92,7 +92,8 @@ def _fault(step: dict[str, Any]) -> dict[str, Any]:
 
 def to_batch(request: dict[str, Any], namespace: str, infra_id: Optional[str] = None) -> dict[str, Any]:
     """The Chaos Mesh batch for a generated scenario, step names as the Run builder makes them."""
-    name = NAME.sub("-", request["name"].lower()).strip("-")[:30] or "generated"
+    # Cut, then strip: a cut can end on a dash ("productcatalogservice-restart-impact"[:30]), which Check refuses.
+    name = NAME.sub("-", request["name"].lower())[:30].strip("-") or "generated"
     stages = []
     for s, stage in enumerate(request["stages"], 1):
         many = len(stage["steps"]) > 1

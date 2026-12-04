@@ -128,7 +128,7 @@ def groups(report: dict[str, Any], found: list[dict[str, Any]]) -> list[dict[str
 # --- 2. the model's proposal (or the rule-based fallback) ----------------------------------------------------------
 
 RESTART = r"^(pod_lifecycle|restarts)$"
-CPU = r"^(host_cpu_busy|jvm_cpu|cpu_usage_\w+|container_cpu|container_throttled)$"
+CPU = r"^(host_cpu_busy|jvm_cpu|cpu_usage_\w+|cpu_throttled|container_cpu|container_throttled)$"
 MEMORY = r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used|memory_usage|memory_working_set|container_memory)$"
 TRAFFIC = r"^(host_|container_)?(rx|tx)_bytes$"
 RULES = {  # a unit's own signal → the fault that reproduces it, lowest rung (same as the Run builder draft)

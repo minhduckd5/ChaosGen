@@ -10,7 +10,7 @@ from typing import Sequence
 import pandas as pd
 import numpy as np
 
-from chaosgen.evaluation import http_evidence, pod_lifecycle
+from chaosgen.evaluation import cpu_throttling, http_evidence, pod_lifecycle
 from chaosgen.ml.frozen_capture import capture_matrices, physical_channels, read_capture
 
 
@@ -191,12 +191,13 @@ def _series(samples: pd.Series) -> dict:
     ]}
 
 
-def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series) -> dict:
+def _compare(samples: pd.Series, history: pd.Series, pod_uids: pd.Series | None, floor: float = 0.0) -> dict:
+    """floor: an absolute level below which nothing counts, for signals whose healthy history is flat zero."""
     if len(history) < MIN_BASELINE_SAMPLES:
         return {"status": "insufficient_baseline", "baseline_samples": len(history)}
     low, center, high = map(float, history.quantile([.05, .5, .95]))
     spread = high - low
-    reference_high = max(high + MATERIAL_MARGIN * spread, center * (1 + MATERIAL_FLOOR) if center > 0 else high)
+    reference_high = max(high + MATERIAL_MARGIN * spread, center * (1 + MATERIAL_FLOOR) if center > 0 else high, floor)
     states = pd.Series("", index=samples.index)
     states.loc[samples > reference_high] = "above"
     runs = _runs(states, pod_uids)
@@ -354,15 +355,37 @@ def _correlated(services: list[dict]) -> dict:
 
 
 # MODIFIED: Reuse the validated observation snapshot for report and detail evidence.
+def _throttling_signal(throttling: dict, service: str, capture_hashes: list[str], namespace: str, start: int, end: int,
+                       reference, dropped: Sequence[int]) -> dict:
+    """The share of CPU periods throttled, judged like a resource signal but with an absolute floor. It is per
+    service (any of its pods), so a replacement leaves no gap."""
+    every = cpu_throttling.series(throttling, service)
+    samples = every.reindex(range(start + MINUTE, end + 1, MINUTE))
+    valid = samples.dropna()
+    lower, upper = (reference[0][0], reference[-1][1]) if reference else (start, start)
+    past = every[(every.index > lower) & (every.index <= upper)].drop(index=list(dropped), errors="ignore")
+    gaps = _runs(pd.Series(np.where(samples.isna(), "unusable", ""), index=samples.index))
+    daily = [{"utc_day_start": int(day), "expected_minutes": len(group), "usable_minutes": int(group.count()),
+              **_extrema(group.dropna())} for day, group in samples.groupby((samples.index - MINUTE) // 86400 * 86400)]
+    return {"series_id": _series_id(capture_hashes, namespace, service, cpu_throttling.SIGNAL),
+            "unit": cpu_throttling.UNIT, "expected_minutes": len(samples), "usable_minutes": len(valid),
+            "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily,
+            "series": _series(samples), "baseline_comparison": _compare(samples, past, None, cpu_throttling.FLOOR)}
+
+
 def _report_from_windows(windows, reference, impact: dict | None = None, excluded: Sequence[int] = (),
                          lifecycle: dict | None = None, units: dict | None = None,
-                         resource_scope: str = "pod", experiments: Sequence[dict] = ()) -> dict:
+                         resource_scope: str = "pod", experiments: Sequence[dict] = (),
+                         throttling: dict | None = None) -> dict:
     # A system profile passes its own signal set; each unit is triaged on the signals it actually has.
     selected = UNITS if units is None else units
     start, end = _observation_bounds(windows)
     if lifecycle is not None and (lifecycle["provenance"] != windows[0][2] or lifecycle["end"] < end
                                   or lifecycle["start"] > (reference[0][0] if reference else start)):
         raise ValueError("Pod lifecycle evidence must share the source and cover the baseline and observation")
+    if throttling is not None and (throttling["provenance"] != windows[0][2] or throttling["end"] < end
+                                   or throttling["start"] > (reference[0][0] if reference else start)):
+        raise ValueError("CPU throttling evidence must share the source and cover the baseline and observation")
     capture_hashes = [window[3] for window in windows]
     if reference and (reference[0][2] != windows[0][2] or reference[-1][1] > start):
         raise ValueError("Baseline must come from the same source and end before observation minutes begin")
@@ -397,6 +420,9 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
                 "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily, "series": _series(samples),
                 "baseline_comparison": _compare(samples, past, frame["pod_uid"]),
             }
+        if throttling is not None and throttling["services"].get(service):
+            signals[cpu_throttling.SIGNAL] = _throttling_signal(throttling, service, capture_hashes, namespace,
+                                                                start, end, reference, dropped)
         observed_pods = set(frame["pod_uid"].dropna())
         # The bound UID is stamped on every captured row; only rows with samples prove the reference pod.
         columns = [name for name in selected if units is None or name in historical.columns] if historical is not None else []
@@ -449,13 +475,14 @@ def _excluded(http_baseline: Sequence[dict]) -> list[int]:
 
 def build_report(observations: Sequence[Path], baseline: Sequence[Path] = (), *,
                  http: dict | None = None, http_baseline: Sequence[dict] = (), lifecycle: dict | None = None,
-                 experiments: Sequence[dict] = ()) -> dict:
+                 experiments: Sequence[dict] = (), throttling: dict | None = None) -> dict:
     windows = _load_windows(observations)
     reference = _load_windows(baseline) if baseline else []
     return _report_from_windows(windows, reference, _impact(windows, http, http_baseline, experiments),
                                 _excluded(http_baseline),
                                 pod_lifecycle.load(lifecycle) if lifecycle is not None else None,
-                                experiments=experiments)
+                                experiments=experiments,
+                                throttling=cpu_throttling.load(throttling) if throttling is not None else None)
 
 
 def _audited(path: Path | None) -> list[dict]:

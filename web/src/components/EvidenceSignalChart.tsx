@@ -9,6 +9,7 @@ function scaleFor(magnitude: number, unit: string): { factor: number; suffix: st
     while (magnitude >= 1024 ** (index + 1) && index < BINARY.length - 1) index += 1;
     return { factor: 1024 ** index, suffix: BINARY[index] + (unit === 'bytes/second' ? '/s' : '') };
   }
+  if (unit === 'share') return { factor: 0.01, suffix: '%' };
   return { factor: 1, suffix: unit };
 }
 
