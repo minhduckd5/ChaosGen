@@ -1,5 +1,6 @@
 """Queue exit, observed effect, recovery timing and run id. Prometheus and executors are fakes."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -133,7 +134,7 @@ def test_pass_needs_an_observed_effect_and_carries_the_run_id(monkeypatch, statu
     assert saved[0].metadata["run_id"] == "run-123"
     if status == "none":
         monkeypatch.setattr(verdict_route, "load_verdict_report", lambda: saved[0])
-        assert verdict_route.verdict_last()["presentation"]["status_label"] == "NO EFFECT OBSERVED"
+        assert asyncio.run(verdict_route.verdict_last())["presentation"]["status_label"] == "NO EFFECT OBSERVED"
 
 
 def test_finished_single_run_leaves_the_queue():
