@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
-import { CheckFindings, CheckSendBar, DraftExtras, FillTargets, FilingPanel, PlanTable, StageEditor } from './StageEditor';
-import { slotsOf } from '../lib/templates';
+import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
 import { envOfInfraId } from '../lib/environments';
 import { api } from '../lib/api';
 import { applyPrimaryConnect, listPrimaryConnectOptions, resolvePrimaryInfraId } from '../lib/primaryConnect';
@@ -151,12 +150,13 @@ export function BatchBuilder() {
     },
     onError: (err: Error) => setError(err.message),
   });
-  const slots = slotsOf(stages);
-  const slotSteps = (slot: string) => stages.flatMap(stage => stage.steps.filter(step => step.slot === slot));
-  const fillSlot = (slot: string, target: string) => {
+  const sharing = (slot?: string) => slot ? stages.flatMap(stage => stage.steps).filter(step => step.slot === slot).length : 1;
+  /** a step's target; steps from a template that share its slot get the same target */
+  const setTarget = (s: number, i: number, target: string) => {
+    const slot = stages[s].steps[i].slot;
     const match = targets.find(t => t.name === target);
-    edit(all => all.map(stage => ({ ...stage, steps: stage.steps.map(step => step.slot !== slot ? step
-      : { ...step, target, ...(match ? { namespace: match.namespace } : {}) }) })));
+    edit(all => all.map((stage, si) => ({ ...stage, steps: stage.steps.map((step, ii) =>
+      (si === s && ii === i) || (slot && step.slot === slot) ? { ...step, target, ...(match ? { namespace: match.namespace } : {}) } : step) })));
   };
 
   /** Replace the whole draft, as loading a Catalog batch does; a new Check is needed after it. */
@@ -250,19 +250,12 @@ export function BatchBuilder() {
         <datalist id="batch-targets">{targets.map(t => <option key={`${t.namespace}/${t.name}`} value={t.name}>{t.namespace}</option>)}</datalist>
       </div>
 
-      <FillTargets slots={slots} uses={slot => slotSteps(slot).length} render={slot =>
-        <input aria-label={`Target ${slot}`} list="batch-targets" className={field} placeholder="workload name"
-          value={slotSteps(slot)[0]?.target ?? ''} onChange={e => fillSlot(slot, e.target.value)} />} />
-
       <StageEditor stages={stages} edit={edit} maxParallel={maxParallel} newStageId={newId} onError={setError}
         newStep={stage => newStep(stage ? { namespace: stage.steps[0]?.namespace } : undefined)}
         renderFields={(step, s, i) => <>
-          <label className="text-zinc-500 w-44">Target
+          <label className="text-zinc-500 w-44">Target<LinkedNote count={sharing(step.slot)} />
             <input aria-label={`Stage ${s + 1} step ${i + 1} target`} list="batch-targets" className={field}
-              value={step.target} onChange={e => {
-                const match = targets.find(t => t.name === e.target.value);
-                setStep(s, i, { target: e.target.value, ...(match ? { namespace: match.namespace } : {}) });
-              }} />
+              value={step.target} onChange={e => setTarget(s, i, e.target.value)} />
           </label>
           <label className="text-zinc-500 w-28">Namespace
             <input className={field} value={step.namespace} onChange={e => setStep(s, i, { namespace: e.target.value })} />

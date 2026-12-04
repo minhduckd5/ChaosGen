@@ -50,7 +50,7 @@ function setup(tab = 'library') {
   </QueryClientProvider>);
 }
 
-it('loads a Catalog template into the Run builder, where each shared target is filled once', async () => {
+it('loads a Catalog template into the Run builder, where steps sharing a target are linked', async () => {
   vi.mocked(api.listTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'latency-then-kill', description: 'd',
     hypothesis: null, architecture: 'synthetic', tags: [], source: 'saved', environment: 'kubernetes', unavailable_reason: null,
     gap_seconds: 30, saved_by: 'synthetic', saved_at: null, stages: [
@@ -62,8 +62,8 @@ it('loads a Catalog template into the Run builder, where each shared target is f
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByLabelText('Stage 1 step 1 fault')).toHaveValue('network_latency');
   expect(screen.getByLabelText('Stage 1 step 1 duration')).toHaveValue('45s');
-  expect(screen.getByTestId('fill-targets')).toHaveTextContent('Target A · 2 steps');
-  await userEvent.type(screen.getByLabelText('Target A'), 'cart');
+  expect(screen.getAllByTestId('linked-target')[0]).toHaveTextContent('linked to 1 other step');
+  await userEvent.type(screen.getByLabelText('Stage 2 step 1 target'), 'cart');
   expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('cart');
   expect(screen.getByLabelText('Stage 2 step 1 target')).toHaveValue('cart');
   expect(api.queueCatalog).not.toHaveBeenCalled();

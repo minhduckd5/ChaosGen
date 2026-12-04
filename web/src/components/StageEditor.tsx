@@ -219,18 +219,10 @@ export function FilingPanel({ filing, onChange, saving, onSave, onSaveTemplate, 
   </div>;
 }
 
-/** A draft loaded from a template has steps that share a target slot: choose each slot's target once, for every step
- *  that uses it. Each step can still be edited on its own below. */
-export function FillTargets({ slots, uses, render }: {
-  slots: string[]; uses: (slot: string) => number; render: (slot: string) => ReactNode;
-}) {
-  if (!slots.length) return null;
-  return <div className="rounded border border-cyan-900 p-3 space-y-2" data-testid="fill-targets">
-    <p className="text-cyan-300">Fill targets: this draft came from a template, which keeps the faults and leaves the targets
-      to you. Each choice fills every step that uses that target.</p>
-    <div className="grid md:grid-cols-3 gap-3">
-      {slots.map(slot => <label key={slot} className="text-zinc-500">Target {slot}
-        <span className="text-zinc-600"> · {uses(slot)} step{uses(slot) === 1 ? '' : 's'}</span>{render(slot)}</label>)}
-    </div>
-  </div>;
+/** From a template: steps that share one target slot. Choosing the target on any of them sets it on all of them. */
+export function LinkedNote({ count }: { count: number }) {
+  if (count < 2) return null;
+  return <span className="text-zinc-600" data-testid="linked-target"
+    title="This draft came from a template: these steps share one target, so choosing it here sets it on all of them">
+    {' '}· linked to {count - 1} other step{count === 2 ? '' : 's'}</span>;
 }

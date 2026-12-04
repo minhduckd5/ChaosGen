@@ -82,14 +82,15 @@ it('saves a checked batch with its description and filing, architecture from the
   expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
 });
 
-it('fills each template slot once and saves the checked scenario as a template without units', async () => {
+it('links the units of steps that share a template slot, and saves the checked scenario as a template without units', async () => {
   loadIntoBuilder('p12', { name: 'from-template', gap_seconds: 30, stages: [
     { steps: [{ unit: '', slot: 'A', fault: 'cpu', dose: 20, seconds: 60 }, { unit: '', slot: 'B', fault: 'cpu', dose: 20, seconds: 60 }] },
     { steps: [{ unit: '', slot: 'A', fault: 'kill', dose: 0, seconds: 30 }] }] } as never);
   mount();
-  expect(await screen.findByTestId('fill-targets')).toHaveTextContent('Target A · 2 steps');
-  await userEvent.selectOptions(screen.getByLabelText('Target A'), 'backend-jvm');
-  await userEvent.selectOptions(screen.getByLabelText('Target B'), 'frontend-host');
+  expect(screen.queryByTestId('fill-targets')).toBeNull();
+  expect(await screen.findAllByTestId('linked-target')).toHaveLength(2);       // the two A steps, not B
+  await userEvent.selectOptions(screen.getByLabelText('Stage 2 step 1 unit'), 'backend-jvm');
+  await userEvent.selectOptions(screen.getByLabelText('Stage 1 step 2 unit'), 'frontend-host');
   expect(screen.getByLabelText('Stage 1 step 1 unit')).toHaveValue('backend-jvm');
   expect(screen.getByLabelText('Stage 2 step 1 unit')).toHaveValue('backend-jvm');
   expect(screen.getByLabelText('Stage 1 step 2 unit')).toHaveValue('frontend-host');
@@ -109,5 +110,5 @@ it('shows an empty unit as empty, never as the first unit', async () => {
     { steps: [{ unit: '', slot: 'A', fault: 'cpu', dose: 20, seconds: 60 }] }] } as never);
   mount();
   expect(await screen.findByLabelText('Stage 1 step 1 unit')).toHaveValue('');
-  expect(screen.getByLabelText('Target A')).toHaveValue('');
+  expect(screen.queryByTestId('linked-target')).toBeNull();
 });

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckFindings, CheckSendBar, DraftExtras, FillTargets, FilingPanel, PlanTable, StageEditor } from './StageEditor';
-import { slotsOf } from '../lib/templates';
+import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
 import { noFiling, type Filing } from '../lib/runDraft';
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
@@ -135,8 +134,18 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       setMessage(`Saved ${saved.name} to the Catalog as a template, without its units. Nothing was queued.`);
       client.invalidateQueries({ queryKey: ['templates'] });
     } });
-  const slots = slotsOf(draft.stages);
-  const slotSteps = (slot: string) => draft.stages.flatMap(stage => stage.steps.filter(step => step.slot === slot));
+  const sharing = (slot?: string) => slot ? draft.stages.flatMap(stage => stage.steps).filter(step => step.slot === slot).length : 1;
+  /** a new unit for a step, keeping its fault when the unit allows it */
+  const withUnit = (step: Step, name: string): Step => {
+    const next = targets.find(u => u.name === name);
+    const fault = next?.allowed_faults?.includes(step.fault) ? step.fault : (next?.allowed_faults?.[0] ?? step.fault) as HostFault;
+    return { ...step, unit: name, fault, dose: fault === step.fault ? step.dose : DOSE[fault]?.start ?? 0 };
+  };
+  const setUnit = (s: number, i: number, name: string) => {
+    const slot = draft.stages[s].steps[i].slot;
+    edit(all => all.map((stage, si) => ({ ...stage, steps: stage.steps.map((step, ii) =>
+      (si === s && ii === i) || (slot && step.slot === slot) ? withUnit(step, name) : step) })));
+  };
 
   const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, stages: update(d.stages) })); setMessage(null); };
   const setStep = (s: number, i: number, patch: Partial<Step>) => edit(all => all.map((stage, si) => si !== s ? stage
@@ -161,13 +170,6 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       <p className="text-zinc-500 md:col-span-3">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
         {protectedUnits.length > 0 && <> Protected, never targeted: {protectedUnits.map(u => u.name).join(', ')}.</>}</p>
     </div>
-    <FillTargets slots={slots} uses={slot => slotSteps(slot).length} render={slot =>
-      <select aria-label={`Target ${slot}`} className={field} value={slotSteps(slot)[0]?.unit ?? ''}
-        onChange={e => edit(all => all.map(stage => ({ ...stage, steps: stage.steps.map(step => step.slot !== slot ? step
-          : { ...step, unit: e.target.value }) })))}>
-        <option value="">Choose a unit</option>
-        {targets.map(u => <option key={u.name} value={u.name}>{u.name}{u.ssh_host ? ` (${u.ssh_host})` : ''}</option>)}
-      </select>} />
     {drafted && <p className="text-cyan-300" data-testid="host-fault-drafted">
       Added a stage drafted from Analyze evidence ({drafted}). Check the scenario before sending it to the queue.</p>}
 
@@ -177,12 +179,8 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
         const dose = DOSE[step.fault];
         const where = `Stage ${s + 1} step ${i + 1}`;
         return <>
-          <label className="text-zinc-500 w-56">Unit
-            <select aria-label={`${where} unit`} className={field} value={step.unit} onChange={e => {
-              const next = targets.find(u => u.name === e.target.value);
-              const fault = next?.allowed_faults?.includes(step.fault) ? step.fault : (next?.allowed_faults?.[0] ?? step.fault) as HostFault;
-              setStep(s, i, { unit: e.target.value, fault, dose: fault === step.fault ? step.dose : DOSE[fault]?.start ?? 0 });
-            }}>
+          <label className="text-zinc-500 w-56">Unit<LinkedNote count={sharing(step.slot)} />
+            <select aria-label={`${where} unit`} className={field} value={step.unit} onChange={e => setUnit(s, i, e.target.value)}>
               {!step.unit && <option value="">Choose a unit</option>}
               {targets.map(u => <option key={u.name} value={u.name}>{u.name} ({u.ssh_host || '?'}, {u.service || 'no service'})</option>)}
             </select></label>

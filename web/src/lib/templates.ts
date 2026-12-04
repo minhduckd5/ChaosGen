@@ -14,10 +14,6 @@ const builderKind = (fault: Record<string, unknown>) => {
   return kind === 'resource_exhaustion' && fault.memory_bytes ? 'memory_stress' : kind;
 };
 
-/** Every slot of a template, in the order its steps first use them. */
-export const slotsOf = (stages: { steps: { slot?: string }[] }[]) =>
-  [...new Set(stages.flatMap(stage => stage.steps.map(step => step.slot).filter((s): s is string => !!s)))];
-
 const filingOf = (t: CatalogTemplate) => ({ architecture: t.architecture || 'unknown', tags: t.tags || [], hypothesis: t.hypothesis || '' });
 
 /** A Kubernetes Run draft with empty targets and a slot on every step, or why the template cannot make one. */
