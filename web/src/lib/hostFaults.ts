@@ -50,6 +50,9 @@ export function peekHostDraft(): HostFaultDraft | null {
   } catch { return null; }
 }
 
+/** chaosgen/evaluation/host_scenario.py MAX_STAGES: the most stages one Bare Metal scenario may have. */
+export const HOST_MAX_STAGES = 5;
+
 export function clearHostDraft(): void {
   try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
 }

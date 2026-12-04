@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, BookmarkPlus, Download, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookmarkPlus, Eraser, Download, GripVertical, Plus, ShieldCheck, Send, SplitSquareVertical, Upload, X } from 'lucide-react';
 import { ARCHITECTURES, tagList, type Filing } from '../lib/runDraft';
 
 /** The Run builder's stage list for every environment: stages run one after another, the faults inside a stage together.
@@ -143,8 +143,10 @@ export function CheckSendBar({ checking, canCheck = true, onCheck, canSend, send
 }
 
 /** Save to catalog, Export and Import; an environment that cannot do them yet passes unavailable and keeps the buttons. */
-export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSave = false, onSave, onExport, onImport }: {
+export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSave = false, onSave, onExport, onImport, onClear }: {
   unavailable?: string; filesUnavailable?: string; canSave?: boolean; onSave?: () => void; onExport?: () => void; onImport?: () => void;
+  /** start a fresh draft: Catalog loads add stages, so this is the way to begin again */
+  onClear?: () => void;
 }) {
   return <>
     <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
@@ -153,6 +155,10 @@ export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSa
       <BookmarkPlus className="w-3.5 h-3.5" /> Save to catalog
     </button>
     <span className="ml-auto flex gap-2">
+      {onClear && <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300"
+        onClick={onClear} title="Empty this draft: stages, name, description and filing">
+        <Eraser className="w-3.5 h-3.5" /> Clear draft
+      </button>}
       <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
         disabled={!!filesUnavailable} onClick={onExport} title={filesUnavailable ?? 'Download this draft as JSON, with its Catalog filing'}>
         <Download className="w-3.5 h-3.5" /> Export JSON

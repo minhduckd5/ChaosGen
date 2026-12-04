@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { blockedReason, HostScenarioBuilder, loadIntoBuilder } from './HostScenarioBuilder';
+import { blockedReason, HostScenarioBuilder, hostStageCount, loadIntoBuilder } from './HostScenarioBuilder';
 
 afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
 
@@ -111,4 +111,17 @@ it('shows an empty unit as empty, never as the first unit', async () => {
   mount();
   expect(await screen.findByLabelText('Stage 1 step 1 unit')).toHaveValue('');
   expect(screen.queryByTestId('linked-target')).toBeNull();
+});
+
+it('clears the draft after confirmation, so the next Catalog load starts it again', async () => {
+  loadIntoBuilder('p12', { name: 'two-stages', gap_seconds: 45, stages: [
+    { steps: [{ unit: 'backend-jvm', fault: 'cpu', dose: 20, seconds: 60 }] },
+    { steps: [{ unit: 'backend-jvm', fault: 'kill', dose: 0, seconds: 30 }] }] });
+  mount();
+  expect(await screen.findByLabelText('Stage 2 step 1 unit')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /Clear draft/ }));
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+  expect(screen.queryByLabelText('Stage 2 step 1 unit')).toBeNull();
+  expect(screen.getByLabelText('Scenario name')).toHaveValue('my-scenario');
+  await waitFor(() => expect(hostStageCount('p12')).toBe(0));                   // untouched again
 });

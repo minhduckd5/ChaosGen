@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Cpu as CpuIcon, Filter, Layers, Network as NetworkIcon, RotateCcw, Skull, Tag, Timer } from 'lucide-react';
+import { CheckCircle2, Cpu as CpuIcon, X as XIcon, Filter, Layers, Network as NetworkIcon, RotateCcw, Skull, Tag, Timer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import type { CatalogBatch, CatalogTemplate } from '../types';
-import { draftFromBatch, hasDraftContent, replaceDraft, type Draft } from '../lib/runDraft';
+import { appendDraft, draftFromBatch, draftStageCount, type Draft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 import { summarizeFault, summarizeHostFault, type FaultFamily, type FaultSummary } from '../lib/faultSummary';
 import { envOfInfraId } from '../lib/environments';
-import { loadIntoBuilder } from '../components/HostScenarioBuilder';
+import { appendToBuilder, hostStageCount } from '../components/HostScenarioBuilder';
+import { HOST_MAX_STAGES } from '../lib/hostFaults';
 import type { HostTelemetry } from '../components/ProfileTelemetryForm';
 import { hostRequestFromCatalogTemplate, kubernetesDraftFromTemplate } from '../lib/templates';
 
@@ -30,11 +31,12 @@ const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 r
 
 export const CatalogRoute: React.FC = () => {
   const navigate = useNavigate();
-  return <CatalogPage onAdded={() => navigate('/experiments?tab=run')} />;
+  return <CatalogPage onOpenRun={() => navigate('/experiments?tab=run')} />;
 };
 
-/** Templates and batches. Loading one fills the Run builder, where targets are chosen; only Run checks and queues. */
-export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => {
+/** Templates and batches. Each Load into run adds the entry's stages after the Run draft's, where targets are chosen;
+ *  the page stays here so several entries can be added. Only Run checks and queues. */
+export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun }) => {
   const queryClient = useQueryClient();
   const [selectedKind, setSelectedKind] = useState<Kind>('all');
   const [selectedArch, setSelectedArch] = useState('all');
@@ -57,7 +59,7 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
   const hostTelemetry = hostId ? (settingsDoc as { connect?: { host_profiles?: { profile_id: string; telemetry?: Partial<HostTelemetry> }[] } } | undefined)
     ?.connect?.host_profiles?.find(p => p.profile_id === hostId)?.telemetry : undefined;
 
-  const [replacing, setReplacing] = useState<Draft | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const remove = useMutation({
     mutationFn: (item: Item) => item.kind === 'template' ? api.deleteTemplate(item.t.name) : api.deleteBatchTemplate(item.t.name),
@@ -77,29 +79,47 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
     onError: (err: Error) => setFeedback(`Restore failed: ${err.message}`),
   });
 
-  /** A Kubernetes draft replaces the Run builder's; ask first when that one has work in it. */
-  const openKubernetes = (draft: Draft) => {
-    if (hasDraftContent()) { setReplacing(draft); return; }
-    replaceDraft(draft); onAdded?.();
+  const profileName = profiles.find(p => p.id === profile)?.profileName || profiles.find(p => p.id === profile)?.label || 'this profile';
+  const maxStages = hostId ? HOST_MAX_STAGES : Number((settingsDoc as { batch?: { max_stages?: number } } | undefined)?.batch?.max_stages ?? 10);
+  const tooLong = (count: number) => {
+    const have = hostId ? hostStageCount(hostId) : draftStageCount();
+    return have + count > maxStages
+      ? `The Run draft has ${have} stage(s); adding ${count} makes ${have + count}, over the limit of ${maxStages}. Clear the draft or remove stages first.`
+      : null;
+  };
+  const say = (name: string, at: { first: number; last: number }) => {
+    setFeedback(null);
+    setAdded(`Added ${name} to the Run builder of ${profileName} as ${at.first === at.last ? `stage ${at.first}` : `stages ${at.first}–${at.last}`}.`);
+  };
+  /** Add when it fits; otherwise say why, without changing the draft. */
+  const addKubernetes = (name: string, draft: Draft) => () => {
+    const why = tooLong(draft.stages.length);
+    if (why) { setAdded(null); setFeedback(why); return; }
+    say(name, appendDraft(draft));
+  };
+  const addHost = (name: string, ...args: Parameters<typeof appendToBuilder> extends [string, ...infer R] ? R : never) => () => {
+    const why = tooLong(args[0].stages.length);
+    if (why) { setAdded(null); setFeedback(why); return; }
+    say(name, appendToBuilder(hostId!, ...args));
   };
 
   /** What Load into run does for this item on the chosen profile, or why it cannot. */
   const loader = (item: Item): { load: () => void } | { reason: string } => {
     if (item.kind === 'batch') {
       const b = item.t;
-      if (b.environment === 'host') return hostId ? { load: () => { loadIntoBuilder(hostId, b.batch, { description: b.description,
-        filing: { architecture: b.architecture || 'unknown', tags: b.tags || [], hypothesis: b.hypothesis || '' } }); onAdded?.(); } }
+      if (b.environment === 'host') return hostId ? { load: addHost(b.name, b.batch, { description: b.description,
+        filing: { architecture: b.architecture || 'unknown', tags: b.tags || [], hypothesis: b.hypothesis || '' } }) }
         : { reason: `Not available for ${env.name} yet: this batch holds Bare Metal faults. Choose a Bare Metal profile.` };
       return hostId ? { reason: `Not available for ${env.name} yet: this batch holds Kubernetes faults.` }
-        : { load: () => openKubernetes(draftFromBatch(b.batch, { architecture: b.architecture, tags: b.tags, hypothesis: b.hypothesis ?? undefined })) };
+        : { load: addKubernetes(b.name, draftFromBatch(b.batch, { architecture: b.architecture, tags: b.tags, hypothesis: b.hypothesis ?? undefined })) };
     }
     if (!profile) return { reason: 'Add a Connect profile in Settings first.' };
     if (hostId) {
       const host = hostRequestFromCatalogTemplate(item.t, hostTelemetry?.max_fault_seconds);
-      return 'reason' in host ? host : { load: () => { loadIntoBuilder(hostId, host.request, host); onAdded?.(); } };
+      return 'reason' in host ? host : { load: addHost(item.t.name, host.request, host) };
     }
     const kube = kubernetesDraftFromTemplate(item.t);
-    return 'reason' in kube ? kube : { load: () => openKubernetes(kube.draft) };
+    return 'reason' in kube ? kube : { load: addKubernetes(item.t.name, kube.draft) };
   };
 
   const items: Item[] = [...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'template', t })),
@@ -168,16 +188,20 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
               {p.profileName || p.label} · {envOfInfraId(p.id).name}{p.id === activeProfile ? ' (execution profile)' : ''}</option>)}
           </select>
         </label>
-        <p className="text-zinc-400 self-center">Targets are chosen in the Run builder after loading.</p>
+        <p className="text-zinc-400 self-center">Each load adds its stages after the Run draft's; targets are chosen there.</p>
         <button type="button" onClick={() => restore.mutate()} disabled={restore.isPending}
           title="Add back any built-in template that was deleted; saved templates are not touched"
           className="ml-auto flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-300 disabled:opacity-40">
           <RotateCcw className="w-3.5 h-3.5" /> Restore built-in templates</button>
       </div>
 
-      <ConfirmDialog open={!!replacing} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
-        description={`The Run builder already has a draft. Loading ${replacing?.name ?? ''} replaces it.`}
-        onCancel={() => setReplacing(null)} onConfirm={() => { if (replacing) { replaceDraft(replacing); onAdded?.(); } setReplacing(null); }} />
+      {added && <div role="status" data-testid="added-notice"
+        className="fixed bottom-4 right-4 z-40 max-w-md p-3 bg-emerald-950 border border-emerald-700 text-emerald-300 rounded shadow-lg text-xs flex items-start gap-2">
+        <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
+        <span>{added} Targets are chosen there; nothing is checked or queued yet.
+          {onOpenRun && <button type="button" className="ml-2 underline font-semibold text-emerald-400" onClick={onOpenRun}>Open the Run builder</button>}</span>
+        <button type="button" aria-label="Dismiss" className="ml-auto text-emerald-400" onClick={() => setAdded(null)}><XIcon className="w-3.5 h-3.5" /></button>
+      </div>}
       <ConfirmDialog open={!!deleting} mode="danger" title={`Delete ${deleting?.kind ?? ''}`} confirmLabel="Delete" requireArm
         armLabel={`I want to delete ${deleting?.t.name ?? ''}.`}
         description={deleting?.kind === 'template' && deleting.t.source === 'builtin'

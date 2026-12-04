@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
-import { noFiling, type Filing } from '../lib/runDraft';
+import { freshSlots, noFiling, type Filing } from '../lib/runDraft';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
 import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type HostScenarioRequest } from '../lib/hostFaults';
@@ -18,7 +19,9 @@ type Step = HostFaultRequest & { id: number; slot?: string };
 type Stage = { id: number; steps: Step[] };
 type HostProfile = { profile_id: string; name: string; architecture?: string | null; telemetry?: Partial<HostTelemetry> };
 /** description and filing are optional: drafts saved before they existed still load. */
-type Draft = { name: string; gap: number; stages: Stage[]; description?: string; filing?: Filing };
+type Draft = { name: string; gap: number; stages: Stage[]; description?: string; filing?: Filing;
+  /** only the builder's own blank stage: a Catalog load replaces it instead of adding after it */
+  pristine?: boolean };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -53,6 +56,26 @@ export function loadIntoBuilder(profile: string, request: HostScenarioRequest & 
   const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
     stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
+
+/** Stages already in this profile's draft; an untouched draft counts as empty. */
+export const hostStageCount = (profile: string) => { const draft = load(profile); return !draft || draft.pristine ? 0 : draft.stages.length; };
+
+/** Add a Catalog entry's stages after this profile's draft (an untouched draft takes the entry whole), and ask the Run
+ *  builder to open on the profile. Returns the new stages' numbers. */
+export function appendToBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
+  meta: { description?: string | null; filing?: Filing } = {}): { first: number; last: number } {
+  const existing = load(profile);
+  if (!existing || existing.pristine || !existing.stages.length) {
+    loadIntoBuilder(profile, request, meta);
+    return { first: 1, last: request.stages.length };
+  }
+  const added = freshSlots(existing.stages, request.stages as { steps: (HostFaultRequest & { slot?: string })[] }[]).map(stage =>
+    ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) }));
+  const next: Draft = { ...existing, pristine: false, stages: [...existing.stages, ...added] };
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
+  openInBuilder(profile);
+  return { first: existing.stages.length + 1, last: existing.stages.length + request.stages.length };
 }
 
 /** The host profile a generated scenario asked to open on, once. */
@@ -93,11 +116,11 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     const incoming = peekHostDraft();
     if (!incoming || incoming.profile_id !== profileId) return;
     clearHostDraft();
-    setDraft(d => ({ ...d, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
+    setDraft(d => ({ ...d, pristine: false, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
     setDrafted(incoming.reason);
   }, [profileId]);
   // never overwrite a stage that arrived in the same render (the Analyze draft above)
-  useEffect(() => { if (targets.length) setDraft(d => d.stages.length ? d : { ...d, stages: [{ id: newId(), steps: [blank()] }] }); },
+  useEffect(() => { if (targets.length) setDraft(d => d.stages.length ? d : { ...d, pristine: true, stages: [{ id: newId(), steps: [blank()] }] }); },
     [targets.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { sessionStorage.setItem(KEY(profileId), JSON.stringify(draft)); } catch { /* optional */ } }, [draft, profileId]);
 
@@ -147,7 +170,12 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       (si === s && ii === i) || (slot && step.slot === slot) ? withUnit(step, name) : step) })));
   };
 
-  const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, stages: update(d.stages) })); setMessage(null); };
+  const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, pristine: false, stages: update(d.stages) })); setMessage(null); };
+  const [clearing, setClearing] = useState(false);
+  const clearDraft = () => {
+    setDraft({ name: 'my-scenario', gap: 30, pristine: true, stages: [{ id: newId(), steps: [blank()] }] });
+    setReport(null); setFilingOpen(false); setClearing(false); setMessage('Cleared the draft. Nothing was queued or changed on a host.');
+  };
   const setStep = (s: number, i: number, patch: Partial<Step>) => edit(all => all.map((stage, si) => si !== s ? stage
     : { ...stage, steps: stage.steps.map((step, ii) => ii === i ? { ...step, ...patch } : step) }));
 
@@ -160,13 +188,13 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
   return <div className="space-y-3" data-testid="host-scenario-builder">
     <div className="grid md:grid-cols-3 gap-3">
       <label className="text-zinc-500">Name
-        <input aria-label="Scenario name" className={field} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
+        <input aria-label="Scenario name" className={field} value={draft.name} onChange={e => setDraft({ ...draft, pristine: false, name: e.target.value })} /></label>
       <label className="text-zinc-500">Description
         <input aria-label="Batch description" className={field} maxLength={300} value={draft.description || ''}
-          onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>
+          onChange={e => setDraft({ ...draft, pristine: false, description: e.target.value })} /></label>
       <label className="text-zinc-500">Gap between stages (s)
         <input aria-label="Gap between stages" type="number" min={0} max={300} className={field} value={draft.gap}
-          onChange={e => setDraft({ ...draft, gap: Number(e.target.value) })} /></label>
+          onChange={e => setDraft({ ...draft, pristine: false, gap: Number(e.target.value) })} /></label>
       <p className="text-zinc-500 md:col-span-3">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
         {protectedUnits.length > 0 && <> Protected, never targeted: {protectedUnits.map(u => u.name).join(', ')}.</>}</p>
     </div>
@@ -212,10 +240,12 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
         ? `${report.result.checks.length} checks passed · ${report.result.content_id!.slice(0, 8)}${report.json !== json ? ' · edited since Check' : ''}`
         : `${report.result.checks.filter(c => c.status === 'fail').length} problem(s)` }}
       extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => setFilingOpen(open => !open)}
-        filesUnavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: JSON files hold Kubernetes batches.`} />} />
-    {filingOpen && current && <FilingPanel filing={filing} onChange={f => setDraft({ ...draft, filing: f })}
+        onClear={() => setClearing(true)} filesUnavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: JSON files hold Kubernetes batches.`} />} />
+    {filingOpen && current && <FilingPanel filing={filing} onChange={f => setDraft({ ...draft, pristine: false, filing: f })}
       saving={saveTemplate.isPending || saveAsTemplate.isPending} onSave={() => saveTemplate.mutate()}
       onSaveTemplate={() => saveAsTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
+    <ConfirmDialog open={clearing} title="Clear the Run draft" requireArm={false} confirmLabel="Clear"
+      description="Stages, name, description and filing are emptied. Nothing queued or saved in the Catalog is changed." onCancel={() => setClearing(false)} onConfirm={clearDraft} />
     {error && <p role="alert" className="text-rose-400">{error.message}</p>}
     {message && <p role="status" className="text-emerald-300">{message}</p>}
     {moveError && <p role="alert" className="text-rose-400">{moveError}</p>}

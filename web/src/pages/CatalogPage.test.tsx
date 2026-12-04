@@ -53,11 +53,13 @@ beforeEach(() => {
   vi.mocked(api.getSettings).mockResolvedValue(KUBE as never);
 });
 
-function renderPage(onAdded = vi.fn()) {
+function renderPage(onOpenRun = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><CatalogPage onAdded={onAdded} /></QueryClientProvider>);
-  return onAdded;
+  render(<QueryClientProvider client={client}><CatalogPage onOpenRun={onOpenRun} /></QueryClientProvider>);
+  return onOpenRun;
 }
+const load = async (name: string, kind = 'template') =>
+  click(within(await screen.findByTestId(`${kind}-card-${name}`)).getByRole('button', { name: 'Load into run' }));
 
 describe('CatalogPage: templates and batches as one kind of card', () => {
   it('shows both kinds alike and filters by kind, fault and search', async () => {
@@ -90,11 +92,14 @@ describe('CatalogPage: templates and batches as one kind of card', () => {
 });
 
 describe('Loading into the Kubernetes Run builder', () => {
-  it('fills a draft with the template faults and empty targets in shared slots, without queueing', async () => {
-    const onAdded = renderPage();
-    await click(within(await screen.findByTestId('template-card-cpu-then-kill')).getByRole('button', { name: 'Load into run' }));
+  it('fills a draft with the template faults and empty targets in shared slots, stays here and says so', async () => {
+    const onOpenRun = renderPage();
+    await load('cpu-then-kill');
     const draft = loadDraft();
-    expect(onAdded).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of aaaa as stages 1–2.');
+    expect(onOpenRun).not.toHaveBeenCalled();
+    await click(screen.getByRole('button', { name: 'Open the Run builder' }));
+    expect(onOpenRun).toHaveBeenCalledOnce();
     expect([draft.name, draft.gap]).toEqual(['cpu-then-kill', 20]);
     expect(draft.stages.map(s => s.steps.map(st => [st.fault, st.target, st.slot, st.cpu]))).toEqual([
       [['resource_exhaustion', '', 'A', '50'], ['resource_exhaustion', '', 'B', '50']], [['process_kill', '', 'A', '20']]]);
@@ -107,15 +112,19 @@ describe('Loading into the Kubernetes Run builder', () => {
     expect([loadDraft().name, step.fault, step.memory, step.duration]).toEqual(['memory-pressure', 'memory_stress', '512Mi', '45s']);
   });
 
-  it('loads a saved batch with its targets, asking before it replaces a draft', async () => {
-    const onAdded = renderPage();
-    await click(within(await screen.findByTestId('batch-card-chain')).getByRole('button', { name: 'Load into run' }));
-    const draft = loadDraft();
+  it('adds each later entry after the draft, keeping its name and giving new templates unused target letters', async () => {
+    renderPage();
+    await load('chain', 'batch');
+    let draft = loadDraft();
     expect([draft.name, draft.gap, draft.stages[0].steps[0].target, draft.stages[0].steps[0].loss]).toEqual(['chain', 45, 'cart', '30']);
     expect(draft.filing?.architecture).toBe('microservices');
-    expect(onAdded).toHaveBeenCalledOnce();
-    await click(within(screen.getByTestId('template-card-cpu-then-kill')).getByRole('button', { name: 'Load into run' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent('already has a draft');
+    await load('cpu-then-kill');
+    await load('cpu-then-kill');
+    draft = loadDraft();
+    expect([draft.name, draft.gap, draft.stages.length]).toEqual(['chain', 45, 5]);
+    expect(draft.stages.map(s => s.steps.map(st => st.slot ?? '-'))).toEqual([['-'], ['A', 'B'], ['A'], ['C', 'D'], ['C']]);
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('as stages 4–5');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('refuses a Bare Metal template on a Kubernetes profile, with the reason', async () => {
@@ -131,13 +140,25 @@ describe('Loading into the Bare Metal Run builder', () => {
   beforeEach(() => { vi.mocked(api.getSettings).mockResolvedValue(HOST as never); });
 
   it('maps a Kubernetes template onto host faults with empty units in shared slots', async () => {
-    const onAdded = renderPage();
-    await click(within(await screen.findByTestId('template-card-cpu-then-kill')).getByRole('button', { name: 'Load into run' }));
+    renderPage();
+    await load('cpu-then-kill');
     const saved = JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!);
     expect(saved.stages.map((s: { steps: { unit: string; slot: string; fault: string; dose: number }[] }) =>
       s.steps.map(st => [st.unit, st.slot, st.fault, st.dose]))).toEqual([[['', 'A', 'cpu', 50], ['', 'B', 'cpu', 50]], [['', 'A', 'kill', 0]]]);
     expect(sessionStorage.getItem('chaosgen.host-open')).toBe('p12');
-    expect(onAdded).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of plan12 as stages 1–2.');
+  });
+
+  it('refuses an entry that would take the Bare Metal draft over its stage limit, and leaves the draft alone', async () => {
+    renderPage();
+    await load('db-restart');
+    await load('db-restart');
+    const before = sessionStorage.getItem('chaosgen.host-scenario.p12');
+    expect(JSON.parse(before!).stages.map((s: { steps: { slot: string }[] }) => s.steps[0].slot)).toEqual(['A', 'A', 'B', 'B']);
+    await load('db-restart');
+    expect(screen.getByRole('status')).toHaveTextContent('makes 6, over the limit of 5');
+    expect(screen.queryByTestId('added-notice')).toBeNull();
+    expect(sessionStorage.getItem('chaosgen.host-scenario.p12')).toBe(before);
   });
 
   it('loads a Bare Metal template as it is, and says why a Kubernetes batch cannot load', async () => {

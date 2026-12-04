@@ -108,6 +108,34 @@ export function draftFromBatch(batch: BatchBody, filing?: Partial<Filing> | null
 
 export const replaceDraft = (draft: Draft) => saveDraft(draft);
 
+/** Rename the incoming steps' template slots to letters the existing steps do not use, so two loaded templates never
+ *  share a target by accident. Steps of one incoming entry keep sharing among themselves. */
+export function freshSlots<S extends { slot?: string }>(existing: { steps: { slot?: string }[] }[],
+  incoming: { steps: S[] }[]): { steps: S[] }[] {
+  const taken = new Set(existing.flatMap(stage => stage.steps.map(step => step.slot)).filter(Boolean));
+  const renamed = new Map<string, string>();
+  const rename = (slot: string) => {
+    if (!renamed.has(slot)) {
+      const free = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(letter => !taken.has(letter)) ?? `${slot}${taken.size}`;
+      taken.add(free); renamed.set(slot, free);
+    }
+    return renamed.get(slot)!;
+  };
+  return incoming.map(stage => ({ ...stage, steps: stage.steps.map(step => step.slot ? { ...step, slot: rename(step.slot) } : step) }));
+}
+
+/** Stages already in the draft; an untouched draft counts as empty. */
+export const draftStageCount = () => { const draft = loadDraft(); return isBlank(draft) ? 0 : draft.stages.length; };
+
+/** Add a Catalog entry's stages after the draft's. An untouched draft takes the entry whole (name, description, gap,
+ *  filing); otherwise those stay and only the stages are added. Returns the new stages' numbers. */
+export function appendDraft(incoming: Draft): { first: number; last: number } {
+  const draft = loadDraft();
+  if (isBlank(draft)) { saveDraft({ ...incoming, profile: draft.profile, pristine: false }); return { first: 1, last: incoming.stages.length }; }
+  saveDraft({ ...draft, pristine: false, stages: [...draft.stages, ...freshSlots(draft.stages, incoming.stages)] as Stage[] });
+  return { first: draft.stages.length + 1, last: draft.stages.length + incoming.stages.length };
+}
+
 export const DRAFT_SCHEMA = 'chaosgen-batch-draft/1';
 
 /** The file Export writes: the batch as Check sees it (no profile pin) and its Catalog filing. */

@@ -7,6 +7,7 @@ import { InfraProvider } from '../context/InfraContext';
 import { ExperimentsPage } from './ExperimentsPage';
 import { CatalogRoute } from './CatalogPage';
 import { api } from '../lib/api';
+import { draftStageCount, loadDraft } from '../lib/runDraft';
 import type { PendingExperiment } from '../types';
 
 vi.mock('../lib/api', () => ({ api: {
@@ -58,6 +59,9 @@ it('loads a Catalog template into the Run builder, where steps sharing a target 
       { steps: [{ slot: 'A', faults: [{ fault_type: 'process_kill', duration: '30s' }] }] }] }] });
   setup();
   await userEvent.click(await screen.findByRole('button', { name: 'Load into run' }));
+  expect(screen.getByTestId('added-notice')).toHaveTextContent('as stages 1–2');
+  expect(screen.queryByTestId('batch-builder')).toBeNull();                    // stays on the Catalog
+  await userEvent.click(screen.getByRole('button', { name: 'Open the Run builder' }));
   expect(await screen.findByTestId('batch-builder')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByLabelText('Stage 1 step 1 fault')).toHaveValue('network_latency');
@@ -376,4 +380,15 @@ it('clears the last batch summary from the page until a newer batch finishes', a
   setup('queue');  // the next batch's summary shows again
   expect(await screen.findByTestId('batch-verdict')).toBeInTheDocument();
   localStorage.clear();
+});
+
+it('clears a Kubernetes draft after confirmation, so the next Catalog load starts it again', async () => {
+  setup('run');
+  await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');
+  await waitFor(() => expect(draftStageCount()).toBe(1));
+  await userEvent.click(screen.getByRole('button', { name: /Clear draft/ }));
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+  expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('');
+  await waitFor(() => expect(draftStageCount()).toBe(0));
+  expect(loadDraft().name).toBe('my-batch');
 });

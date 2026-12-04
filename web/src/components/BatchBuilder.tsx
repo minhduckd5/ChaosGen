@@ -11,7 +11,7 @@ import type { BatchCheckItem, BatchCheckReport } from '../types';
 import { TargetSetup } from './TargetSetup';
 import { HostScenarioBuilder, takeOpenRequest } from './HostScenarioBuilder';
 import { peekHostDraft } from '../lib/hostFaults';
-import { FAULTS, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
+import { FAULTS, emptyDraft, exportFile, hasDraftContent, loadDraft, newId, newStep, noFiling, parseImport, saveDraft, serverFault,
   type Draft, type Fault, type Filing, type Stage, type Step } from '../lib/runDraft';
 import type { ToolsDetect } from '../types';
 
@@ -56,7 +56,7 @@ export function buildBatch(name: string, description: string, gap: number, stage
 /** Build a batch, Check it like `terraform validate`, then send exactly what passed to the queue. */
 export function BatchBuilder() {
   const queryClient = useQueryClient();
-  const [initial] = useState(loadDraft); // the Catalog's Add to run writes into this draft
+  const [initial, setInitial] = useState(loadDraft); // the Catalog's Add to run writes into this draft
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
   const [gap, setGap] = useState(initial.gap);
@@ -105,7 +105,7 @@ export function BatchBuilder() {
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
   useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages, filing,
-    pristine: !!initial.pristine && stages === initial.stages && name === initial.name && description === initial.description && gap === initial.gap,
+    pristine: !!initial.pristine && stages === initial.stages && name === initial.name && description === initial.description,
   }), [initial, name, description, gap, chosenProfile, stages, filing]);
   const batch = buildBatch(name, description, gap, stages, profile);
   const json = JSON.stringify(batch);
@@ -165,6 +165,14 @@ export function BatchBuilder() {
     setStages(draft.stages); setFiling(draft.filing || noFiling());
     setReport(null); setChecked(null); setError(null);
     setMessage(`Imported ${draft.name}: ${draft.stages.length} stage(s). Check it before sending.`);
+  }
+  const [clearing, setClearing] = useState(false);
+  function clearDraft() {
+    const fresh = emptyDraft();
+    setInitial(fresh); setName(fresh.name); setDescription(fresh.description); setStages(fresh.stages); setFiling(noFiling());
+    if (typeof defaultGap === 'number') setGap(defaultGap); else setGap(fresh.gap);
+    setReport(null); setChecked(null); setError(null); setFilingOpen(false); setClearing(false);
+    setMessage('Cleared the draft. Nothing was queued.');
   }
   async function readImport(file: File) {
     try {
@@ -328,7 +336,7 @@ export function BatchBuilder() {
           ? `${report.checks.filter(c => c.status === 'pass').length} checks passed · ${report.content_id!.slice(0, 8)}${checked !== json ? ' · edited since Check' : ''}`
           : `${report.checks.filter(c => c.status === 'fail').length} problem(s)` }}
         extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => setFilingOpen(open => !open)}
-          onExport={download} onImport={() => fileInput.current?.click()} />} />
+          onExport={download} onImport={() => fileInput.current?.click()} onClear={() => setClearing(true)} />} />
       <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Import draft file"
         onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readImport(file); }} />
       {filingOpen && current && <FilingPanel filing={filing} onChange={setFiling} saving={saveTemplate.isPending || saveAsTemplate.isPending}
@@ -336,6 +344,8 @@ export function BatchBuilder() {
       <ConfirmDialog open={!!imported} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
         description={`The Run builder already has a draft. Importing ${imported?.name ?? ''} replaces it.`}
         onCancel={() => setImported(null)} onConfirm={() => { if (imported) applyDraft(imported); setImported(null); }} />
+      <ConfirmDialog open={clearing} title="Clear the Run draft" requireArm={false} confirmLabel="Clear"
+        description="Stages, name, description and filing are emptied. Nothing queued or saved in the Catalog is changed." onCancel={() => setClearing(false)} onConfirm={clearDraft} />
       {error && <p role="alert" className="text-rose-400">{error}</p>}
       {message && <p role="status" className="text-emerald-300">{message}</p>}
 
