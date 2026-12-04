@@ -50,6 +50,10 @@ const CLEARED_KEY = 'chaosgen.cleared-batch-verdict';
 const verdictKey = (v: BatchVerdict) => `${v.content_id}|${v.finished_at ?? ''}`;
 const clearedVerdict = () => { try { return localStorage.getItem(CLEARED_KEY); } catch { return null; } };
 
+const RESILIENCE_TONE: Record<string, string> = {
+  resilient: 'text-emerald-400', recovered: 'text-amber-300', collapsed: 'text-rose-400', untested: 'text-zinc-400', not_judged: 'text-zinc-400',
+};
+
 export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVerdict; title: string; onClear?: () => void }) {
   return (
     <div className="rounded border border-industrial-800 p-3 space-y-2" data-testid="batch-verdict">
@@ -65,6 +69,12 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
         {verdict.finished_at && <span className="text-zinc-500"> · {new Date(verdict.finished_at).toLocaleString()}{verdict.armed_by ? ` by ${verdict.armed_by}` : ''}</span>}
       </div>
       {verdict.save_error && <p className="text-amber-300">The verdict could not be saved: {verdict.save_error}</p>}
+      {verdict.resilience && (
+        <p data-testid="batch-resilience" className={RESILIENCE_TONE[verdict.resilience.class] ?? 'text-zinc-400'}>
+          <span className="font-semibold">{verdict.resilience.class === 'not_judged' ? 'RESILIENCE PENDING' : verdict.resilience.class.toUpperCase()}</span>
+          {' · '}{verdict.resilience.reason}
+        </p>
+      )}
       <ol className="space-y-1">
         {verdict.stages.map(stage => (
           <li key={stage.stage}>

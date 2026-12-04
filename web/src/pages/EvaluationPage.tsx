@@ -94,7 +94,12 @@ export const EvaluationPage: React.FC = () => {
   const newerRun = !hostRun && report && latest && latest.run_id !== runId ? latest : null;
   const resilience = typeof report?.metadata?.resilience === 'string' ? report.metadata.resilience : null;
   const shownEnv = envOfInfraId(history.data?.runs?.find(run => run.run_id === (hostRun ?? runId))?.infra_id);
-  const runWindow = (report?.metadata?.effect as RunWindow | undefined)?.window ? report!.metadata!.effect as RunWindow : null;
+  // Bare Metal keeps the run-window Analyze in effect; a Chaos Mesh run keeps its injection effect there and the
+  // run-window Analyze in run_window (chaosgen/api/routes/verdict.py _rate_kubernetes_run)
+  const windowed = (value: unknown) => (value as RunWindow | undefined)?.window ? value as RunWindow : null;
+  const runWindow = windowed(report?.metadata?.run_window) ?? windowed(report?.metadata?.effect);
+  const resilienceReason = typeof report?.metadata?.resilience_reason === 'string' ? report.metadata.resilience_reason : null;
+  const resiliencePending = typeof report?.metadata?.resilience_pending === 'string' ? report.metadata.resilience_pending : null;
   // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
   const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
@@ -167,9 +172,10 @@ export const EvaluationPage: React.FC = () => {
                 {display.label}
               </div>
               <div className={`ml-2 inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[resilience ? RESILIENCE_TONE[resilience] ?? 'neutral' : 'neutral']}`}
-                data-testid="verdict-resilience" title={resilience ? RESILIENCE_TEXT[resilience]
-                  : `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`}>
-                {resilience ? resilience.toUpperCase() : 'RESILIENCE NOT RATED'}</div>
+                data-testid="verdict-resilience" title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
+                  : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`}>
+                {resilience ? resilience.toUpperCase() : resiliencePending ? 'RESILIENCE PENDING' : 'RESILIENCE NOT RATED'}</div>
+              {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
               <h2 className="mt-3 text-lg font-semibold text-zinc-100">
                 {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
               </h2>
@@ -237,6 +243,7 @@ export const EvaluationPage: React.FC = () => {
           {runWindow ? <RunWindowEvidence effect={runWindow} />
             : <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
               Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
+                : resiliencePending ? resiliencePending
                 : `not available for ${shownEnv.name} runs yet. Open Analyze with Specific window over the run's time to see it.`}</p>}
           {peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">

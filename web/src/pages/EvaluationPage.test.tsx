@@ -149,4 +149,30 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     await waitFor(() => expect(badge.getAttribute('title')).toMatch(/Not available for Kubernetes runs yet/));
     expect(screen.getByTestId('verdict-run-window-unavailable')).toHaveTextContent('not available for Kubernetes runs yet');
   });
+
+  it('rates a Chaos Mesh run from run_window and keeps its injection effect apart', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass', metadata: {
+      run_id: 'k8s-run-1', resilience: 'recovered',
+      resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
+      effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },
+      run_window: { status: 'observed', window: { observation_start: 1796396100, observation_minutes: 8, baseline_end: 1796396100 },
+        impact_windows: [{ service: 'frontend', signal: 'error_rate', first_minute_end: 1796396220, last_minute_end: 1796396280, peak: 0.667 }] } } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
+    expect(screen.getByTestId('verdict-resilience-reason')).toHaveTextContent('frontend error_rate; 2 impact minute(s)');
+    expect(screen.getByTestId('verdict-run-window')).toHaveTextContent('14:55 UTC for 8 min');
+    expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Chaos Mesh killed default/productcatalogservice-x');
+  });
+
+  it('says a Chaos Mesh run is pending until its window settles', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, metadata: { run_id: 'k8s-run-1',
+      resilience_pending: 'The run-window evidence is not available yet, so resilience is not judged. Analyze runs from 15:07 UTC.' } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RESILIENCE PENDING');
+    expect(screen.getByTestId('verdict-run-window-unavailable')).toHaveTextContent('Analyze runs from 15:07 UTC');
+  });
 });

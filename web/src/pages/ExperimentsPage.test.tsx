@@ -399,6 +399,17 @@ it('clears the last batch summary from the page until a newer batch finishes', a
   localStorage.clear();
 });
 
+it('shows the batch resilience class next to the step outcomes', async () => {
+  localStorage.clear();
+  vi.mocked(api.getBatchVerdict).mockResolvedValue({ ...VERDICT, resilience: {
+    class: 'recovered', reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.' } });
+  setup('queue');
+  const line = await screen.findByTestId('batch-resilience');
+  expect(line).toHaveTextContent('RECOVERED · Users were affected (frontend error_rate; 2 impact minute(s))');
+  expect(line.className).toContain('text-amber-300');
+  localStorage.clear();
+});
+
 it('clears a Kubernetes draft after confirmation, so the next Catalog load starts it again', async () => {
   setup('run');
   await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');

@@ -57,7 +57,35 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"No verdict saved for run {run_id}") from exc
+    await _rate_kubernetes_run(report, run_id)
     return _presented(report)
+
+
+async def _rate_kubernetes_run(report, run_id: str) -> None:
+    """A Chaos Mesh run on the Boutique lab gets the same resilience class as a Bare Metal run, from its own
+    recovery check and Analyze over its window (run_window, not effect: effect is what the injection did)."""
+    import hashlib
+
+    from chaosgen.api.routes.batch import _run_effect
+    from chaosgen.evaluation import batch_verdict as bv
+
+    meta = report.metadata
+    if meta.get("run_id") != run_id or "resilience" in meta:
+        return
+    one = {"content_id": hashlib.sha256(run_id.encode()).hexdigest(), "outcome": meta.get("run_outcome"),
+           "stages": [{"steps": [{"run_id": run_id, "name": report.experiment_name, "target": None,
+                                  "outcome": meta.get("run_outcome") or "INCONCLUSIVE",
+                                  "recovery": meta.get("recovery_status")}]}]}
+    effect = await _run_effect(one) if bv.resilience(one, None)["class"] == "not_judged" else None
+    if effect is not None and effect.get("status") == "not_applicable":
+        return  # another Kubernetes system: keep the page's "not rated" instead of a class it cannot back
+    rating = bv.resilience(one, effect)
+    if rating["class"] == "not_judged":
+        meta["resilience_pending"] = rating["reason"]
+    else:
+        meta["resilience"], meta["resilience_reason"] = rating["class"], rating["reason"]
+    if effect is not None and effect.get("window"):
+        meta["run_window"] = effect
 
 
 def _presented(report) -> dict[str, Any]:

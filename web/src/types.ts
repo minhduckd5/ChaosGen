@@ -200,6 +200,9 @@ export interface BatchVerdict {
   finished_at?: string;
   armed_by?: string | null;
   save_error?: string;
+  /** Survive / recover / collapse from the steps' recovery and Analyze over the batch window (batch_verdict.resilience). */
+  resilience?: { class: 'resilient' | 'recovered' | 'collapsed' | 'untested' | 'not_judged'; reason: string;
+                 effect?: { status: string; detail?: string } | null };
 }
 
 /** A Kubernetes batch saved to the Catalog (chaosgen/storage/batch_templates.py). */
