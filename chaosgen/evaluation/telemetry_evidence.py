@@ -30,6 +30,10 @@ MAX_SERIES_POINTS = 240
 # bucket), 14 of 18 faults found. The old up-and-down 5% rule gave 65 flags and 19 unexplained.
 MATERIAL_MARGIN = 2.0
 MATERIAL_FLOOR = 0.20
+# Absolute floors for signals whose healthy range is flat: a small wobble must not count as a rise. Calibrated on
+# plan12 petclinic, 7 days without incidents: heap after GC at most 0.081, GC at most 1.14 runs per minute;
+# Track A (-Xmx36m) held 1.0 and 3.4.
+SIGNAL_FLOORS = {"jvm_heap_after_gc": 0.5, "jvm_gc_per_minute": 2.0}
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
 MAX_EPISODE_SPANS = 200      # persistent episodes kept per signal for impact overlap and ranking
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
@@ -413,12 +417,12 @@ def _report_from_windows(windows, reference, impact: dict | None = None, exclude
             for day, group in samples.groupby((samples.index - MINUTE) // 86400 * 86400):
                 daily.append({"utc_day_start": int(day), "expected_minutes": len(group),
                               "usable_minutes": int(group.count()), **_extrema(group.dropna())})
-            past = historical[name].dropna() if historical is not None else valid.iloc[:0]
+            past = historical[name].dropna() if historical is not None and name in historical.columns else valid.iloc[:0]
             signals[name] = {
                 "series_id": _series_id(capture_hashes, namespace, service, name),
                 "unit": unit, "expected_minutes": len(samples), "usable_minutes": len(valid),
                 "gap_count": len(gaps), "gaps": gaps[:MAX_GAP_DETAILS], **_extrema(valid), "daily": daily, "series": _series(samples),
-                "baseline_comparison": _compare(samples, past, frame["pod_uid"]),
+                "baseline_comparison": _compare(samples, past, frame["pod_uid"], SIGNAL_FLOORS.get(name, 0.0)),
             }
         if throttling is not None and throttling["services"].get(service):
             signals[cpu_throttling.SIGNAL] = _throttling_signal(throttling, service, capture_hashes, namespace,

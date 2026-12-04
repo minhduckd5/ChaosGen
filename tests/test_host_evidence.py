@@ -12,8 +12,18 @@ STEP_FROM, STEP_TO = START + 300, START + 600
 RESTART_AT = START + 420
 
 
+HEAP_PRESSURE: dict = {}   # empty: this JVM exports no heap-pressure series (older Micrometer)
+
+
 def _value(query: str, t: int) -> float | None:
     wobble = 1 + 0.02 * math.sin(t / 600)
+    small = HEAP_PRESSURE and STEP_FROM < t <= STEP_TO   # -Xmx36m: the heap stays full after every collection
+    if "jvm_memory_usage_after_gc" in query:
+        return (1.0 if small else 0.075 * wobble) if HEAP_PRESSURE else None
+    if "jvm_gc_pause_seconds_count" in query:
+        return (3.4 if small else 0.4 * wobble) if HEAP_PRESSURE else None   # the query's own result: runs per minute
+    if "jvm_memory_max_bytes" in query:
+        return (36.5e6 if small else 778.5e6) if HEAP_PRESSURE else None
     if "histogram_quantile" in query:
         return None                         # histogram not enabled yet
     if "SERVER_ERROR" in query:
@@ -132,6 +142,21 @@ def test_end_to_end_triage_on_host_units():
     assert {"jvm_cpu", "restarts"} <= jvm
     assert services["backend-jvm"]["pod_lifecycle"]["event_count"] == 1
     assert not services["frontend-host"]["triage"]["deviations"]
+
+
+def test_heap_pressure_is_a_jvm_signal_with_absolute_floors(monkeypatch):
+    """Track A: heap usage fell while the heap limit did; only "full after GC" and the GC rate show the cause."""
+    monkeypatch.setitem(HEAP_PRESSURE, "on", True)
+    report, _, _ = _report()
+    jvm = {row["service"]: row for row in report["services"]}["backend-jvm"]
+    assert {"jvm_heap_after_gc", "jvm_gc_per_minute", "jvm_heap_max"} <= set(jvm["signals"])
+    flagged = {d["signal"] for d in jvm["triage"]["deviations"]}
+    assert {"jvm_heap_after_gc", "jvm_gc_per_minute"} <= flagged
+    assert "jvm_heap_max" not in flagged                 # a smaller limit is shown, never a rise
+    after = jvm["signals"]["jvm_heap_after_gc"]
+    assert after["unit"] == "share" and after["baseline_comparison"]["reference_high"] == 0.5
+    assert jvm["signals"]["jvm_gc_per_minute"]["baseline_comparison"]["reference_high"] == 2.0
+    assert jvm["signals"]["jvm_heap_max"]["minimum"]["value"] == pytest.approx(36.5e6)
 
 
 def test_low_traffic_outage_is_user_impact_and_missing_latency_is_reported():

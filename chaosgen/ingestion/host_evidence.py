@@ -39,10 +39,14 @@ MINUTE = 60
 SUPPORT = 360
 MAX_WINDOW = 24 * 3600
 MAX_PODS_PER_UNIT = 64
+# Heap pressure (Track A: -Xmx36m kept the heap full after every GC). Older Micrometer versions lack some of these,
+# so a capture without them leaves the signal out instead of making the unit incomplete.
+OPTIONAL = frozenset({"jvm_heap_after_gc", "jvm_gc_per_minute", "jvm_heap_max"})
 UNITS = {
     "host_cpu_busy": "cores", "host_memory_used": "bytes",
     "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second",
     "jvm_cpu": "cores", "jvm_heap_used": "bytes", "jvm_nonheap_used": "bytes", "jvm_threads": "threads",
+    "jvm_heap_after_gc": "share", "jvm_gc_per_minute": "runs/minute", "jvm_heap_max": "bytes",
     "container_cpu": "cores", "container_memory": "bytes", "container_throttled": "periods/second",
     "container_rx_bytes": "bytes/second", "container_tx_bytes": "bytes/second",
 }
@@ -191,6 +195,11 @@ def resource_queries(unit: Unit, window: str) -> dict[str, str]:
         "jvm_heap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("heap"))})',
         "jvm_nonheap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("nonheap"))})',
         "jvm_threads": f"sum(jvm_threads_live_threads{_sel(s)})",
+        # share of the long-lived heap still used right after a collection: near 1 when the heap is too small
+        "jvm_heap_after_gc": f"max(jvm_memory_usage_after_gc{_sel(s)})",
+        "jvm_gc_per_minute": f"sum(rate(jvm_gc_pause_seconds_count{_sel(s)}[{window}])) * 60",
+        # a pool without a limit reports -1 (G1 eden, survivor); the old generation then carries the heap limit
+        "jvm_heap_max": f'sum(jvm_memory_max_bytes{_sel(s, "area=" + json.dumps("heap"))} > 0)',
     }
 
 
@@ -441,7 +450,8 @@ def window(capture: dict, profile: Profile, digest: str) -> tuple:
     for unit in profile.units:
         row = capture["units"][unit.name]
         columns = {name: pd.Series({t: v for t, v in row["signals"].get(name, [])}, index=index, dtype=float)
-                   for name in resource_queries(unit, profile.rate_window)}
+                   for name in resource_queries(unit, profile.rate_window)
+                   if name not in OPTIONAL or row["signals"].get(name)}
         frame = pd.DataFrame(columns, index=index).replace([np.inf, -np.inf], np.nan)
         if profile.identity == "host":
             frame["pod_uid"] = row["instance"]

@@ -44,6 +44,8 @@ def _value(query, t):
         return (300e6 if '"heap"' in query else 120e6) * wobble
     if "jvm_threads_live_threads" in query:
         return 40.0
+    if "jvm_memory_usage_after_gc" in query or "jvm_gc_pause" in query or "jvm_memory_max_bytes" in query:
+        return None                         # heap-pressure series not exported: left out, not incomplete
     raise AssertionError("unexpected query " + query)
 
 
@@ -64,7 +66,8 @@ class SchoolPrometheus:
             ]
             result = [row for row in result if row["values"]]
         else:
-            result = [{"metric": {}, "values": [[t, str(_value(query, t))] for t in ticks]}]
+            values = [[t, str(v)] for t in ticks if (v := _value(query, t)) is not None]
+            result = [{"metric": {}, "values": values}] if values else []
         return {"status": "success", "data": {"resultType": "matrix", "result": result}}
 
 
