@@ -92,11 +92,11 @@ export const ProfileTelemetryForm: React.FC<{
         Use for Analyze &gt; Live analysis (read-only Prometheus queries)
       </label>
       {t.enabled && <>
-        {status && <p className={`text-[11px] ${status.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}
+        {status && status.collector !== 'builtin_boutique' && <p className={`text-[11px] ${status.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}
           data-testid={`host-telemetry-status-${profileId}`}>
           {status.status === 'ready' ? 'Ready for live analysis (saved settings).' : `Not usable yet: ${status.problem}`}
         </p>}
-        {status?.status === 'ready' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        {status?.status === 'ready' && status.collector !== 'builtin_boutique' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <button type="button" className="rounded border border-industrial-700 px-2 py-0.5 text-cyan-300"
             disabled={probe.isPending} onClick={() => probe.mutate()} data-testid={`host-telemetry-test-${profileId}`}>
             {probe.isPending ? 'Testing...' : t.access_logs.length ? 'Test Prometheus and Loki' : 'Test Prometheus'}

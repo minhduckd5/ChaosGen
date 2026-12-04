@@ -93,8 +93,10 @@ it('shows the workload field, not job and instance, for a container unit', () =>
 it('says a Kubernetes profile on the pinned Boutique source needs no setup, and says nothing for other profiles', () => {
   const client = new QueryClient();
   const { rerender } = render(<QueryClientProvider client={client}><ProfileTelemetryForm profileId="boutiq01aaaa" driver="kubernetes"
-    status={{ id: 'boutiq01aaaa', status: 'ready', collector: 'builtin_boutique' }} onChange={() => {}} /></QueryClientProvider>);
+    value={{ enabled: true }} status={{ id: 'boutiq01aaaa', status: 'ready', collector: 'builtin_boutique' }} onChange={() => {}} /></QueryClientProvider>);
   expect(screen.getByTestId('host-telemetry-linked-boutiq01aaaa')).toHaveTextContent('built-in Boutique collector');
+  expect(screen.queryByTestId('host-telemetry-test-boutiq01aaaa')).toBeNull();        // its Test route needs units it does not use
+  expect(screen.queryByTestId('host-telemetry-status-boutiq01aaaa')).toBeNull();
   rerender(<QueryClientProvider client={client}><ProfileTelemetryForm profileId="2efacf687ddc" driver="kubernetes"
     status={{ id: '2efacf687ddc', status: 'ready' }} onChange={() => {}} /></QueryClientProvider>);
   expect(screen.queryByTestId('host-telemetry-linked-2efacf687ddc')).toBeNull();
