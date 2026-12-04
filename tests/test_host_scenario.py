@@ -49,6 +49,16 @@ def test_a_valid_scenario_plans_every_step_and_hashes_without_run_ids():
     assert len(set(step_ids(plan))) == 3
 
 
+def test_the_stage_limit_is_the_settings_batch_limit(monkeypatch):
+    six = {"name": "six", "gap_seconds": 0, "stages": [{"steps": [step("backend-jvm", "cpu", 20, 20)]}] * 6}
+    assert check_scenario(two_hosts(), six)["valid"]                       # over the old fixed 5
+    assert ("scenario", "stages") in failed(check_scenario(two_hosts(), six, max_stages=5))
+    settings = ChaosGenSettings()
+    settings.batch.max_stages, settings.batch.max_parallel_faults = 4, 2
+    monkeypatch.setattr("chaosgen.config.settings.load_settings", lambda *a, **k: settings)
+    assert host_faults._limits() == {"max_parallel": 2, "max_stages": 4}
+
+
 def test_parallel_faults_must_be_on_different_hosts_and_each_step_keeps_its_own_checks():
     same_host = {**SCENARIO, "stages": [{"steps": [step("backend-jvm", "cpu", 20), step("backend-jvm", "kill")]}]}
     assert ("stage 1", "one fault per host") in failed(check_scenario(two_hosts(), same_host))
@@ -57,7 +67,7 @@ def test_parallel_faults_must_be_on_different_hosts_and_each_step_keeps_its_own_
     too_wide = {**SCENARIO, "stages": [{"steps": [step("frontend-host", "cpu", 10), step("backend-jvm", "cpu", 10)]}]}
     assert ("stage 1", "parallel") in failed(check_scenario(two_hosts(), too_wide, max_parallel=1))
     too_long = {**SCENARIO, "gap_seconds": 300, "stages": [{"steps": [step("backend-jvm", "cpu", 10, 120)]}] * 6}
-    assert {("scenario", "stages"), ("scenario", "length")} <= failed(check_scenario(two_hosts(), too_long))
+    assert {("scenario", "stages"), ("scenario", "length")} <= failed(check_scenario(two_hosts(), too_long, max_stages=5))
 
 
 @pytest.fixture

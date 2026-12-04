@@ -14,17 +14,18 @@ from pydantic import BaseModel, Field
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep
 from chaosgen.api.routes.telemetry import HostFaultRequest
+from chaosgen.schemas.batch import MAX_PARALLEL, MAX_STAGES  # hard ceilings; Check applies the Settings limits
 
 
 class HostScenarioStage(BaseModel):
-    steps: list[HostFaultRequest] = Field(min_length=1, max_length=10)
+    steps: list[HostFaultRequest] = Field(min_length=1, max_length=MAX_PARALLEL)
 
 
 class HostScenarioRequest(BaseModel):
     """Stages run one after another; the faults inside a stage run together, on different hosts."""
     name: str = Field(min_length=1, max_length=60)
     gap_seconds: int = Field(30, ge=0, le=300)
-    stages: list[HostScenarioStage] = Field(min_length=1, max_length=10)
+    stages: list[HostScenarioStage] = Field(min_length=1, max_length=MAX_STAGES)
 
 
 class HostScenarioQueue(BaseModel):
@@ -75,9 +76,16 @@ def queue_host_fault(system: str, body: HostFaultRequest, lock: MutatingLockDep 
 
 
 def _max_parallel() -> int:
+    return _limits()["max_parallel"]
+
+
+def _limits() -> dict[str, int]:
+    """Settings, Batches: faults together in one stage and stages per scenario, shared with Kubernetes batches."""
     from chaosgen.config.settings import load_settings
 
-    return int(getattr(getattr(load_settings(), "batch", None), "max_parallel_faults", 3) or 3)
+    batch = getattr(load_settings(), "batch", None)
+    return {"max_parallel": int(getattr(batch, "max_parallel_faults", 3) or 3),
+            "max_stages": int(getattr(batch, "max_stages", 10) or 10)}
 
 
 @router.post("/telemetry/systems/{system}/scenario-check",
@@ -85,7 +93,7 @@ def _max_parallel() -> int:
 def check_host_scenario(system: str, body: HostScenarioRequest, _: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.evaluation.host_scenario import check_scenario
 
-    return check_scenario(_host_profile(system), body.model_dump(), _max_parallel())
+    return check_scenario(_host_profile(system), body.model_dump(), **_limits())
 
 
 @router.post("/telemetry/systems/{system}/scenario-queue",
@@ -100,7 +108,7 @@ def _queue_checked(system: str, request: dict[str, Any], content_id: str, operat
     from chaosgen.evaluation.host_scenario import check_scenario
     from chaosgen.storage import host_fault_queue as q
 
-    result = check_scenario(_host_profile(system), request, _max_parallel())
+    result = check_scenario(_host_profile(system), request, **_limits())
     if not result["valid"]:
         raise HTTPException(422, {"message": "The scenario does not pass its checks.", "checks": result["checks"]})
     if result["content_id"] != content_id:
@@ -159,7 +167,7 @@ def arm_host_fault(run_id: str, lock: MutatingLockDep = None, operator: Operator
     if row.get("kind") == "scenario":
         from chaosgen.evaluation.host_scenario import check_scenario
 
-        again = check_scenario(saved, row["request"], _max_parallel())
+        again = check_scenario(saved, row["request"], **_limits())
         changed = not again["valid"] or again["content_id"] != row["approved_hash"]
     else:
         again = plan_host_fault(saved, **row["request"])
@@ -487,7 +495,7 @@ def _save_batch(system: str, request: dict[str, Any], content_id: str, operator:
     from chaosgen.storage import batch_templates
 
     profile = _host_profile(system)
-    result = check_scenario(profile, request, _max_parallel())
+    result = check_scenario(profile, request, **_limits())
     if not result["valid"]:
         raise HTTPException(422, {"message": "Only a batch that passes Check can be saved.", "checks": result["checks"]})
     if result["content_id"] != content_id:
@@ -511,7 +519,7 @@ def _save_host_template(system: str, request: dict[str, Any], content_id: str, o
     from chaosgen.storage import fault_templates
 
     profile = _host_profile(system)
-    result = check_scenario(profile, request, _max_parallel())
+    result = check_scenario(profile, request, **_limits())
     if not result["valid"]:
         raise HTTPException(422, {"message": "Only a scenario that passes Check can be saved.", "checks": result["checks"]})
     if result["content_id"] != content_id:

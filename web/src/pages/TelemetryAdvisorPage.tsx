@@ -344,7 +344,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <select data-testid="live-system-select" value={liveSystem} disabled={anyAnalysisBusy}
                 onChange={event => { setLiveSystem(event.target.value); setLiveResult(null); }}
                 className="mt-1 block rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200">
-                <option value={BOUTIQUE_SYSTEM}>Boutique lab (Kubernetes)</option>
+                <option value={BOUTIQUE_SYSTEM} title="Built in, read through the approved lab Prometheus that the thesis evidence came from; it knows the 12 Boutique services only. Any other system is analyzed through its Connect profile.">
+                  Boutique lab (Kubernetes, pinned thesis source)</option>
                 {readySystems(systemProfiles.data).map(system => (
                   <option key={system.id} value={system.id}>{system.name || system.id} ({String(system.architecture).replace(/_/g, ' ')})</option>
                 ))}

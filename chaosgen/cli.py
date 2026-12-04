@@ -882,8 +882,16 @@ def generate(
     click.echo(f"  Architecture: {arch_type.value}")
 
     if from_catalog:
-        catalog = ScenarioCatalog()
-        entries = catalog.get_all(arch_type)
+        # The Catalog's templates.json decides what exists: a deleted built-in stays deleted here too. A saved
+        # template has no target, so it cannot become a runnable experiment without the Run builder.
+        from chaosgen.storage import fault_templates
+
+        kept = {t["name"]: t["source"] for t in fault_templates.load_all()}
+        entries = [e for e in ScenarioCatalog().get_all(arch_type)
+                   if kept.get(e.name) in ("builtin", "promoted") and not e.unavailable_reason]
+        skipped = sum(1 for source in kept.values() if source == "saved")
+        if skipped:
+            click.echo(f"  {skipped} saved template(s) skipped: they have no target; load them in the Run builder.")
         experiments = [e.build() for e in entries]
         sources = {e.build().name: "catalog" for e in entries}
     else:

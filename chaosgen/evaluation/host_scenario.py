@@ -12,12 +12,12 @@ from typing import Any
 
 from chaosgen.evaluation.host_fault_plan import plan_host_fault
 
-MAX_STAGES = 5
 MAX_SCENARIO_SECONDS = 1800  # stages + gaps; the recovery watch after each step comes on top
 
 
-def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3) -> dict[str, Any]:
-    """``request`` = {name, gap_seconds, stages: [{steps: [{unit, fault, dose, seconds}]}]}.
+def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3, max_stages: int = 10) -> dict[str, Any]:
+    """``request`` = {name, gap_seconds, stages: [{steps: [{unit, fault, dose, seconds}]}]}. ``max_parallel`` and
+    ``max_stages`` are Settings, Batches: the same limits as a Kubernetes batch.
     Returns checks and, when all pass, the plan: {run_id, name, gap_seconds, stages: [{steps: [step plan]}]}."""
     checks: list[dict[str, str]] = []
 
@@ -27,7 +27,7 @@ def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3)
 
     stages = request.get("stages") or []
     add("scenario", "name", bool(str(request.get("name") or "").strip()), str(request.get("name") or "") or "give it a name")
-    add("scenario", "stages", 1 <= len(stages) <= MAX_STAGES, f"{len(stages)} stage(s), at most {MAX_STAGES}")
+    add("scenario", "stages", 1 <= len(stages) <= max_stages, f"{len(stages)} stage(s), at most {max_stages} (Settings, Batches)")
     planned: list[dict[str, Any]] = []
     total = 0
     for s, stage in enumerate(stages, 1):

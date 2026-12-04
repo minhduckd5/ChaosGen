@@ -104,3 +104,22 @@ def test_promoted_templates_are_listed_and_deleted_through_the_same_routes(clien
     assert taken.status_code == 422
     assert client.delete("/v1/templates/promoted-latency", headers=H).json()["deleted"]
     assert promoted_store.get_default_store().load_records_safe() == []
+
+
+def test_cli_from_catalog_follows_the_catalog_file(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from chaosgen.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    micro = [e.name for e in _CATALOG_ENTRIES if e.architecture.value == "microservices" and not e.unavailable_reason]
+    keep, gone = micro[0], micro[1:]
+    for name in gone:
+        fault_templates.delete(name)
+    fault_templates.save("no-target", fault_templates.from_kubernetes_batch(kube_batch("no-target")),
+                         environment="kubernetes", saved_by="synthetic-owner")
+    result = CliRunner().invoke(main, ["generate", "--from-catalog", "--arch", "microservices", "--top-n", "20"])
+    assert result.exit_code == 0, result.output
+    built = {e.name: e.build().name for e in _CATALOG_ENTRIES if not e.unavailable_reason}
+    assert built[keep] in result.output and not any(built[name] in result.output for name in gone)
+    assert "1 saved template(s) skipped" in result.output

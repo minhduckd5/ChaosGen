@@ -34,7 +34,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 @dataclass(frozen=True)
 class LabSystem:
-    """The built-in Boutique lab: the one system analyzed without a Connect profile, read through the pinned source."""
+    """The built-in Boutique lab: the one system analyzed without a Connect profile, read through the pinned source.
+
+    Kept on purpose while the thesis evidence (Pack C, 12d, 12f) depends on this exact path; other Kubernetes
+    apps are analyzed through a Connect profile with container units instead."""
     id: str
     name: str
     namespace: str

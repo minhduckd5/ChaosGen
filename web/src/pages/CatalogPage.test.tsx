@@ -23,7 +23,7 @@ import { loadDraft } from '../lib/runDraft';
 
 const KUBE = { settings: { connect: { kubernetes_profiles: [{ profile_id: 'aaaa', profile_name: 'aaaa', kubeconfig: '/fake', context: 'aaaa' }],
   active_kubernetes_profile_id: 'aaaa' } } };
-const HOST = { settings: { connect: { host_profiles: [{ profile_id: 'p12', name: 'plan12', hostname: '10.50.1.230',
+const HOST = { settings: { batch: { max_stages: 5 }, connect: { host_profiles: [{ profile_id: 'p12', name: 'plan12', hostname: '10.50.1.230',
   telemetry: { max_fault_seconds: 120, units: [] } }] } } };
 
 const template = (patch: Partial<CatalogTemplate> & { name: string }): CatalogTemplate => ({
@@ -149,7 +149,7 @@ describe('Loading into the Bare Metal Run builder', () => {
     expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of plan12 as stages 1–2.');
   });
 
-  it('refuses an entry that would take the Bare Metal draft over its stage limit, and leaves the draft alone', async () => {
+  it('refuses an entry that would take the draft over the Settings stage limit, and leaves the draft alone', async () => {
     renderPage();
     await load('db-restart');
     await load('db-restart');

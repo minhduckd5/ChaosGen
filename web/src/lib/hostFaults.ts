@@ -1,3 +1,4 @@
+import UI from '../generated/ui-constants.json';
 import type { HostFault } from '../components/ProfileTelemetryForm';
 
 export interface HostFaultRequest { unit: string; fault: HostFault; dose: number; seconds: number }
@@ -26,14 +27,13 @@ export interface HostFaultRow {
   queued_by: string; queued_at: number; state: 'queued' | 'running' | 'done'; trusted: boolean;
   armed_by?: string; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }
-/** Faults that take a dose, and its unit and limits (mirrors DOSES in chaosgen/evaluation/host_fault_plan.py). */
-export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: number; start: number }>> = {
-  cpu: { unit: '% of one core', low: 1, high: 100, start: 10 },
-  memory: { unit: 'MiB', low: 16, high: 4096, start: 64 },
-  latency: { unit: 'ms', low: 1, high: 5000, start: 100 },
-  loss: { unit: '% of packets', low: 1, high: 100, start: 5 },
-  partition: { unit: 'direction', low: 1, high: 2, start: 1 },
-};
+/** The builder's first value for a new step's dose; the units and limits come from the server. */
+const START: Partial<Record<HostFault, number>> = { cpu: 10, memory: 64, latency: 100, loss: 5, partition: 1 };
+
+/** Faults that take a dose, with its unit and limits from DOSES in chaosgen/evaluation/host_fault_plan.py. */
+export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: number; start: number }>> =
+  Object.fromEntries(Object.entries(UI.host_doses).map(([fault, dose]) =>
+    [fault, { ...dose, start: START[fault as HostFault] ?? dose.low }]));
 
 /** A fault drafted from Analyze evidence, waiting for the Run tab's Bare Metal panel. Never checked or queued by itself. */
 export interface HostFaultDraft { profile_id: string; request: HostFaultRequest; reason: string }
@@ -49,9 +49,6 @@ export function peekHostDraft(): HostFaultDraft | null {
     return value && typeof value.profile_id === 'string' && value.request ? value : null;
   } catch { return null; }
 }
-
-/** chaosgen/evaluation/host_scenario.py MAX_STAGES: the most stages one Bare Metal scenario may have. */
-export const HOST_MAX_STAGES = 5;
 
 export function clearHostDraft(): void {
   try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }

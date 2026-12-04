@@ -112,7 +112,7 @@ def _repeat_problem(fault: Any, seconds: Optional[int]) -> Optional[str]:
 
 def _param_problem(fault: Any, limits: BatchSettings) -> Optional[str]:
     max_memory_mib = limits.max_memory_mib
-    from chaosgen.api.routes.catalog import FaultParams
+    from chaosgen.schemas.batch import FaultParams
 
     dose = unsupported_dose_reason(fault)
     if dose:

@@ -1,3 +1,5 @@
+import UI from '../generated/ui-constants.json';
+
 /** The Run builder's draft, kept for this browser tab so the Catalog can add to it. */
 
 export type Fault = 'process_kill' | 'pod_failure' | 'network_latency' | 'packet_loss' | 'packet_corrupt'
@@ -35,7 +37,8 @@ export function tagList(text: string): string[] {
 }
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
   filing?: Filing }
-export const ARCHITECTURES = ['microservices', 'modular_monolith', 'monolith', 'event_driven', 'client_server', 'serverless', 'unknown'];
+/** From ArchitectureType in chaosgen/schemas/discovery.py, through the generated file. */
+export const ARCHITECTURES: string[] = UI.architectures;
 
 const KEY = 'chaosgen.run-draft';
 let nextId = 1;

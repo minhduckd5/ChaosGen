@@ -7,7 +7,11 @@ export const syntheticRegistry = Object.freeze({ schema: 'chaosgen-synthetic-ui-
     Object.freeze({ id: 'synthetic-demo-candidate', profile: 'synthetic-ui', coverage: 0.98, recall: 0.875 }),
   ]) });
 
-let pending: Array<Record<string, unknown>> = [];
+// one staged, blocked row, so the queue screens have something to show; it can never be armed
+const pending: Array<Record<string, unknown>> = [{ index: 0, scenario_id: 'd'.repeat(64), name: 'Synthetic blocked scenario',
+  target: 'synthetic-service', namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog', queue: 'queued',
+  consumed: false, readiness_state: 'requires_setup',
+  readiness_reasons: ['Synthetic demo: execution is disabled; no target is connected.'], arm_allowed: false }];
 
 function fail(message: string, status: number): never {
   throw Object.assign(new Error(message), { status });
@@ -50,14 +54,6 @@ export async function syntheticDemoRequest<T>(path: string, options: RequestInit
         anomalies: [], clusters: [], timeline: [], gatekeeper: [], descriptions: [], compile_results: [], scenarios: [] } };
   } else if (route === '/v1/pending' && method === 'GET') {
     value = { state: pending.length ? 'pending_approval' : 'idle', count: pending.length, pending };
-  } else if (route.startsWith('/v1/catalog/') && route.endsWith('/queue') && method === 'POST') {
-    pending = [{ index: 0, scenario_id: 'd'.repeat(64), name: 'Synthetic blocked scenario', target: 'synthetic-service',
-      namespace: 'synthetic', fault_types: ['network_latency'], origin: 'catalog', queue: 'queued', consumed: false,
-      readiness_state: 'requires_setup', readiness_reasons: ['Synthetic demo: execution is disabled; no target is connected.'], arm_allowed: false }];
-    value = { queued: true, name: pending[0].name };
-  } else if (method === 'GET' && route === '/v1/catalog') {
-    value = { scenarios: [{ name: 'Synthetic blocked scenario', description: 'Synthetic staging demonstration; never runs a fault.',
-      architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic-ui' }] };
   } else if (route === '/v1/status') value = { state: pending.length ? 'pending_approval' : 'idle', pending_count: pending.length };
   else if (route === '/health') value = { status: 'synthetic UI only' };
   else if (route === '/v1/settings' && method === 'GET') value = { settings: { llm_provider: 'synthetic (not connected)', connect: {} } };

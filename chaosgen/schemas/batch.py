@@ -16,6 +16,19 @@ MAX_STAGES = 50
 MAX_PARALLEL = 20
 
 
+class FaultParams(BaseModel):
+    """The fault parameters a Chaos Mesh template renders, with the formats it accepts."""
+    model_config = {"extra": "forbid"}
+    latency: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,4}ms$")
+    jitter: Optional[str] = Field(None, pattern=r"^(0|[1-9][0-9]{0,4})ms$")
+    loss_percentage: Optional[float] = Field(None, gt=0, le=100)
+    corrupt_percentage: Optional[float] = Field(None, gt=0, le=100)
+    duplicate_percentage: Optional[float] = Field(None, gt=0, le=100)
+    rate: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(kbps|mbps|gbps)$")
+    cpu_percent: Optional[int] = Field(None, ge=1, le=100)
+    memory_bytes: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{0,5}(Ki|Mi|Gi)$")
+
+
 class BatchStage(BaseModel):
     model_config = {"extra": "forbid"}
     steps: List[ChaosExperiment] = Field(..., min_length=1, max_length=MAX_PARALLEL,

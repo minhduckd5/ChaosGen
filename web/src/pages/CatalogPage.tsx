@@ -11,7 +11,6 @@ import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } fr
 import { summarizeFault, summarizeHostFault, type FaultFamily, type FaultSummary } from '../lib/faultSummary';
 import { envOfInfraId } from '../lib/environments';
 import { appendToBuilder, hostStageCount } from '../components/HostScenarioBuilder';
-import { HOST_MAX_STAGES } from '../lib/hostFaults';
 import type { HostTelemetry } from '../components/ProfileTelemetryForm';
 import { hostRequestFromCatalogTemplate, kubernetesDraftFromTemplate } from '../lib/templates';
 
@@ -80,7 +79,8 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
   });
 
   const profileName = profiles.find(p => p.id === profile)?.profileName || profiles.find(p => p.id === profile)?.label || 'this profile';
-  const maxStages = hostId ? HOST_MAX_STAGES : Number((settingsDoc as { batch?: { max_stages?: number } } | undefined)?.batch?.max_stages ?? 10);
+  // Settings, Batches: one stage limit for every environment; Check enforces it again
+  const maxStages = Number((settingsDoc as { batch?: { max_stages?: number } } | undefined)?.batch?.max_stages ?? 10);
   const tooLong = (count: number) => {
     const have = hostId ? hostStageCount(hostId) : draftStageCount();
     return have + count > maxStages

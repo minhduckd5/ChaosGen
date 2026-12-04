@@ -12,7 +12,7 @@ import type { PendingExperiment } from '../types';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
-  getCatalog: vi.fn(), queueCatalog: vi.fn(), listTemplates: vi.fn(), saveTemplate: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
+  listTemplates: vi.fn(), saveTemplate: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
   checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), removeBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
   listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
@@ -35,8 +35,6 @@ beforeEach(() => {
   vi.mocked(api.getStatus).mockResolvedValue({ state: 'idle', pending_count: 0 });
   vi.mocked(api.getHistory).mockResolvedValue({ count: 0, runs: [] });
   vi.mocked(api.getActiveRunLog).mockResolvedValue({ state: 'idle', active: false, lines: [], sources: [] });
-  vi.mocked(api.getCatalog).mockResolvedValue({ scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture', architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic' }], count: 1 });
-  vi.mocked(api.queueCatalog).mockImplementation(async () => { queue = [scenario]; return { queued: true, name: scenario.name }; });
   vi.mocked(api.armPending).mockResolvedValue({ ran: false, reason: 'Synthetic execution deliberately blocked' });
   vi.mocked(api.runDirect).mockResolvedValue({ status: 'synthetic', run_id: 'synthetic-run', result: {} });
   vi.spyOn(window, 'alert').mockImplementation(() => {});
@@ -70,7 +68,6 @@ it('loads a Catalog template into the Run builder, where steps sharing a target 
   await userEvent.type(screen.getByLabelText('Stage 2 step 1 target'), 'cart');
   expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('cart');
   expect(screen.getByLabelText('Stage 2 step 1 target')).toHaveValue('cart');
-  expect(api.queueCatalog).not.toHaveBeenCalled();
 });
 
 it('saves a checked batch to the Catalog only while it is unchanged since Check', async () => {

@@ -43,30 +43,6 @@ export interface PendingResponse {
   active_infra_id?: string | null;
 }
 
-export interface CatalogScenario {
-  unavailable_reason?: string | null;
-  name: string;
-  description: string;
-  architecture: string;
-  fault_type: string;
-  tags: string[];
-  source: string;
-  acceptance_criteria?: Record<string, unknown> | null;
-  hypothesis?: string | null;
-  defaults?: { name: string; description: string; duration: string | null; params: Record<string, string | number>;
-    builder_fault?: string | null } | null;
-}
-
-export interface CatalogOverride {
-  target?: string;
-  namespace?: string;
-  profile?: string;
-  name?: string;
-  description?: string;
-  duration?: string;
-  params?: Record<string, string | number>;
-}
-
 export interface TargetInventory {
   profile: string;
   default_namespace: string;

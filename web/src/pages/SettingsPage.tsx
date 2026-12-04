@@ -30,6 +30,7 @@ import {
   resolvePrimaryInfraId,
 } from '../lib/primaryConnect';
 import { profileInfraId } from '../lib/connectedEnvironments';
+import UI from '../generated/ui-constants.json';
 
 type SettingsDoc = Record<string, any>;
 
@@ -48,7 +49,7 @@ type RailId = (typeof RAILS)[number];
 // [key, label, min, max, default, help]; the server validates the same bounds (BatchSettings)
 const BATCH_FIELDS: [string, string, number, number, number, string][] = [
   ['max_parallel_faults', 'Faults per parallel stage', 1, 20, 3, 'Faults one stage may run at once, each on a different service'],
-  ['max_stages', 'Stages per batch', 1, 50, 10, 'Stages run one after another'],
+  ['max_stages', 'Stages per batch', 1, 50, 10, 'Stages run one after another, in Kubernetes batches and Bare Metal scenarios alike'],
   ['max_batch_seconds', 'Longest batch (seconds)', 60, 7200, 900, 'All stages plus the gaps between them'],
   ['default_gap_seconds', 'Default gap between stages (seconds)', 0, 300, 30, 'Used for a new batch; each batch can change it'],
   ['max_memory_mib', 'Largest memory stress (MiB)', 64, 65536, 4096, 'Memory stress beyond the pod limit kills the pod'],
@@ -57,14 +58,8 @@ const BATCH_FIELDS: [string, string, number, number, number, string][] = [
   ['max_cpu_percent', 'Largest CPU stress (%)', 1, 100, 100, 'CPU load of the stress worker, percent of one core'],
 ];
 
-// MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
-const ARCHITECTURES = [
-  'monolith',
-  'modular_monolith',
-  'microservices',
-  'event_driven',
-  'client_server',
-] as const;
+// The server's architectures without serverless (no UCAL map; Settings Save would fail silently) and unknown.
+const ARCHITECTURES = UI.architectures.filter((a) => a !== 'serverless' && a !== 'unknown');
 
 const P0 = new Set(['microservices', 'modular_monolith']);
 
