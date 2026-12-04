@@ -25,7 +25,10 @@ export interface HostFaultRow {
   kind?: 'scenario';
   plan: HostFaultPlan & Partial<Pick<HostScenarioPlan, 'name' | 'gap_seconds' | 'stages'>>;
   profile_id: string; request: HostFaultRequest | HostScenarioRequest; approved_hash: string; steps?: HostScenarioStep[];
-  queued_by: string; queued_at: number; state: 'queued' | 'running' | 'done'; trusted: boolean;
+  queued_by: string; queued_at: number;
+  /** a generated proposal it was approved from; absent when it came from the Run builder */
+  origin?: { kind: 'proposal'; proposal_id: string; trigger?: 'auto' | 'manual' | string; source?: string; model?: string | null };
+  state: 'queued' | 'running' | 'done'; trusted: boolean;
   armed_by?: string; armed_at?: number; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }
 /** The builder's first value for a new step's dose; the units and limits come from the server. */

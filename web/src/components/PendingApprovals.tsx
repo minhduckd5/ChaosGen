@@ -135,7 +135,8 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const requested = params.get('scenario');
   const handled = useRef<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [approvedName, setApprovedName] = useState<string | null>(null);
+  // one finished-action sentence: an approval, a rejection or a Catalog save
+  const [notice, setNotice] = useState<string | null>(null);
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const primaryInfraId = resolvePrimaryInfraId(settingsData?.settings || {});
   const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
@@ -269,7 +270,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   const approveMutation = useMutation({
     mutationFn: async (selected: PendingExperiment) => {
       setArmError(null);
-      setApprovedName(null);
+      setNotice(null);
       const fresh = await api.getPending();
       queryClient.setQueryData(['pending'], fresh);
       const matches = fresh.pending.filter(exp => selected.scenario_id && exp.scenario_id === selected.scenario_id && stageOf(exp) === stage);
@@ -279,7 +280,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
     },
     onSuccess: (res, selected) => {
       if (!res.approved) setArmError(res.reason || 'The script was not approved.');
-      else if (approval) setApprovedName(selected.name);
+      else if (approval) setNotice(`${selected.name} moved to the pending queue. Nothing was injected.`);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
       queryClient.invalidateQueries({ queryKey: ['status'] });
     },
@@ -343,7 +344,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
   } : null;
   return <div className="approval-workspace">
     {armChecking && <p role="status">Checking the current pending queue…</p>}
-    {approvedName && <p role="status">{approvedName} moved to the pending queue. Nothing was injected. <Link className="underline" to="/experiments?tab=queue">Open pending queue</Link></p>}
+    {notice && <p role="status">{notice}{notice.includes('pending queue') && <> <Link className="underline" to="/experiments?tab=queue">Open pending queue</Link></>}</p>}
       {/* HITL Table Section */}
       <div id={approval ? 'approvals' : 'pending-queue'} ref={panel} className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
         {/* Table Header Controls */}
@@ -619,8 +620,12 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]">{label} {p.fault}{hostDose(p)}</span>)}</div>
                     </td>
                     <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
-                        <Layers className="w-3 h-3" />Run builder</span>
+                      {row.origin?.kind === 'proposal'
+                        ? <span data-testid="host-queue-origin" title={`Approved from proposal ${row.origin.proposal_id}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
+                            <Sparkles className="w-3 h-3 shrink-0" />{row.origin.trigger === 'auto' ? 'Auto' : 'Generate'} · {row.origin.source === 'model' ? row.origin.model ?? 'model' : 'rules'}</span>
+                        : <span data-testid="host-queue-origin" className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
+                            <Layers className="w-3 h-3" />Run builder</span>}
                       <div className="text-[10px] text-zinc-500 mt-1">queued by {row.queued_by} {clock(row.queued_at)}</div>
                     </td>
                     <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
@@ -646,7 +651,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 {proposals.map(proposal => <ProposalRow key={proposal.id} proposal={proposal}
                   profileLabel={labelForInfraId(connectedTargets, proposalInfraId(proposal))}
                   onEdit={() => { loadGenerated(proposal.profile_id, proposal.scenario); navigate('/experiments?tab=run'); }}
-                  onDone={message => { setApprovedName(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
+                  onDone={message => { setNotice(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
                     queryClient.invalidateQueries({ queryKey: ['pending'] });
                     queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
                     queryClient.invalidateQueries({ queryKey: ['templates'] }); }}

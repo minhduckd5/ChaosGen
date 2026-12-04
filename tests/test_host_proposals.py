@@ -64,6 +64,8 @@ def test_approve_checks_again_and_queues_exactly_the_checked_scenario(client):
     assert row["kind"] == "scenario" and row["state"] == "queued" and row["trusted"]
     assert row["approved_hash"] == proposal["scenario"]["content_id"] and row["queued_by"] == "synthetic-owner"
     assert reply.json()["run_id"] == row["plan"]["run_id"]
+    assert row["origin"] == {"kind": "proposal", "proposal_id": proposal["id"], "trigger": "manual",
+                             "source": proposal["source"], "model": proposal["model"]}   # the queue says it was generated
     assert proposal["id"] not in [p["id"] for p in client.get("/v1/host-proposals").json()["items"]]
     assert client.post(f"/v1/host-proposals/{proposal['id']}/approve", headers=H).status_code == 404   # once only
 

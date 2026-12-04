@@ -103,8 +103,10 @@ def queue_host_scenario(system: str, body: HostScenarioQueue, lock: MutatingLock
     return _queue_checked(system, body.scenario.model_dump(), body.content_id, operator)
 
 
-def _queue_checked(system: str, request: dict[str, Any], content_id: str, operator: str) -> dict[str, Any]:
-    """Check the scenario again on the saved profile and queue exactly that plan, bound to the content id seen."""
+def _queue_checked(system: str, request: dict[str, Any], content_id: str, operator: str,
+                   origin: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Check the scenario again on the saved profile and queue exactly that plan, bound to the content id seen.
+    origin names a generated proposal it came from; without it the row came from the Run builder."""
     from chaosgen.evaluation.host_scenario import check_scenario
     from chaosgen.storage import host_fault_queue as q
 
@@ -116,6 +118,8 @@ def _queue_checked(system: str, request: dict[str, Any], content_id: str, operat
     plan = result["plan"]
     row = {"kind": "scenario", "plan": plan, "profile_id": system, "request": request,
            "approved_hash": result["content_id"], "queued_by": operator, "queued_at": int(time.time()), "state": "queued"}
+    if origin is not None:
+        row["origin"] = origin
     with q.LOCK:
         rows = q.load()
         rows.append(row)
@@ -505,7 +509,9 @@ def approve_host_proposal(proposal_id: str, request: Request, lock: MutatingLock
         host_proposals.close(proposal_id, "approved", approved_by=operator, queued_id=queued["queue_id"])
         return {"approved": True, "queue_id": queued["queue_id"]}
     # the content id the operator saw is the one generated; a changed profile makes it differ and refuses the approval
-    queued = _queue_checked(row["profile_id"], scenario["request"], scenario["content_id"], operator)
+    origin = {"kind": "proposal", "proposal_id": proposal_id, "trigger": row.get("trigger"),
+              "source": row.get("source"), "model": row.get("model")}
+    queued = _queue_checked(row["profile_id"], scenario["request"], scenario["content_id"], operator, origin)
     host_proposals.close(proposal_id, "approved", approved_by=operator, queued_run_id=queued["plan"]["run_id"])
     return {"approved": True, "run_id": queued["plan"]["run_id"]}
 

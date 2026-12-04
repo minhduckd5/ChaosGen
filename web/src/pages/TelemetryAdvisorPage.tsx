@@ -146,7 +146,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
   const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
   const startEpoch = startLocal ? Math.floor(new Date(startLocal).getTime() / 60000) * 60 : null;
-  const nowEpoch = Math.floor(Date.now() / 1000);
+  // the clock moves on while the form is open: a window that ends too recently becomes valid without retyping
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(tick);
+  }, []);
+  const nowEpoch = Math.floor(nowMs / 1000);
+  const readyAt = startEpoch !== null && Number.isFinite(startEpoch) ? startEpoch + observationMinutes * 60 + LIVE_SETTLE_SECONDS : null;
   // A profiled system has its own retention, and its baseline must fit inside it too.
   const maxAgeSeconds = selectedProfile
     ? (selectedProfile.retention_seconds || 0) - (selectedProfile.baseline_hours || 0) * 3600
@@ -427,7 +434,9 @@ export const TelemetryAdvisorPage: React.FC = () => {
             {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
             {windowKind === 'specific' && !validWindowStart && <p role="alert" data-testid="live-window-invalid">
               {startLocal
-                ? `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
+                ? readyAt !== null && readyAt > nowEpoch && startEpoch! >= nowEpoch - maxAgeSeconds
+                  ? `The window must end at least two minutes ago: Analyze opens at ${new Date(readyAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} local.`
+                  : `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
                 : 'Choose a start time for the window.'}
             </p>}
             {!validBaselineEnd && <p role="alert" data-testid="live-baseline-end-invalid">

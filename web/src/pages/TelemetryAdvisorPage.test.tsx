@@ -771,12 +771,35 @@ it('rejects a window that is in the future or older than the retention before ca
   const button = screen.getByTestId('analyze-live-evidence-btn');
   fireEvent.change(input, { target: { value: localInput(-3600000) } });          // an hour from now
   expect(button).toBeDisabled();
-  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('within the last 13 days');
+  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('Analyze opens at');
   fireEvent.change(input, { target: { value: localInput(20 * 86400000) } });     // 20 days ago
   expect(button).toBeDisabled();
   fireEvent.change(input, { target: { value: localInput(86400000) } });
   expect(button).toBeEnabled();
   expect(api.analyzeLiveEvidence).not.toHaveBeenCalled();
+});
+
+it('enables Analyze once a too-recent window is old enough, without retyping it', async () => {
+  const { act, fireEvent } = await import('@testing-library/react');
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Specific window'));
+    const button = screen.getByTestId('analyze-live-evidence-btn');
+    // 15 min ending about a minute ago: inside the two-minute settle time
+    fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value: localInput(16 * 60000) } });
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('Analyze opens at');
+    clock.mockReturnValue(new Date().getTime() + 90000);
+    act(() => { vi.advanceTimersByTime(15000); });
+    expect(button).toBeEnabled();
+    expect(screen.queryByTestId('live-window-invalid')).not.toBeInTheDocument();
+  } finally {
+    clock.mockRestore();
+    vi.useRealTimers();
+  }
 });
 
 it('pins a fixed baseline before the window, refuses one after it, and says which baseline was used', async () => {

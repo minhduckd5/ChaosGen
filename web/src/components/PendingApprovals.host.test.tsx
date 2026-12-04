@@ -52,6 +52,14 @@ describe('host runs in the shared pending queue', () => {
     expect(vi.mocked(api.listHostFaults).mock.invocationCallOrder[1]).toBeLessThan(arm.mock.invocationCallOrder[0]);
   });
 
+  it('says where a queued scenario came from: a generated proposal or the Run builder', async () => {
+    mount([{ ...scenario('queued'), origin: { kind: 'proposal', proposal_id: 'a1b2c3d4e5f60718', trigger: 'auto', source: 'model',
+      model: 'openai / openclaw-full' } }, scenario('queued', '6d6d6d6d6d6d6d6d')]);
+    const generated = await screen.findByTestId('host-queue-row-5c5c5c5c5c5c5c5c');
+    expect(within(generated).getByTestId('host-queue-origin')).toHaveTextContent('Auto · openai / openclaw-full');
+    expect(within(screen.getByTestId('host-queue-row-6d6d6d6d6d6d6d6d')).getByTestId('host-queue-origin')).toHaveTextContent('Run builder');
+  });
+
   it('refuses to arm when the queued row changed since it was shown', async () => {
     mount([scenario('queued')]);
     const arm = vi.spyOn(api, 'armHostFault');
@@ -104,7 +112,9 @@ describe('generated proposals in Pending approvals', () => {
     expect(within(row).getByTestId('queue-env-badge')).toHaveTextContent('Bare Metal');
     fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(approve).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
-    expect(await screen.findByText(/moved to the pending queue after a fresh Check/)).toBeInTheDocument();
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveTextContent('crash-under-load moved to the pending queue after a fresh Check. Nothing was injected. Open pending queue');
+    expect(notice.textContent!.match(/Nothing was injected/g)).toHaveLength(1);  // was said twice
   });
 
   it('shows why an approval was refused and keeps the proposal', async () => {
