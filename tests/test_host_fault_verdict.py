@@ -328,3 +328,24 @@ def test_a_partly_measured_scenario_is_inconclusive_never_failed():
     collapsed = receipt(recovery={"recovered": False, "seconds": 302, "polls": [{"at": 15, "problems": ["frontend-nginx errors 100.0%"]}]})
     failed = scenario_verdict(row, {PLAN["run_id"]: collapsed, "1" * 16: silent})
     assert failed.metadata["run_outcome"] == "FAIL" and failed.metadata["resilience"] == "collapsed"
+
+
+def test_a_window_that_closes_in_silence_is_not_measured_even_after_early_errors():
+    # scenario ce6bff1e: nginx 100 % errors for 30 s after the revert, a clean request at +26 s, two healthy polls,
+    # then the loader's p95 guard stopped it and the rest of the window was silent: not collapsed
+    errors = {"at": 15, "error_share": {"backend-api": None, "frontend-nginx": 1.0}, "down_units": [],
+              "problems": ["frontend-nginx errors 100.0%", "backend-api no traffic"]}
+    healthy = {"at": 45, "error_share": {"backend-api": 0.0, "frontend-nginx": 0.0}, "down_units": [], "problems": []}
+    polls = [errors, errors, healthy, healthy] + [{**SILENT, "at": 75 + 15 * i} for i in range(16)]
+    stopped = receipt(recovery={"recovered": False, "seconds": 302, "polls": polls,
+                                "access_logs": [{"access_log": "nginx-access", "first_clean_after_revert_s": 26}]},
+                      preflight={"sample": {}, "problems": [], "samples": 1})
+    report = verdict_from_receipt(stopped)
+    assert (report.metadata["resilience"], report.metadata["run_outcome"]) == ("untested", "INCONCLUSIVE")
+    message = next(c.message for c in report.checks if c.id == "client_stopped")
+    assert "about 75s after the revert, before recovery was confirmed" in message
+    assert "A clean request was seen 26s after the revert (access log)." in message
+
+    # too little silence at the close to have confirmed a recovery: the errors before it still mean collapsed
+    short = receipt(recovery={"recovered": False, "seconds": 302, "polls": [errors] * 17 + [SILENT] * 3})
+    assert verdict_from_receipt(short).metadata["resilience"] == "collapsed"

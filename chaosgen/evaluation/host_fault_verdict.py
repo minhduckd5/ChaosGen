@@ -40,13 +40,32 @@ def load_receipt(directory: Path, run_id: str) -> dict[str, Any]:
 NO_TRAFFIC_REASON = "no traffic at any entry point after the revert, so recovery was not measured (the client stopped)"
 
 
+def _is_silent(poll: dict[str, Any]) -> bool:
+    """Telemetry read, no unit down, and no entry point had any traffic."""
+    return (bool(poll.get("error_share")) and all(v is None for v in poll["error_share"].values()) and not poll.get("down_units")
+            and all(str(x).endswith(" no traffic") for x in poll.get("problems") or []))
+
+
+def _trailing_silence(polls: list[dict[str, Any]]) -> int:
+    count = 0
+    for poll in reversed(polls):
+        if not _is_silent(poll):
+            break
+        count += 1
+    return count
+
+
 def _silent_recovery(recovery: dict[str, Any]) -> bool:
-    """Not recovered only because nothing sent requests: every poll read telemetry, saw no unit down, and every entry
-    point had no traffic (run 1734a24c: the loader's p95 guard stopped it mid-fault). Silence is no evidence of failure."""
+    """Not recovered only because nothing sent requests: the window closed on at least as many silent polls as the
+    executor needs to confirm a recovery, so there was room to see one but nobody was asking, and no poll ever read a
+    unit down or failed to read telemetry. Errors early in the window do not change that (scenario ce6bff1e: nginx 100 %
+    errors for 30 s after the revert, a clean request at +26 s, then the loader's p95 guard stopped it). Silence is no
+    evidence of failure; errors right before the close still are."""
+    from chaosgen.lab.host_fault_executor import RECOVERY_HEALTHY_POLLS
+
     polls = recovery.get("polls") or []
-    return (not recovery.get("recovered") and bool(polls)
-            and all(p.get("error_share") and all(v is None for v in p["error_share"].values()) and not p.get("down_units")
-                    and all(str(x).endswith(" no traffic") for x in p.get("problems") or []) for p in polls))
+    return (not recovery.get("recovered") and bool(polls) and _trailing_silence(polls) >= min(len(polls), RECOVERY_HEALTHY_POLLS)
+            and all(p.get("error_share") and not p.get("down_units") for p in polls))
 
 
 def untested_reason(receipt: dict[str, Any]) -> str:
@@ -58,17 +77,25 @@ def untested_reason(receipt: dict[str, Any]) -> str:
 
 
 def client_stopped(receipt: dict[str, Any]) -> str | None:
-    """The client sent requests before the fault (preflight passes only with traffic) and none at all after the revert:
-    it stopped during the fault. Why is outside AIO's view (run 1734a24c: the loader's own p95 guard), but a client
-    that gives up under a fault is user impact, so the verdict names it instead of only saying "not measured"."""
-    if not _silent_recovery(receipt.get("recovery") or {}) or (receipt.get("preflight") or {}).get("problems"):
+    """The client sent requests before the fault (preflight passes only with traffic) and then stopped before recovery
+    was confirmed. Why is outside AIO's view (runs 1734a24c, ce6bff1e: the loader's own p95 guard), but a client that
+    gives up under a fault is user impact, so the verdict names it instead of only saying "not measured"."""
+    recovery = receipt.get("recovery") or {}
+    if not _silent_recovery(recovery) or (receipt.get("preflight") or {}).get("problems"):
         return None
-    seen = receipt.get("traffic_last_seen_s")
-    when = (f"; the last request was seen {seen}s into the {receipt['plan']['seconds']}s fault" if seen is not None
-            else "" if "traffic_last_seen_s" not in receipt else "; no request was seen at all during the fault")
-    return ("The client stopped sending during the fault: every entry point had traffic before it and none after the "
-            f"revert{when}. A client that gives up under a fault means users were affected; why it stopped is outside "
-            "AIO's view.")
+    polls = recovery.get("polls") or []
+    quiet = _trailing_silence(polls)
+    if quiet == len(polls):
+        seen = receipt.get("traffic_last_seen_s")
+        when = (f"; the last request was seen {seen}s into the {receipt['plan']['seconds']}s fault" if seen is not None
+                else "" if "traffic_last_seen_s" not in receipt else "; no request was seen at all during the fault")
+        what = f"during the fault: every entry point had traffic before it and none after the revert{when}"
+    else:
+        what = f"about {polls[len(polls) - quiet].get('at')}s after the revert, before recovery was confirmed"
+    clean = _first_clean(recovery)
+    seen_clean = f" A clean request was seen {clean:g}s after the revert (access log)." if clean is not None else ""
+    return (f"The client stopped sending {what}.{seen_clean} A client that gives up under a fault means "
+            "users were affected; why it stopped is outside AIO's view.")
 
 
 def _resilience(receipt: dict[str, Any]) -> str:
