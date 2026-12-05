@@ -331,3 +331,7 @@ deploy/host/vm/.terraform/
 deploy/host/vm/*.tfstate*
 deploy/host/vm/tfplan
 deploy/host/vm/.terraform.lock.hcl
+
+# local Python suite record (scripts/suite_record.py)
+/.suite-record.json
+/.suite-record.log
