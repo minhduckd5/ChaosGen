@@ -37,7 +37,7 @@ def load_receipt(directory: Path, run_id: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-NO_TRAFFIC_REASON = "no traffic at any entry point after the revert, so recovery was not measured (the client stopped)"
+NO_TRAFFIC_REASON = "no traffic at any entry point by the end of the recovery window, so recovery was not measured (the client stopped)"
 
 
 def _is_silent(poll: dict[str, Any]) -> bool:
