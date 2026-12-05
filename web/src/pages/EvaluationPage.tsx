@@ -9,6 +9,7 @@ import { resilienceStatus, runOutcomeStatus, verdictStatus } from '../lib/status
 import { StatusIndicator } from '../components/StatusIndicator';
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { envOfInfraId } from '../lib/environments';
+import { RunTimeline, type RunWindow } from '../components/RunTimeline';
 
 // Resilience class (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
 const RESILIENCE_TEXT: Record<string, string> = {
@@ -18,13 +19,6 @@ const RESILIENCE_TEXT: Record<string, string> = {
   untested: 'The fault did not run to a usable answer',
 };
 
-type RunWindow = {
-  status: string; window: { observation_start: number; observation_minutes: number; baseline_end: number };
-  impact_windows?: { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number }[];
-  eligible?: { unit: string; rank: number | null; signals: string[] }[];
-  network_paths?: { caller: string; callee: string; status: string }[];
-  baseline?: { status: 'clean' | 'moved' | 'contaminated' | 'unchecked'; detail: string };
-};
 const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
 const peakText = (signal: string, peak: number) =>
   signal.startsWith('latency') ? `${Number((peak * 1000).toFixed(1))} ms` : `${Number(peak.toFixed(3))}/s`;
@@ -41,7 +35,7 @@ function RunWindowEvidence({ effect }: { effect: RunWindow }) {
       className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-amber-300'}`}>{effect.baseline.detail}</p>}
     {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
       {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
-        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
+        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
       {(effect.eligible ?? []).map(e => <li key={e.unit}>Flagged #{e.rank ?? '—'}: {e.unit}{e.signals.length ? ` (${e.signals.join(', ').replace(/_/g, ' ')})` : ''}</li>)}
       {(effect.network_paths ?? []).map(n => <li key={`${n.caller}-${n.callee}`}>Path {n.caller} → {n.callee}: {n.status.replace(/_/g, ' ')}</li>)}
       {!effect.impact_windows?.length && !effect.eligible?.length && !effect.network_paths?.length && <li>Nothing flagged in this window.</li>}
@@ -238,7 +232,7 @@ export const EvaluationPage: React.FC = () => {
           <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-effect">
             Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
           </p>
-          {runWindow ? <RunWindowEvidence effect={runWindow} />
+          {runWindow ? <><RunTimeline effect={runWindow} resilience={resilience} /><RunWindowEvidence effect={runWindow} /></>
             : <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
               Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
                 : resiliencePending ? resiliencePending

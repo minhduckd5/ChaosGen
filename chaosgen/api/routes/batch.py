@@ -194,6 +194,17 @@ async def _verdict(content_id: str | None) -> dict[str, Any]:
 
 
 async def _run_effect(verdict: dict[str, Any]) -> dict[str, Any] | None:
+    """The run-window evidence plus each fault's audited start and stop (read fresh, never cached: the audit log is
+    the record), so the Verdict page can lay faults and user impact on one time axis."""
+    from chaosgen.api.routes import telemetry
+    from chaosgen.evaluation import batch_verdict as bv
+
+    effect = await _run_window_evidence(verdict)
+    faults = bv.fault_spans(verdict, telemetry._audited_experiments())
+    return {**effect, "faults": faults} if effect is not None and faults else effect
+
+
+async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None:
     """Analyze of the Boutique lab over the batch's own window, once: cached beside the verdict. Pending until the
     window has settled. Never changes the stored verdict or its outcome."""
     import hashlib

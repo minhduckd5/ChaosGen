@@ -42,7 +42,7 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
             if span is not None and report.metadata.get("resilience") != "untested":
                 effect = await _run_effect(span, folder)
                 if effect is not None:
-                    host_fault_verdict.with_effect(report, effect)
+                    host_fault_verdict.with_effect(report, _with_faults(effect, list(receipts.values())))
             return _presented(report)
         try:
             receipt = host_fault_verdict.load_receipt(folder, run_id)
@@ -52,7 +52,7 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
         if report.metadata.get("resilience") != "untested":
             effect = await _run_effect(receipt, folder)
             if effect is not None:
-                host_fault_verdict.with_effect(report, effect)
+                host_fault_verdict.with_effect(report, _with_faults(effect, [receipt]))
         return _presented(report)
     try:
         report = load_verdict_report(run_verdict_path(run_id))
@@ -128,6 +128,14 @@ def _presented(report) -> dict[str, Any]:
             "improvement_notes": [f"{effect.get('detail')}. Establish the effect before accepting the resilience claim."],
         }
     return {**report.model_dump(mode="json"), "presentation": presentation}
+
+
+def _with_faults(effect: dict[str, Any], receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The receipts' fault windows beside the run-window evidence, for the timeline; added on read, never cached."""
+    from chaosgen.evaluation import host_fault_verdict
+
+    faults = host_fault_verdict.fault_spans(receipts)
+    return {**effect, "faults": faults} if faults else effect
 
 
 def _scenario_row(run_id: str) -> dict[str, Any] | None:

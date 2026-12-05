@@ -205,6 +205,20 @@ def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:
 _RESILIENCE_ORDER = ("resilient", "recovered", "collapsed")  # worst last
 
 
+def fault_spans(receipts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each step's fault window and when its unit was healthy again, for the Verdict page's timeline."""
+    spans = []
+    for r in receipts:
+        fault = r.get("fault_window")
+        if not fault:
+            continue
+        seconds = (r.get("recovery") or {}).get("seconds")
+        spans.append({"name": f"{r['plan'].get('fault', 'fault')} on {r['plan']['unit']}", "target": r["plan"]["unit"],
+                      "start": fault["start"], "end": fault["end"], "closed": True,
+                      **({"recovered": fault["end"] + int(seconds)} if seconds is not None else {})})
+    return sorted(spans, key=lambda f: (f["start"], f["name"]))
+
+
 def scenario_window(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     """A receipt-shaped span over every step that ran, for effect_window: first start to the last end + recovery."""
     ran = [r for r in receipts.values() if r.get("fault_window")]

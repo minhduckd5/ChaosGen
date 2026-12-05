@@ -113,7 +113,8 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     renderPage();
     const block = await screen.findByTestId('verdict-run-window');
     expect(block).toHaveTextContent('16:05 UTC for 5 min');
-    expect(block).toHaveTextContent('User impact: frontend-nginx latency p95 16:10 UTC–16:13 UTC, peak 98 ms');
+    expect(block).toHaveTextContent('User impact: frontend-nginx latency p95 16:09 UTC–16:13 UTC, peak 98 ms');  // from the start of the first minute, like the timeline
+    expect(screen.getByTestId('run-timeline')).toHaveAccessibleName(/16:05–16:10 UTC: 0 fault\(s\), 1 user-impact window/);
     expect(block).toHaveTextContent('Flagged #1: backend-jvm (restarts)');
     expect(block).toHaveTextContent('Path frontend-nginx → backend-api: callee unknown');
     expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Observed fault effect: observed. 1 user-impact window(s)');

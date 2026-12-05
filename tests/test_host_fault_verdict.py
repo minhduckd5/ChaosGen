@@ -162,8 +162,20 @@ def test_the_route_analyzes_the_settled_run_window_once_and_caches_it(tmp_path, 
     assert calls == [("p12", 120, 2, -7200, False, -7200), ("p12", 9, 2, 0, False, 0)]  # fault 100..160 + 60 s recovery + 300 s tail → 00:00 for 9 min
     assert body["metadata"]["effect"]["status"] == "observed"
     assert any(c["id"] == "effect_observed" and c["passed"] for c in body["checks"])
-    client.get(f"/v1/verdict/run/{PLAN['run_id']}")
+    assert body["metadata"]["effect"]["faults"] == [{"name": "cpu on backend-jvm", "target": "backend-jvm", "start": 100,
+                                                     "end": 160, "closed": True, "recovered": 220}]  # timeline lane
+    again = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
     assert len(calls) == 2 and (folder / f"host-fault-run-window-{PLAN['run_id']}.json").exists()
+    assert again["metadata"]["effect"]["faults"][0]["recovered"] == 220  # added on read, also over the cache
+    cached = json.loads((folder / f"host-fault-run-window-{PLAN['run_id']}.json").read_text(encoding="utf-8"))
+    assert "faults" not in cached
+
+
+def test_fault_spans_skip_steps_that_never_ran_and_omit_an_unknown_recovery():
+    from chaosgen.evaluation.host_fault_verdict import fault_spans
+
+    spans = fault_spans([receipt(fault_window=None), receipt(recovery=None, fault_window={"start": 50, "end": 80})])
+    assert spans == [{"name": "cpu on backend-jvm", "target": "backend-jvm", "start": 50, "end": 80, "closed": True}]
 
 
 def test_the_route_reports_pending_before_the_window_settles_and_survives_a_failed_analyze(tmp_path, monkeypatch):

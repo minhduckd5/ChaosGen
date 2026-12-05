@@ -69,6 +69,14 @@ def test_span_window_and_targets_come_from_the_audited_runs():
     assert bv.run_span(verdict(), runs[1:]) is None
 
 
+def test_fault_spans_give_each_step_that_ran_its_audited_start_and_stop():
+    runs = [{"run_id": RUN, "start": 1000, "end": 1078, "closed": False, "infra_id": None}]
+    assert bv.fault_spans(verdict(), runs) == [
+        {"name": "b-s1", "target": "default/productcatalogservice", "start": 1000, "end": 1078, "closed": False}]
+    assert bv.fault_spans(verdict(), []) == []  # no audit record: no lane, never an invented one
+    assert bv.fault_spans(verdict(run_id=None), runs) == []
+
+
 # --- routes: analyzed once over the settled window, cached, never live in tests ---
 
 @pytest.fixture
@@ -130,6 +138,8 @@ def test_run_verdict_of_a_chaos_mesh_run_gets_a_resilience_class_and_run_window(
     assert meta["resilience"] == "recovered" and "frontend error_rate" in meta["resilience_reason"]
     assert meta["effect"]["detail"].startswith("Chaos Mesh killed")  # the injection effect is untouched
     assert meta["run_window"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
+    assert meta["run_window"]["faults"] == [
+        {"name": "b-s1", "target": None, "start": 1000, "end": 1078, "closed": True}]  # the timeline's fault lane
     assert calls == [(120, 2, -6300, False, -6300), (8, 2, 900, False, 900)]
     stored = json.loads((routes[2] / "verdicts" / f"{RUN}.json").read_text(encoding="utf-8"))
     assert "resilience" not in stored["metadata"]  # rated on read, never written into the saved verdict

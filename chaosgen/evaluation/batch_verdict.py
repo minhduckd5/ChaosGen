@@ -82,6 +82,15 @@ def run_span(verdict: Dict[str, Any], runs: List[Dict[str, Any]]) -> Optional[Di
             "closed": all(r["closed"] for r in mine), "infra_ids": sorted({r["infra_id"] for r in mine if r.get("infra_id")})}
 
 
+def fault_spans(verdict: Dict[str, Any], runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Each step that ran, with its audited start and stop, for the Verdict page's timeline (one lane per fault)."""
+    audited = {r["run_id"]: r for r in runs}
+    spans = [{"name": s["name"], "target": s.get("target"), "start": audited[s["run_id"]]["start"],
+              "end": audited[s["run_id"]]["end"], "closed": audited[s["run_id"]]["closed"]}
+             for s in _ran(verdict) if s["run_id"] in audited]
+    return sorted(spans, key=lambda f: (f["start"], f["name"]))
+
+
 def effect_window(span: Dict[str, Any]) -> Dict[str, int]:
     start = (int(span["start"]) - EFFECT_LEAD_SECONDS) // 60 * 60
     end = int(span["end"]) + EFFECT_TAIL_SECONDS
