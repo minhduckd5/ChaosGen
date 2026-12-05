@@ -99,7 +99,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   expect(screen.getAllByText('Eligible to draft')).toHaveLength(2);
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();
-  expect(screen.getByText(/frontend error rate: 2 min above its limit from 01:08 UTC, peak 0.6/)).toBeVisible();
+  expect(screen.getByText(/frontend error rate: 2 min above its limit from 01:07 UTC, peak 0.6/)).toBeVisible();
 });
 
 it('requires the observation entry-point file before an earlier entry-point file is used', () => {

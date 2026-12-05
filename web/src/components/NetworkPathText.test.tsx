@@ -10,6 +10,7 @@ const base: NetworkPathFinding = {
 describe('networkPathText', () => {
   it('names the path when only the proxy slowed down', () => {
     expect(networkPathText(base)).toMatch(/frontend-nginx p95 487\.5 ms, backend-api 31 ms\): .*between them/);
+    expect(networkPathText(base)).toMatch(/^11:07-11:09 UTC/);  // from the start of the first minute
   });
   it('keeps an eligible unit as a candidate and handles a missing upstream peak', () => {
     expect(networkPathText({ ...base, status: 'unit_candidate', units: ['frontend-host'] })).toMatch(/frontend-host also deviated/);

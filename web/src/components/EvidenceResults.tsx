@@ -39,7 +39,7 @@ export function crossCheckText(check: LogCrossCheck): string {
   return only ? `${head} ${only} seen only in the logs.` : head;
 }
 export function networkPathText(f: NetworkPathFinding): string {
-  const at = `${new Date(f.first_minute_end * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
+  const at = `${new Date((f.first_minute_end - 60) * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
   const upstream = f.caller_upstream_peak == null ? '' : `, ${f.caller} upstream time ${impactPeak('latency', f.caller_upstream_peak)}`;
   const peaks = `${f.caller} p95 ${impactPeak('latency', f.caller_peak)}, ${f.callee} ${f.callee_peak == null ? 'no data' : impactPeak('latency', f.callee_peak)}${upstream}`;
   return `${at} (${peaks}): ` + {
@@ -248,7 +248,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
                 longest {deviation.longest_episode_minutes} min</>}
           </li>)}
           {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
-            {window.service} {label(window.signal)}: {window.minutes} min above its limit from {clock(window.first_minute_end)}, peak {impactPeak(window.signal, window.peak)}
+            {window.service} {label(window.signal)}: {window.minutes} min above its limit from {clock(window.first_minute_end - 60)}, peak {impactPeak(window.signal, window.peak)}
           </li>)}
           {triage.isolated_excursions?.map(item => <li key={`iso-${item.signal}`}>
             {label(item.signal)}: isolated excursion, {item.outside_minutes} min above threshold
@@ -389,7 +389,7 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
       {report.user_impact && <div><dt>Entry point</dt>
         <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.
           {report.user_impact.status === 'evaluated' && <span data-testid="impact-summary">{report.user_impact.windows.length
-            ? ` User impact: ${report.user_impact.windows.map(w => `${w.service} ${label(w.signal)} ${clock(w.first_minute_end).slice(0, 5)}–${clock(w.last_minute_end)}, peak ${impactPeak(w.signal, w.peak)}`).join('; ')}.`
+            ? ` User impact: ${report.user_impact.windows.map(w => `${w.service} ${label(w.signal)} ${clock(w.first_minute_end - 60).slice(0, 5)}–${clock(w.last_minute_end)}, peak ${impactPeak(w.signal, w.peak)}`).join('; ')}.`
             : ' User impact: none in this window.'}</span>}</dd></div>}
       {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>
         <dt>Access log {check.access_log}</dt><dd>{crossCheckText(check)}</dd></div>)}
