@@ -120,9 +120,9 @@ def _presented(report) -> dict[str, Any]:
             ],
         }
     effect = report.metadata.get("effect") or {}
-    # a client that stopped under the fault is an effect, so "no visible effect" would contradict the checks
+    # a stopped client, or a step that was measured, is already an effect: "no visible effect" would contradict it
     if (report.metadata.get("run_outcome") == "INCONCLUSIVE" and effect.get("status") in ("none", "not_measured")
-            and not report.metadata.get("client_stopped")):
+            and not report.metadata.get("client_stopped") and not report.metadata.get("measured_steps")):
         seen = effect["status"] == "none"
         presentation = {
             "status_label": "NO EFFECT OBSERVED" if seen else "EFFECT NOT MEASURED",

@@ -279,3 +279,5 @@ def test_a_partly_measured_scenario_keeps_its_run_window_evidence(tmp_path, monk
     body = TestClient(app).get(f"/v1/verdict/run/{plan['run_id']}").json()
     assert body["metadata"]["run_outcome"] == "INCONCLUSIVE" and body["metadata"]["measured_steps"] == ["s1a resilient", "s1b resilient"]
     assert body["metadata"]["effect"]["status"] == "none"
+    # the measured steps are evidence of their own: never "no effect observed"
+    assert body["presentation"]["status_label"] == "INCONCLUSIVE"
