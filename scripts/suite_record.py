@@ -88,7 +88,8 @@ def run(force: bool) -> int:
         return 0
     # pytest.ini's addopts need pytest-cov; without it the run keeps everything else and says so in the record
     args = [] if importlib.util.find_spec("pytest_cov") else ["-o", "addopts="]
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args]
+    workers = ["-n", "auto"] if importlib.util.find_spec("xdist") else []  # as CI runs it
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *workers, *args]
     started = time.time()
     with LOG.open("w", encoding="utf-8") as log:
         code = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
