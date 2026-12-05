@@ -171,6 +171,28 @@ def test_the_route_analyzes_the_settled_run_window_once_and_caches_it(tmp_path, 
     assert "faults" not in cached
 
 
+def test_two_reads_at_once_analyze_the_run_window_once_and_both_get_the_effect(tmp_path, monkeypatch):
+    import asyncio
+
+    from chaosgen.api.routes import telemetry
+    from chaosgen.api.routes import verdict as route
+
+    calls = []
+
+    async def analyze(system, minutes, hours, start, inspect, baseline_end):
+        calls.append(minutes)
+        await asyncio.sleep(0.05)  # the second read arrives while this one is still analyzing
+        return {"report": {"user_impact": {"windows": []}} if minutes == 120 else REPORT}
+    monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    _, folder = _route(tmp_path, monkeypatch)
+
+    async def both():
+        return await asyncio.gather(route._run_effect(receipt(), folder), route._run_effect(receipt(), folder))
+    first, second = asyncio.run(both())
+    assert calls == [120, 9]  # one baseline check and one run-window Analyze, not two of each
+    assert first["status"] == second["status"] == "observed"
+
+
 def test_fault_spans_skip_steps_that_never_ran_and_omit_an_unknown_recovery():
     from chaosgen.evaluation.host_fault_verdict import fault_spans
 

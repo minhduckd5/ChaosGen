@@ -71,6 +71,12 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
 
 MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
 _CAPTURE_UPLOAD_LOCK = threading.Lock()
+_EFFECT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def effect_lock(key: str) -> asyncio.Lock:
+    """One run-window Analyze per cached effect: a second read of the same verdict waits, then reads the cache."""
+    return _EFFECT_LOCKS.setdefault(key, asyncio.Lock())
 _FROZEN_ADVISOR_LOCK = threading.Lock()
 _FROZEN_REVIEW_TTL = 30 * 60
 

@@ -164,25 +164,26 @@ async def _run_effect(receipt: dict[str, Any], directory) -> dict[str, Any] | No
     if window is None:
         return None
     cached = hv.effect_path(directory, receipt["run_id"])
-    if cached.exists():
-        return json.loads(cached.read_text(encoding="utf-8"))
-    ready = window["observation_start"] + window["observation_minutes"] * 60 + telemetry.LIVE_SETTLE_SECONDS
-    if time.time() < ready:
-        return {"status": "pending", "detail": f"Analyze runs on this run's window from {time.strftime('%H:%M UTC', time.gmtime(ready))}.",
-                "window": window}
-    profile_id = _profile_of(receipt["run_id"])
-    if profile_id is None:
-        return {"status": "not_measured", "detail": "The run's profile is no longer in the queue history.", "window": window}
-    hours = telemetry.LIVE_BASELINE_HOURS
+    async with telemetry.effect_lock(str(cached)):
+        if cached.exists():
+            return json.loads(cached.read_text(encoding="utf-8"))
+        ready = window["observation_start"] + window["observation_minutes"] * 60 + telemetry.LIVE_SETTLE_SECONDS
+        if time.time() < ready:
+            return {"status": "pending", "detail": f"Analyze runs on this run's window from {time.strftime('%H:%M UTC', time.gmtime(ready))}.",
+                    "window": window}
+        profile_id = _profile_of(receipt["run_id"])
+        if profile_id is None:
+            return {"status": "not_measured", "detail": "The run's profile is no longer in the queue history.", "window": window}
+        hours = telemetry.LIVE_BASELINE_HOURS
 
-    async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
-        return (await telemetry._analyze_system_live(profile_id, minutes, hours, start, False, baseline_end))["report"]
-    baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
-    window = {**window, "baseline_end": baseline["end"]}
-    try:
-        report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
-    except HTTPException as exc:  # busy, tunnel or retention: shown, retried on the next request, never fails the verdict
-        return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
-    effect = {**hv.summarize_effect(report, window, receipt["plan"]["unit"]), "baseline": baseline}
-    cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
-    return effect
+        async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
+            return (await telemetry._analyze_system_live(profile_id, minutes, hours, start, False, baseline_end))["report"]
+        baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
+        window = {**window, "baseline_end": baseline["end"]}
+        try:
+            report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
+        except HTTPException as exc:  # busy, tunnel or retention: shown, retried on the next request, never fails the verdict
+            return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
+        effect = {**hv.summarize_effect(report, window, receipt["plan"]["unit"]), "baseline": baseline}
+        cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
+        return effect

@@ -228,26 +228,27 @@ async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None
     runs = sorted(s["run_id"] for stage in verdict["stages"] for s in stage["steps"] if s.get("run_id"))
     key = hashlib.sha256(json.dumps([verdict["content_id"], runs, "clean-baseline"]).encode()).hexdigest()[:16]
     cached = batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
-    if cached.exists():
-        return json.loads(cached.read_text(encoding="utf-8"))
-    ready = window["observation_start"] + window["observation_minutes"] * 60 + telemetry.LIVE_SETTLE_SECONDS
-    if time.time() < ready:
-        return {"status": "pending", "window": window,
-                "detail": f"Analyze runs on this batch's window from {time.strftime('%H:%M UTC', time.gmtime(ready))}."}
-    hours = telemetry.LIVE_BASELINE_HOURS
+    async with telemetry.effect_lock(str(cached)):
+        if cached.exists():
+            return json.loads(cached.read_text(encoding="utf-8"))
+        ready = window["observation_start"] + window["observation_minutes"] * 60 + telemetry.LIVE_SETTLE_SECONDS
+        if time.time() < ready:
+            return {"status": "pending", "window": window,
+                    "detail": f"Analyze runs on this batch's window from {time.strftime('%H:%M UTC', time.gmtime(ready))}."}
+        hours = telemetry.LIVE_BASELINE_HOURS
 
-    async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
-        return (await telemetry._analyze_boutique_live(minutes, hours, start, False, baseline_end))["report"]
-    baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
-    window = {**window, "baseline_end": baseline["end"]}
-    try:
-        report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
-    except HTTPException as exc:  # busy, unreachable or retention: shown, retried on the next request
-        return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
-    effect = {**summarize_effect(report, window, bv.targets(verdict)), "baseline": baseline}
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
-    return effect
+        async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
+            return (await telemetry._analyze_boutique_live(minutes, hours, start, False, baseline_end))["report"]
+        baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
+        window = {**window, "baseline_end": baseline["end"]}
+        try:
+            report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
+        except HTTPException as exc:  # busy, unreachable or retention: shown, retried on the next request
+            return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
+        effect = {**summarize_effect(report, window, bv.targets(verdict)), "baseline": baseline}
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
+        return effect
 
 
 @router.get("/batch/templates", summary="Batch templates saved to the Catalog (read-only)")
