@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
@@ -49,7 +50,8 @@ function detail(value: unknown): string {
 
 // --- START MODIFICATION ---
 // Present the persisted operational verdict using the legacy GUI's stakeholder fields.
-export const EvaluationPage: React.FC = () => {
+/** summary: the Overview's focal card - the answer and its timeline, with the evidence one click away on the Verdict page. */
+export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = false }) => {
   // ?run=<run id> opens that run's verdict, whatever its environment; otherwise the last saved verdict.
   const [hostRun, setHostRun] = useState<string | null>(() => new URLSearchParams(window.location.search).get('run'));
   const choose = (runId: string | null) => {
@@ -110,12 +112,14 @@ export const EvaluationPage: React.FC = () => {
       <Panel className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
-            <Scale className="h-5 w-5 text-cyan-400" /> Operational verdict
+            <Scale className="h-5 w-5 text-cyan-400" /> {summary ? 'Latest verdict' : 'Operational verdict'}
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
             After a chaos test: did the system meet its resilience claim, and where should it improve?
           </p>
         </div>
+        {summary && report && <Link to="/evaluation" className="ml-auto text-xs text-cyan-400 hover:text-cyan-300" data-testid="verdict-full-link">
+          Full verdict and evidence →</Link>}
         <Button
           type="button"
           onClick={() => void refetch()}
@@ -126,7 +130,7 @@ export const EvaluationPage: React.FC = () => {
         </Button>
       </Panel>
 
-      {finished.length > 0 && (
+      {!summary && finished.length > 0 && (
         <Panel className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
           <label htmlFor="verdict-source">Show the verdict of</label>
           <select id="verdict-source" aria-label="Verdict source" value={hostRun ?? ''} onChange={e => choose(e.target.value || null)}
@@ -181,6 +185,8 @@ export const EvaluationPage: React.FC = () => {
             </div>
           </div>
 
+          {summary && runWindow && <RunTimeline effect={runWindow} resilience={resilience} />}
+          {!summary && <>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
               <h3 className="text-xs font-semibold text-zinc-400">What we claimed</h3>
@@ -237,6 +243,7 @@ export const EvaluationPage: React.FC = () => {
               Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
                 : resiliencePending ? resiliencePending
                 : `not available for ${shownEnv.name} runs yet. Open Analyze with Specific window over the run's time to see it.`}</p>}
+          </>}
           {peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
               <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>
@@ -255,6 +262,7 @@ export const EvaluationPage: React.FC = () => {
               </ul>
             </div>
           )}
+          {!summary && <>
           <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
             <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
             <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>
@@ -275,6 +283,7 @@ export const EvaluationPage: React.FC = () => {
               {JSON.stringify(report, null, 2)}
             </pre>
           </details>
+          </>}
         </section>
       ) : null}
     </div>

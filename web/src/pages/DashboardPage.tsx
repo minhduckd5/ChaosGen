@@ -189,29 +189,18 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* MS-D1: Connected environments on Dashboard (honesty) */}
+      {/* the latest verdict is the page's answer: it comes first, the filter and counts below it */}
+      <EvaluationPage summary />
+
       <section
         data-testid="connected-environments"
-        className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
+        className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2"
       >
-        <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
-          <Waypoints className="h-3.5 w-3.5 text-cyan-400" />
-          Connected environments
-        </div>
-        <p className="text-[11px] text-zinc-500">
-          View filter scopes Overview counts, recent runs and waiting scripts (infra_id filter, including
-          pre-D3a bare tags aliased to the legacy profile). It does not switch kubeconfig for
-          inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
-          not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
-        </p>
-        {aliasedBareCount > 0 && activeTarget.bareInfraId ? (
-          <p className="text-[11px] text-amber-200/90" data-testid="legacy-infra-alias-note">
-            Includes pre-D3a runs tagged `{activeTarget.bareInfraId}` ({aliasedBareCount} in
-            scope).
-          </p>
-        ) : null}
-        <label className="block text-zinc-400">
-          View filter
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Waypoints aria-hidden="true" className="h-3.5 w-3.5 text-zinc-500" />
+          <label htmlFor="connected-env-select" className="text-zinc-400">View filter</label>
           <select
+            id="connected-env-select"
             data-testid="connected-env-select"
             value={activeTarget.id}
             disabled={settingsLoading}
@@ -219,7 +208,7 @@ export const DashboardPage: React.FC = () => {
               const next = connectedTargets.find((t) => t.id === e.target.value);
               if (next) setActiveTarget(next);
             }}
-            className="mt-1 w-full max-w-md rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200"
+            className="w-full max-w-md rounded border border-industrial-700 bg-industrial-950 px-2 py-1.5 text-zinc-200 sm:w-auto sm:min-w-[20rem]"
           >
             {connectedTargets.map((t) => (
               <option key={t.id} value={t.id}>
@@ -228,30 +217,30 @@ export const DashboardPage: React.FC = () => {
               </option>
             ))}
           </select>
-        </label>
-        {!settingsWrap ? <p className="text-zinc-500">Connection profiles unavailable.</p> : configuredOnly.length === 0 ? (
-          <div className="text-[11px] text-amber-300/90">
+          <span className="text-[11px] text-zinc-500">scopes the counts, recent runs and waiting scripts below</span>
+        </div>
+        {aliasedBareCount > 0 && activeTarget.bareInfraId ? (
+          <p className="text-[11px] text-zinc-400" data-testid="legacy-infra-alias-note">
+            Includes pre-D3a runs tagged `{activeTarget.bareInfraId}` ({aliasedBareCount} in
+            scope).
+          </p>
+        ) : null}
+        {!settingsWrap ? <p className="text-zinc-500">Connection profiles unavailable.</p> : configuredOnly.length === 0 && (
+          <div className="text-[11px] text-zinc-400">
             No Connect drivers have saved fields yet.{' '}
             <Link to="/settings" className="text-cyan-400 hover:text-cyan-300">
               Open Settings → Connect
             </Link>
           </div>
-        ) : (
-          <ul className="flex flex-wrap gap-2 text-[10px]">
-            {configuredOnly.map((t) => (
-              <li
-                key={t.id}
-                className={`rounded border px-2 py-1 ${
-                  t.id === activeTarget.id
-                    ? 'border-cyan-600 bg-cyan-950/40 text-cyan-200'
-                    : 'border-industrial-700 text-zinc-400'
-                }`}
-              >
-                {t.type}: configured
-              </li>
-            ))}
-          </ul>
         )}
+        <details className="text-[11px] text-zinc-500">
+          <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-300">What the view filter does and does not do</summary>
+          <p className="mt-1 max-w-3xl">
+            It filters by infra_id, including pre-D3a bare tags aliased to the legacy profile. It does not switch kubeconfig for
+            inject unless that profile is also set as the execution profile in Settings → Connect. Selection does
+            not prove live connectivity or enable multi-run — G2=A serial FSM unchanged.
+          </p>
+        </details>
       </section>
 
       {/* --- START MODIFICATION --- MS-D2 ops KPIs (Option C; no idle KPI) */}
@@ -467,8 +456,6 @@ export const DashboardPage: React.FC = () => {
           </Link>
         </div>
       </section>
-
-      <EvaluationPage />
 
       {/* Recent runs */}
       <section className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">

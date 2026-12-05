@@ -182,6 +182,19 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(document.querySelector('[data-testid="ops-kpis"] iframe')).toBeNull();
   });
 
+  it('leads with the latest verdict as a summary and leaves the evidence to the Verdict page', async () => {
+    renderDash();
+    expect(await screen.findByTestId('verdict-full-link')).toHaveAttribute('href', '/evaluation');
+    expect(screen.getByRole('heading', { name: /Latest verdict/ })).toBeInTheDocument();
+    expect(screen.queryByText('Where to improve')).toBeNull();
+    expect(screen.queryByText('Raw verdict record')).toBeNull();
+    expect(screen.queryByLabelText('Verdict source')).toBeNull();
+    // the answer comes before the filter that scopes the counts below it
+    const verdict = screen.getByTestId('verdict-status');
+    const filter = screen.getByTestId('connected-environments');
+    expect(verdict.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // MODIFIED: Dashboard must use the same failure semantics as Evaluation.
   it('does not color a failed verdict as success', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
