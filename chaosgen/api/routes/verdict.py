@@ -119,7 +119,9 @@ def _presented(report) -> dict[str, Any]:
             ],
         }
     effect = report.metadata.get("effect") or {}
-    if report.metadata.get("run_outcome") == "INCONCLUSIVE" and effect.get("status") in ("none", "not_measured"):
+    # a client that stopped under the fault is an effect, so "no visible effect" would contradict the checks
+    if (report.metadata.get("run_outcome") == "INCONCLUSIVE" and effect.get("status") in ("none", "not_measured")
+            and not report.metadata.get("client_stopped")):
         seen = effect["status"] == "none"
         presentation = {
             "status_label": "NO EFFECT OBSERVED" if seen else "EFFECT NOT MEASURED",

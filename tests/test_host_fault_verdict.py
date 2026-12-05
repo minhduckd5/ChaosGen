@@ -298,3 +298,33 @@ def test_a_service_that_came_back_during_the_window_says_so():
                                                     "access_logs": [{"first_clean_after_revert_s": -22}]}))
     check = next(c for c in report.checks if c.id == "first_clean_request")
     assert check.observed == -22.0 and "22s before the revert" in check.message
+
+
+def test_a_partly_measured_scenario_is_inconclusive_never_failed():
+    # scenarios df107f49 / 4d2ea781: s1 recovered, then the client stopped, so s2 ran unmeasured and s3 was skipped
+    from chaosgen.api.routes.verdict import _presented
+    from chaosgen.evaluation.host_fault_verdict import scenario_verdict
+
+    step = {"fault": "db_block", "unit": "backend-host"}
+    row = {"plan": {"run_id": "fedcba9876543210", "name": "s7", "stages": [
+        {"steps": [{**step, "run_id": PLAN["run_id"]}]}, {"steps": [{**step, "run_id": "1" * 16}]},
+        {"steps": [{**step, "run_id": "2" * 16}]}]}}
+    recovered = receipt(recovery={"recovered": True, "seconds": 90, "polls": [{"at": 15, "problems": ["frontend-nginx errors 100.0%"]}]})
+    silent = receipt(run_id="1" * 16, recovery={"recovered": False, "seconds": 302, "polls": [SILENT] * 20},
+                     preflight={"sample": {}, "problems": [], "samples": 1}, traffic_last_seen_s=None)
+    report = scenario_verdict(row, {PLAN["run_id"]: recovered, "1" * 16: silent})
+    meta = report.metadata
+    assert (meta["run_outcome"], meta["resilience"], meta["client_stopped"]) == ("INCONCLUSIVE", "untested", True)
+    assert meta["measured_steps"] == ["s1 recovered"]
+    assert meta["inconclusive_reasons"][-1] == "the client stopped sending during s2"
+    assert report.rationale.startswith("Part of the scenario gave no usable answer") and "Measured: s1 recovered." in report.rationale
+    # the unmeasured check stays visible, but it is no answer, never a miss
+    assert "Missed" not in report.rationale and any(c.id == "s2:fault_ran" and c.inconclusive for c in report.checks)
+    # Analyze saw nothing, yet the client gave up: never "no effect observed"
+    presented = _presented(report.model_copy(update={"metadata": {**meta, "effect": {"status": "none", "detail": "x"}}}))
+    assert presented["presentation"]["status_label"] == "INCONCLUSIVE"
+
+    # a measured step that really failed still fails the scenario, whatever else gave no answer
+    collapsed = receipt(recovery={"recovered": False, "seconds": 302, "polls": [{"at": 15, "problems": ["frontend-nginx errors 100.0%"]}]})
+    failed = scenario_verdict(row, {PLAN["run_id"]: collapsed, "1" * 16: silent})
+    assert failed.metadata["run_outcome"] == "FAIL" and failed.metadata["resilience"] == "collapsed"

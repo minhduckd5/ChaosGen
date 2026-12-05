@@ -31,7 +31,8 @@ export type VerdictTone = 'success' | 'warning' | 'danger' | 'neutral';
 // MODIFIED: resolve the persisted run outcome before assigning a semantic color.
 export function verdictDisplay(report: VerdictReport): { label: string; tone: VerdictTone } {
   if (report.metadata?.run_outcome === 'INCONCLUSIVE') {
-    const effect = verdictEffect(report)?.status;
+    // a client that stopped under the fault is an effect, so "no effect observed" would contradict the checks
+    const effect = report.metadata?.client_stopped ? undefined : verdictEffect(report)?.status;
     const label = effect === 'none' ? 'NO EFFECT OBSERVED' : effect === 'not_measured' ? 'EFFECT NOT MEASURED' : 'INCONCLUSIVE';
     return { label, tone: 'warning' };
   }

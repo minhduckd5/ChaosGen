@@ -289,6 +289,7 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
     tested: list[ExpectationVerdictReport] = []
     no_answer: list[str] = []  # steps with a receipt but no usable answer, each with its reason
     stopped: list[str] = []    # steps during which the client stopped sending
+    measured: list[str] = []   # steps that gave an answer, with their resilience class
     halted = row.get("abort_reason") == "operator halt"
     for s, stage in enumerate(plan["stages"], 1):
         for i, step in enumerate(stage["steps"]):
@@ -304,6 +305,7 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             checks += [c.model_copy(update={"id": f"{tag}:{c.id}", "message": f"{what}: {c.message}"}) for c in report.checks]
             if report.metadata["resilience"] != "untested":
                 tested.append(report)
+                measured.append(f"{tag} {report.metadata['resilience']}")
             else:
                 no_answer.append(f"{what}: {untested_reason(receipt)}")
             if report.metadata.get("client_stopped"):
@@ -323,8 +325,22 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             rationale="No step gave a usable answer, so the claim was not tested"
             + (f" ({'; '.join(no_answer)})." if no_answer else ".") + users,
             metadata=metadata)
+    # an unmeasured step is "no answer", never a miss: only checks that measured something can fail the scenario
+    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
+    if no_answer and not failed:
+        reasons = no_answer + ([f"the client stopped sending during {', '.join(stopped)}"] if stopped else [])
+        metadata = _scenario_metadata(row, "untested", "ABORTED" if halted else "INCONCLUSIVE")
+        metadata.update(inconclusive_reasons=reasons, measured_steps=measured, resilience_reason=(
+            f"Only part of the scenario was measured ({'; '.join(measured)}), so it has no class as a whole"
+            + (". Users were affected: a client that gives up under a fault is user impact" if stopped else "") + "."))
+        if stopped:
+            metadata["client_stopped"] = True
+        return ExpectationVerdictReport(
+            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Scenario {plan['name']}", checks=checks,
+            rationale=f"Part of the scenario gave no usable answer, so the claim was not tested as a whole. Measured: "
+            f"{'; '.join(measured)}. No usable answer from {'; '.join(no_answer)}." + users,
+            metadata=metadata)
     resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index)
-    failed = [c.id for c in checks if c.required and not c.passed]
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     skipped = len([c for c in checks if c.id.endswith(":ran")])
     rationale = {"resilient": "Every step kept serving within its error budget and was healthy right after its revert.",
