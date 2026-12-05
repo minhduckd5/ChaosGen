@@ -246,8 +246,9 @@ SCENARIO_OUTCOMES = ("failure", "aborted", "partial", "blocked")
 
 def _run_scenario(row: dict[str, Any], saved: Any, operator: str, halt: threading.Event,
                   execute_step=None, sleep=time.sleep) -> None:
-    """Stages in order, the steps of a stage on their own threads. The first step that does not succeed stops its
-    siblings and skips the remaining stages; Halt stops everything. Every step keeps its own receipt."""
+    """Stages in order, the steps of a stage on their own threads. The first step that does not succeed, or that ran
+    but was not seen healthy again after its revert, stops its siblings and skips the remaining stages: the next fault
+    never lands on a system whose recovery is unconfirmed. Halt stops everything. Every step keeps its own receipt."""
     from chaosgen.evaluation.host_scenario import scenario_units
     from chaosgen.storage import host_fault_queue as q
 
@@ -260,18 +261,20 @@ def _run_scenario(row: dict[str, Any], saved: Any, operator: str, halt: threadin
     def halted():
         if halt.is_set():
             return "operator halt"
-        return "scenario stopped: another step did not succeed" if stop.is_set() else False
+        return "scenario stopped: another step did not succeed or recover" if stop.is_set() else False
 
     def step(p: dict[str, Any], stage: int, done: dict[str, dict[str, Any]]) -> None:
         try:
             receipt, path = execute_step(p, row["profile_id"], saved, operator, row["queued_by"], halted,
                                          tuple(u for u in units if u != p["unit"]))
+            recovery = receipt.get("recovery")
             done[p["run_id"]] = {"run_id": p["run_id"], "stage": stage, "unit": p["unit"], "fault": p["fault"],
-                                 "outcome": receipt["outcome"], "abort_reason": receipt["abort_reason"], "receipt": str(path)}
+                                 "outcome": receipt["outcome"], "abort_reason": receipt["abort_reason"], "receipt": str(path),
+                                 **({"recovered": bool(recovery.get("recovered"))} if recovery else {})}
         except Exception as exc:  # noqa: BLE001 - recorded; the host's armed expiry still ends the fault
             done[p["run_id"]] = {"run_id": p["run_id"], "stage": stage, "unit": p["unit"], "fault": p["fault"],
                                  "outcome": "failure", "error": f"{type(exc).__name__}: {exc}"}
-        if done[p["run_id"]]["outcome"] != "success":
+        if done[p["run_id"]]["outcome"] != "success" or done[p["run_id"]].get("recovered") is False:
             stop.set()
 
     try:

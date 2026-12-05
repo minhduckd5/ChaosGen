@@ -117,6 +117,9 @@ def _fake(outcomes, calls, release=None):
         if release is not None:
             release.wait(2)
         reason = halted() if outcome == "halted" else None
+        if outcome == "unrecovered":  # ran and reverted cleanly, but never looked healthy again
+            return {"run_id": plan["run_id"], "outcome": "success", "abort_reason": None,
+                    "recovery": {"recovered": False, "seconds": 300}}, f"/receipts/{plan['run_id']}"
         return {"run_id": plan["run_id"], "outcome": "aborted" if reason else outcome, "abort_reason": reason or
                 ("error share over 5.0% for 30s: web" if outcome == "aborted" else None)}, f"/receipts/{plan['run_id']}"
     return execute_step
@@ -144,6 +147,19 @@ def test_the_first_failed_step_skips_the_remaining_stages(settings, monkeypatch)
     done = q.load()[0]
     assert done["outcome"] == "aborted" and len(calls) == 2
     assert [s["outcome"] for s in done["steps"]][-1] == "skipped"
+
+
+def test_a_step_that_never_recovered_skips_the_remaining_stages(settings, monkeypatch):  # noqa: F811
+    # run 1734a24c: stage 1 ran and reverted (outcome success) but was never seen healthy again; stage 2 was stopped
+    # only by its own no-traffic preflight. The runner itself must not put the next fault on an unconfirmed system.
+    row = _queued(settings)
+    monkeypatch.setattr(host_faults, "_ACTIVE", {row["plan"]["run_id"]: threading.Event()})
+    calls = []
+    host_faults._run_scenario(row, two_hosts(), "synthetic-owner", host_faults._ACTIVE[row["plan"]["run_id"]],
+                              execute_step=_fake({("backend-jvm", "cpu"): "unrecovered"}, calls), sleep=lambda s: None)
+    done = q.load()[0]
+    assert len(calls) == 2 and [s["outcome"] for s in done["steps"]][-1] == "skipped"
+    assert {s["unit"]: s.get("recovered") for s in done["steps"] if s["stage"] == 1} == {"backend-jvm": False, "frontend-host": None}
 
 
 def test_emergency_halt_reaches_a_running_scenario(settings, monkeypatch):  # noqa: F811

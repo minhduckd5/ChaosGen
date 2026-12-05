@@ -297,7 +297,7 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             receipt = receipts.get(step["run_id"])
             if receipt is None:
                 checks.append(ExpectationCheckResult(id=f"{tag}:ran", check_type="host_fault", required=False, passed=False,
-                                                     inconclusive=True, message=f"{what}: skipped, an earlier step did not succeed"
+                                                     inconclusive=True, message=f"{what}: skipped, an earlier step did not succeed or recover"
                                                      if not halted else f"{what}: skipped, the scenario was halted"))
                 continue
             report = verdict_from_receipt(receipt)
