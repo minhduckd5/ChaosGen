@@ -301,8 +301,9 @@ def revert(run_id):
             run([SYSTEMCTL, "stop", f"{state['restore_in']}.timer"], check=False)
             run([TC, "qdisc", "del", "dev", state["dev"], "ingress"], check=False)
     path.unlink()
-    return {"reverted": True, "run_id": run_id, "fault": state["fault"],
-            "service_state": out([SYSTEMCTL, "is-active", state["service"]])}
+    # heap restarts with --no-block: is-active here would show the old JVM stopping, not the new one
+    service_state = "restart_queued" if state["fault"] == "heap" else out([SYSTEMCTL, "is-active", state["service"]])
+    return {"reverted": True, "run_id": run_id, "fault": state["fault"], "service_state": service_state}
 
 
 def status(run_id):

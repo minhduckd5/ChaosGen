@@ -339,6 +339,7 @@ def test_heap_revert_removes_the_dropin_and_restarts_once(wrapper, capsys):
     wrapper.host.calls.clear()
     code, done = call(wrapper, capsys, "revert", RUN_ID)
     assert code == 0 and done["reverted"] and not _dropin(wrapper).exists()
+    assert done["service_state"] == "restart_queued"
     assert [" ".join(c) for c in wrapper.host.calls][:3] == [
         f"{wrapper.SYSTEMCTL} stop aio-fault-{RUN_ID}-restore.timer", f"{wrapper.SYSTEMCTL} daemon-reload",
         f"{wrapper.SYSTEMCTL} restart --no-block petclinic.service"]
