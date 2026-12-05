@@ -8,12 +8,12 @@ export const SystemProfileSummary: React.FC<{ profile: SystemProfile }> = ({ pro
       <span>{String(profile.architecture || '').replace(/_/g, ' ')}</span>
       <span>{profile.site}</span>
       {profile.calibration === 'provisional' &&
-        <span className="rounded border border-amber-800 px-1 text-amber-300">provisional thresholds</span>}
+        <span className="rounded border border-recovered-border px-1 text-recovered">provisional thresholds</span>}
     </div>
     <div>Units: {(profile.units || []).join(', ')}</div>
     {!!profile.entry_points?.length && <div>Entry points: {profile.entry_points.join(', ')}</div>}
     <div>Baseline {profile.baseline_hours} h, retention {Math.round((profile.retention_seconds || 0) / 86400)} d</div>
-    {!!profile.blind_spots?.length && <ul className="list-disc pl-4 text-amber-200/80">
+    {!!profile.blind_spots?.length && <ul className="list-disc pl-4 text-recovered">
       {profile.blind_spots.map(line => <li key={line}>{line}</li>)}
     </ul>}
   </div>

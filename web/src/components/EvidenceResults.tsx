@@ -301,7 +301,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
       <p>{modelCell(review)}{review.reason && `. Reason: ${label(review.reason)}`}</p>
       {!!review.baseline_deviations.length && <div><h6>Baseline deviations</h6><Measurements points={review.baseline_deviations} /></div>}
       {!!review.evidence?.length && <div><h6>Model citations</h6><Measurements points={review.evidence} /></div>}
-      {review.rejected_assessment && <div><h6 className="text-amber-200">Rejected assessment for review</h6>
+      {review.rejected_assessment && <div><h6 className="text-recovered">Rejected assessment for review</h6>
         <p>{label(review.rejected_assessment.assessment)}: {label(review.rejected_assessment.reason)}</p>
         <Measurements points={review.rejected_assessment.evidence} />
       </div>}

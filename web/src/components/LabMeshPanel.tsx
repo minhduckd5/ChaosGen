@@ -100,12 +100,12 @@ export const LabMeshPanel: React.FC = () => {
         experiment CR cleanup.
       </p>
       {activeRun ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-active-run">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-active-run">
           Active experiment run — End lab blocked until run finishes / claim released
         </div>
       ) : null}
       {bindingUnavailable ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-binding">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-binding">
           End lab unavailable: {(status?.binding?.reasons || []).join('; ') || 'binding incomplete'}
         </div>
       ) : null}
@@ -115,22 +115,22 @@ export const LabMeshPanel: React.FC = () => {
         </div>
       ) : null}
       {status?.error ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-error">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-error">
           {status.error}
         </div>
       ) : null}
       {error ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-load-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-load-error">
           Failed to load lab mesh status
         </div>
       ) : null}
       {prepareErr ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-prepare-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-prepare-error">
           {prepareErr}
         </div>
       ) : null}
       {teardownErr ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-teardown-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-teardown-error">
           {teardownErr}
         </div>
       ) : null}

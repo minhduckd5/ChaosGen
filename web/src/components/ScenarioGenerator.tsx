@@ -20,7 +20,7 @@ function Card({ s, anomalies, onLoad }: { s: GeneratedScenario; anomalies: Gener
     </div>
     {s.why && <p className="mt-1 text-zinc-300">{s.why}</p>}
     <p className="mt-1 text-zinc-400">Explains: {s.explains.map((id, i) => <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, anomalies)}</span>)}</p>
-    {!!s.adjustments?.length && <ul className="mt-1 text-amber-300" data-testid="generated-adjustments">
+    {!!s.adjustments?.length && <ul className="mt-1 text-zinc-400" data-testid="generated-adjustments">
       {s.adjustments.map(a => <li key={a}>{a}</li>)}</ul>}
     <ol className="mt-2 space-y-1">
       {s.request.stages.map((stage, i) => <li key={i} className="flex flex-wrap items-center gap-1">
@@ -96,7 +96,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
         ? <>Automatic generation started for {auto.anomalies} anomal{auto.anomalies === 1 ? 'y' : 'ies'}: the configured model proposes inside the
           generator's rules (rule draft if the model fails). Proposals appear in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
         : <>Automatic generation: {auto.reason}</>}</p>}
-    {ended && <p data-testid="auto-generate-result" className={ended.filed ? 'text-cyan-300' : 'text-amber-300'}>
+    {ended && <p data-testid="auto-generate-result" className={ended.filed ? 'text-zinc-300' : 'text-recovered'}>
       {ended.status === 'failed'
         ? <>Automatic generation failed ({ended.note || 'unknown cause'}). Use Generate to try again.</>
         : ended.filed
@@ -104,7 +104,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
             <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
           : <>Automatic generation filed nothing{ended.rejected?.length ? `: every proposal broke the generator's rules (${ended.rejected.join('; ')})` : ''}.
             {' '}Use Generate to try again.</>}</p>}
-    {generate.error && <p role="alert" className="text-amber-300">{(generate.error as Error).message}</p>}
+    {generate.error && <p role="alert" className="text-collapsed">{(generate.error as Error).message}</p>}
     {result && <div className="space-y-2" data-testid="generator-result">
       {!!result.filed?.length && <p className="text-cyan-300" data-testid="generator-filed">Filed {result.filed.length} proposal(s) in{' '}
         <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>, where you approve, reject or save them.</p>}
@@ -114,7 +114,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
         {result.note ? ` ${result.note}.` : ''}</p>
       {result.groups.map(g => <p key={g.id} className="text-zinc-400">{g.id}: {g.anomalies.map((id, i) => <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, result.anomalies)}</span>)} (linked by {g.evidence.join(', ')})</p>)}
       {result.status === 'no_anomalies' && <p className="text-zinc-400">This window has no anomalies to generate from.</p>}
-      {result.status === 'none_valid' && <p className="text-amber-300">No proposal passed validation. See the rejected ones below.</p>}
+      {result.status === 'none_valid' && <p className="text-recovered">No proposal passed validation. See the rejected ones below.</p>}
       <ul className="space-y-2">{result.scenarios.map(s => <Card key={s.content_id} s={s} anomalies={result.anomalies} onLoad={() => { loadGenerated(profileId, s); onLoaded(); }} />)}</ul>
       {result.rejected.length > 0 && <details><summary className="cursor-pointer text-zinc-500">{result.rejected.length} rejected</summary>
         <ul className="mt-1 space-y-1">{result.rejected.map((r, i) => <li key={i} className="text-zinc-400">

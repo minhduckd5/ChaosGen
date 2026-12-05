@@ -441,7 +441,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </p>}
             {!validBaselineEnd && <p role="alert" data-testid="live-baseline-end-invalid">
               The fixed baseline must end no later than the window start and stay inside the telemetry retention.</p>}
-            {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
+            {liveEvidence.error && <p role="alert" className="text-sm text-collapsed">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
               {liveResult.live_window.window_kind === 'specific' ? 'Specific window: ' : 'Latest window: '}
               {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,{' '}
@@ -451,7 +451,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </p>}
             {liveResult && liveResult.live_window.window_kind === 'specific' && (() => {
               const unknown = liveResult.report.services.filter(service => service.triage?.verdict === 'unknown').length;
-              return unknown > 0 && <p role="status" className="text-xs text-amber-200" data-testid="live-window-no-data">
+              return unknown > 0 && <p role="status" className="text-xs text-recovered" data-testid="live-window-no-data">
                 {unknown} of {liveResult.report.services.length} services have no usable data in that window. Collection uses the pods
                 running now, so a service whose pod was replaced after the window cannot be analyzed.
               </p>;
@@ -596,7 +596,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
                 : `Not available for ${selectedProfile.name || selectedProfile.id} yet: Lab Mesh prepares the Boutique lab only.`}</p>
               : <LabMeshPanel />}
           </section>
-          {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-rose-700 p-3 text-rose-300">{ui.error}</div>}
+          {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-collapsed-border bg-collapsed-muted p-3 text-collapsed">{ui.error}</div>}
           {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="review-outcome">{ui.outcome}</div>}
           {reviewApprovalError && <p role="alert">{reviewApprovalError}</p>}
           {review && <TelemetryReviewPanel key={review.review_id} review={review} onApproveScenario={scenario => {

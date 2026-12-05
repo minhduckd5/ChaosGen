@@ -195,7 +195,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={onRejectAll}
-              className="rounded border border-rose-800 px-2 py-1 text-rose-300"
+              className="rounded border border-industrial-700 px-2 py-1 text-zinc-400 hover:text-collapsed hover:border-collapsed-border"
             >
               Reject all scenarios
             </button>
@@ -205,7 +205,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
       {frozen && reviewId && (
         <p className="review-note">Generation sends numeric evidence to the configured Advisor provider and stages blocked drafts.</p>
       )}
-      {generation.isError && <p role="alert" className="text-rose-300">{generation.error.message}</p>}
+      {generation.isError && <p role="alert" className="text-collapsed">{generation.error.message}</p>}
       {generation.data && <p role="status" className="review-note">
         {generation.data.queued > 0 ? <>
           {generation.data.queued} draft(s) staged. Review them in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.
@@ -252,7 +252,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
             </section>
           )}
           {s.model_fallback_reason && !review.live_model_decision ? (
-            <p className="text-[11px] text-amber-300 mt-1" data-testid="review-model-fallback">
+            <p className="text-[11px] text-recovered mt-1" data-testid="review-model-fallback">
               Model fallback: {s.model_fallback_reason}
             </p>
           ) : null}
@@ -260,7 +260,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
 
       {s.empty_help ? (
         <pre
-          className="whitespace-pre-wrap rounded border border-amber-800 bg-amber-950/40 p-3 text-amber-200 text-[11px]"
+          className="whitespace-pre-wrap rounded border border-recovered-border bg-recovered-muted p-3 text-recovered text-[11px]"
           data-testid="review-empty-help"
         >
           {s.empty_help}
@@ -273,8 +273,8 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
           data-testid="telemetry-quality"
           className={`rounded border p-2 text-[11px] ${
             s.telemetry_quality.passed
-              ? 'border-emerald-900 bg-emerald-950/30 text-emerald-300'
-              : 'border-amber-800 bg-amber-950/40 text-amber-200'
+              ? 'border-survived-border bg-survived-muted text-survived'
+              : 'border-recovered-border bg-recovered-muted text-recovered'
           }`}
         >
           Telemetry quality: {s.telemetry_quality.passed ? 'PASS' : 'BLOCKED'} · coverage{' '}
@@ -602,7 +602,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                   {(review.compile_results || []).map((result) => (
                     <tr key={`${result.candidate_id}-${result.status}`} className="border-t border-industrial-800">
                       <td className="px-2 py-1.5 text-zinc-200">{result.candidate_id}</td>
-                      <td className="px-2 py-1.5 text-amber-300">{result.status}</td>
+                      <td className="px-2 py-1.5 text-zinc-300">{result.status}</td>
                       <td className="px-2 py-1.5 text-zinc-300">
                         {result.target_name || '—'}{result.target_namespace ? ` · ${result.target_namespace}` : ''}
                       </td>
@@ -741,7 +741,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
                       {onApproveScenario && !advisor ? (
                         <button
                           type="button"
-                          className="rounded border border-emerald-800 px-2 py-0.5 text-emerald-300"
+                          className="rounded border border-cyan-700 bg-cyan-700 px-2 py-0.5 text-white"
                           onClick={(e) => {
                             e.stopPropagation();
                             onApproveScenario(sc);
