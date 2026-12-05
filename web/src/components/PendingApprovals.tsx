@@ -35,7 +35,7 @@ function HostSteps({ row }: { row: HostFaultRow }) {
       const done = row.steps?.find(s => s.run_id === p.run_id);
       return <li key={p.run_id}><span className="text-zinc-500">{label}</span>{' '}
         {p.fault}{hostDose(p)} on {p.unit} ({p.ssh.host}), {p.seconds}s
-        {done && <span className={done.outcome === 'success' ? 'text-emerald-400' : 'text-amber-300'}> · {done.outcome}
+        {done && <span className={done.outcome === 'success' ? 'text-survived' : 'text-recovered'}> · {done.outcome}
           {done.abort_reason ? `: ${done.abort_reason}` : ''}</span>}
       </li>;
     })}
@@ -96,8 +96,8 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
     </td>
     <td className="py-3.5 px-4 align-top">
       <div className="flex flex-wrap gap-1">{steps.map(({ key, label, st }) => <span key={key}
-        className="whitespace-nowrap px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]">{label} {st.fault}{st.dose ? ` ${st.dose}` : ''} {st.seconds}s</span>)}</div>
-      {!!s.adjustments?.length && <div className="text-[10px] text-amber-300 mt-1">{s.adjustments.join('; ')}</div>}
+        className="whitespace-nowrap px-2 py-0.5 rounded bg-industrial-850 text-zinc-300 border border-industrial-700 text-[10px]">{label} {st.fault}{st.dose ? ` ${st.dose}` : ''} {st.seconds}s</span>)}</div>
+      {!!s.adjustments?.length && <div className="text-[10px] text-recovered mt-1">{s.adjustments.join('; ')}</div>}
     </td>
     <td className="py-3.5 px-4 align-top max-w-[11rem]">
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
@@ -118,7 +118,7 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       <button type="button" disabled={act.isPending} onClick={onEdit} title={kube ? 'Open it in the Run builder to change it; Check, Send to queue and Save to Catalog there' : 'Open it in the Run builder to change it; Check and Send to queue there'}
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
-        className={`${button} border border-industrial-700 text-zinc-400 hover:text-rose-300 hover:border-rose-800`}>
+        className={`${button} border border-industrial-700 text-zinc-400 hover:text-collapsed hover:border-collapsed-border`}>
         <Trash2 className="w-3 h-3" /><span>Reject</span></button>
       </div>
     </td>
@@ -350,7 +350,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         {/* Table Header Controls */}
         <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400" />
+            <ShieldAlert aria-hidden="true" className="w-4 h-4 text-zinc-500" />
             <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider">
               {title}
             </h2>
@@ -370,7 +370,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             <button
               onClick={() => setRejectAllOpen(true)}
               disabled={rejectAllMutation.isPending}
-              className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-rose-950 text-zinc-400 hover:text-rose-300 border border-industrial-700 hover:border-rose-800 rounded text-xs transition"
+              className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-collapsed-muted text-zinc-400 hover:text-collapsed border border-industrial-700 hover:border-collapsed-border rounded text-xs transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Reject All</span>
@@ -382,10 +382,10 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
         {mismatched.length > 0 && (
           <div
-            className="px-4 py-3 bg-amber-950/50 border-b border-amber-800 text-xs text-amber-100"
+            className="px-4 py-3 bg-recovered-muted border-b border-recovered-border text-xs text-zinc-200"
             data-testid="queue-pin-mismatch-banner"
           >
-            <span className="font-semibold text-amber-300">{mismatched.length}</span> queued
+            <span className="font-semibold text-recovered">{mismatched.length}</span> queued
             item(s) pinned to a different execution profile than the saved selection (
             <span className="text-zinc-200">
               {labelForInfraId(connectedTargets, activeInfraId)}
@@ -410,7 +410,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
 
         <QueryFeedback label={approval ? 'Approval queue' : 'Pending queue'} query={pendingQuery} />
         {!approval && <div className="p-4"><BatchQueue rows={staged} /></div>}
-        {armError && !dialogOpen && <p role="alert" className="p-4 text-rose-400">{armError}</p>}
+        {armError && !dialogOpen && <p role="alert" className="p-4 text-collapsed">{armError}</p>}
         {/* Table Content */}
         {!pendingData || (experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 && staged.length > 0) ? null
           : experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 ? (
@@ -440,7 +440,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                   <tr
                     key={exp.scenario_id ?? idx}
                     aria-current={requested && exp.scenario_id === requested ? 'true' : undefined}
-                    className={`hover:bg-industrial-850/50 transition-colors${requested && exp.scenario_id === requested ? ' bg-amber-950/40' : ''}`}
+                    className={`hover:bg-industrial-850/50 transition-colors${requested && exp.scenario_id === requested ? ' bg-cyan-950/40' : ''}`}
                   >
                     {/* Column 1: Name & Hypothesis */}
                     <td className="py-3.5 px-4 align-top max-w-sm">
@@ -464,8 +464,8 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                       <div
                         className={`text-[11px] ${
                           exp.infra_id && activeInfraId && exp.infra_id !== activeInfraId
-                            ? 'text-amber-300'
-                            : 'text-cyan-300'
+                            ? 'text-recovered'
+                            : 'text-zinc-300'
                         }`}
                         data-testid={`queue-pin-${idx}`}
                       >
@@ -495,7 +495,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         {exp.fault_types.map((f, fIdx) => (
                           <span
                             key={fIdx}
-                            className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]"
+                            className="px-2 py-0.5 rounded bg-industrial-850 text-zinc-300 border border-industrial-700 text-[10px]"
                           >
                             {f}
                           </span>
@@ -524,7 +524,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         {exp.readiness_reasons?.includes(DRAFT) ? (
                           <span className="text-[11px] text-zinc-400">unvalidated draft</span>
                         ) : exp.confidence !== null && exp.confidence !== undefined && (
-                          <span className="text-[11px] font-semibold text-emerald-400">
+                          <span className="text-[11px] font-semibold text-zinc-200">
                             {Math.round(exp.confidence * 100)}%
                           </span>
                         )}
@@ -540,7 +540,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                     {/* Column 5: Action Gate */}
                     <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
                       {exp.readiness_state && exp.readiness_state !== 'ready' ? (
-                        <div className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto whitespace-normal break-words">
+                        <div className="text-[10px] text-recovered mb-1 max-w-[14rem] text-right ml-auto whitespace-normal break-words">
                           <span className="block font-semibold">{exp.readiness_state}</span>
                           {exp.readiness_reasons?.map((reason, i) => <span className="block" key={i}>{reason}</span>)}
                         </div>
@@ -578,7 +578,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                               exp.arm_allowed === false ||
                               (exp.readiness_state != null && exp.readiness_state !== 'ready')
                             }
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
+                            className="px-3 py-1.5 bg-cyan-600 hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed text-accent-on font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Arm & run</span>
@@ -590,7 +590,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         onClick={() => rejectMutation.mutate({ index: exp.index ?? pendingData.pending.indexOf(exp), id: exp.scenario_id })}
                         disabled={rejectMutation.isPending}
                         title="Remove single scenario from queue"
-                        className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center"
+                        className="p-1.5 text-zinc-400 hover:text-collapsed hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -617,7 +617,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                     </td>
                     <td className="py-3.5 px-4 align-top">
                       <div className="flex flex-wrap gap-1">{hostSteps(row).map(({ p, label }) => <span key={p.run_id}
-                        className="px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 text-[10px]">{label} {p.fault}{hostDose(p)}</span>)}</div>
+                        className="px-2 py-0.5 rounded bg-industrial-850 text-zinc-300 border border-industrial-700 text-[10px]">{label} {p.fault}{hostDose(p)}</span>)}</div>
                     </td>
                     <td className="py-3.5 px-4 align-top whitespace-nowrap">
                       {row.origin?.kind === 'proposal'
@@ -629,20 +629,20 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                       <div className="text-[10px] text-zinc-500 mt-1">queued by {row.queued_by} {clock(row.queued_at)}</div>
                     </td>
                     <td className="py-3.5 px-4 align-top text-right whitespace-nowrap space-x-2">
-                      {row.state === 'queued' && !row.trusted && <div className="text-[10px] text-amber-400/90 mb-1 max-w-[14rem] text-right ml-auto whitespace-normal">
+                      {row.state === 'queued' && !row.trusted && <div className="text-[10px] text-recovered mb-1 max-w-[14rem] text-right ml-auto whitespace-normal">
                         <span className="block font-semibold">not ready</span>The approval does not verify; queue it again.</div>}
                       {row.state === 'running' ? <>
-                        <span className="text-[11px] text-rose-300">running</span>
+                        <span className="text-[11px] text-running">running</span>
                         <button type="button" onClick={() => hostHalt.mutate(id)} disabled={hostHalt.isPending}
-                          className="px-3 py-1.5 bg-rose-900 hover:bg-rose-800 border border-rose-600 text-white rounded text-xs">Halt</button>
+                          className="px-3 py-1.5 bg-collapsed-solid hover:brightness-95 border border-collapsed-border text-collapsed-on rounded text-xs">Halt</button>
                       </> : <>
                         <button type="button" data-testid={`arm-run-host-${id}`} onClick={() => openHostArm(row)}
                           disabled={!row.trusted || hostArm.isPending}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
+                          className="px-3 py-1.5 bg-cyan-600 hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed text-accent-on font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
                           <Play className="w-3 h-3 fill-current" /><span>Arm & run</span></button>
                         <button type="button" onClick={() => hostRemove.mutate(id)} disabled={hostRemove.isPending}
                           title="Remove single scenario from queue"
-                          className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
+                          className="p-1.5 text-zinc-400 hover:text-collapsed hover:bg-industrial-950 rounded border border-transparent hover:border-industrial-700 transition inline-flex items-center">
                           <Trash2 className="w-3.5 h-3.5" /></button>
                       </>}
                     </td>
@@ -676,14 +676,14 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
       {/* Arm Injection Confirmation Modal: one dialog for every environment, each kind's own checks behind Confirm */}
       {armView && (
         <div className="fixed inset-0 bg-scrim/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div ref={armDialog} role="dialog" aria-modal="true" aria-labelledby="arm-dialog-heading" className="arm-dialog bg-industrial-900 border-2 border-amber-500 rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
-            <div className="flex items-center gap-3 text-amber-400">
+          <div ref={armDialog} role="dialog" aria-modal="true" aria-labelledby="arm-dialog-heading" className="arm-dialog bg-industrial-900 border-2 border-recovered-border rounded-lg max-w-lg w-full p-6 shadow-2xl font-mono space-y-4">
+            <div className="flex items-center gap-3 text-recovered">
               <ShieldAlert className="w-8 h-8 shrink-0" />
               <div>
                 <h3 id="arm-dialog-heading" className="text-base font-bold uppercase tracking-wider text-zinc-100">
                   ARM INJECTION — THIS IS NOT A DRILL
                 </h3>
-                <p className="text-xs text-amber-300">
+                <p className="text-xs text-recovered">
                   Mission-critical human confirmation gate
                 </p>
               </div>
@@ -701,7 +701,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
               </div>
               <div>
                 <span className="text-zinc-400">Fault Chain:</span>{' '}
-                <span className="text-rose-300">{armView.faults.join(', ')}</span>
+                <span className="text-zinc-200">{armView.faults.join(', ')}</span>
                 {armView.details.map((detail, i) => (
                   <div key={i} className="text-zinc-400 break-words">{detail}</div>
                 ))}
@@ -716,7 +716,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 </div>
               </div>
               {armView.pinWarning && (
-                  <div className="text-amber-300 text-[11px]">
+                  <div className="text-recovered text-[11px]">
                     Saved execution profile is {labelForInfraId(connectedTargets, activeInfraId)} —
                     Arm will be blocked (409) until the execution profile matches the pin.
                   </div>
@@ -732,12 +732,12 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             </div>
 
             {/* Arming Checkbox */}
-            <label className="flex items-start gap-3 p-3 rounded bg-amber-950/40 border border-amber-900 text-xs text-amber-200 cursor-pointer">
+            <label className="flex items-start gap-3 p-3 rounded bg-recovered-muted border border-recovered-border text-xs text-zinc-200 cursor-pointer">
               <input
                 type="checkbox"
                 checked={armConfirmed}
                 onChange={(e) => setArmConfirmed(e.target.checked)}
-                className="mt-0.5 rounded border-amber-600 text-amber-500 focus:ring-0 focus:ring-offset-0 bg-industrial-900 w-4 h-4"
+                className="mt-0.5 rounded border-industrial-600 text-cyan-600 focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-0 bg-industrial-900 w-4 h-4"
               />
               <span>
                 I verify the blast radius boundaries and target namespace.{' '}{armView.abort}
@@ -748,7 +748,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             {armError && (
               <div
                 data-testid="error-banner"
-                className="p-2.5 rounded bg-rose-950 border border-rose-800 text-rose-300 text-xs"
+                className="p-2.5 rounded bg-collapsed-muted border border-collapsed-border text-collapsed text-xs"
               >
                 {armError}
               </div>
@@ -767,7 +767,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 type="button"
                 disabled={!armConfirmed || armMutation.isPending || hostArm.isPending}
                 onClick={() => selectedHost ? hostArm.mutate(selectedHost) : armMutation.mutate(selectedExperiment!)}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
+                className="px-5 py-2 bg-collapsed-solid hover:brightness-95 disabled:opacity-60 text-collapsed-on font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
               >
                 {armMutation.isPending || hostArm.isPending ? (
                   <RotateCcw className="w-4 h-4 animate-spin" />
