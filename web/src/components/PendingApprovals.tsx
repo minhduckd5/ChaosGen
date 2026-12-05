@@ -78,7 +78,7 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
     onSuccess: onDone,
     onError: (err: Error) => onError(err.message || 'The proposal could not be updated'),
   });
-  const button = 'px-3 py-1.5 rounded text-xs transition inline-flex items-center justify-center gap-1 disabled:opacity-40';
+  const button = 'px-3 py-1.5 rounded text-xs transition inline-flex items-center justify-center gap-1 disabled:opacity-60';
   return <tr data-testid={`proposal-row-${proposal.id}`} className="hover:bg-industrial-850/50 transition-colors">
     <td className="py-3.5 px-4 align-top min-w-[16rem] max-w-sm">
       <div className="font-semibold text-zinc-100">{s.name}</div>
@@ -111,10 +111,10 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
         title="Check it again on the saved profile and send it to the pending queue. It never injects."
         className={`${button} bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm`}><CheckCircle2 className="w-3 h-3" /><span>Approve</span></button>
       {!kube && <><button type="button" disabled={act.isPending} onClick={() => act.mutate('batch')} title="Save to the Catalog with its units, for this profile"
-        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as batch</span></button>
+        className={`${button} border border-industrial-700 text-zinc-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as batch</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('template')}
         title="Save the same faults, doses and stages to the Catalog without units; they are chosen when it is loaded"
-        className={`${button} border border-purple-800 text-purple-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button></>}
+        className={`${button} border border-industrial-700 text-zinc-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button></>}
       <button type="button" disabled={act.isPending} onClick={onEdit} title={kube ? 'Open it in the Run builder to change it; Check, Send to queue and Save to Catalog there' : 'Open it in the Run builder to change it; Check and Send to queue there'}
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
       <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
@@ -515,7 +515,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                             AI Advisor
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-industrial-700 text-zinc-400 text-[10px]">
                             <Layers className="w-3 h-3" />
                             Catalog
                           </span>
@@ -550,7 +550,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                           data-testid={`approve-script-${idx}`}
                           onClick={() => approveMutation.mutate(exp)}
                           disabled={approveMutation.isPending || exp.readiness_reasons?.includes(DRAFT)}
-                          className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
+                          className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           <span>Approve</span>
@@ -562,7 +562,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                               onClick={() => approveMutation.mutate(exp)}
                               disabled={approveMutation.isPending}
                               title="Check readiness again. Nothing is injected."
-                              className="px-3 py-1.5 bg-industrial-800 hover:bg-industrial-700 disabled:opacity-40 text-zinc-200 rounded text-xs transition inline-flex items-center gap-1"
+                              className="px-3 py-1.5 bg-industrial-800 hover:bg-industrial-700 disabled:opacity-60 text-zinc-200 rounded text-xs transition inline-flex items-center gap-1"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Recheck</span>
@@ -578,7 +578,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                               exp.arm_allowed === false ||
                               (exp.readiness_state != null && exp.readiness_state !== 'ready')
                             }
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Arm & run</span>
@@ -624,7 +624,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                         ? <span data-testid="host-queue-origin" title={`Approved from proposal ${row.origin.proposal_id}`}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
                             <Sparkles className="w-3 h-3 shrink-0" />{row.origin.trigger === 'auto' ? 'Auto' : 'Generate'} · {row.origin.source === 'model' ? row.origin.model ?? 'model' : 'rules'}</span>
-                        : <span data-testid="host-queue-origin" className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/70 border border-purple-800 text-purple-300 text-[10px]">
+                        : <span data-testid="host-queue-origin" className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-industrial-700 text-zinc-400 text-[10px]">
                             <Layers className="w-3 h-3" />Run builder</span>}
                       <div className="text-[10px] text-zinc-500 mt-1">queued by {row.queued_by} {clock(row.queued_at)}</div>
                     </td>
@@ -638,7 +638,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                       </> : <>
                         <button type="button" data-testid={`arm-run-host-${id}`} onClick={() => openHostArm(row)}
                           disabled={!row.trusted || hostArm.isPending}
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium rounded text-xs transition inline-flex items-center gap-1 shadow-sm">
                           <Play className="w-3 h-3 fill-current" /><span>Arm & run</span></button>
                         <button type="button" onClick={() => hostRemove.mutate(id)} disabled={hostRemove.isPending}
                           title="Remove single scenario from queue"
@@ -767,7 +767,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 type="button"
                 disabled={!armConfirmed || armMutation.isPending || hostArm.isPending}
                 onClick={() => selectedHost ? hostArm.mutate(selectedHost) : armMutation.mutate(selectedExperiment!)}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-bold rounded text-xs transition flex items-center gap-2 shadow-lg"
               >
                 {armMutation.isPending || hostArm.isPending ? (
                   <RotateCcw className="w-4 h-4 animate-spin" />

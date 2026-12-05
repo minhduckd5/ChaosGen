@@ -129,11 +129,11 @@ export function CheckSendBar({ checking, canCheck = true, onCheck, canSend, send
   sendTitle: string; status?: { valid: boolean; text: string } | null; extra?: ReactNode;
 }) {
   return <div className="flex flex-wrap items-center gap-2 border-t border-industrial-800 pt-3">
-    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 disabled:opacity-40"
+    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 disabled:opacity-60"
       disabled={checking || !canCheck} onClick={onCheck}>
       <ShieldCheck className="w-3.5 h-3.5" /> {checking ? 'Checking…' : 'Check'}
     </button>
-    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-800 text-white disabled:opacity-40"
+    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-800 text-white disabled:opacity-60"
       disabled={!canSend || sending} onClick={onSend} title={sendTitle}>
       <Send className="w-3.5 h-3.5" /> Send to queue
     </button>
@@ -149,7 +149,7 @@ export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSa
   onClear?: () => void;
 }) {
   return <>
-    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-purple-800 text-purple-300 disabled:opacity-40"
+    <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-60"
       disabled={!!unavailable || !canSave} onClick={onSave}
       title={unavailable ?? (canSave ? 'Save this batch to the Catalog. Nothing is queued.' : 'Only a batch that passed Check can be saved.')}>
       <BookmarkPlus className="w-3.5 h-3.5" /> Save to catalog
@@ -159,11 +159,11 @@ export function DraftExtras({ unavailable, filesUnavailable = unavailable, canSa
         onClick={onClear} title="Empty this draft: stages, name, description and filing">
         <Eraser className="w-3.5 h-3.5" /> Clear draft
       </button>}
-      <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
+      <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-60"
         disabled={!!filesUnavailable} onClick={onExport} title={filesUnavailable ?? 'Download this draft as JSON, with its Catalog filing'}>
         <Download className="w-3.5 h-3.5" /> Export JSON
       </button>
-      <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
+      <button type="button" className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-60"
         disabled={!!filesUnavailable} onClick={onImport} title={filesUnavailable ?? 'Replace this draft with a JSON file: an export, a template or a batch'}>
         <Upload className="w-3.5 h-3.5" /> Import JSON
       </button>
@@ -198,7 +198,7 @@ export function FilingPanel({ filing, onChange, saving, onSave, onSaveTemplate, 
   /** save the same configuration without its targets, as a Catalog template */
   onSaveTemplate?: () => void; onCancel: () => void;
 }) {
-  return <div className="rounded border border-purple-900 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
+  return <div className="rounded border border-industrial-700 p-3 grid md:grid-cols-3 gap-3" data-testid="catalog-filing">
     <label className="text-zinc-500">Architecture
       <select aria-label="Template architecture" className={FILING_FIELD} value={filing.architecture}
         onChange={e => onChange({ ...filing, architecture: e.target.value })}>
@@ -214,9 +214,9 @@ export function FilingPanel({ filing, onChange, saving, onSave, onSaveTemplate, 
         placeholder="checkout keeps answering and recovers within 60s" onChange={e => onChange({ ...filing, hypothesis: e.target.value })} />
     </label>
     <div className="md:col-span-3 flex gap-2">
-      <button type="button" className="px-3 py-1.5 rounded bg-purple-700 text-white disabled:opacity-40"
+      <button type="button" className="px-3 py-1.5 rounded bg-cyan-600 text-accent-on disabled:opacity-60"
         disabled={saving} onClick={onSave} title="With its targets, for this profile">Save batch</button>
-      {onSaveTemplate && <button type="button" className="px-3 py-1.5 rounded border border-purple-700 text-purple-200 disabled:opacity-40"
+      {onSaveTemplate && <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-300 disabled:opacity-60"
         disabled={saving} onClick={onSaveTemplate} title="The same faults, doses and stages without targets; filled again when it is loaded">
         Save as template</button>}
       <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onCancel}>Cancel</button>

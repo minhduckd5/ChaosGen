@@ -25,8 +25,8 @@ const itemFaults = (item: Item): string[] => [...new Set(item.kind === 'template
     : item.t.batch.stages.flatMap(stage => stage.steps.map(step => String(step.faults[0]?.fault_type ?? ''))))].filter(Boolean);
 const itemText = (item: Item) => [item.t.name, item.t.description || '', item.t.hypothesis || ''].join(' ').toLowerCase();
 const itemArch = (item: Item) => item.t.architecture || 'unknown';
-const SELECT = 'bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500';
-const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
+const SELECT = 'bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-cyan-500';
+const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-cyan-500 mt-0.5';
 
 export const CatalogRoute: React.FC = () => {
   const navigate = useNavigate();
@@ -136,11 +136,11 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.t.name.localeCompare(b.t.name));
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto font-mono">
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-purple-400" />
+            <Layers className="w-5 h-5 text-cyan-400" />
             <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Scenario catalog</h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
@@ -151,7 +151,7 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
         </div>
         <div className="flex flex-wrap items-center gap-3" data-testid="catalog-filters">
           <input type="text" placeholder="Search scenarios or tags..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-            className="bg-industrial-950 border border-industrial-700 text-xs text-zinc-200 px-3 py-1.5 rounded focus:outline-none focus:border-purple-500 w-52" />
+            className="bg-industrial-950 border border-industrial-700 text-xs text-zinc-200 px-3 py-1.5 rounded focus:outline-none focus:border-cyan-500 w-52" />
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
             <select aria-label="Filter kind" value={selectedKind} onChange={(e) => setSelectedKind(e.target.value as Kind)} className={SELECT}>
@@ -191,7 +191,7 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
         <p className="text-zinc-400 self-center">Each load adds its stages after the Run draft's; targets are chosen there.</p>
         <button type="button" onClick={() => restore.mutate()} disabled={restore.isPending}
           title="Add back any built-in template that was deleted; saved templates are not touched"
-          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-300 disabled:opacity-40">
+          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-300 disabled:opacity-60">
           <RotateCcw className="w-3.5 h-3.5" /> Restore built-in templates</button>
       </div>
 
@@ -303,7 +303,7 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
           <span className={`${BADGE} ${item.kind === 'template' ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-cyan-950 text-cyan-300 border-cyan-800'}`}>
             {item.kind}{count ? ` · ${count} stage${count === 1 ? '' : 's'}` : ''}</span>
           <span className={`${BADGE} bg-industrial-950 text-zinc-300 border-industrial-700`}>{environment}</span>
-          <span className={`${BADGE} bg-purple-950 text-purple-300 border-purple-800`}>{(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
+          <span className={`${BADGE} border-industrial-700 text-zinc-400`}>{(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
         </div>
         {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
         {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
@@ -319,7 +319,7 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
       <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
         {unavailable && <p className="text-zinc-500">{unavailable}</p>}
         <div className="flex gap-2">
-          <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium disabled:opacity-40"
+          <button type="button" className="flex-1 px-3 py-1.5 rounded bg-cyan-600 hover:brightness-95 text-accent-on font-medium disabled:opacity-60"
             onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
           <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
         </div>

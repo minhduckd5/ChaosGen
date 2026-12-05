@@ -161,7 +161,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             disabled={!canConfirm}
             onClick={() => onConfirm(isDanger ? scope : undefined)}
-            className={`rounded px-5 py-2 text-xs font-bold text-white shadow-lg transition disabled:opacity-40 ${
+            className={`rounded px-5 py-2 text-xs font-bold text-white shadow-lg transition disabled:opacity-60 ${
               isDanger
                 ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-900/40'
                 : 'bg-emerald-600 hover:bg-emerald-500'

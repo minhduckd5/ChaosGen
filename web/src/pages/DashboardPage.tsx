@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard,
-  OctagonAlert,
   ShieldAlert,
   Activity,
   FlaskConical,
@@ -13,7 +12,10 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { EvaluationPage } from './EvaluationPage';
+import { HaltButton } from '../components/HaltButton';
 import { countRunOutcomes, runOutcome, outcomeLabel, type RunOutcome } from '../lib/runOutcome';
+import { ROLE_FILL, ROLE_TEXT, runOutcomeStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -49,22 +51,8 @@ function obsUrl(settings: SettingsDoc | undefined, tool: string): string {
 }
 
 /** MS-D2/D3a: display filter only — does not reopen G2 (serial FSM). */
-/** One color per run outcome, so halted, error and not-judged runs never share a bar color. */
-const OUTCOME_TONES: { outcome: RunOutcome; label: string; tone: string }[] = [
-  { outcome: 'pass', label: 'pass', tone: 'bg-emerald-500' },
-  { outcome: 'fail', label: 'fail', tone: 'bg-rose-500' },
-  { outcome: 'error', label: 'error', tone: 'bg-purple-600' },
-  { outcome: 'partial', label: 'partial', tone: 'bg-yellow-400' },
-  { outcome: 'inconclusive', label: 'inconclusive', tone: 'bg-indigo-400' },
-  { outcome: 'halted', label: 'halted', tone: 'bg-orange-500' },
-  { outcome: 'running', label: 'running', tone: 'bg-sky-500' },
-  { outcome: 'unjudged', label: 'not judged', tone: 'bg-zinc-400' },
-  { outcome: 'unknown', label: 'unknown', tone: 'bg-zinc-600' },
-];
-
-function outcomeTone(outcome: RunOutcome): string {
-  return OUTCOME_TONES.find((t) => t.outcome === outcome)?.tone ?? 'bg-zinc-600';
-}
+/** Legend order. Outcomes that share a role (error / inconclusive) are told apart by icon and label, not colour. */
+const OUTCOME_ORDER: RunOutcome[] = ['pass', 'fail', 'error', 'partial', 'inconclusive', 'halted', 'running', 'unjudged', 'unknown'];
 
 export const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -188,15 +176,7 @@ export const DashboardPage: React.FC = () => {
             Review operational health, recent outcomes and the latest verdict.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setHaltOpen(true)}
-          disabled={haltMutation.isPending || !isActiveNonIdle}
-          className="flex items-center gap-2 rounded bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-900/40 transition hover:bg-rose-500 active:scale-95 disabled:opacity-40"
-        >
-          <OctagonAlert className="h-4 w-4" />
-          EMERGENCY HALT
-        </button>
+        <HaltButton active={isActiveNonIdle} busy={haltMutation.isPending} onClick={() => setHaltOpen(true)} />
       </div>
 
       <div className="space-y-2" aria-label="Data availability">
@@ -280,48 +260,25 @@ export const DashboardPage: React.FC = () => {
         className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-3"
       >
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-          Run outcomes · scope: {scopeLabel}
+          Run outcomes · all runs in scope: {scopeLabel}
         </div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
-          <div>
-            <div className="text-[10px] text-zinc-500">PASS</div>
-            <div className="text-xl font-bold text-emerald-400" data-testid="kpi-pass">
-              {historyData ? passCount : '—'}
+          {([
+            ['pass', passCount, 'kpi-pass'], ['fail', failCount, 'kpi-fail'], ['error', errorCount, 'kpi-error'],
+            ['partial', partialCount, 'kpi-partial'], ['inconclusive', inconclusiveCount, 'kpi-inconclusive'],
+            ['halted', haltCount, 'kpi-halt'],
+          ] as const).map(([outcome, count, testId]) => (
+            <div key={outcome}>
+              <StatusIndicator status={runOutcomeStatus(outcome)} variant="compact" className="text-[10px]" />
+              {/* the icon carries the meaning; the number stays neutral so seven tiles do not shout in seven colours */}
+              <div className="mt-1 font-mono text-metric tabular-nums text-zinc-100" data-testid={testId}>
+                {historyData ? count : '—'}
+              </div>
             </div>
-          </div>
+          ))}
           <div>
-            <div className="text-[10px] text-zinc-500">FAIL</div>
-            <div className="text-xl font-bold text-rose-400" data-testid="kpi-fail">
-              {historyData ? failCount : '—'}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-zinc-500">ERROR</div>
-            <div className="text-xl font-bold text-purple-500" data-testid="kpi-error">
-              {historyData ? errorCount : '—'}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-zinc-500">PARTIAL</div>
-            <div className="text-xl font-bold text-yellow-500" data-testid="kpi-partial">
-              {historyData ? partialCount : '—'}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-zinc-500">INCONCLUSIVE</div>
-            <div className="text-xl font-bold text-indigo-400" data-testid="kpi-inconclusive">
-              {historyData ? inconclusiveCount : '—'}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-zinc-500">Halted</div>
-            <div className="text-xl font-bold text-orange-500" data-testid="kpi-halt">
-              {historyData ? haltCount : '—'}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-zinc-500">Approvals + queue</div>
-            <div className="text-xl font-bold text-amber-300" data-testid="kpi-pending">
+            <StatusIndicator status={{ ...runOutcomeStatus('unjudged'), role: 'pending', label: 'APPROVALS + QUEUE' }} variant="compact" className="text-[10px]" />
+            <div className="mt-1 font-mono text-metric tabular-nums text-zinc-100" data-testid="kpi-pending">
               {pendingData ? pendingCount : '—'}
             </div>
           </div>
@@ -331,26 +288,32 @@ export const DashboardPage: React.FC = () => {
             <div className="text-[11px] italic text-zinc-600">
               No run history in this scope — sparkline omitted (honest empty).
             </div>
-          ) : (
-            <div className="flex h-8 items-end gap-0.5" title="Last outcomes in scope (oldest→newest)">
-              {sparkSource.map((r) => (
-                <div
-                  key={r.run_id}
-                  className={`w-2 min-h-[4px] flex-1 rounded-sm ${outcomeTone(runOutcome(r))}`}
-                  style={{ height: '100%' }}
-                  title={`${r.name}: ${outcomeLabel(runOutcome(r))}`}
-                />
-              ))}
-            </div>
-          )}
+          ) : (<>
+            <div className="mb-1 text-[10px] text-zinc-500">Last {sparkSource.length} runs in scope, oldest → newest</div>
+            <ol className="flex gap-1" aria-label={`Last ${sparkSource.length} run outcomes, oldest first`}>
+              {sparkSource.map((r) => {
+                const s = runOutcomeStatus(runOutcome(r));
+                return (
+                  <li key={r.run_id} data-role={s.role} title={`${r.name}: ${outcomeLabel(runOutcome(r))}`}
+                    className={`flex h-8 min-w-0 flex-1 items-center justify-center rounded-control border ${ROLE_FILL[s.role]}`}>
+                    <s.icon aria-hidden="true" className="h-3.5 w-3.5" />
+                    <span className="sr-only">{r.name}: {s.label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </>)}
           {historyData && sparkSource.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-3 text-[10px] text-zinc-500" data-testid="ops-sparkline-legend">
-              {OUTCOME_TONES.filter((t) => sparkSource.some((r) => runOutcome(r) === t.outcome)).map((t) => (
-                <li key={t.outcome} className="flex items-center gap-1">
-                  <span className={`inline-block h-2 w-2 rounded-sm ${t.tone}`} />
-                  {t.label} ({sparkSource.filter((r) => runOutcome(r) === t.outcome).length})
-                </li>
-              ))}
+              {OUTCOME_ORDER.filter((o) => sparkSource.some((r) => runOutcome(r) === o)).map((o) => {
+                const s = runOutcomeStatus(o);
+                return (
+                  <li key={o} className="flex items-center gap-1">
+                    <s.icon aria-hidden="true" className={`h-3 w-3 ${ROLE_TEXT[s.role]}`} />
+                    {outcomeLabel(o)} ({sparkSource.filter((r) => runOutcome(r) === o).length})
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -539,7 +502,7 @@ export const DashboardPage: React.FC = () => {
               {recent.map((r) => (
                 <tr key={r.run_id} className="hover:bg-industrial-850/40">
                   <td className="px-4 py-2 text-zinc-200">{r.name}</td>
-                  <td className="px-4 py-2 text-zinc-300">{outcomeLabel(runOutcome(r)).toUpperCase()}</td>
+                  <td className="px-4 py-2"><StatusIndicator status={runOutcomeStatus(runOutcome(r))} variant="compact" /></td>
                   <td className="px-4 py-2 text-zinc-400">
                     {r.actor}{' '}
                     <span className="text-cyan-500">{r.path_used}</span>

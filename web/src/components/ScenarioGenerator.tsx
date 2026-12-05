@@ -7,13 +7,13 @@ import type { LiveWindow } from '../lib/analyzeEvidence';
 import { anomalyLabel, type AutoGeneration, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
 import { loadGenerated } from './HostScenarioBuilder';
 
-const button = 'inline-flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-40';
+const button = 'inline-flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-60';
 
 function Card({ s, anomalies, onLoad }: { s: GeneratedScenario; anomalies: GeneratedAnomaly[]; onLoad: () => void }) {
   return <li className="rounded border border-industrial-800 bg-industrial-950/50 p-3 text-xs" data-testid={`generated-${s.name}`}>
     <div className="flex flex-wrap items-center gap-2">
       <span className="font-semibold text-zinc-100">{s.name}</span>
-      <span className="rounded border border-purple-600 bg-purple-950 px-1.5 text-[10px] uppercase tracking-wider text-purple-100">
+      <span className="rounded border border-industrial-700 px-1.5 text-[10px] uppercase tracking-wider text-zinc-400">
         {s.mode === 'combined' ? `combined · ${s.group_id}` : 'one anomaly'}</span>
       <span className="text-zinc-500">about {s.estimated_seconds}s of faults</span>
       <button type="button" className={`${button} ml-auto border-cyan-800 text-cyan-300`} onClick={onLoad}>Load into Run builder</button>
@@ -38,7 +38,7 @@ const TITLE = 'Generate chaos scenarios from these anomalies';
 export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
   return <section className="ui-panel mt-4 space-y-2 text-xs" data-testid="scenario-generator" aria-labelledby="generator-title">
     <h3 id="generator-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-      <Sparkles className="h-4 w-4 text-purple-400" aria-hidden /> {TITLE}</h3>
+      <Sparkles className="h-4 w-4 text-cyan-400" aria-hidden /> {TITLE}</h3>
     <p className="text-zinc-400" data-testid="generator-unavailable">Not available for {envName} yet: the generator plans faults
       for Bare Metal profiles and the Boutique lab. Use Draft fault on an eligible service to test one finding.</p>
   </section>;
@@ -70,7 +70,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
 
   return <section className="ui-panel mt-4 space-y-3 text-xs" data-testid="scenario-generator" aria-labelledby="generator-title">
     <h3 id="generator-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-      <Sparkles className="h-4 w-4 text-purple-400" aria-hidden /> {TITLE}</h3>
+      <Sparkles className="h-4 w-4 text-cyan-400" aria-hidden /> {TITLE}</h3>
     <p className="text-zinc-500">Groups come only from shared evidence (overlapping in time, a deviation during the user impact, a shared
       network path, or one signal on several units). The model decides within each group whether to combine; anything without shared
       evidence, or that would not pass Check, is rejected.</p>
@@ -88,7 +88,7 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
         <input type="checkbox" aria-label="Use the configured model" checked={useModel} onChange={e => setUseModel(e.target.checked)} />
         Use the configured model{model ? ` (${model})` : ''}. Sends the anomaly summary and unit names, no secrets. Off: a rule-based draft.
       </label>
-      <button type="button" className={`${button} border-purple-800 text-purple-300`} disabled={generate.isPending}
+      <button type="button" className={`${button} border-industrial-700 text-zinc-300`} disabled={generate.isPending}
         onClick={() => generate.mutate()}>{generate.isPending ? 'Generating…' : 'Generate'}</button>
     </div>
     {auto && <p data-testid="auto-generate" className={auto.status === 'started' ? 'text-cyan-300' : 'text-zinc-500'}>

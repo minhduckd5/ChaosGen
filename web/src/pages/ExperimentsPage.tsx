@@ -21,6 +21,7 @@ import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
+import { HaltButton } from '../components/HaltButton';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -174,14 +175,7 @@ export const ExperimentsPage: React.FC = () => {
             <span>Advanced JSON</span>
           </button>
 
-          <button
-            onClick={() => setHaltDialogOpen(true)}
-            disabled={haltMutation.isPending || !isActive}
-            className="flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded shadow-lg shadow-rose-900/40 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <OctagonAlert className="w-4 h-4" />
-            <span>EMERGENCY HALT</span>
-          </button>
+          <HaltButton active={isActive} busy={haltMutation.isPending} onClick={() => setHaltDialogOpen(true)} />
         </div>
       </div>
 

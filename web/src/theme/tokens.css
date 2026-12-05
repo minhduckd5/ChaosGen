@@ -39,6 +39,7 @@ html[data-theme='claude'] {
   --c-cyan-800: 228 200 188;
   --c-cyan-900: 236 214 204;
   --c-cyan-950: 246 235 230;
+  --c-accent-on: 255 255 255;
   --c-emerald-300: 21 128 84;
   --c-emerald-400: 15 122 78;
   --c-emerald-500: 5 122 85;
@@ -143,6 +144,7 @@ html[data-theme='claude-dark'] {
   --c-cyan-800: 107 70 56;
   --c-cyan-900: 74 48 40;
   --c-cyan-950: 61 44 38;
+  --c-accent-on: 255 255 255;
   --c-emerald-300: 110 231 183;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;
@@ -247,6 +249,7 @@ html[data-theme='industrial'] {
   --c-cyan-800: 21 94 117;
   --c-cyan-900: 22 78 99;
   --c-cyan-950: 8 51 68;
+  --c-accent-on: 9 10 15;
   --c-emerald-300: 110 231 183;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;

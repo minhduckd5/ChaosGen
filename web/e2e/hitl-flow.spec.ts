@@ -51,7 +51,7 @@ test.describe('ChaosGen Web UI HITL & Resilience Workflow', () => {
     await page.click('button:has-text("Audit Trail")');
 
     // Verify audit header and counted tabs
-    await expect(page.locator('h1:has-text("AUDIT TRAIL & INCIDENT TIMELINE")')).toBeVisible();
+    await expect(page.locator('h1:has-text("Audit trail & incident timeline")')).toBeVisible();
     await expect(page.locator('button:has-text("All Events")')).toBeVisible();
     await expect(page.locator('button:has-text("PASS")')).toBeVisible();
     await expect(page.locator('button:has-text("FAIL")')).toBeVisible();
@@ -65,7 +65,7 @@ test.describe('ChaosGen Web UI HITL & Resilience Workflow', () => {
 
     // Verify settings header and fields
     await expect(
-      page.locator('h1:has-text("CONFIGURATION & GOVERNANCE SETTINGS")')
+      page.locator('h1:has-text("Configuration & governance settings")')
     ).toBeVisible();
     await expect(page.locator('text=Default Operator Name')).toBeVisible();
     await expect(page.locator('button:has-text("SAVE CONFIGURATION")')).toBeVisible();

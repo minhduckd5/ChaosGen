@@ -552,12 +552,12 @@ export const SettingsPage: React.FC = () => {
   const loki = obsUrl(formSettings, 'loki');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-6 font-mono text-xs">
+    <div className="mx-auto max-w-6xl space-y-4 p-6 text-xs">
       <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-5">
         <div className="flex items-center gap-2">
           <SettingsIcon className="h-5 w-5 text-zinc-300" />
           <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-            CONFIGURATION & GOVERNANCE SETTINGS
+            Configuration &amp; governance settings
           </h1>
         </div>
         <p className="mt-1 max-w-2xl text-xs text-zinc-400">
@@ -610,7 +610,7 @@ export const SettingsPage: React.FC = () => {
         <div className="space-y-4">
           {rail === 'session' && (
             <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-              <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+              <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                 <KeyRound className="h-4 w-4 text-amber-400" />
                 Session — browser only
               </h2>
@@ -662,7 +662,7 @@ export const SettingsPage: React.FC = () => {
               {rail === 'ai' && (
                 <div className="space-y-4" data-testid="settings-ai-rail">
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Local Ollama
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -680,7 +680,7 @@ export const SettingsPage: React.FC = () => {
                   </section>
 
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Cloud LLM Providers
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -762,7 +762,7 @@ export const SettingsPage: React.FC = () => {
                   </section>
 
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Active AI Advisor
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -855,7 +855,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'policy' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     <Shield className="h-4 w-4 text-rose-400" />
                     Safety Policy & Blast Radius Limits
                   </h2>
@@ -944,7 +944,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'batches' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="batch-settings">
-                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     Batch limits
                   </h2>
                   <p className="text-xs text-zinc-500">
@@ -979,7 +979,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'maintenance' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     Maintenance & Resource Garbage Collection
                   </h2>
                   <div className="flex items-center justify-between rounded border border-industrial-800 bg-industrial-950 p-3.5">
@@ -1004,7 +1004,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'connect' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="connect-forms">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     <Waypoints className="h-4 w-4" />
                     Connect
                   </h2>
@@ -1742,7 +1742,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'notifications' && (
                 <section className="space-y-2 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="notifications-placeholder">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     <Bell className="h-4 w-4" />
                     Notifications
                   </h2>

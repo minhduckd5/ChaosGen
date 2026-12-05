@@ -20,6 +20,8 @@ export default {
       colors: {
         // MODIFIED: palette channels follow html[data-theme] in src/theme/tokens.css
         ink: 'rgb(var(--c-ink) / <alpha-value>)',
+        // text on the solid accent (cyan-600): white on terracotta, dark on Industrial's bright cyan
+        'accent-on': channel('--c-accent-on'),
         scrim: 'rgb(var(--c-scrim) / <alpha-value>)',
         industrial: {
           950: 'rgb(var(--c-industrial-950) / <alpha-value>)',

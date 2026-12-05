@@ -164,7 +164,7 @@ export const TelemetryAnalysisOptions: React.FC<Props> = ({
                   disabled={clusteringBusy || value.clusteringMode !== 'fixed'}
                   value={value.nClusters}
                   onChange={(e) => patch({ nClusters: frozen ? Number(e.target.value) : Number(e.target.value) || 5 })}
-                  className="w-14 rounded border border-industrial-700 bg-industrial-900 px-1 py-0.5 disabled:opacity-40"
+                  className="w-14 rounded border border-industrial-700 bg-industrial-900 px-1 py-0.5 disabled:opacity-60"
                 />
               </label>
             </fieldset>

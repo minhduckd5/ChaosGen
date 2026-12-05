@@ -56,6 +56,12 @@ describe.each(THEMES.map((t) => t.id))('status tokens meet WCAG AA in the %s the
   });
 });
 
+it.each(THEMES.map((t) => t.id))('primary button text meets AA on the accent in the %s theme', (theme) => {
+  const v = themeVars(theme);
+  const ratio = contrast(v['c-accent-on'], v['c-cyan-600']);
+  expect(ratio, `${theme} accent-on on cyan-600 = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(TEXT);
+});
+
 it('the contrast helper matches the WCAG reference values', () => {
   expect(contrast('0 0 0', '255 255 255')).toBeCloseTo(21, 5);
   expect(contrast('118 118 118', '255 255 255')).toBeCloseTo(4.54, 2);

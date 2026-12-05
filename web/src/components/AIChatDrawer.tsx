@@ -148,14 +148,14 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
                 'CONFIRM. Emit exactly one ucal-action-card hatch script from the parameters we agreed. Do not inject.'
               );
             }}
-            className="rounded border border-emerald-800 px-2 py-2 text-[11px] text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
+            className="rounded border border-emerald-800 px-2 py-2 text-[11px] text-emerald-300 hover:bg-emerald-950 disabled:opacity-60"
           >
             Chốt script
           </button>
           <button
             type="submit"
             disabled={busy || !input.trim()}
-            className="inline-flex items-center gap-1 rounded bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-60"
           >
             <Send className="h-3.5 w-3.5" />
             Send

@@ -4,6 +4,8 @@ import { Layers, Play, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StatusIndicator } from './StatusIndicator';
+import { outcomeTextStatus, resilienceStatus } from '../lib/status';
 
 interface Group { queueId: string; contentId: string; name: string; total: number; stages?: number; gap: number; steps: PendingExperiment[] }
 
@@ -40,19 +42,16 @@ function armText(group: Group): string {
     + `${parallel ? '; faults in a parallel stage run at the same time' : ''}. It stops at the first stage that does not PASS or at HALT.`;
 }
 
-const tone = (outcome: string) => outcome === 'PASS' ? 'text-emerald-300'
-  : outcome === 'NOT_RUN' ? 'text-zinc-500'
-  : outcome === 'FAIL' || outcome === 'ABORTED' || outcome === 'ERROR' ? 'text-rose-300' : 'text-amber-300';
+/** An outcome's icon and role, with `text` (default: the outcome itself) as the label. */
+const Outcome = ({ value, text, bold = false }: { value: string; text?: string; bold?: boolean }) =>
+  <StatusIndicator variant="compact" status={{ ...outcomeTextStatus(value), ...(text ? { label: text } : {}) }}
+    className={`align-text-bottom ${bold ? 'font-semibold' : ''}`} />;
 
 /** The saved verdict of a batch: overall, then each stage with its steps, then each service. */
 /** Which batch summary the operator cleared from this page. The verdict itself stays saved and audited. */
 const CLEARED_KEY = 'chaosgen.cleared-batch-verdict';
 const verdictKey = (v: BatchVerdict) => `${v.content_id}|${v.finished_at ?? ''}`;
 const clearedVerdict = () => { try { return localStorage.getItem(CLEARED_KEY); } catch { return null; } };
-
-const RESILIENCE_TONE: Record<string, string> = {
-  resilient: 'text-emerald-400', recovered: 'text-amber-300', collapsed: 'text-rose-400', untested: 'text-zinc-400', not_judged: 'text-zinc-400',
-};
 
 export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVerdict; title: string; onClear?: () => void }) {
   return (
@@ -63,24 +62,24 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
           <X className="w-3 h-3" /> Clear
         </button>
       )}
-      <div className={tone(verdict.outcome)}>
+      <div>
         <span className="text-zinc-500">{title}</span>{' '}
-        <span className="font-semibold">{verdict.batch}: {verdict.headline}</span>
+        <Outcome value={verdict.outcome} text={`${verdict.batch}: ${verdict.headline}`} bold />
         {verdict.finished_at && <span className="text-zinc-500"> · {new Date(verdict.finished_at).toLocaleString()}{verdict.armed_by ? ` by ${verdict.armed_by}` : ''}</span>}
       </div>
       {verdict.save_error && <p className="text-amber-300">The verdict could not be saved: {verdict.save_error}</p>}
       {verdict.resilience && (
-        <p data-testid="batch-resilience" className={RESILIENCE_TONE[verdict.resilience.class] ?? 'text-zinc-400'}>
-          <span className="font-semibold">{verdict.resilience.class === 'not_judged' ? 'RESILIENCE PENDING' : verdict.resilience.class.toUpperCase()}</span>
+        <p data-testid="batch-resilience" className="text-zinc-300">
+          <StatusIndicator status={resilienceStatus(verdict.resilience.class)} />
           {' · '}{verdict.resilience.reason}
         </p>
       )}
       <ol className="space-y-1">
         {verdict.stages.map(stage => (
           <li key={stage.stage}>
-            <span className={tone(stage.outcome)}>stage {stage.stage} ({stage.mode}): {stage.outcome}</span>
+            <Outcome value={stage.outcome} text={`stage ${stage.stage} (${stage.mode}): ${stage.outcome}`} />
             <ul className="ml-4 text-zinc-400">
-              {stage.steps.map(s => <li key={s.name}><span className={tone(s.outcome)}>{s.outcome}</span> · {s.name} on {s.target}
+              {stage.steps.map(s => <li key={s.name}><Outcome value={s.outcome} /> · {s.name} on {s.target}
                 {s.effect ? ` · ${s.effect}` : ''}{s.reason ? ` · ${s.reason}` : ''}
                 {s.recovery && s.recovery !== 'pass' ? ` · recovery ${s.recovery}` : ''}{s.cleanup && s.cleanup !== 'pass' ? ` · cleanup ${s.cleanup}` : ''}</li>)}
             </ul>
@@ -90,7 +89,7 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
       <div>
         <div className="text-zinc-500">By service</div>
         <ul className="ml-4">
-          {verdict.services.map(s => <li key={s.target}><span className={tone(s.outcome)}>{s.outcome}</span> · {s.target}
+          {verdict.services.map(s => <li key={s.target}><Outcome value={s.outcome} /> · {s.target}
             <span className="text-zinc-500"> ({s.results.map(r => `stage ${r.stage} ${r.outcome}`).join(', ')})</span></li>)}
         </ul>
       </div>
@@ -176,12 +175,12 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
                 {copies(group.name) > 1 ? ` · copy ${group.queueId.slice(0, 6)}` : ''}</span>
               <button type="button" disabled={isRunning || arm.isPending || remove.isPending} onClick={() => setRemoving(group)}
                 title={isRunning ? 'This batch is running. HALT it instead.' : undefined}
-                className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded border border-industrial-700 text-zinc-300 disabled:opacity-40"
+                className="ml-auto inline-flex items-center gap-1 px-3 py-1 rounded border border-industrial-700 text-zinc-300 disabled:opacity-60"
                 aria-label={`Remove ${group.name} from the queue`}>
                 <Trash2 className="w-3.5 h-3.5" /> Remove
               </button>
               <button type="button" disabled={isRunning || !!reason || arm.isPending} onClick={() => setSelected(group)}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-40">
+                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-rose-700 text-white disabled:opacity-60">
                 <Play className="w-3.5 h-3.5" /> Arm batch
               </button>
             </div>

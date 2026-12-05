@@ -406,7 +406,7 @@ it('shows the batch resilience class next to the step outcomes', async () => {
   setup('queue');
   const line = await screen.findByTestId('batch-resilience');
   expect(line).toHaveTextContent('RECOVERED · Users were affected (frontend error_rate; 2 impact minute(s))');
-  expect(line.className).toContain('text-amber-300');
+  expect(line.querySelector('[data-role]')).toHaveAttribute('data-role', 'recovered');
   localStorage.clear();
 });
 

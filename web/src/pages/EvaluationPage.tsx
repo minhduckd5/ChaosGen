@@ -4,19 +4,13 @@ import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
 import { QueryFeedback } from '../components/QueryFeedback';
-import { VerdictReport, VerdictTone, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+import { VerdictReport, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+import { resilienceStatus, runOutcomeStatus, verdictStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { envOfInfraId } from '../lib/environments';
 
-const toneClasses: Record<VerdictTone, string> = {
-  success: 'border-emerald-800 bg-emerald-950/30 text-emerald-300',
-  warning: 'border-amber-800 bg-amber-950/30 text-amber-300',
-  danger: 'border-rose-800 bg-rose-950/30 text-rose-300',
-  neutral: 'border-zinc-700 bg-zinc-900 text-zinc-300',
-};
-
 // Resilience class (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
-const RESILIENCE_TONE: Record<string, VerdictTone> = { resilient: 'success', recovered: 'warning', collapsed: 'danger', untested: 'neutral' };
 const RESILIENCE_TEXT: Record<string, string> = {
   resilient: 'Kept serving and was healthy right after the revert',
   recovered: 'Degraded, then came back by itself within the recovery window',
@@ -128,7 +122,7 @@ export const EvaluationPage: React.FC = () => {
       <Panel className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
-            <Scale className="h-5 w-5 text-blue-400" /> Operational verdict
+            <Scale className="h-5 w-5 text-cyan-400" /> Operational verdict
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
             After a chaos test: did the system meet its resilience claim, and where should it improve?
@@ -177,13 +171,14 @@ export const EvaluationPage: React.FC = () => {
           )}
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className={`inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[display.tone]}`} data-testid="verdict-status">
-                {display.label}
+              {/* what users felt leads; whether the checks held is the second answer */}
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusIndicator status={resilienceStatus(resilience ?? (resiliencePending ? 'not_judged' : null))} testId="verdict-resilience"
+                  title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
+                    : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`} />
+                <span className="text-xs text-zinc-500">Checks</span>
+                <StatusIndicator status={verdictStatus(report)} variant="compact" testId="verdict-status" className="text-xs" />
               </div>
-              <div className={`ml-2 inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[resilience ? RESILIENCE_TONE[resilience] ?? 'neutral' : 'neutral']}`}
-                data-testid="verdict-resilience" title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
-                  : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`}>
-                {resilience ? resilience.toUpperCase() : resiliencePending ? 'RESILIENCE PENDING' : 'RESILIENCE NOT RATED'}</div>
               {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
               <h2 className="mt-3 text-lg font-semibold text-zinc-100">
                 {(String(report.verdict).toLowerCase() === 'pass' && resilience && PASSED_BUT[resilience]) || report.presentation?.headline ||(display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
@@ -226,9 +221,8 @@ export const EvaluationPage: React.FC = () => {
                 {checks.map((check, index) => (
                   <li key={`${check.id}-${index}`} className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={check.passed ? 'font-bold text-emerald-400' : check.inconclusive ? 'font-bold text-amber-400' : 'font-bold text-rose-400'}>
-                        {check.passed ? 'PASS' : check.inconclusive ? 'INCONCLUSIVE' : 'FAIL'}
-                      </span>
+                      <StatusIndicator variant="compact" className="font-bold"
+                        status={runOutcomeStatus(check.passed ? 'pass' : check.inconclusive ? 'inconclusive' : 'fail')} />
                       <span className="text-zinc-100">{check.id}</span>
                       <span className="text-zinc-500">{check.required ? 'required' : 'optional'} · {check.check_type}</span>
                     </div>

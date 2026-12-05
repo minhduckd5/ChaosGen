@@ -32,7 +32,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('FAILED — IMPROVE');
-    expect(status.className).toContain('text-rose-300');
+    expect(status).toHaveAttribute('data-role', 'collapsed');
     expect(screen.getByText('Checkout recovers after latency')).toBeInTheDocument();
     expect(screen.getByText('Required health check failed')).toBeInTheDocument();
     expect(screen.getByText('health endpoint failed')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('INCONCLUSIVE');
-    expect(status.className).toContain('text-amber-300');
+    expect(status).toHaveAttribute('data-role', 'neutral'); // no answer, not a caution
     expect(screen.getByText('Cleanup: fail')).toBeInTheDocument();
   });
 
@@ -64,7 +64,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('UNVERIFIED');
-    expect(status.className).toContain('text-amber-300');
+    expect(status).toHaveAttribute('data-role', 'neutral');
     expect(screen.getAllByText(/No verification checks were recorded/).length).toBeGreaterThan(0);
   });
 

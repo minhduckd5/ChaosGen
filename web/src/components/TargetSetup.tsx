@@ -80,7 +80,7 @@ export function TargetSetup({ profile, namespace, target, open = false,
           </p>
         </>}
         <button type="button" disabled={!valid || save.isPending} onClick={() => save.mutate()}
-          className="col-span-2 px-2 py-1 border border-industrial-700 rounded text-zinc-200 disabled:opacity-40">
+          className="col-span-2 px-2 py-1 border border-industrial-700 rounded text-zinc-200 disabled:opacity-60">
           {save.isPending ? 'Saving...' : 'Save target setup'}
         </button>
         {save.isError && <p role="alert" className="col-span-2 text-rose-300">{save.error.message}</p>}

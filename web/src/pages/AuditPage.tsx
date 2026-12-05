@@ -1,4 +1,6 @@
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
+import { ROLE_FILL, outcomeTextStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ScrollText, Download, ChevronRight } from 'lucide-react';
@@ -174,39 +176,27 @@ export const AuditPage: React.FC = () => {
     return null;
   }, [selectedEvent, historyData, verdict]);
 
+  // A log is mostly routine: only steps that need a second look get a status colour (Carbon: no
+  // indicator where no action follows). The outcome column carries success or failure.
   const getEventTypeColor = (type: string) => {
     switch (type) {
-      case 'queued':
-        return 'text-cyan-400 bg-cyan-950/70 border-cyan-800';
-      case 'script_approved':
-        return 'text-cyan-300 bg-cyan-950/70 border-cyan-800';
-      case 'approved':
-        return 'text-emerald-400 bg-emerald-950/70 border-emerald-800';
-      case 'rejected':
-        return 'text-zinc-400 bg-zinc-900 border-zinc-700';
-      case 'inject_started':
-        return 'text-rose-400 bg-rose-950/70 border-rose-800 font-bold';
-      case 'inject_finished':
-        return 'text-purple-400 bg-purple-950/70 border-purple-800 font-semibold';
       case 'rollback':
-        return 'text-amber-400 bg-amber-950/70 border-amber-800';
+        return `${ROLE_FILL.recovered} font-semibold`;
       case 'hatch_used':
-        return 'text-orange-400 bg-orange-950/70 border-orange-800 font-bold';
-      case 'orphan_sweep':
-        return 'text-blue-400 bg-blue-950/70 border-blue-800';
+        return `${ROLE_FILL.collapsed} font-bold`;
       default:
-        return 'text-zinc-400 bg-zinc-900 border-zinc-800';
+        return 'text-zinc-400 border-industrial-700';
     }
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6 font-mono">
+    <div className="mx-auto max-w-7xl space-y-6 p-6 [font-variant-numeric:tabular-nums]">
       <div className="flex flex-col gap-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <ScrollText className="h-5 w-5 text-emerald-400" />
             <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-              AUDIT TRAIL & INCIDENT TIMELINE
+              Audit trail &amp; incident timeline
             </h1>
           </div>
           <p className="mt-1 max-w-2xl text-xs text-zinc-400">
@@ -356,16 +346,14 @@ export const AuditPage: React.FC = () => {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <div className="font-medium text-zinc-200">{ev.actor}</div>
-                      <div className="mt-0.5 text-[10px] text-purple-400">{ev.path_used}</div>
+                      <div className="mt-0.5 text-[10px] text-zinc-500">{ev.path_used}</div>
                     </td>
                     <td className="px-4 py-3 text-zinc-300">
                       {ev.experiment_name || <span className="italic text-zinc-600">—</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {ev.outcome ? (
-                        <span className="text-[11px] font-semibold text-zinc-300">
-                          {ev.outcome.toUpperCase()}
-                        </span>
+                        <StatusIndicator status={outcomeTextStatus(ev.outcome.toUpperCase())} variant="compact" className="text-[11px]" />
                       ) : (
                         <span className="italic text-zinc-600">—</span>
                       )}

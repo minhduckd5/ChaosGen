@@ -25,7 +25,7 @@ export const App: React.FC = () => {
             <Route path="tools" element={<ToolsPage />} />
             <Route path="modules" element={<Navigate to="/tools" replace />} />
             <Route path="audit" element={<AuditPage />} />
-            <Route path="evaluation" element={<EvaluationPage />} />
+            <Route path="evaluation" element={<div className="analyze-workspace"><EvaluationPage /></div>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

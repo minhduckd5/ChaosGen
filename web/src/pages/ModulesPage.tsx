@@ -26,8 +26,8 @@ export const ModulesPage: React.FC = () => {
     <div className="p-6 space-y-4 max-w-6xl mx-auto font-mono" data-testid="modules-page">
       <div>
         <div className="flex items-center gap-2">
-          <Boxes className="w-5 h-5 text-violet-400" />
-          <h1 className="text-lg font-bold text-zinc-100 tracking-tight">MODULES</h1>
+          <Boxes className="w-5 h-5 text-cyan-400" />
+          <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Modules</h1>
         </div>
         <p className="text-xs text-zinc-500 mt-1">
           Registered chaos engineering tool integrations. Inventory of injectors — use Experiments to
