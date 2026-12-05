@@ -9,6 +9,7 @@ Everything external is injected (transport, probe, audit, clock), so the flow is
 from __future__ import annotations
 
 import json
+import math
 import random
 import shlex
 import subprocess
@@ -22,6 +23,8 @@ DOWN_POLLS = 2              # a non-target unit must read down on this many poll
 REVERT_ATTEMPTS = 3         # reverting is retried; the fault itself never is
 RECOVERY_HEALTHY_POLLS = 4  # consecutive healthy polls that count as recovered
 PREFLIGHT_TRAFFIC_POLLS = 4  # preflight samples while waiting for a request to show up (only for "no traffic")
+RECENT_TRAFFIC_REQUESTS = 2  # "recent" = the time in which an entry point's own usual rate brings this many requests
+RECENT_TRAFFIC_MAX_SECONDS = 300  # never looser than the fixed 5 m window this replaced
 
 
 class TransportError(RuntimeError):
@@ -99,13 +102,34 @@ class PrometheusProbe:
         identities = {u.name: value(host_evidence.identity_query(u)) for u in others}
         return {"error_share": shares, "down_units": down, "identities": identities}
 
-    def recent_traffic(self, window: str = "5m") -> bool:
-        """Every entry point had requests over ``window``. Preflight asks this when the 1-minute rate reads empty: at a
-        few requests a minute, a 1-minute rate from 15 s scrapes is often zero while traffic is flowing."""
+    traffic_windows: dict[str, Optional[int]] = field(default_factory=dict)  # last recent_traffic answer, for the receipt
+
+    def traffic_window(self, entry: Any) -> Optional[int]:
+        """Seconds that count as "recent" for one entry point, from its own traffic: the time its rate over the profile's
+        baseline brings RECENT_TRAFFIC_REQUESTS requests, at least four scrapes (the profile's own rate rule), at most
+        RECENT_TRAFFIC_MAX_SECONDS. None when it had no traffic in the whole baseline. A fixed 5 m window let a later
+        stage arm about 100 s after a 2 rpm client had stopped (scenarios df107f49, 4d2ea781)."""
         from chaosgen.ingestion import host_evidence
 
+        found = self.prom.vector(host_evidence.http_queries(entry, f"{self.profile.baseline_hours}h")["request_rate"])
+        rate = float(found[0]["value"][1]) if found else 0.0
+        if rate <= 0:
+            return None
+        floor = 4 * self.profile.scrape_interval_seconds
+        return int(min(RECENT_TRAFFIC_MAX_SECONDS, max(floor, math.ceil(RECENT_TRAFFIC_REQUESTS / rate))))
+
+    def recent_traffic(self) -> bool:
+        """Every entry point had a request within its own "recent" window (traffic_window). Preflight asks this when the
+        1-minute rate reads empty: at a few requests a minute, a 1-minute rate from 15 s scrapes is often zero while
+        traffic is flowing."""
+        from chaosgen.ingestion import host_evidence
+
+        self.traffic_windows = {}
         for entry in self.profile.entry_points:
-            found = self.prom.vector(host_evidence.http_queries(entry, window)["request_rate"])
+            window = self.traffic_windows[entry.name] = self.traffic_window(entry)
+            if window is None:
+                return False
+            found = self.prom.vector(host_evidence.http_queries(entry, f"{window}s")["request_rate"])
             if not found or not float(found[0]["value"][1]):
                 return False
         return True
@@ -182,7 +206,8 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
             break
         sleep(poll_seconds)
     problems = unwell + (["an entry point has no traffic, so impact cannot be watched"] if quiet else [])
-    receipt["preflight"] = {"sample": first, "problems": problems, "samples": attempts}
+    receipt["preflight"] = {"sample": first, "problems": problems, "samples": attempts,
+                            **({"traffic_windows_s": probe.traffic_windows} if getattr(probe, "traffic_windows", None) else {})}
     receipt["identity_before"] = identity()
     if problems or "error" in (receipt["identity_before"] or {}) or "refused" in (receipt["identity_before"] or {}):
         return {**receipt, "outcome": "blocked"}

@@ -330,3 +330,37 @@ def test_preflight_trusts_recent_traffic_when_the_last_minute_reads_empty(audit)
     quiet_probe.then = quiet
     blocked, _ = run(audit, FakeHost(), quiet_probe)
     assert blocked["outcome"] == "blocked" and "no traffic" in " ".join(blocked["preflight"]["problems"])
+
+
+def test_recent_traffic_window_comes_from_the_entry_points_own_rate():
+    # a fixed 5 m let a later stage arm ~100 s after a 2 rpm client had stopped (scenarios df107f49, 4d2ea781)
+    import math
+
+    from chaosgen.ingestion import system_profiles
+    from tests.test_host_evidence import plan12_host
+
+    profile, _ = system_profiles.from_connect_profile("host", plan12_host())
+    floor = 4 * profile.scrape_interval_seconds
+
+    class Prom:
+        def __init__(self, usual, recent):
+            self.usual, self.recent, self.asked = usual, recent, []
+
+        def vector(self, query):
+            self.asked.append(query)
+            value = self.usual if f"[{profile.baseline_hours}h]" in query else self.recent
+            return [{"value": [0, str(value)]}] if value is not None else []
+
+    def window(usual):
+        return hx.PrometheusProbe(Prom(usual, 1), profile, "backend-jvm").traffic_window(profile.entry_points[0])
+    two_rpm = 2 / 60
+    assert window(two_rpm) == max(floor, math.ceil(hx.RECENT_TRAFFIC_REQUESTS / two_rpm))
+    assert window(100.0) == floor                                  # busy: never shorter than four scrapes
+    assert window(1e-4) == hx.RECENT_TRAFFIC_MAX_SECONDS           # nearly idle: never looser than before
+    assert window(0) is None and window(None) is None
+
+    probe = hx.PrometheusProbe(Prom(two_rpm, 0), profile, "backend-jvm")
+    assert probe.recent_traffic() is False                         # usual traffic, but none in its recent window
+    seconds = probe.traffic_windows[profile.entry_points[0].name]
+    assert any(f"[{seconds}s]" in q for q in probe.prom.asked)
+    assert hx.PrometheusProbe(Prom(two_rpm, 0.05), profile, "backend-jvm").recent_traffic() is True
