@@ -5,7 +5,9 @@ Resilience (the thesis question "did it handle the fault, recover, or collapse")
   resilient  - no abort, and every recovery poll after the revert was healthy
   recovered  - it broke (an abort, or unhealthy polls after the revert) and came back within the recovery window
   collapsed  - it was not healthy again within the recovery window
-  untested   - the fault never ran, or ran without a usable answer (blocked, failure, operator halt, host unreachable)
+  untested   - the fault never ran, or ran without a usable answer (blocked, failure, operator halt, host unreachable,
+               or no traffic at any entry point through the whole recovery window: the client stopped, so recovery
+               was not measured)
 """
 
 from __future__ import annotations
@@ -35,11 +37,25 @@ def load_receipt(directory: Path, run_id: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+NO_TRAFFIC_REASON = "no traffic at any entry point after the revert, so recovery was not measured (the client stopped)"
+
+
+def _silent_recovery(recovery: dict[str, Any]) -> bool:
+    """Not recovered only because nothing sent requests: every poll read telemetry, saw no unit down, and every entry
+    point had no traffic (run 1734a24c: the loader's p95 guard stopped it mid-fault). Silence is no evidence of failure."""
+    polls = recovery.get("polls") or []
+    return (not recovery.get("recovered") and bool(polls)
+            and all(p.get("error_share") and all(v is None for v in p["error_share"].values()) and not p.get("down_units")
+                    and all(str(x).endswith(" no traffic") for x in p.get("problems") or []) for p in polls))
+
+
 def _resilience(receipt: dict[str, Any]) -> str:
     abort = receipt.get("abort_reason") or ""
     if receipt.get("outcome") in ("blocked", "failure") or abort.startswith(_UNTESTED_ABORTS):
         return "untested"
     recovery = receipt.get("recovery") or {}
+    if _silent_recovery(recovery):
+        return "untested"
     if not recovery.get("recovered"):
         return "collapsed"
     polls = recovery.get("polls")
@@ -70,10 +86,12 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
              f"and the system is healthy again after the revert." if limit is not None else f"{plan['unit']} tolerates {fault}.")
 
     if resilience == "untested":
-        reason = abort or receipt.get("preflight", {}).get("error") or receipt.get("outcome", "not run")
+        reason = (abort or receipt.get("preflight", {}).get("error")
+                  or (NO_TRAFFIC_REASON if _silent_recovery(recovery) else receipt.get("outcome", "not run")))
         return ExpectationVerdictReport(
             claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Bare Metal {fault}",
-            rationale=f"The fault did not run to a usable answer ({reason}), so the claim was not tested.",
+            rationale=(f"The fault ran, but {reason}; the claim was not tested." if reason == NO_TRAFFIC_REASON else
+                       f"The fault did not run to a usable answer ({reason}), so the claim was not tested."),
             checks=[ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
                                            message=f"Outcome {receipt.get('outcome')}: {reason}.")],
             metadata=_metadata(receipt, resilience, "ABORTED" if abort else "INCONCLUSIVE"))
@@ -124,7 +142,8 @@ def _metadata(receipt: dict[str, Any], resilience: str, run_outcome: str) -> dic
             "run_outcome": run_outcome, "host_outcome": receipt.get("outcome"), "abort_reason": receipt.get("abort_reason"),
             "fault_window": receipt.get("fault_window"), "approved_by": receipt.get("approved_by"),
             "cleanup_status": "reverted" if (receipt.get("revert") or {}).get("ok") else "host expiry",
-            "recovery_status": (f"{recovery.get('seconds')}s" if recovery.get("recovered") else "not recovered")
+            "recovery_status": (f"{recovery.get('seconds')}s" if recovery.get("recovered") else
+                                "not measured (no traffic)" if _silent_recovery(recovery) else "not recovered")
             if recovery else "not measured"}
 
 

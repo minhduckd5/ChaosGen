@@ -51,6 +51,36 @@ def test_no_recovery_within_the_window_is_collapsed():
     assert (report.verdict.value, report.metadata["resilience"]) == ("fail", "collapsed")
 
 
+SILENT = {"at": 15, "error_share": {"backend-api": None, "frontend-nginx": None}, "down_units": [],
+          "problems": ["backend-api no traffic", "frontend-nginx no traffic"]}
+
+
+def test_a_recovery_window_with_no_traffic_anywhere_is_not_measured_never_collapsed():
+    # run 1734a24c: the loader's p95 guard stopped it mid-fault, so every poll after the revert saw silence
+    silent = receipt(recovery={"recovered": False, "seconds": 303, "polls": [SILENT] * 20})
+    report = verdict_from_receipt(silent)
+    assert report.metadata["resilience"] == "untested"
+    assert (report.metadata["run_outcome"], report.metadata["recovery_status"]) == ("INCONCLUSIVE", "not measured (no traffic)")
+    assert "recovery was not measured" in report.rationale
+    assert [c.inconclusive for c in report.checks] == [True]
+
+    from chaosgen.evaluation.host_fault_verdict import scenario_verdict
+    step = {"fault": "heap", "unit": "backend-jvm"}
+    row = {"plan": {"run_id": "fedcba9876543210", "name": "heap-then-kill",
+                    "stages": [{"steps": [{**step, "run_id": PLAN["run_id"]}]}, {"steps": [{**step, "run_id": "1" * 16}]}]}}
+    assert scenario_verdict(row, {PLAN["run_id"]: silent}).metadata["resilience"] == "untested"
+
+
+@pytest.mark.parametrize("bad", [
+    {**SILENT, "error_share": {"backend-api": None, "frontend-nginx": 0.4}, "problems": ["backend-api no traffic", "frontend-nginx 40% errors"]},
+    {**SILENT, "down_units": ["backend-jvm"]},
+    {"at": 15, "problems": ["telemetry unreadable: URLError"]},
+])
+def test_any_poll_with_a_real_problem_or_no_reading_keeps_a_missed_recovery_collapsed(bad):
+    report = verdict_from_receipt(receipt(recovery={"recovered": False, "seconds": 303, "polls": [SILENT] * 19 + [bad]}))
+    assert (report.verdict.value, report.metadata["resilience"]) == ("fail", "collapsed")
+
+
 def test_collateral_and_an_unconfirmed_revert_fail():
     report = verdict_from_receipt(receipt(abort_reason="non-target unit restarted (identity changed): backend-host",
                                           outcome="aborted", revert={"ok": False, "attempts": 3}))
