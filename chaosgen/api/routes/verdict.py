@@ -39,7 +39,8 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
             receipts = host_fault_verdict.scenario_receipts(scenario, folder)
             report = host_fault_verdict.scenario_verdict(scenario, receipts)
             span = host_fault_verdict.scenario_window(scenario, receipts)
-            if span is not None and report.metadata.get("resilience") != "untested":
+            # a partly measured scenario keeps its run-window evidence: the steps that answered still had an effect
+            if span is not None and (report.metadata.get("resilience") != "untested" or report.metadata.get("measured_steps")):
                 effect = await _run_effect(span, folder)
                 if effect is not None:
                     host_fault_verdict.with_effect(report, _with_faults(effect, list(receipts.values())))

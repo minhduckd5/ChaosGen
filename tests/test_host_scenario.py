@@ -250,3 +250,32 @@ def test_history_times_a_scenario_from_arm_to_finish(tmp_path, monkeypatch):
     row.update(state="running", finished_at=None)
     [running] = experiments._judge_host_runs([run()])
     assert running["duration_seconds"] is None and running["started_at"] == "queued"
+
+
+def test_a_partly_measured_scenario_keeps_its_run_window_evidence(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from chaosgen.api.routes import verdict as route
+    from chaosgen.config import paths
+
+    plan = check_scenario(two_hosts(), SCENARIO)["plan"]
+    lat, cpu, kill = [s for stage in plan["stages"] for s in stage["steps"]]
+    folder = tmp_path / "host_fault_receipts"
+    folder.mkdir()
+    blocked = _receipt(kill, outcome="blocked", recovery=None, fault_window=None,
+                       preflight={"problems": ["an entry point has no traffic, so impact cannot be watched"]})
+    for step, body in ((lat, _receipt(lat)), (cpu, _receipt(cpu)), (kill, blocked)):
+        (folder / f"host-fault-{step['run_id']}.json").write_text(json.dumps(body), encoding="utf-8")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(route, "_scenario_row", lambda run_id: {"kind": "scenario", "plan": plan, "state": "done",
+                                                                 "outcome": "blocked", "steps": [{"run_id": s["run_id"]} for s in (lat, cpu, kill)]})
+
+    async def effect(span, folder):
+        return {"status": "none", "detail": "Analyze saw no user impact"}
+    monkeypatch.setattr(route, "_run_effect", effect)
+    app = FastAPI()
+    app.include_router(route.router)
+    body = TestClient(app).get(f"/v1/verdict/run/{plan['run_id']}").json()
+    assert body["metadata"]["run_outcome"] == "INCONCLUSIVE" and body["metadata"]["measured_steps"] == ["s1a resilient", "s1b resilient"]
+    assert body["metadata"]["effect"]["status"] == "none"
