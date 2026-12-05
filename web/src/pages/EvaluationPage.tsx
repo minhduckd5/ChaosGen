@@ -18,12 +18,6 @@ const RESILIENCE_TEXT: Record<string, string> = {
   untested: 'The fault did not run to a usable answer',
 };
 
-// the checks only say the fault ran and the target came back; the class says whether users noticed
-const PASSED_BUT: Record<string, string> = {
-  recovered: 'Every check passed, but users were affected: the system recovered, it did not survive',
-  collapsed: 'Every check passed, but the system was not healthy again within the run window',
-};
-
 type RunWindow = {
   status: string; window: { observation_start: number; observation_minutes: number; baseline_end: number };
   impact_windows?: { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number }[];
@@ -181,7 +175,8 @@ export const EvaluationPage: React.FC = () => {
               </div>
               {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
               <h2 className="mt-3 text-lg font-semibold text-zinc-100">
-                {(String(report.verdict).toLowerCase() === 'pass' && resilience && PASSED_BUT[resilience]) || report.presentation?.headline ||(display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
+                {/* the API words a pass that users felt (recovered / collapsed): ExpectationVerdictReport.stakeholder_headline */}
+                {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
               </h2>
             </div>
             <div className="space-y-1 text-xs text-zinc-400">

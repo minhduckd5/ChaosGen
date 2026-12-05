@@ -153,7 +153,7 @@ describe('EvaluationPage Bare Metal verdicts', () => {
   it('rates a Chaos Mesh run from run_window and keeps its injection effect apart', async () => {
     window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
     vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass',
-      presentation: { status_label: 'PASSED', headline: 'System met the resilience claim', improvement_notes: [] }, metadata: {
+      presentation: { status_label: 'PASSED', headline: 'Every check passed, but users were affected: the system recovered, it did not survive', improvement_notes: [] }, metadata: {
       run_id: 'k8s-run-1', resilience: 'recovered',
       resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
       effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },
