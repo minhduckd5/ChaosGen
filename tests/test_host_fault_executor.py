@@ -209,10 +209,16 @@ def test_recovery_needs_traffic_and_records_every_poll(audit):
 
 def test_recovery_that_never_sees_traffic_is_not_recovered(audit):
     silent = {"error_share": {"web": None}, "down_units": []}
-    receipt, _ = run(audit, FakeHost(), Samples(*[HEALTHY] * 5, then=silent))
+    receipt, _ = run(audit, FakeHost(), Samples(*[HEALTHY] * 2, then=silent))  # preflight, then one poll with traffic
     assert receipt["outcome"] == "success"  # the fault itself ran and reverted cleanly
     assert not receipt["recovery"]["recovered"] and receipt["recovery"]["seconds"] == 300
     assert len(receipt["recovery"]["polls"]) == 20
+    # the client went quiet mid-fault: the receipt says when it was last heard, for the verdict's user-impact line
+    assert 0 < receipt["traffic_last_seen_s"] < PLAN["seconds"]
+    from chaosgen.evaluation.host_fault_verdict import verdict_from_receipt
+    report = verdict_from_receipt(receipt)
+    assert report.metadata["resilience"] == "untested" and report.metadata["client_stopped"] is True
+    assert f"last request was seen {receipt['traffic_last_seen_s']}s into the 60s fault" in report.checks[1].message
 
 
 def test_ssh_argv_pins_host_keys_and_quotes_the_remote_command():

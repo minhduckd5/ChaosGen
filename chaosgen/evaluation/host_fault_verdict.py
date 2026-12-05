@@ -49,6 +49,28 @@ def _silent_recovery(recovery: dict[str, Any]) -> bool:
                     and all(str(x).endswith(" no traffic") for x in p.get("problems") or []) for p in polls))
 
 
+def untested_reason(receipt: dict[str, Any]) -> str:
+    """Why a run gave no answer, in words: never just the outcome repeated ("blocked: blocked")."""
+    preflight = receipt.get("preflight") or {}
+    return (receipt.get("abort_reason") or preflight.get("error") or "; ".join(preflight.get("problems") or [])
+            or (NO_TRAFFIC_REASON if _silent_recovery(receipt.get("recovery") or {}) else None)
+            or "no reason recorded")
+
+
+def client_stopped(receipt: dict[str, Any]) -> str | None:
+    """The client sent requests before the fault (preflight passes only with traffic) and none at all after the revert:
+    it stopped during the fault. Why is outside AIO's view (run 1734a24c: the loader's own p95 guard), but a client
+    that gives up under a fault is user impact, so the verdict names it instead of only saying "not measured"."""
+    if not _silent_recovery(receipt.get("recovery") or {}) or (receipt.get("preflight") or {}).get("problems"):
+        return None
+    seen = receipt.get("traffic_last_seen_s")
+    when = (f"; the last request was seen {seen}s into the {receipt['plan']['seconds']}s fault" if seen is not None
+            else "" if "traffic_last_seen_s" not in receipt else "; no request was seen at all during the fault")
+    return ("The client stopped sending during the fault: every entry point had traffic before it and none after the "
+            f"revert{when}. A client that gives up under a fault means users were affected; why it stopped is outside "
+            "AIO's view.")
+
+
 def _resilience(receipt: dict[str, Any]) -> str:
     abort = receipt.get("abort_reason") or ""
     if receipt.get("outcome") in ("blocked", "failure") or abort.startswith(_UNTESTED_ABORTS):
@@ -86,15 +108,24 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
              f"and the system is healthy again after the revert." if limit is not None else f"{plan['unit']} tolerates {fault}.")
 
     if resilience == "untested":
-        reason = (abort or receipt.get("preflight", {}).get("error")
-                  or (NO_TRAFFIC_REASON if _silent_recovery(recovery) else receipt.get("outcome", "not run")))
+        reason = untested_reason(receipt)
+        stopped = client_stopped(receipt)
+        checks = [ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
+                                         message=f"Outcome {receipt.get('outcome')}: {reason}.")]
+        if stopped:
+            checks.append(ExpectationCheckResult(id="client_stopped", check_type="host_fault", required=False,
+                                                 passed=False, message=stopped))
+        metadata = _metadata(receipt, resilience, "ABORTED" if abort else "INCONCLUSIVE")
+        if stopped:
+            metadata.update(client_stopped=True, resilience_reason=(
+                "Recovery not measured: the client stopped sending during the fault, so nothing showed whether users "
+                "were served again. Users were affected: a client that gives up under a fault is user impact."))
         return ExpectationVerdictReport(
-            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Bare Metal {fault}",
+            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Bare Metal {fault}", checks=checks,
             rationale=(f"The fault ran, but {reason}; the claim was not tested." if reason == NO_TRAFFIC_REASON else
-                       f"The fault did not run to a usable answer ({reason}), so the claim was not tested."),
-            checks=[ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
-                                           message=f"Outcome {receipt.get('outcome')}: {reason}.")],
-            metadata=_metadata(receipt, resilience, "ABORTED" if abort else "INCONCLUSIVE"))
+                       f"The fault did not run to a usable answer ({reason}), so the claim was not tested.")
+            + (" Users were affected: the client stopped sending during the fault." if stopped else ""),
+            metadata=metadata)
 
     seconds = recovery.get("seconds")
     first_clean = _first_clean(recovery)
@@ -256,6 +287,8 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
     plan = row["plan"]
     checks: list[ExpectationCheckResult] = []
     tested: list[ExpectationVerdictReport] = []
+    no_answer: list[str] = []  # steps with a receipt but no usable answer, each with its reason
+    stopped: list[str] = []    # steps during which the client stopped sending
     halted = row.get("abort_reason") == "operator halt"
     for s, stage in enumerate(plan["stages"], 1):
         for i, step in enumerate(stage["steps"]):
@@ -271,14 +304,25 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             checks += [c.model_copy(update={"id": f"{tag}:{c.id}", "message": f"{what}: {c.message}"}) for c in report.checks]
             if report.metadata["resilience"] != "untested":
                 tested.append(report)
+            else:
+                no_answer.append(f"{what}: {untested_reason(receipt)}")
+            if report.metadata.get("client_stopped"):
+                stopped.append(tag)
     steps = sum(len(stage["steps"]) for stage in plan["stages"])
     claim = (f"The system tolerates scenario {plan['name']} ({len(plan['stages'])} stage(s), {steps} fault(s)): every step stays "
              "within its error budget and the system is healthy again after each revert.")
+    users = f" Users were affected: the client stopped sending during {', '.join(stopped)}." if stopped else ""
     if not tested:
+        metadata = _scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE")
+        if stopped:
+            metadata.update(client_stopped=True, resilience_reason=(
+                f"Recovery not measured: the client stopped sending during {', '.join(stopped)}, so nothing showed "
+                "whether users were served again. Users were affected: a client that gives up under a fault is user impact."))
         return ExpectationVerdictReport(
             claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Scenario {plan['name']}", checks=checks,
-            rationale="No step ran to a usable answer, so the claim was not tested.",
-            metadata=_scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE"))
+            rationale="No step gave a usable answer, so the claim was not tested"
+            + (f" ({'; '.join(no_answer)})." if no_answer else ".") + users,
+            metadata=metadata)
     resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index)
     failed = [c.id for c in checks if c.required and not c.passed]
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
@@ -288,11 +332,15 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
                  "collapsed": "After at least one step the system did not return to health within the recovery window."}[resilience]
     if skipped:
         rationale += f" {skipped} step(s) did not run."
+    if no_answer:
+        rationale += f" No usable answer from {'; '.join(no_answer)}."
     if failed:
         rationale += f" Missed: {', '.join(failed)}."
+    rationale += users
     return ExpectationVerdictReport(claim=claim, verdict=verdict, rationale=rationale, checks=checks,
                                     experiment_name=f"Scenario {plan['name']}",
-                                    metadata=_scenario_metadata(row, resilience, verdict.value.upper()))
+                                    metadata={**_scenario_metadata(row, resilience, verdict.value.upper()),
+                                              **({"client_stopped": True} if stopped else {})})
 
 
 def _scenario_metadata(row: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:

@@ -57,18 +57,40 @@ SILENT = {"at": 15, "error_share": {"backend-api": None, "frontend-nginx": None}
 
 def test_a_recovery_window_with_no_traffic_anywhere_is_not_measured_never_collapsed():
     # run 1734a24c: the loader's p95 guard stopped it mid-fault, so every poll after the revert saw silence
-    silent = receipt(recovery={"recovered": False, "seconds": 303, "polls": [SILENT] * 20})
+    silent = receipt(recovery={"recovered": False, "seconds": 303, "polls": [SILENT] * 20},
+                     preflight={"sample": {}, "problems": [], "samples": 1}, traffic_last_seen_s=95)
     report = verdict_from_receipt(silent)
     assert report.metadata["resilience"] == "untested"
     assert (report.metadata["run_outcome"], report.metadata["recovery_status"]) == ("INCONCLUSIVE", "not measured (no traffic)")
-    assert "recovery was not measured" in report.rationale
-    assert [c.inconclusive for c in report.checks] == [True]
+    assert report.rationale.startswith("The fault ran, but no traffic")
+    # the client gave up mid-fault: named as user impact, optional, never a pass and never the resilience class
+    assert [(c.id, c.passed, c.required) for c in report.checks] == [("fault_ran", False, True), ("client_stopped", False, False)]
+    assert "last request was seen 95s into the 60s fault" in report.checks[1].message
+    assert report.metadata["client_stopped"] is True
+    assert report.metadata["resilience_reason"].startswith("Recovery not measured") and "Users were affected" in report.rationale
+
+    # a receipt from before traffic_last_seen_s (run 1734a24c) still names the stopped client, without a time
+    old = {k: v for k, v in silent.items() if k != "traffic_last_seen_s"}
+    assert "revert. A client" in verdict_from_receipt(old).checks[1].message
 
     from chaosgen.evaluation.host_fault_verdict import scenario_verdict
     step = {"fault": "heap", "unit": "backend-jvm"}
     row = {"plan": {"run_id": "fedcba9876543210", "name": "heap-then-kill",
                     "stages": [{"steps": [{**step, "run_id": PLAN["run_id"]}]}, {"steps": [{**step, "run_id": "1" * 16}]}]}}
-    assert scenario_verdict(row, {PLAN["run_id"]: silent}).metadata["resilience"] == "untested"
+    blocked = receipt(run_id="1" * 16, outcome="blocked", recovery=None, fault_window=None,
+                      preflight={"problems": ["an entry point has no traffic, so impact cannot be watched"]})
+    scenario = scenario_verdict(row, {PLAN["run_id"]: silent, "1" * 16: blocked})
+    assert scenario.metadata["resilience"] == "untested" and scenario.metadata["client_stopped"] is True
+    assert scenario.rationale.startswith("No step gave a usable answer, so the claim was not tested (s1 heap on backend-jvm: no traffic")
+    assert "s2 heap on backend-jvm: an entry point has no traffic" in scenario.rationale
+    assert scenario.rationale.endswith("Users were affected: the client stopped sending during s1.")
+    assert "Outcome blocked: an entry point has no traffic, so impact cannot be watched." in [c.message.split(": ", 1)[1] for c in scenario.checks]
+
+
+def test_a_blocked_run_says_why_and_never_repeats_its_outcome():
+    report = verdict_from_receipt(receipt(outcome="blocked", recovery=None, preflight={"problems": []}))
+    assert report.checks[0].message == "Outcome blocked: no reason recorded."
+    assert "client_stopped" not in report.metadata
 
 
 @pytest.mark.parametrize("bad", [

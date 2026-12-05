@@ -204,6 +204,7 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
     # 3. Watch until the planned end, or abort. Each poll also asks the target host for its identity over SSH: a
     # host AIO cannot reach is one it cannot revert, so the run stops early and leaves the end to the host's expiry.
     end, over_since, down_streak, unreachable, samples = started + plan["seconds"], None, 0, 0, 0
+    receipt["traffic_last_seen_s"] = None  # when a client stops mid-fault, the verdict says when it was last heard
     while clock() < end:
         wake = clock() + min(poll_seconds, max(0.0, end - clock()))
         while clock() < wake and not halted():
@@ -225,7 +226,9 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         except Exception:  # noqa: BLE001 - a blind poll is not an abort; the host expiry still bounds the fault
             continue
         samples += 1
-        over = [n for n, s in now_sample["error_share"].items() if s is not None and s > limit]
+        if any(s is not None for s in now_sample["error_share"].values()):
+            receipt["traffic_last_seen_s"] = int(clock() - started)
+        over =[n for n, s in now_sample["error_share"].items() if s is not None and s > limit]
         over_since = (over_since or clock()) if over else None
         down_streak = down_streak + 1 if now_sample["down_units"] else 0
         changed = _identity_changes(first, now_sample)
