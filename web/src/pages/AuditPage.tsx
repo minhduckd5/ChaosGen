@@ -316,13 +316,13 @@ export const AuditPage: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-industrial-800 bg-industrial-950 text-[11px] uppercase tracking-wider text-zinc-400">
-                  <th className="px-4 py-3 font-medium">Timestamp</th>
-                  <th className="px-4 py-3 font-medium">Event Type</th>
-                  <th className="px-4 py-3 font-medium">Actor & Path</th>
-                  <th className="px-4 py-3 font-medium">Experiment</th>
-                  <th className="px-4 py-3 font-medium">Outcome</th>
-                  <th className="px-4 py-3 text-right font-medium">Peek</th>
+                <tr className="border-b border-industrial-800 bg-industrial-950 text-[11px] text-zinc-400">
+                  <th className="px-4 py-2 font-medium">Timestamp</th>
+                  <th className="px-4 py-2 font-medium">Event type</th>
+                  <th className="px-4 py-2 font-medium">Actor · path</th>
+                  <th className="px-4 py-2 font-medium">Experiment</th>
+                  <th className="px-4 py-2 font-medium">Outcome</th>
+                  <th className="px-4 py-2 text-right font-medium">Peek</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-industrial-800">
@@ -332,33 +332,33 @@ export const AuditPage: React.FC = () => {
                     onClick={() => setSelectedEvent(ev)}
                     className="cursor-pointer transition hover:bg-industrial-850/50"
                   >
-                    <td className="whitespace-nowrap px-4 py-3 text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-4 py-2 text-[11px] text-zinc-400">
                       {new Date(ev.timestamp).toLocaleString()}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-2">
                       <span
-                        className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${getEventTypeColor(
+                        className={`rounded-control border px-1.5 py-0.5 text-[11px] ${getEventTypeColor(
                           ev.event_type
                         )}`}
                       >
                         {ev.event_type.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="font-medium text-zinc-200">{ev.actor}</div>
-                      <div className="mt-0.5 text-[10px] text-zinc-500">{ev.path_used}</div>
+                    <td className="whitespace-nowrap px-4 py-2">
+                      <span className="font-medium text-zinc-200">{ev.actor}</span>
+                      {ev.path_used && <span className="text-zinc-500"> · {ev.path_used}</span>}
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    <td className="px-4 py-2 text-zinc-300">
                       {ev.experiment_name || <span className="italic text-zinc-600">—</span>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-2">
                       {ev.outcome ? (
                         <StatusIndicator status={outcomeTextStatus(ev.outcome.toUpperCase())} variant="compact" className="text-[11px]" />
                       ) : (
                         <span className="italic text-zinc-600">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-2 text-right">
                       <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-cyan-400">
                         View
                         <ChevronRight className="h-3.5 w-3.5" />

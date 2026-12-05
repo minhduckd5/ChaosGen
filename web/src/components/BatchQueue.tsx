@@ -142,7 +142,7 @@ export function BatchQueue({ rows }: { rows: PendingExperiment[] }) {
   if (groups.length === 0 && !result && !error && !saved) return null;
 
   return (
-    <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-3 font-mono text-xs" data-testid="batch-queue">
+    <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 space-y-3 text-xs" data-testid="batch-queue">
       <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
         <Layers className="w-4 h-4 text-cyan-400" /> Batches
       </h2>

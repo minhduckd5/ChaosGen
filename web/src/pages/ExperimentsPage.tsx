@@ -211,10 +211,10 @@ export const ExperimentsPage: React.FC = () => {
               state-only — logs come from /v1/runs/active/log.
             </p>
           </div>
-          <div className="text-xs font-mono space-y-1 text-right">
+          <div className="text-xs space-y-1 text-right [font-variant-numeric:tabular-nums]">
             <div>
               <span className="text-zinc-500">state </span>
-              <span className="text-amber-300" data-testid="active-run-fsm">
+              <span className="text-zinc-200" data-testid="active-run-fsm">
                 {host ? 'bare metal running' : status?.state || 'unknown'}
               </span>
             </div>
@@ -226,7 +226,7 @@ export const ExperimentsPage: React.FC = () => {
             </div>
             <div>
               <span className="text-zinc-500">infra </span>
-              <span className="text-cyan-300">
+              <span className="font-mono text-zinc-300">
                 {host ? hostInfraId(host.profile_id) : status?.active_run?.infra_id || activeLog?.infra_id || '—'}
               </span>
             </div>
@@ -242,7 +242,7 @@ export const ExperimentsPage: React.FC = () => {
             </div>
           </div>
         </div>
-        <div className="p-3 border-b border-industrial-800 text-xs font-mono text-zinc-400 flex flex-wrap gap-3">
+        <div className="p-3 border-b border-industrial-800 text-xs text-zinc-400 flex flex-wrap gap-3">
           <span>experiment: {host ? hostRunName(host) : status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
           <span>sources: {host ? 'Bare Metal queue' : (activeLog?.sources || []).join(', ') || '—'}</span>
         </div>

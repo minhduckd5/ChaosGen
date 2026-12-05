@@ -351,7 +351,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         <div className="p-4 border-b border-industrial-800 flex justify-between items-center bg-industrial-950">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold font-mono text-zinc-200 uppercase tracking-wider">
+            <h2 className="text-sm font-semibold text-zinc-200 uppercase tracking-wider">
               {title}
             </h2>
             <span className="text-[11px] text-zinc-500">
@@ -370,7 +370,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
             <button
               onClick={() => setRejectAllOpen(true)}
               disabled={rejectAllMutation.isPending}
-              className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-rose-950 text-zinc-400 hover:text-rose-300 border border-industrial-700 hover:border-rose-800 rounded text-xs font-mono transition"
+              className="flex items-center gap-1.5 px-3 py-1 bg-industrial-800 hover:bg-rose-950 text-zinc-400 hover:text-rose-300 border border-industrial-700 hover:border-rose-800 rounded text-xs transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Reject All</span>
@@ -382,7 +382,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
         {mismatched.length > 0 && (
           <div
-            className="px-4 py-3 bg-amber-950/50 border-b border-amber-800 text-xs font-mono text-amber-100"
+            className="px-4 py-3 bg-amber-950/50 border-b border-amber-800 text-xs text-amber-100"
             data-testid="queue-pin-mismatch-banner"
           >
             <span className="font-semibold text-amber-300">{mismatched.length}</span> queued
@@ -414,7 +414,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         {/* Table Content */}
         {!pendingData || (experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 && staged.length > 0) ? null
           : experiments.length === 0 && hostRows.length === 0 && proposals.length === 0 ? (
-          <div className="p-12 text-center font-mono space-y-2">
+          <div className="p-12 text-center space-y-2">
             <CheckCircle2 className="w-8 h-8 text-zinc-600 mx-auto" />
             <div className="text-xs text-zinc-400">{approval ? 'Approval queue' : 'Pending queue'} is empty. Orchestrator status: {pendingData?.state ?? 'unknown'}.</div>
             <div className="text-[11px] text-zinc-600">
@@ -424,7 +424,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs border-collapse">
+            <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-industrial-800 bg-industrial-950/60 text-zinc-400 text-[11px] uppercase tracking-wider">
                   <th className="py-3 px-4 font-medium">Scenario / Hypothesis</th>
