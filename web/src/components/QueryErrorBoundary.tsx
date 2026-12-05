@@ -38,7 +38,7 @@ export class QueryErrorBoundary extends Component<Props, State> {
           {({ reset }) => (
             <div className="p-6 m-4 bg-red-950/40 border border-red-800 rounded-lg text-red-200">
               <h2 className="text-lg font-bold flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                <span className="w-2.5 h-2.5 rounded-full bg-collapsed-solid" />
                 Workstation Route Exception
               </h2>
               <p className="mt-2 text-sm text-red-300 font-mono">

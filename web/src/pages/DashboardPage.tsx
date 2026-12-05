@@ -161,7 +161,7 @@ export const DashboardPage: React.FC = () => {
       <div
         className={`flex flex-col gap-4 rounded-lg border p-5 md:flex-row md:items-center md:justify-between ${
           isActiveNonIdle
-            ? 'border-rose-600 bg-rose-950/30 shadow-lg shadow-rose-950/40'
+            ? 'border-collapsed-border bg-collapsed-muted shadow-e2'
             : 'border-industrial-800 bg-industrial-900'
         }`}
       >
@@ -313,15 +313,15 @@ export const DashboardPage: React.FC = () => {
       <section className="grid gap-3 md:grid-cols-3">
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
-            <Activity className="h-3.5 w-3.5 text-cyan-400" />
+            <Activity aria-hidden="true" className="h-3.5 w-3.5 text-zinc-500" />
             FSM state
           </div>
           <div className="text-base font-bold uppercase text-zinc-100">
             {statusQuery.isPending ? 'Loading…' : state.replace(/_/g, ' ')}
           </div>
           {showActiveDetail && (
-            <div className="mt-2 space-y-1 rounded border border-rose-900/60 bg-rose-950/40 p-2.5 text-[11px] text-rose-100">
-              <div className="font-semibold text-rose-300">Active run (HALT context)</div>
+            <div className="mt-2 space-y-1 rounded border border-collapsed-border bg-collapsed-muted p-2.5 text-[11px] text-zinc-200">
+              <div className="font-semibold text-collapsed">Active run (HALT context)</div>
               <div>
                 <span className="text-zinc-500">Name:</span> {active?.name || '—'}
               </div>
@@ -334,7 +334,7 @@ export const DashboardPage: React.FC = () => {
               </div>
               <div>
                 <span className="text-zinc-500">Faults:</span>{' '}
-                <span className="text-amber-300">
+                <span className="text-zinc-200">
                   {(active?.fault_types || []).join(', ') || '—'}
                 </span>
               </div>
@@ -353,7 +353,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
           {showActive && !activeMatches && (
-            <div className="mt-2 rounded border border-amber-900/50 bg-amber-950/30 p-2 text-[11px] text-amber-200/90">
+            <div className="mt-2 rounded border border-recovered-border bg-recovered-muted p-2 text-[11px] text-recovered">
               Active run tagged {active?.infra_id || 'untagged'} — outside the current view filter.
               HALT still aborts the single FSM run (G2=A).
             </div>
@@ -362,14 +362,14 @@ export const DashboardPage: React.FC = () => {
 
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
-            <Radio className="h-3.5 w-3.5 text-emerald-400" />
+            <Radio className="h-3.5 w-3.5 text-zinc-500" />
             API sidecar & telemetry cfg
           </div>
           <div>
             API sidecar:{' '}
             <span
               className={
-                health?.status === 'ok' ? 'font-semibold text-emerald-400' : 'text-rose-400'
+                health?.status === 'ok' ? 'font-semibold text-zinc-100' : 'font-semibold text-collapsed'
               }
             >
               {health?.status || '…'}
@@ -381,7 +381,7 @@ export const DashboardPage: React.FC = () => {
               PROM{' '}
               <span
                 className={
-                  telemetryReady?.prometheus_configured ? 'text-emerald-400' : 'text-zinc-500'
+                  telemetryReady?.prometheus_configured ? 'text-zinc-200' : 'text-zinc-500'
                 }
               >
                 {!telemetryReady ? 'unknown' : telemetryReady.prometheus_configured ? 'cfg' : 'off'}
@@ -390,7 +390,7 @@ export const DashboardPage: React.FC = () => {
             <span>
               LOKI{' '}
               <span
-                className={telemetryReady?.loki_configured ? 'text-emerald-400' : 'text-zinc-500'}
+                className={telemetryReady?.loki_configured ? 'text-zinc-200' : 'text-zinc-500'}
               >
                 {!telemetryReady ? 'unknown' : telemetryReady.loki_configured ? 'cfg' : 'off'}
               </span>
@@ -434,10 +434,10 @@ export const DashboardPage: React.FC = () => {
 
         <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-4 space-y-2">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-zinc-500">
-            <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+            <ShieldAlert className="h-3.5 w-3.5 text-zinc-500" />
             Waiting on you
           </div>
-          <div className="text-2xl font-bold text-amber-300">{pendingData ? pendingCount : '—'}</div>
+          <div className={`text-2xl font-bold ${pendingData && pendingCount > 0 ? 'text-recovered' : 'text-zinc-100'}`}>{pendingData ? pendingCount : '—'}</div>
           <ul className="space-y-1 text-[11px] text-zinc-400">
             {waitingNames.slice(0, 3).map((name, i) => (
               <li key={`${name}-${i}`} className="truncate">
@@ -461,7 +461,7 @@ export const DashboardPage: React.FC = () => {
       <section className="overflow-hidden rounded-lg border border-industrial-800 bg-industrial-900">
         <div className="flex items-center justify-between border-b border-industrial-800 bg-industrial-950/80 px-4 py-3">
           <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            <FlaskConical className="h-3.5 w-3.5 text-rose-400" />
+            <FlaskConical className="h-3.5 w-3.5 text-zinc-500" />
             Recent runs
             <span className="font-normal normal-case text-zinc-600">
               (filtered by {scopeLabel})

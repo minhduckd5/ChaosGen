@@ -567,13 +567,13 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {saveSuccess && (
-        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+        <div className="flex items-center gap-2 rounded border border-survived-border bg-survived-muted p-3 text-survived">
           <CheckCircle2 className="h-4 w-4" />
           <span>Configuration saved and orchestrator reloaded successfully.</span>
         </div>
       )}
       {saveError && (
-        <div className="flex items-center gap-2 rounded border border-rose-700 bg-rose-950/80 p-3 text-rose-300">
+        <div className="flex items-center gap-2 rounded border border-collapsed-border bg-collapsed-muted p-3 text-collapsed">
           <AlertTriangle className="h-4 w-4" />
           <span>{saveError}</span>
         </div>
@@ -585,7 +585,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
       {localCredsSaved && (
-        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+        <div className="flex items-center gap-2 rounded border border-survived-border bg-survived-muted p-3 text-survived">
           <CheckCircle2 className="h-4 w-4" />
           <span>Browser credentials saved (operator → localStorage; gateway secret → sessionStorage).</span>
         </div>
@@ -611,7 +611,7 @@ export const SettingsPage: React.FC = () => {
           {rail === 'session' && (
             <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
               <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
-                <KeyRound className="h-4 w-4 text-amber-400" />
+                <KeyRound aria-hidden="true" className="h-4 w-4 text-zinc-500" />
                 Session — browser only
               </h2>
               <p className="text-[11px] text-zinc-500">
@@ -856,7 +856,7 @@ export const SettingsPage: React.FC = () => {
               {rail === 'policy' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
                   <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
-                    <Shield className="h-4 w-4 text-rose-400" />
+                    <Shield aria-hidden="true" className="h-4 w-4 text-zinc-500" />
                     Safety Policy & Blast Radius Limits
                   </h2>
                   <label className="block text-zinc-400">
@@ -1039,7 +1039,7 @@ export const SettingsPage: React.FC = () => {
                       Prometheus / Loki. Architecture:{' '}
                       <span className="text-zinc-200">{archFromProfile.replace(/_/g, ' ')}</span>
                       {' · '}
-                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
+                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-zinc-200' : 'text-recovered'}>
                         {tierOf(archFromProfile) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
                       </span>
                     </p>
@@ -1132,7 +1132,7 @@ export const SettingsPage: React.FC = () => {
                             Driver profile for execution/probes
                           </label>
                           {p.is_legacy_singleton ? (
-                            <span className="text-[10px] text-amber-300/90">legacy singleton (bare-id alias)</span>
+                            <span className="text-[10px] text-zinc-400">legacy singleton (bare-id alias)</span>
                           ) : null}
                           <button
                             type="button"
@@ -1146,7 +1146,7 @@ export const SettingsPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="text-[11px] text-rose-400"
+                            className="text-[11px] text-collapsed"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'kubernetes', p.profile_id))}
                           >
                             Remove
@@ -1278,7 +1278,7 @@ export const SettingsPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="text-[11px] text-rose-400"
+                            className="text-[11px] text-collapsed"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'docker', p.profile_id))}
                           >
                             Remove
@@ -1391,7 +1391,7 @@ export const SettingsPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              className="text-[11px] text-rose-400"
+                              className="text-[11px] text-collapsed"
                               onClick={() =>
                                 setFormSettings(removeDriverProfile(formSettings, 'broker', p.profile_id))
                               }
@@ -1520,7 +1520,7 @@ export const SettingsPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              className="text-[11px] text-rose-400"
+                              className="text-[11px] text-collapsed"
                               onClick={() =>
                                 setFormSettings(removeDriverProfile(formSettings, 'toxiproxy', p.profile_id))
                               }
@@ -1641,7 +1641,7 @@ export const SettingsPage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                className="text-[11px] text-rose-400"
+                                className="text-[11px] text-collapsed"
                                 onClick={() =>
                                   setFormSettings(removeDriverProfile(formSettings, 'host', p.profile_id))
                                 }
@@ -1727,11 +1727,11 @@ export const SettingsPage: React.FC = () => {
 
                   {connectDriverTab === 'serverless' && (
                     <div
-                      className="space-y-2 rounded border border-amber-900/50 bg-amber-950/20 p-4 text-amber-200"
+                      className="space-y-2 rounded border border-industrial-800 bg-industrial-950 p-4 text-zinc-300"
                       data-testid="connect-serverless-coming-soon"
                     >
                       <div className="font-semibold uppercase tracking-wider">Serverless — Coming soon</div>
-                      <p className="text-[11px] text-amber-200/80">
+                      <p className="text-[11px] text-zinc-400">
                         MS-G4: no UCAL execution map. Settings Save rejects effective serverless environment.
                         Use Kubernetes / Docker / Host profiles for demo inject.
                       </p>

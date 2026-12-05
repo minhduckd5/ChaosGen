@@ -2,12 +2,8 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical,
-  OctagonAlert,
   Play,
   RotateCcw,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
   Clock,
   Terminal,
 } from 'lucide-react';
@@ -17,7 +13,9 @@ import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
 import { hostInfraId, hostRunName, runningHost, useQueueState } from '../lib/queue';
-import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
+import { runOutcomeStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
@@ -386,7 +384,6 @@ export const ExperimentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-industrial-800">
                 {filteredRuns.map((run) => {
-                  const outcome = outcomeLabel(runOutcome(run)).toUpperCase();
                   return (
                     <tr key={run.run_id} className="hover:bg-industrial-850/50 transition-colors">
                       {/* Run ID & Name */}
@@ -432,36 +429,7 @@ export const ExperimentsPage: React.FC = () => {
 
                       {/* Outcome Badge */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        {outcome === 'RUNNING' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] animate-pulse">
-                            <RotateCcw className="w-3 h-3 animate-spin" />
-                            RUNNING
-                          </span>
-                        ) : outcome === 'PASS' || outcome === 'SUCCESS' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" />
-                            PASS
-                          </span>
-                        ) : outcome === 'FAIL' || outcome === 'FAILURE' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800 text-[10px] font-bold">
-                            <XCircle className="w-3 h-3" />
-                            FAIL
-                          </span>
-                        ) : outcome === 'PARTIAL' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800 text-[10px] font-bold">
-                            <AlertTriangle className="w-3 h-3" />
-                            PARTIAL
-                          </span>
-                        ) : outcome === 'HALTED' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-950 text-orange-400 border border-orange-800 text-[10px] font-bold">
-                            <OctagonAlert className="w-3 h-3" />
-                            HALTED
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px]">
-                            {outcome || 'UNKNOWN'}
-                          </span>
-                        )}
+                        <StatusIndicator status={runOutcomeStatus(runOutcome(run))} variant="compact" className="text-[11px]" />
                       </td>
 
                       {/* Notes */}

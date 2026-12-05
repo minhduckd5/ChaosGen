@@ -253,7 +253,7 @@
     .review-metrics > div:nth-child(3) { border-left: 0; }
     .review-metrics > div:nth-child(n+3) { @apply border-t border-industrial-800; }
   }
-  @media (prefers-reduced-motion: reduce) { .analyze-workspace * { animation: none !important; transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 }
 
 @layer base {

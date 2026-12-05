@@ -175,8 +175,8 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
       </div>
 
       {feedback && (
-        <div role="status" className="p-3 bg-emerald-950/80 border border-emerald-700 text-emerald-300 rounded text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" /><span>{feedback}</span>
+        <div role="status" className="p-3 bg-survived-muted border border-survived-border text-survived rounded text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-survived" /><span>{feedback}</span>
         </div>
       )}
 
@@ -196,11 +196,11 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
       </div>
 
       {added && <div role="status" data-testid="added-notice"
-        className="fixed bottom-4 right-4 z-40 max-w-md p-3 bg-emerald-950 border border-emerald-700 text-emerald-300 rounded shadow-lg text-xs flex items-start gap-2">
-        <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
+        className="fixed bottom-4 right-4 z-40 max-w-md p-3 bg-survived-muted border border-survived-border text-survived rounded shadow-lg text-xs flex items-start gap-2">
+        <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-survived" />
         <span>{added} Targets are chosen there; nothing is checked or queued yet.
-          {onOpenRun && <button type="button" className="ml-2 underline font-semibold text-emerald-400" onClick={onOpenRun}>Open the Run builder</button>}</span>
-        <button type="button" aria-label="Dismiss" className="ml-auto text-emerald-400" onClick={() => setAdded(null)}><XIcon className="w-3.5 h-3.5" /></button>
+          {onOpenRun && <button type="button" className="ml-2 underline font-semibold text-survived" onClick={onOpenRun}>Open the Run builder</button>}</span>
+        <button type="button" aria-label="Dismiss" className="ml-auto text-survived" onClick={() => setAdded(null)}><XIcon className="w-3.5 h-3.5" /></button>
       </div>}
       <ConfirmDialog open={!!deleting} mode="danger" title={`Delete ${deleting?.kind ?? ''}`} confirmLabel="Delete" requireArm
         armLabel={`I want to delete ${deleting?.t.name ?? ''}.`}
@@ -230,9 +230,9 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
 };
 
 const FAMILY: Record<FaultFamily, { icon: typeof Skull; chip: string; name: string }> = {
-  process: { icon: Skull, chip: 'border-rose-800 bg-rose-950/40 text-rose-300', name: 'process' },
-  resource: { icon: CpuIcon, chip: 'border-amber-800 bg-amber-950/40 text-amber-300', name: 'resource' },
-  network: { icon: NetworkIcon, chip: 'border-cyan-800 bg-cyan-950/40 text-cyan-300', name: 'network' },
+  process: { icon: Skull, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'process' },
+  resource: { icon: CpuIcon, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'resource' },
+  network: { icon: NetworkIcon, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'network' },
 };
 
 /** One fault on one target (a batch) or on a target slot (a template), the same shape for every environment. */
@@ -300,7 +300,7 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
       <div>
         <h3 className="text-sm font-semibold text-zinc-100 break-words">{t.name}</h3>
         <div className="mt-1.5 flex flex-wrap gap-1">
-          <span className={`${BADGE} ${item.kind === 'template' ? 'bg-emerald-950 text-emerald-300 border-emerald-800' : 'bg-cyan-950 text-cyan-300 border-cyan-800'}`}>
+          <span className={`${BADGE} ${item.kind === 'template' ? 'bg-industrial-850 text-zinc-300 border-industrial-700' : 'bg-cyan-950 text-cyan-300 border-cyan-800'}`}>
             {item.kind}{count ? ` · ${count} stage${count === 1 ? '' : 's'}` : ''}</span>
           <span className={`${BADGE} bg-industrial-950 text-zinc-300 border-industrial-700`}>{environment}</span>
           <span className={`${BADGE} border-industrial-700 text-zinc-400`}>{(t.architecture || 'unknown').replace(/_/g, ' ')}</span>

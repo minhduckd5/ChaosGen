@@ -88,7 +88,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className={`flex items-center gap-3 ${isDanger ? 'text-rose-400' : 'text-amber-400'}`}
           >
             {isDanger ? (
-              <OctagonAlert className="h-8 w-8 shrink-0 animate-pulse" />
+              <OctagonAlert aria-hidden="true" className="h-8 w-8 shrink-0" />
             ) : (
               <AlertTriangle className="h-8 w-8 shrink-0" />
             )}

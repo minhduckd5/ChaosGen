@@ -33,7 +33,7 @@ function RunWindowEvidence({ effect }: { effect: RunWindow }) {
       {hhmm(w.observation_start)} for {w.observation_minutes} min, baseline the 2 h before {hhmm(w.baseline_end)}. Re-run it on the
       Analyze page with Specific window and this fixed baseline end.</p>
     {effect.baseline && effect.baseline.status !== 'clean' && <p data-testid="verdict-run-window-baseline"
-      className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-amber-300'}`}>{effect.baseline.detail}</p>}
+      className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-recovered'}`}>{effect.baseline.detail}</p>}
     {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
       {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
         User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
@@ -148,7 +148,7 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
       {report && display ? (
         <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
           {newerRun && (
-            <p className="rounded border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300" data-testid="verdict-newer-run">
+            <p className="rounded border border-recovered-border bg-recovered-muted px-3 py-2 text-xs text-recovered" data-testid="verdict-newer-run">
               {newerHost && runOutcome(newerRun) !== 'running' ? <>
                   Latest run {newerRun.name} is a {envOfInfraId(newerRun.infra_id).name} run that ended {outcomeLabel(runOutcome(newerRun)).toUpperCase()}.{' '}
                   <button type="button" className="underline" onClick={() => choose(newerRun.run_id)}>Open its verdict</button>.{' '}
@@ -231,7 +231,7 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-amber-300">No verification checks were recorded for this outcome.</p>
+              <p className="text-xs text-recovered">No verification checks were recorded for this outcome.</p>
             )}
           </div>
 
@@ -273,7 +273,7 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
           )}
 
-          <p className="rounded border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">
+          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-400">
             AI anomaly alignment is not included in this verdict record. Historical alignment artifacts are not paired to this run without matching run evidence.
           </p>
 
