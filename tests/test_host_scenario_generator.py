@@ -255,8 +255,38 @@ def test_a_memory_limit_does_not_explain_heap_pressure_and_a_harsh_heap_dose_is_
     out = gen.generate(HEAP_REPORT, _heap_profile(), provider_factory=lambda: FakeProvider({"scenarios": [memory, harsh]}))
     assert [s["name"] for s in out["scenarios"]] == ["small-heap"]
     assert out["scenarios"][0]["request"]["stages"][0]["steps"][0]["dose"] == 256
-    assert out["scenarios"][0]["adjustments"] == ["dose set to the first rung: stage 1: heap on backend-jvm 36 -> 256"]
+    assert out["scenarios"][0]["adjustments"] == [
+        "dose set to the first rung: stage 1: heap on backend-jvm 36 -> 256",
+        "duration raised so Analyze can judge heap after GC (2 min must persist): stage 1: heap on backend-jvm 60 s -> 120 s"]
     assert any(r["scenario"]["name"] == "oom" and "needs heap on backend-jvm" in r["reason"] for r in out["rejected"])
+
+
+# The 2026-12-05 run window: the heap limit the JVM reported fell from 742.4 MiB to 34.8 MiB (-Xmx 768 -> 36).
+HEAP_MAX = {"jvm_heap_max": {"minimum": {"value": 36503552.0}, "baseline_comparison": {"median": 778502144.0}}}
+HEAP_REPORT_WITH_LIMIT = {**HEAP_REPORT, "services": [{**HEAP_REPORT["services"][0], "signals": HEAP_MAX}]}
+
+
+def test_the_heap_dose_comes_from_the_limit_seen_in_the_window_and_runs_long_enough_to_be_judged():
+    profile = _heap_profile()
+    profile.telemetry.max_fault_seconds = 300
+    assert gen.heap_limits(HEAP_REPORT_WITH_LIMIT) == {"backend-jvm": (36, 34.8)}
+    out = gen.generate(HEAP_REPORT_WITH_LIMIT, profile)   # rule draft
+    step = out["scenarios"][0]["request"]["stages"][0]["steps"][0]
+    assert (step["fault"], step["dose"], step["seconds"]) == ("heap", 36, gen.HEAP_MIN_SECONDS) and gen.HEAP_MIN_SECONDS == 180
+    mild = scenario("mild-heap", "per_anomaly", [HEAP_AFTER_GC], [[{"unit": "backend-jvm", "fault": "heap", "dose": 512, "seconds": 60}]])
+    out = gen.generate(HEAP_REPORT_WITH_LIMIT, profile, provider_factory=lambda: FakeProvider({"scenarios": [mild]}))
+    step = out["scenarios"][0]["request"]["stages"][0]["steps"][0]
+    assert (step["dose"], step["seconds"]) == (36, 180)   # the model's mildest dose and short run would test restarts only
+    assert out["scenarios"][0]["adjustments"] == [
+        "dose set from the evidence (heap limit fell to 34.8 MiB in the window): stage 1: heap on backend-jvm 512 -> 36",
+        "duration raised so Analyze can judge heap after GC (2 min must persist): stage 1: heap on backend-jvm 60 s -> 180 s"]
+
+
+def test_a_heap_limit_that_did_not_fall_is_no_evidence_and_the_run_never_exceeds_the_profile_limit():
+    steady = {"jvm_heap_max": {"minimum": {"value": 760e6}, "baseline_comparison": {"median": 778502144.0}}}
+    assert gen.heap_limits({"services": [{"service": "backend-jvm", "signals": steady}]}) == {}
+    request = {"stages": [{"steps": [{"unit": "backend-jvm", "fault": "heap", "dose": 300, "seconds": 600}]}]}
+    assert gen.clamp(request, {}, max_seconds=120) == [] and request["stages"][0]["steps"][0]["seconds"] == 120
 
 
 def test_without_the_heap_fault_allowed_heap_pressure_is_only_an_effect():
