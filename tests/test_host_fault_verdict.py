@@ -152,7 +152,8 @@ def test_the_run_verdict_route_rebuilds_a_bare_metal_verdict_from_its_receipt(tm
 from chaosgen.evaluation.host_fault_verdict import effect_window, summarize_effect, with_effect  # noqa: E402
 
 REPORT = {"user_impact": {"windows": [{"service": "frontend-nginx", "signal": "latency_p95", "first_minute_end": 1260,
-                                       "last_minute_end": 1440, "peak": 0.098, "minutes": 4}]},
+                                       "last_minute_end": 1440, "peak": 0.098, "minutes": 4,
+                                       "baseline_p95": 0.02, "material_limit": 0.04}]},
           "eligible_ranking": [{"service": "backend-jvm", "rank": 1}],
           "services": [{"service": "backend-jvm", "triage": {"deviations": [{"signal": "restarts"}]}},
                        {"service": "frontend-host", "triage": {"deviations": []}}],
@@ -173,6 +174,10 @@ def test_the_summary_keeps_what_the_verdict_needs_and_marks_the_target():
     assert effect["status"] == "observed" and effect["target_flagged"]
     assert effect["eligible"] == [{"unit": "backend-jvm", "rank": 1, "signals": ["restarts"]}]
     assert "frontend-nginx latency_p95" in effect["detail"] and "#1 backend-jvm" in effect["detail"]
+    # the detector's bar travels with the window, so the verdict can size the impact against normal
+    assert effect["impact_windows"][0] | {} == {"service": "frontend-nginx", "signal": "latency_p95",
+                                                "first_minute_end": 1260, "last_minute_end": 1440, "peak": 0.098,
+                                                "minutes": 4, "baseline_p95": 0.02, "material_limit": 0.04}
     quiet = summarize_effect({"user_impact": {"windows": []}, "services": []}, {}, "backend-jvm")
     assert quiet["status"] == "none"
 
@@ -195,7 +200,7 @@ def test_user_impact_the_polls_missed_lowers_resilience_like_a_kubernetes_run():
     assert clean.metadata["resilience"] == "resilient"
     report = with_effect(clean, ended)
     assert report.metadata["resilience"] == "recovered" and report.verdict.value == "pass"
-    assert "frontend-nginx latency_p95" in report.metadata["resilience_reason"] and "run window" in report.rationale
+    assert "frontend-nginx latency p95" in report.metadata["resilience_reason"] and "run window" in report.rationale
     still = dict(ended, impact_windows=[dict(ended["impact_windows"][0], last_minute_end=1000 + 15 * 60)])
     assert with_effect(verdict_from_receipt(receipt()), still).metadata["resilience"] == "collapsed"
     # the run window never raises a class, and no impact leaves it alone

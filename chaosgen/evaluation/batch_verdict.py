@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from typing import Any, Dict, List, Optional
 
 ORDER = ["ABORTED", "FAIL", "ERROR", "BLOCKED", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
@@ -118,16 +120,77 @@ def resilience(verdict: Dict[str, Any], effect: Optional[Dict[str, Any]]) -> Dic
 
 
 def impact_class(effect: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """{class, reason} from the run-window user impact (recovered or collapsed), or None when users saw none. Shared by
-    Kubernetes and Bare Metal runs, so the same impact gives the same class in every environment."""
-    impact = effect.get("impact_windows") or []
+    """{class, reason, summary} from the run-window user impact (recovered or collapsed), or None when users saw none.
+    Shared by Kubernetes and Bare Metal runs, so the same impact gives the same class in every environment. The reason
+    gives each window's size and timing, so the operator can tell a short warm-up tail from users still failing; the
+    summary is its first sentence without the details, for text that already sits beside the reason."""
+    impact = sorted(effect.get("impact_windows") or [], key=lambda w: w["first_minute_end"])
     if effect.get("status") != "observed" or not impact:
         return None
     window = effect["window"]
     close = window["observation_start"] + window["observation_minutes"] * 60
-    where = ", ".join(f"{w['service']} {w['signal']}" for w in impact)
-    if any(w["last_minute_end"] >= close for w in impact):
-        return {"class": "collapsed", "reason": f"Users were still affected when the run window closed ({where})."}
-    minutes = sum((w["last_minute_end"] - w["first_minute_end"]) // 60 + 1 for w in impact)
-    return {"class": "recovered",
-            "reason": f"Users were affected ({where}; {minutes} impact minute(s)) and it ended before the run window closed."}
+    faults = effect.get("faults") or []
+    still = [w for w in impact if w["last_minute_end"] >= close]
+    if still:
+        ended = [w for w in impact if w["last_minute_end"] < close]
+        head = f"Users were still affected when the run window closed at {_clock(close)} UTC"
+        reason = f"{head}: " + "; ".join(_describe(w, faults) for w in still) + "."
+        if ended:
+            reason += " Earlier, and ended inside the window: " + "; ".join(_describe(w, faults) for w in ended) + "."
+        where = ", ".join(f"{w['service']} {w['signal'].replace('_', ' ')}" for w in still)
+        return {"class": "collapsed", "reason": reason, "summary": f"{head} ({where})."}
+    minutes = sum(_minutes(w) for w in impact)
+    head = f"Users were affected ({minutes} impact minute(s)) and it ended before the run window closed at {_clock(close)} UTC"
+    return {"class": "recovered", "reason": f"{head}: " + "; ".join(_describe(w, faults) for w in impact) + ".",
+            "summary": f"{head}."}
+
+
+def _clock(epoch: float) -> str:
+    return time.strftime("%H:%M", time.gmtime(epoch))
+
+
+def _minutes(w: Dict[str, Any]) -> int:
+    return int(w.get("minutes") or (w["last_minute_end"] - w["first_minute_end"]) // 60 + 1)
+
+
+def _amount(signal: str, value: float) -> str:
+    """Latency in ms or s; error rates per minute (readable at lab traffic) with the per-second rate the pages show."""
+    if signal.startswith("latency"):
+        return f"{value * 1000:.0f} ms" if value < 1 else f"{value:.2f} s"
+    return f"{value * 60:.2g}/min ({value:.3g}/s)"
+
+
+def _after(seconds: float) -> str:
+    return f"{round(seconds)} s" if seconds < 90 else f"{round(seconds / 60)} min"
+
+
+def _describe(w: Dict[str, Any], faults: List[Dict[str, Any]]) -> str:
+    """One impact window: where, when, how big against normal, and when it started relative to the faults."""
+    signal = w["signal"]
+    start = w["first_minute_end"] - 60
+    text = (f"{w['service']} {signal.replace('_', ' ')} {_clock(start)}–{_clock(w['last_minute_end'])} UTC "
+            f"({_minutes(w)} min), peak {_amount(signal, w['peak'])}")
+    normal, limit = w.get("baseline_p95"), w.get("material_limit")
+    if normal is not None and limit is not None:
+        if normal > 0:
+            ratio = w["peak"] / normal
+            text += f", {ratio:.1f}x" if ratio < 10 else f", {ratio:.0f}x"
+            text += f" the normal {_amount(signal, normal)}"
+        else:
+            text += f", normal {_amount(signal, normal)}"
+        text += f", counted as impact above {_amount(signal, limit)}"
+    return text + _timing(start, w["last_minute_end"], faults)
+
+
+def _timing(start: int, last: int, faults: List[Dict[str, Any]]) -> str:
+    """Impact windows are whole minutes, so a start is known to within a minute."""
+    if not faults:
+        return ""
+    during = [f for f in faults if f["start"] < last and f["end"] > start]
+    if during:
+        return ", during " + " and ".join(f"{f['name']} ({_clock(f['start'])}–{_clock(f['end'])})" for f in during)
+    before = [f for f in faults if f["end"] <= start]
+    if not before:
+        return ", before the first fault started"
+    last_fault = max(before, key=lambda f: f["end"])
+    return f", began about {_after(start - last_fault['end'])} after {last_fault['name']} ended ({_clock(last_fault['end'])})"

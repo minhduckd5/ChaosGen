@@ -247,8 +247,11 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
                  "signals": [d["signal"] for d in ((services.get(row["service"]) or {}).get("triage") or {}).get("deviations", [])]}
                 for row in ranking]
     paths = [{"caller": p["caller"], "callee": p["callee"], "status": p["status"]} for p in report.get("network_paths") or []]
+    # the detector's own bar travels with each window, so the verdict can say how big the impact was against normal
     windows = [{"service": w["service"], "signal": w["signal"], "first_minute_end": w["first_minute_end"],
-                "last_minute_end": w["last_minute_end"], "peak": w["peak"]} for w in impact]
+                "last_minute_end": w["last_minute_end"], "peak": w["peak"],
+                **{k: w[k] for k in ("minutes", "baseline_p95", "material_limit") if w.get(k) is not None}}
+               for w in impact]
     targets = [target_unit] if isinstance(target_unit, str) else list(target_unit)
     target_flagged = any(e["unit"] in targets for e in eligible)
     parts = []
@@ -275,7 +278,7 @@ def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> Exp
     now = report.metadata.get("resilience")
     if felt and now in _RESILIENCE_ORDER and _RESILIENCE_ORDER.index(felt["class"]) > _RESILIENCE_ORDER.index(now):
         report.metadata["resilience"], report.metadata["resilience_reason"] = felt["class"], felt["reason"]
-        report.rationale += f" Over the run window, though: {felt['reason']}"
+        report.rationale += f" Over the run window, though: {felt['summary']} The resilience reason gives each window's size and timing."
     if effect.get("status") in ("observed", "none") and report.metadata.get("resilience") != "untested":
         report.checks.append(ExpectationCheckResult(
             id="effect_observed", check_type="live_evidence", required=False, passed=effect["status"] == "observed",

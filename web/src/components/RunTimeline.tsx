@@ -4,7 +4,11 @@ import { StatusIndicator } from './StatusIndicator';
 
 /** One fault as the API reports it (chaosgen batch_verdict.fault_spans / host_fault_verdict.fault_spans). */
 export type FaultSpan = { name: string; target?: string | null; start: number; end: number; closed: boolean; recovered?: number };
-export type ImpactWindow = { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number };
+export type ImpactWindow = {
+  service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number;
+  /** The detector's bar (chaosgen http_evidence): normal p95 and the level counted as impact. Absent in older run windows. */
+  baseline_p95?: number; material_limit?: number;
+};
 export type RunWindow = {
   status: string; window: { observation_start: number; observation_minutes: number; baseline_end: number };
   impact_windows?: ImpactWindow[];

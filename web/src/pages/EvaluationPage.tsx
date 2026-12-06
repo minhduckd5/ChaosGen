@@ -36,7 +36,9 @@ function RunWindowEvidence({ effect }: { effect: RunWindow }) {
       className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-recovered'}`}>{effect.baseline.detail}</p>}
     {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
       {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
-        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
+        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}
+        {i.baseline_p95 != null && i.material_limit != null &&
+          ` (normal ${peakText(i.signal, i.baseline_p95)}, counted as impact above ${peakText(i.signal, i.material_limit)})`}</li>)}
       {(effect.eligible ?? []).map(e => <li key={e.unit}>Flagged #{e.rank ?? '—'}: {e.unit}{e.signals.length ? ` (${e.signals.join(', ').replace(/_/g, ' ')})` : ''}</li>)}
       {(effect.network_paths ?? []).map(n => <li key={`${n.caller}-${n.callee}`}>Path {n.caller} → {n.callee}: {n.status.replace(/_/g, ' ')}</li>)}
       {!effect.impact_windows?.length && !effect.eligible?.length && !effect.network_paths?.length && <li>Nothing flagged in this window.</li>}

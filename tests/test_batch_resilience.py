@@ -43,6 +43,40 @@ def test_impact_still_running_when_the_window_closes_is_collapsed():
     assert bv.resilience(verdict(), effect(impact(720, 1200)))["class"] == "collapsed"
 
 
+def test_a_collapse_says_how_big_the_impact_was_against_normal_and_when_it_began():
+    # S1 two-stage, run 06f7588a (2026-12-06): "collapsed" came from a 0.24 s warm-up tail at the window edge, and the
+    # reason named only the signal, so the operator could not tell a tail from users still failing
+    window = {"observation_start": 0, "observation_minutes": 18, "baseline_end": 0}
+    tail = {"service": "frontend-nginx", "signal": "latency_p95", "first_minute_end": 960, "last_minute_end": 1080,
+            "minutes": 3, "peak": 0.2425, "baseline_p95": 0.041, "material_limit": 0.0615}
+    errors = {"service": "frontend-nginx", "signal": "error_rate", "first_minute_end": 120, "last_minute_end": 240,
+              "minutes": 3, "peak": 0.0444, "baseline_p95": 0.0, "material_limit": 1 / 6}
+    faults = [{"name": "vm_stop on backend-jvm", "start": 76, "end": 170, "closed": True},
+              {"name": "vm_stop on backend-jvm", "start": 488, "end": 580, "closed": True}]
+    reason = bv.impact_class({"status": "observed", "window": window, "impact_windows": [tail, errors],
+                              "faults": faults})["reason"]
+    rating = bv.impact_class({"status": "observed", "window": window, "impact_windows": [tail, errors], "faults": faults})
+    assert rating["summary"] == "Users were still affected when the run window closed at 00:18 UTC (frontend-nginx latency p95)."
+    assert reason.startswith("Users were still affected when the run window closed at 00:18 UTC: "
+                             "frontend-nginx latency p95 00:15–00:18 UTC (3 min), peak 242 ms"
+                             ", 5.9x the normal 41 ms, counted as impact above 62 ms, "
+                             "began about 5 min after vm_stop on backend-jvm ended (00:09).")
+    # earlier windows follow, in time order; a zero normal gets no ratio; errors read per minute and per second
+    assert reason.endswith("Earlier, and ended inside the window: frontend-nginx error rate 00:01–00:04 UTC (3 min), "
+                           "peak 2.7/min (0.0444/s), normal 0/min (0/s), counted as impact above 10/min (0.167/s), "
+                           "during vm_stop on backend-jvm (00:01–00:02).")
+
+
+def test_a_recovery_lists_every_window_and_old_run_windows_without_the_bar_still_read():
+    window = {"observation_start": 0, "observation_minutes": 10, "baseline_end": 0}
+    old = {"service": "frontend", "signal": "latency_p95", "first_minute_end": 120, "last_minute_end": 180, "peak": 1.5}
+    rating = bv.impact_class({"status": "observed", "window": window, "impact_windows": [old]})
+    assert rating == {"class": "recovered", "reason": "Users were affected (2 impact minute(s)) and it ended before the "
+                      "run window closed at 00:10 UTC: frontend latency p95 00:01–00:03 UTC (2 min), peak 1.50 s.",
+                      "summary": "Users were affected (2 impact minute(s)) and it ended before the run window closed at "
+                      "00:10 UTC."}
+
+
 def test_a_failed_recovery_check_is_collapsed_without_analyze():
     assert bv.resilience(verdict(outcome="FAIL", recovery="fail"), None)["class"] == "collapsed"
 
@@ -135,7 +169,7 @@ def test_run_verdict_of_a_chaos_mesh_run_gets_a_resilience_class_and_run_window(
         metadata={"run_id": RUN, "run_outcome": "PASS", "recovery_status": "pass", "cleanup_status": "pass",
                   "effect": {"status": "observed", "detail": "Chaos Mesh killed default/productcatalogservice-x"}}))
     meta = client.get(f"/v1/verdict/run/{RUN}").json()["metadata"]
-    assert meta["resilience"] == "recovered" and "frontend error_rate" in meta["resilience_reason"]
+    assert meta["resilience"] == "recovered" and "frontend error rate" in meta["resilience_reason"]
     assert meta["effect"]["detail"].startswith("Chaos Mesh killed")  # the injection effect is untouched
     assert meta["run_window"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
     assert meta["run_window"]["faults"] == [
@@ -155,7 +189,7 @@ def test_latest_verdict_is_rated_like_the_run_verdict(routes):
         claim="c", verdict="pass", rationale="r", checks=[], experiment_name="b-s1",
         metadata={"run_id": RUN, "run_outcome": "PASS", "recovery_status": "pass", "cleanup_status": "pass"}))
     last = client.get("/v1/verdict/last").json()["metadata"]
-    assert last["resilience"] == "recovered" and "frontend error_rate" in last["resilience_reason"]
+    assert last["resilience"] == "recovered" and "frontend error rate" in last["resilience_reason"]
     assert last["run_window"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
     assert client.get(f"/v1/verdict/run/{RUN}").json()["metadata"]["resilience"] == "recovered"
     assert len(calls) == 2  # one cached Analyze (and its baseline check) serves both views
