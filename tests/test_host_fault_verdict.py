@@ -241,6 +241,21 @@ def test_the_route_analyzes_the_settled_run_window_once_and_caches_it(tmp_path, 
     assert "faults" not in cached
 
 
+def test_a_run_whose_client_stopped_still_gets_its_run_window_evidence(tmp_path, monkeypatch):
+    # S2 (run 27ceac44, 2026-12-06): nginx's limiter answered the loader 429 and it stopped; the verdict says users were
+    # affected, so the window it cites is read, while the class stays untested
+    from chaosgen.api.routes import telemetry
+
+    async def analyze(system, minutes, hours, start, inspect, baseline_end):
+        return {"report": {"user_impact": {"windows": []}} if minutes == 120 else REPORT}
+    monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    client, _ = _route(tmp_path, monkeypatch, recovery={"recovered": False, "seconds": 303, "polls": [SILENT] * 20},
+                       preflight={"sample": {}, "problems": [], "samples": 1}, traffic_last_seen_s=95)
+    body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
+    assert body["metadata"]["client_stopped"] is True and body["metadata"]["effect"]["status"] == "observed"
+    assert body["metadata"]["resilience"] == "untested"
+
+
 def test_two_reads_at_once_analyze_the_run_window_once_and_both_get_the_effect(tmp_path, monkeypatch):
     import asyncio
 
