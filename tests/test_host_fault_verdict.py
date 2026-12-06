@@ -349,3 +349,31 @@ def test_a_window_that_closes_in_silence_is_not_measured_even_after_early_errors
     # too little silence at the close to have confirmed a recovery: the errors before it still mean collapsed
     short = receipt(recovery={"recovered": False, "seconds": 302, "polls": [errors] * 17 + [SILENT] * 3})
     assert verdict_from_receipt(short).metadata["resilience"] == "collapsed"
+
+
+def test_an_error_budget_abort_is_an_answer_even_when_the_recovery_after_it_went_unmeasured():
+    # scenario f9102be4: db_block aborted on the error budget after 50 s, then the loader's p95 guard stopped it and the
+    # recovery window closed silent. The claim failed during the fault; only the recovery has no answer.
+    from chaosgen.evaluation.host_fault_verdict import scenario_verdict
+
+    errors = {"at": 15, "error_share": {"backend-api": 1.0, "frontend-nginx": 1.0}, "down_units": [],
+              "problems": ["backend-api errors 100.0%", "frontend-nginx errors 100.0%"]}
+    aborted = receipt(outcome="aborted", abort_reason="error share over 5.0% for 30s: backend-api, frontend-nginx",
+                      recovery={"recovered": False, "seconds": 311, "polls": [errors, errors] + [SILENT] * 17,
+                                "access_logs": [{"access_log": "nginx-access", "first_clean_after_revert_s": 26}]},
+                      preflight={"sample": {}, "problems": [], "samples": 1})
+    report = verdict_from_receipt(aborted)
+    meta = report.metadata
+    assert (report.verdict.value, meta["run_outcome"], meta["resilience"]) == ("fail", "FAIL", "untested")
+    checks = {c.id: c for c in report.checks}
+    assert not checks["error_budget"].passed and not checks["error_budget"].inconclusive
+    assert checks["recovered"].inconclusive and checks["recovered"].message.startswith("Recovery not measured")
+    assert "client_stopped" in checks and meta["client_stopped"] is True and meta["recovery_not_measured"] is True
+    assert "Missed: error_budget." in report.rationale and "recovered" not in report.rationale.split("Missed:")[1]
+
+    step = {"fault": "db_block", "unit": "backend-host"}
+    row = {"plan": {"run_id": "fedcba9876543210", "name": "s5", "stages": [
+        {"steps": [{**step, "run_id": PLAN["run_id"]}]}, {"steps": [{**step, "run_id": "1" * 16}]}]}}
+    scenario = scenario_verdict(row, {PLAN["run_id"]: aborted})
+    assert (scenario.verdict.value, scenario.metadata["run_outcome"], scenario.metadata["resilience"]) == ("fail", "FAIL", "untested")
+    assert "Missed: s1:error_budget." in scenario.rationale

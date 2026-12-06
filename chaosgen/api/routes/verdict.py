@@ -40,7 +40,8 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
             report = host_fault_verdict.scenario_verdict(scenario, receipts)
             span = host_fault_verdict.scenario_window(scenario, receipts)
             # a partly measured scenario keeps its run-window evidence: the steps that answered still had an effect
-            if span is not None and (report.metadata.get("resilience") != "untested" or report.metadata.get("measured_steps")):
+            if span is not None and (report.metadata.get("resilience") != "untested" or report.metadata.get("measured_steps")
+                                     or report.metadata.get("run_outcome") == "FAIL"):
                 effect = await _run_effect(span, folder)
                 if effect is not None:
                     host_fault_verdict.with_effect(report, _with_faults(effect, list(receipts.values())))
@@ -50,7 +51,7 @@ async def verdict_for_run(run_id: str) -> dict[str, Any]:
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=f"No receipt saved for Bare Metal run {run_id}") from exc
         report = host_fault_verdict.verdict_from_receipt(receipt)
-        if report.metadata.get("resilience") != "untested":
+        if report.metadata.get("resilience") != "untested" or report.metadata.get("run_outcome") == "FAIL":
             effect = await _run_effect(receipt, folder)
             if effect is not None:
                 host_fault_verdict.with_effect(report, _with_faults(effect, [receipt]))

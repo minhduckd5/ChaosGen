@@ -21,6 +21,7 @@ from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, Expe
 from chaosgen.schemas.scenarios import ExperimentVerdict
 
 RUN_ID = re.compile(r"[0-9a-f]{16}")
+MEASURED_ABORTS = ("error share", "non-target")  # aborts that are themselves an answer: the claim failed during the fault
 _UNTESTED_ABORTS = ("operator halt", "target host", "scenario stopped")  # the run stopped for a reason that says nothing about the system
 
 
@@ -134,7 +135,9 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
     claim = (f"{plan['unit']} tolerates {fault}: entry-point errors stay under {limit:g}% "
              f"and the system is healthy again after the revert." if limit is not None else f"{plan['unit']} tolerates {fault}.")
 
-    if resilience == "untested":
+    # an error-budget or collateral abort is an answer (the claim failed) even when the recovery after it went unmeasured
+    measured_failure = abort.startswith(MEASURED_ABORTS) and _silent_recovery(recovery)
+    if resilience == "untested" and not measured_failure:
         reason = untested_reason(receipt)
         stopped = client_stopped(receipt)
         checks = [ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
@@ -167,31 +170,44 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
         ExpectationCheckResult(id="no_collateral", check_type="host_fault", passed=not abort.startswith("non-target"),
                                message=abort if abort.startswith("non-target") else "No other unit restarted or went down."),
         ExpectationCheckResult(id="recovered", check_type="host_fault", passed=bool(recovery.get("recovered")),
-                               observed=float(seconds) if seconds is not None else None,
+                               observed=float(seconds) if seconds is not None else None, inconclusive=measured_failure,
                                message=f"Healthy again {seconds}s after the revert." if recovery.get("recovered") else
+                               f"Recovery not measured: {NO_TRAFFIC_REASON}." if measured_failure else
                                f"Not healthy within {seconds}s after the revert."),
     ]
+    stopped = client_stopped(receipt) if measured_failure else None
+    if stopped:
+        checks.append(ExpectationCheckResult(id="client_stopped", check_type="host_fault", required=False,
+                                             passed=False, message=stopped))
     if first_clean is not None:
         checks.append(ExpectationCheckResult(id="first_clean_request", check_type="access_log", required=False, passed=True,
                                              observed=first_clean,
                                              message=f"First clean request {first_clean:g}s after the revert (access log)."
                                              if first_clean >= 0 else f"Clean requests resumed {-first_clean:g}s before the revert: "
                                              "the service came back by itself during the fault window (access log)."))
-    failed = [c.id for c in checks if c.required and not c.passed]
+    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     rationale = {
         "resilient": "The system kept serving within its error budget and was healthy right after the revert.",
         "recovered": "The system degraded but came back by itself within the recovery window.",
         "collapsed": "The system did not return to health within the recovery window after the revert.",
+        "untested": f"The fault broke the claim ({abort}); whether the system recovered was not measured ({NO_TRAFFIC_REASON}).",
     }[resilience]
     if resilience == "recovered" and not abort and recovery.get("polls") is None:
         rationale = (f"The system was healthy again {seconds}s after the revert. This receipt predates recovery polls, "
                      "so a clean run cannot be told from a quick recovery.")
     if failed:
         rationale += f" Missed: {', '.join(failed)}."
+    metadata = _metadata(receipt, resilience, verdict.value.upper())
+    if measured_failure:
+        metadata["recovery_not_measured"] = True
+        metadata["resilience_reason"] = ("Recovery not measured: the client stopped sending after the fault, so nothing "
+                                         "showed whether users were served again." + (" Users were affected." if stopped else ""))
+        if stopped:
+            metadata["client_stopped"] = True
+            rationale += " Users were affected: the client stopped sending."
     return ExpectationVerdictReport(claim=claim, verdict=verdict, rationale=rationale, checks=checks,
-                                    experiment_name=f"Bare Metal {fault}",
-                                    metadata=_metadata(receipt, resilience, verdict.value.upper()))
+                                    experiment_name=f"Bare Metal {fault}", metadata=metadata)
 
 
 def _metadata(receipt: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:
@@ -333,6 +349,8 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             if report.metadata["resilience"] != "untested":
                 tested.append(report)
                 measured.append(f"{tag} {report.metadata['resilience']}")
+            elif report.metadata.get("recovery_not_measured"):
+                no_answer.append(f"{what}: recovery after it, {NO_TRAFFIC_REASON}")
             else:
                 no_answer.append(f"{what}: {untested_reason(receipt)}")
             if report.metadata.get("client_stopped"):
@@ -341,7 +359,9 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
     claim = (f"The system tolerates scenario {plan['name']} ({len(plan['stages'])} stage(s), {steps} fault(s)): every step stays "
              "within its error budget and the system is healthy again after each revert.")
     users = f" Users were affected: the client stopped sending during {', '.join(stopped)}." if stopped else ""
-    if not tested:
+    # an unmeasured step is "no answer", never a miss: only checks that measured something can fail the scenario
+    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
+    if not tested and not failed:
         metadata = _scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE")
         if stopped:
             metadata.update(client_stopped=True, resilience_reason=(
@@ -352,8 +372,6 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             rationale="No step gave a usable answer, so the claim was not tested"
             + (f" ({'; '.join(no_answer)})." if no_answer else ".") + users,
             metadata=metadata)
-    # an unmeasured step is "no answer", never a miss: only checks that measured something can fail the scenario
-    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
     if no_answer and not failed:
         reasons = no_answer + ([f"the client stopped sending during {', '.join(stopped)}"] if stopped else [])
         metadata = _scenario_metadata(row, "untested", "ABORTED" if halted else "INCONCLUSIVE")
@@ -367,12 +385,13 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             rationale=f"Part of the scenario gave no usable answer, so the claim was not tested as a whole. Measured: "
             f"{'; '.join(measured)}. No usable answer from {'; '.join(no_answer)}." + users,
             metadata=metadata)
-    resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index)
+    resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index) if tested else "untested"
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     skipped = len([c for c in checks if c.id.endswith(":ran")])
     rationale = {"resilient": "Every step kept serving within its error budget and was healthy right after its revert.",
                  "recovered": "The system degraded during the scenario but came back by itself after each step.",
-                 "collapsed": "After at least one step the system did not return to health within the recovery window."}[resilience]
+                 "collapsed": "After at least one step the system did not return to health within the recovery window.",
+                 "untested": "A step broke the claim, but no step's recovery was measured."}[resilience]
     if skipped:
         rationale += f" {skipped} step(s) did not run."
     if no_answer:
