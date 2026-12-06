@@ -1,5 +1,6 @@
 """Load faults (B4): planned like any host fault, run by AIO itself. Nothing connects to a host or a network."""
 import threading
+import time
 
 import pytest
 
@@ -74,6 +75,7 @@ class Clock:
             return self.now
 
     def sleep(self, seconds):
+        time.sleep(0.01)  # real time for the worker pool to drain its queue; the run's own clock jumps 0.5 s
         with self.lock:
             self.now += 0.5
 
@@ -104,7 +106,7 @@ def test_arm_runs_to_the_planned_end_by_itself_and_revert_reports_the_counts():
     answer = t.call([*wrapper, "revert", "r1"])
     stats = answer["load"]
     # the clock ticks 0.5 s, so the run stops at its planned end a tick or so short of the ideal 40; never over it
-    assert "reverted" in answer and 36 <= stats["sent"] <= 40 and stats["skipped"] == 0 and stats["errors"] == 0
+    assert "reverted" in answer and stats["planned"] - 2 <= stats["sent"] <= 40 and 36 <= stats["planned"] <= 40 and stats["skipped"] == 0 and stats["errors"] == 0
     assert sum(stats["by_class"].values()) == stats["sent"] and set(stats["by_class"]) == {"2xx", "5xx"}
     assert {u.rsplit("/", 1)[1] for u in urls} == {"a", "b"}
 

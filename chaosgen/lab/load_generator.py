@@ -9,6 +9,7 @@ system is not hit by a backlog when it recovers.
 from __future__ import annotations
 
 import math
+import queue
 import socket
 import subprocess
 import threading
@@ -36,9 +37,12 @@ def requests_due(fault: str, dose: int, seconds: int, elapsed: float) -> int:
     return int(dose * half / 2 + dose * (t - half))
 
 
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def fetch(url: str, timeout: float) -> int:
     """GET one URL; returns the HTTP status. Raises for a connection error or a timeout."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = _OPENER
     request = urllib.request.Request(url, headers={"User-Agent": "chaosgen-load/1"})
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -109,6 +113,7 @@ class _Run:
     seconds: int
     stop: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    planned: int = 0
     sent: int = 0
     skipped: int = 0
     errors: int = 0
@@ -126,7 +131,7 @@ class _Run:
             def pct(q: float) -> Optional[int]:
                 return round(done[min(len(done) - 1, math.ceil(q * len(done)) - 1)]) if done else None
 
-            return {"fault": self.fault, "dose_rps": self.dose, "sent": self.sent, "skipped": self.skipped,
+            return {"fault": self.fault, "dose_rps": self.dose, "planned": self.planned, "sent": self.sent, "skipped": self.skipped,
                     "errors": self.errors, "by_class": dict(sorted(self.by_class.items())),
                     "achieved_rps": round(self.sent / ran, 2), "latency_ms": {"p50": pct(0.5), "p95": pct(0.95)},
                     "ran_seconds": round(ran, 1)}
@@ -178,46 +183,53 @@ class LocalLoadTransport:
         return {"reverted": True, "load": run.stats()}
 
     def _generate(self, run: _Run, base: str, close: Callable[[], None]) -> None:
-        slots = threading.BoundedSemaphore(min(MAX_IN_FLIGHT, max(4, math.ceil(run.dose * self.timeout_seconds) + 2)))
-        workers: list[threading.Thread] = []
+        # A fixed pool takes requests from a queue no longer than the pool: starting a thread per request could not keep
+        # up past ~30 rps (S2, 2026-12-06: 8479 of 11250 sent). A full queue means every worker is busy: skip, never queue.
+        size = min(MAX_IN_FLIGHT, max(4, math.ceil(run.dose * self.timeout_seconds) + 2))
+        work: queue.Queue = queue.Queue(maxsize=size)
+        workers = [threading.Thread(target=self._worker, args=(run, work), daemon=True) for _ in range(size)]
+        for worker in workers:
+            worker.start()
         try:
             while not run.stop.is_set():
                 elapsed = self.clock() - run.started
                 if elapsed >= run.seconds:
                     break
-                due = requests_due(run.fault, run.dose, run.seconds, elapsed)
-                while run.sent + run.skipped < due and not run.stop.is_set():
-                    if not slots.acquire(blocking=False):
+                run.planned = requests_due(run.fault, run.dose, run.seconds, elapsed)
+                while run.sent + run.skipped < run.planned and not run.stop.is_set():
+                    url = base + self.paths[(run.sent + run.skipped) % len(self.paths)]
+                    try:
+                        work.put_nowait(url)
+                    except queue.Full:
                         with run.lock:
                             run.skipped += 1
                         continue
-                    url = base + self.paths[(run.sent + run.skipped) % len(self.paths)]
                     with run.lock:
                         run.sent += 1
-                    worker = threading.Thread(target=self._one, args=(run, url, slots), daemon=True)
-                    worker.start()
-                    workers.append(worker)
-                workers = [w for w in workers if w.is_alive()]
                 self.sleep(0.02)
+        finally:
+            for _ in workers:
+                work.put(None)  # one stop marker each; queued requests ahead of them still run
             for worker in workers:
                 worker.join(timeout=self.timeout_seconds + 1)
-        finally:
             run.ended = self.clock()
             close()
 
-    def _one(self, run: _Run, url: str, slots: threading.BoundedSemaphore) -> None:
-        began = self.clock()
-        try:
-            status = self.fetch(url, self.timeout_seconds)
-            with run.lock:
-                key = f"{status // 100}xx"
-                run.by_class[key] = run.by_class.get(key, 0) + 1
-                run.latencies_ms.append((self.clock() - began) * 1000)
-        except Exception:  # noqa: BLE001 - a refused or timed-out request is the measurement, not a crash
-            with run.lock:
-                run.errors += 1
-        finally:
-            slots.release()
+    def _worker(self, run: _Run, work: queue.Queue) -> None:
+        while True:
+            url = work.get()
+            if url is None:
+                return
+            began = self.clock()
+            try:
+                status = self.fetch(url, self.timeout_seconds)
+                with run.lock:
+                    key = f"{status // 100}xx"
+                    run.by_class[key] = run.by_class.get(key, 0) + 1
+                    run.latencies_ms.append((self.clock() - began) * 1000)
+            except Exception:  # noqa: BLE001 - a refused or timed-out request is the measurement, not a crash
+                with run.lock:
+                    run.errors += 1
 
 
 def transport_for(plan: dict[str, Any], identity_file: Optional[str]) -> LocalLoadTransport:
