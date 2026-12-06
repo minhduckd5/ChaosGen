@@ -185,6 +185,24 @@ def test_the_effect_adds_an_optional_check_and_never_flips_the_verdict():
     assert "effect_observed" not in {c.id for c in pending.checks}
 
 
+def test_user_impact_the_polls_missed_lowers_resilience_like_a_kubernetes_run():
+    # S3 (run dac8330d, 2026-12-06): error share stayed 0 on every poll, but p95 latency hit 2.4 s during the fault
+    window = {"observation_start": 1000, "observation_minutes": 15}
+    ended = {"status": "observed", "detail": "latency", "window": window,
+             "impact_windows": [{"service": "frontend-nginx", "signal": "latency_p95", "first_minute_end": 1060,
+                                 "last_minute_end": 1180, "peak": 2.42}]}
+    clean = verdict_from_receipt(receipt())
+    assert clean.metadata["resilience"] == "resilient"
+    report = with_effect(clean, ended)
+    assert report.metadata["resilience"] == "recovered" and report.verdict.value == "pass"
+    assert "frontend-nginx latency_p95" in report.metadata["resilience_reason"] and "run window" in report.rationale
+    still = dict(ended, impact_windows=[dict(ended["impact_windows"][0], last_minute_end=1000 + 15 * 60)])
+    assert with_effect(verdict_from_receipt(receipt()), still).metadata["resilience"] == "collapsed"
+    # the run window never raises a class, and no impact leaves it alone
+    assert with_effect(verdict_from_receipt(receipt()), {"status": "none", "detail": "-", "window": window,
+                                                         "impact_windows": []}).metadata["resilience"] == "resilient"
+
+
 def _route(tmp_path, monkeypatch, **change):
     from chaosgen.api.routes import verdict as route
     from chaosgen.config import paths

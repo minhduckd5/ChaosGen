@@ -267,6 +267,15 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
 def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> ExpectationVerdictReport:
     """Attach the run-window evidence. The optional check records whether the fault showed at all; it never flips the verdict."""
     report.metadata["effect"] = effect
+    # Resilience is what users felt over the run window: impact the recovery polls missed (they watch error share, not
+    # latency) lowers the class, by the same rule a Kubernetes run gets. The run window never raises it.
+    from chaosgen.evaluation.batch_verdict import impact_class
+
+    felt = impact_class(effect)
+    now = report.metadata.get("resilience")
+    if felt and now in _RESILIENCE_ORDER and _RESILIENCE_ORDER.index(felt["class"]) > _RESILIENCE_ORDER.index(now):
+        report.metadata["resilience"], report.metadata["resilience_reason"] = felt["class"], felt["reason"]
+        report.rationale += f" Over the run window, though: {felt['reason']}"
     if effect.get("status") in ("observed", "none") and report.metadata.get("resilience") != "untested":
         report.checks.append(ExpectationCheckResult(
             id="effect_observed", check_type="live_evidence", required=False, passed=effect["status"] == "observed",

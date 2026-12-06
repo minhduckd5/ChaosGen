@@ -114,9 +114,15 @@ def resilience(verdict: Dict[str, Any], effect: Optional[Dict[str, Any]]) -> Dic
     if not effect or effect.get("status") not in ("observed", "none"):
         detail = (effect or {}).get("detail")
         return {"class": "not_judged", "reason": RESILIENCE_TEXT["not_judged"] + (f" {detail}" if detail else "")}
+    return impact_class(effect) or {"class": "resilient", "reason": RESILIENCE_TEXT["resilient"]}
+
+
+def impact_class(effect: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """{class, reason} from the run-window user impact (recovered or collapsed), or None when users saw none. Shared by
+    Kubernetes and Bare Metal runs, so the same impact gives the same class in every environment."""
     impact = effect.get("impact_windows") or []
-    if not impact:
-        return {"class": "resilient", "reason": RESILIENCE_TEXT["resilient"]}
+    if effect.get("status") != "observed" or not impact:
+        return None
     window = effect["window"]
     close = window["observation_start"] + window["observation_minutes"] * 60
     where = ", ".join(f"{w['service']} {w['signal']}" for w in impact)
