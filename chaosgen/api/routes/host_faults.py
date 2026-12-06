@@ -208,8 +208,13 @@ def _execute_step(plan: dict[str, Any], profile_id: str, saved: Any, operator: s
     from chaosgen.storage.audit import AuditStore
 
     profile, _digest = _saved_system(profile_id)
-    transport = hx.SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"],
-                                plan["ssh"]["jump_hosts"], identity_file=saved.key_path)
+    if plan.get("executor") == "local":
+        from chaosgen.lab.load_generator import transport_for
+
+        transport = transport_for(plan, saved.key_path)
+    else:
+        transport = hx.SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"],
+                                    plan["ssh"]["jump_hosts"], identity_file=saved.key_path)
     log_recovery = None
     if profile.access_logs and profile.log_source is not None:
         loki = host_evidence.connect_logs(profile)

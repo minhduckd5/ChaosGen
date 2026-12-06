@@ -1,0 +1,227 @@
+"""Load faults (``load``, ``load_ramp``) that AIO runs itself: GET requests to a unit's host through an SSH local
+forward to 127.0.0.1:<remote_port> there (the entry point listens on loopback only).
+
+It speaks the same verbs as the host wrapper (identity, arm, revert), so host_fault_executor.execute runs it
+unchanged. Fail-stop: the generator is a thread of the AIO process. It ends at the planned time on its own, closes its
+forward when it ends, and stops when AIO stops. A request that finds every slot busy is skipped, never queued, so a slow
+system is not hit by a backlog when it recovers.
+"""
+from __future__ import annotations
+
+import math
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from chaosgen.lab.host_fault_executor import SshTransport, TransportError
+
+FORWARD_READY_SECONDS = 10.0
+MAX_IN_FLIGHT = 256
+
+
+def requests_due(fault: str, dose: int, seconds: int, elapsed: float) -> int:
+    """How many requests should have been sent ``elapsed`` seconds in. ``load`` holds ``dose`` per second from the start;
+    ``load_ramp`` rises linearly to ``dose`` over the first half of the run, then holds."""
+    t = max(0.0, min(float(elapsed), float(seconds)))
+    if fault == "load":
+        return int(dose * t)
+    half = seconds / 2
+    if t <= half:
+        return int(dose * t * t / (2 * half))
+    return int(dose * half / 2 + dose * (t - half))
+
+
+def fetch(url: str, timeout: float) -> int:
+    """GET one URL; returns the HTTP status. Raises for a connection error or a timeout."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(url, headers={"User-Agent": "chaosgen-load/1"})
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            response.read(65536)
+            return response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+@dataclass
+class SshForward:
+    """``ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<remote_port>`` with the same options as the fault transport."""
+
+    ssh: SshTransport
+    remote_port: int
+    popen: Callable[..., Any] = subprocess.Popen
+    connect: Callable[[int], bool] = None  # type: ignore[assignment]
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+
+    def open(self) -> tuple[str, Callable[[], None]]:
+        port = _free_port()
+        argv = self.ssh.options() + ["-N", "-o", "ExitOnForwardFailure=yes",
+                                     "-L", f"127.0.0.1:{port}:127.0.0.1:{self.remote_port}",
+                                     f"{self.ssh.user}@{self.ssh.host}"]
+        process = self.popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        connect = self.connect or _accepts
+        deadline = self.clock() + FORWARD_READY_SECONDS
+
+        def close() -> None:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+        while self.clock() < deadline:
+            if process.poll() is not None:
+                raise TransportError(f"load forward to {self.ssh.host}:{self.remote_port} closed (ssh exit "
+                                     f"{process.returncode}); the host key may refuse port forwarding")
+            if connect(port):
+                return f"http://127.0.0.1:{port}", close
+            self.sleep(0.25)
+        close()
+        raise TransportError(f"load forward to {self.ssh.host}:{self.remote_port} not ready in {FORWARD_READY_SECONDS:g}s")
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _accepts(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+@dataclass
+class _Run:
+    run_id: str
+    fault: str
+    dose: int
+    seconds: int
+    stop: threading.Event = field(default_factory=threading.Event)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    sent: int = 0
+    skipped: int = 0
+    errors: int = 0
+    by_class: dict[str, int] = field(default_factory=dict)
+    latencies_ms: list[float] = field(default_factory=list)
+    started: float = 0.0
+    ended: Optional[float] = None
+    thread: Optional[threading.Thread] = None
+
+    def stats(self) -> dict[str, Any]:
+        with self.lock:
+            done = sorted(self.latencies_ms)
+            ran = max(1e-9, (self.ended or time.monotonic()) - self.started)
+
+            def pct(q: float) -> Optional[int]:
+                return round(done[min(len(done) - 1, math.ceil(q * len(done)) - 1)]) if done else None
+
+            return {"fault": self.fault, "dose_rps": self.dose, "sent": self.sent, "skipped": self.skipped,
+                    "errors": self.errors, "by_class": dict(sorted(self.by_class.items())),
+                    "achieved_rps": round(self.sent / ran, 2), "latency_ms": {"p50": pct(0.5), "p95": pct(0.95)},
+                    "ran_seconds": round(ran, 1)}
+
+
+@dataclass
+class LocalLoadTransport:
+    """The executor's Transport for load plans. ``open_forward()`` returns (base URL, close)."""
+
+    open_forward: Callable[[], tuple[str, Callable[[], None]]]
+    paths: list[str]
+    timeout_seconds: float
+    fetch: Callable[[str, float], int] = fetch
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+    runs: dict[str, _Run] = field(default_factory=dict)
+
+    def call(self, remote: list[str]) -> dict[str, Any]:
+        verb, args = remote[3], remote[4:]
+        if verb == "identity":
+            return {"local": True, "service": args[0] if args else "", "generator": "load"}
+        if verb == "arm":
+            return self._arm(*args)
+        if verb == "revert":
+            return self._revert(args[0])
+        return {"refused": f"unknown verb {verb}"}
+
+    def _arm(self, fault: str, service: str, dose: str, seconds: str, run_id: str) -> dict[str, Any]:
+        if run_id in self.runs:
+            return {"refused": "run already armed"}
+        try:
+            base, close = self.open_forward()
+        except TransportError as exc:
+            return {"error": str(exc)}
+        run = self.runs[run_id] = _Run(run_id, fault, int(dose), int(seconds))
+        run.started = self.clock()
+        run.thread = threading.Thread(target=self._generate, args=(run, base, close), name=f"load-{run_id}", daemon=True)
+        run.thread.start()
+        return {"armed": True, "expiry": int(time.time()) + run.seconds, "service": service, "target": base,
+                "expiry_kind": "generator stops itself at the planned end"}
+
+    def _revert(self, run_id: str) -> dict[str, Any]:
+        run = self.runs.get(run_id)
+        if run is None:
+            return {"reverted": True, "detail": "no such run (nothing was armed)"}
+        run.stop.set()
+        if run.thread is not None:
+            run.thread.join(timeout=self.timeout_seconds + 5)
+        return {"reverted": True, "load": run.stats()}
+
+    def _generate(self, run: _Run, base: str, close: Callable[[], None]) -> None:
+        slots = threading.BoundedSemaphore(min(MAX_IN_FLIGHT, max(4, math.ceil(run.dose * self.timeout_seconds) + 2)))
+        workers: list[threading.Thread] = []
+        try:
+            while not run.stop.is_set():
+                elapsed = self.clock() - run.started
+                if elapsed >= run.seconds:
+                    break
+                due = requests_due(run.fault, run.dose, run.seconds, elapsed)
+                while run.sent + run.skipped < due and not run.stop.is_set():
+                    if not slots.acquire(blocking=False):
+                        with run.lock:
+                            run.skipped += 1
+                        continue
+                    url = base + self.paths[(run.sent + run.skipped) % len(self.paths)]
+                    with run.lock:
+                        run.sent += 1
+                    worker = threading.Thread(target=self._one, args=(run, url, slots), daemon=True)
+                    worker.start()
+                    workers.append(worker)
+                workers = [w for w in workers if w.is_alive()]
+                self.sleep(0.02)
+            for worker in workers:
+                worker.join(timeout=self.timeout_seconds + 1)
+        finally:
+            run.ended = self.clock()
+            close()
+
+    def _one(self, run: _Run, url: str, slots: threading.BoundedSemaphore) -> None:
+        began = self.clock()
+        try:
+            status = self.fetch(url, self.timeout_seconds)
+            with run.lock:
+                key = f"{status // 100}xx"
+                run.by_class[key] = run.by_class.get(key, 0) + 1
+                run.latencies_ms.append((self.clock() - began) * 1000)
+        except Exception:  # noqa: BLE001 - a refused or timed-out request is the measurement, not a crash
+            with run.lock:
+                run.errors += 1
+        finally:
+            slots.release()
+
+
+def transport_for(plan: dict[str, Any], identity_file: Optional[str]) -> LocalLoadTransport:
+    ssh = SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"], plan["ssh"]["jump_hosts"],
+                       identity_file=identity_file)
+    load = plan["load"]
+    return LocalLoadTransport(SshForward(ssh, load["remote_port"]).open, list(load["paths"]), load["timeout_seconds"])

@@ -52,14 +52,17 @@ class SshTransport:
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run
 
     def argv(self, remote: list[str]) -> list[str]:
+        # The remote side runs one command string; every word was validated by the plan and is quoted again here.
+        return self.options() + [f"{self.user}@{self.host}", "--", shlex.join(remote)]
+
+    def options(self) -> list[str]:
         cmd = ["ssh", "-p", str(self.port), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
         if self.identity_file:
             cmd += ["-i", self.identity_file, "-o", "IdentitiesOnly=yes"]
         if self.jump_hosts:
             cmd += ["-J", ",".join(self.jump_hosts)]
-        # The remote side runs one command string; every word was validated by the plan and is quoted again here.
-        return cmd + [f"{self.user}@{self.host}", "--", shlex.join(remote)]
+        return cmd
 
     def call(self, remote: list[str]) -> dict[str, Any]:
         try:

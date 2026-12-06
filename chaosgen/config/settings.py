@@ -595,7 +595,7 @@ class HostConnectSettings(BaseModel):
 
 
 HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop",
-                    "heap"]
+                    "heap", "load", "load_ramp"]
 
 
 class HostTelemetryUnit(BaseModel):
@@ -636,6 +636,25 @@ class HostTelemetryAccessLog(BaseModel):
     entry_point: str = ""  # metric entry point it fronts, for the cross-check
 
 
+class HostLoadSettings(BaseModel):
+    """Load faults (load, load_ramp): AIO itself sends GET requests to a unit's host through an SSH local forward to
+    127.0.0.1:<remote_port> there. Fail-stop: the generator lives in the AIO process and ends at the planned time."""
+
+    remote_port: int = Field(default=8080, ge=1, le=65535)
+    paths: list[str] = Field(default_factory=lambda: ["/"], min_length=1, max_length=8)
+    # Hard ceiling on the dose; raise it only after a step test showed the system holds the lower rate.
+    max_rps: int = Field(default=5, ge=1, le=200)
+    timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
+    @field_validator("paths")
+    @classmethod
+    def _paths(cls, value: list[str]) -> list[str]:
+        for path in value:
+            if not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,200}", path):
+                raise ValueError(f"load path {path!r} must start with / and hold only URL path characters")
+        return value
+
+
 class HostTelemetrySettings(BaseModel):
     """Analysis setup of a Bare Metal or Kubernetes Connect profile (see system_profiles.from_connect_profile).
 
@@ -655,6 +674,7 @@ class HostTelemetrySettings(BaseModel):
     max_fault_seconds: int = Field(default=120, ge=10, le=600)
     # The run reverts early when any entry point's server-error share stays above this for two minutes.
     abort_error_percent: float = Field(default=5.0, gt=0, le=100)
+    load: HostLoadSettings = Field(default_factory=HostLoadSettings)
 
 
 class HostTunnelSettings(BaseModel):

@@ -6,7 +6,7 @@ import type { SystemProfile } from '../lib/systemProfiles';
 
 // Analysis setup of a Bare Metal or Kubernetes Connect profile: the fields Analyze > Live analysis reads.
 // Mirrors HostTelemetrySettings in chaosgen/config/settings.py; the server validates on use.
-export type HostFault = 'cpu' | 'memory' | 'kill' | 'stop' | 'latency' | 'loss' | 'partition' | 'db_block' | 'db_pause' | 'db_stop' | 'heap';
+export type HostFault = 'cpu' | 'memory' | 'kill' | 'stop' | 'latency' | 'loss' | 'partition' | 'db_block' | 'db_pause' | 'db_stop' | 'heap' | 'load' | 'load_ramp';
 /** From FAULTS in chaosgen/evaluation/host_fault_plan.py, through the generated file. */
 export const HOST_FAULTS = UI.host_faults as HostFault[];
 export interface HostTelemetryUnit {

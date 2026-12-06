@@ -19,7 +19,9 @@
     "db_block",
     "db_pause",
     "db_stop",
-    "heap"
+    "heap",
+    "load",
+    "load_ramp"
   ],
   "host_doses": {
     "cpu": {
@@ -51,6 +53,16 @@
       "unit": "MiB heap limit (-Xmx)",
       "low": 16,
       "high": 4096
+    },
+    "load": {
+      "unit": "requests per second",
+      "low": 1,
+      "high": 200
+    },
+    "load_ramp": {
+      "unit": "requests per second at the peak",
+      "low": 1,
+      "high": 200
     }
   }
 }
