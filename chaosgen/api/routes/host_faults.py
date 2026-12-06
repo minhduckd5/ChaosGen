@@ -208,7 +208,12 @@ def _execute_step(plan: dict[str, Any], profile_id: str, saved: Any, operator: s
     from chaosgen.storage.audit import AuditStore
 
     profile, _digest = _saved_system(profile_id)
-    if plan.get("executor") == "local":
+    if plan.get("power"):
+        from chaosgen.config.secrets import read_profile_proxmox_token
+        from chaosgen.lab import vm_power
+
+        transport = vm_power.transport_for(plan, read_profile_proxmox_token(profile_id), CONFIG_DIR / "host_fault_receipts")
+    elif plan.get("executor") == "local":
         from chaosgen.lab.load_generator import transport_for
 
         transport = transport_for(plan, saved.key_path)
@@ -222,7 +227,9 @@ def _execute_step(plan: dict[str, Any], profile_id: str, saved: Any, operator: s
             loki, profile, start, stopped, end)
     with _held(_tunnel_config(profile_id)):
         receipt = hx.execute(plan, transport=transport,
-                             probe=hx.PrometheusProbe(host_evidence.connect(profile), profile, plan["unit"], also_targeted),
+                             # a VM stop takes every unit on its host down: those are targets too, not collateral
+                             probe=hx.PrometheusProbe(host_evidence.connect(profile), profile, plan["unit"],
+                                                      tuple(sorted({*also_targeted, *plan.get("affects", ())} - {plan["unit"]}))),
                              audit=AuditStore(), actor=operator, profile_id=profile_id, approved_by=approved_by,
                              abort_error_percent=saved.telemetry.abort_error_percent, halted=halted,
                              log_recovery=log_recovery)

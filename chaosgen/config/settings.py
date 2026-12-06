@@ -595,7 +595,7 @@ class HostConnectSettings(BaseModel):
 
 
 HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop",
-                    "heap", "load", "load_ramp"]
+                    "heap", "load", "load_ramp", "vm_stop"]
 
 
 class HostTelemetryUnit(BaseModel):
@@ -655,6 +655,27 @@ class HostLoadSettings(BaseModel):
         return value
 
 
+class HostProxmoxSettings(BaseModel):
+    """VM power faults (vm_stop): AIO calls the Proxmox API with a token that should hold only VM.PowerMgmt and
+    VM.Audit on the target VMs. The token secret is saved write-only (PUT .../proxmox-token), never here."""
+
+    api_url: str = ""          # e.g. https://pve.example:8006
+    node: str = ""             # Proxmox node name
+    token_id: str = ""         # user@realm!tokenname
+    verify_tls: bool = True
+    vmids: dict[str, int] = Field(default_factory=dict, max_length=16)  # unit ssh_host -> VM id
+
+    @field_validator("vmids")
+    @classmethod
+    def _vmids(cls, value: dict[str, int]) -> dict[str, int]:
+        for host, vmid in value.items():
+            if not 100 <= vmid <= 999_999_999:
+                raise ValueError(f"VM id {vmid} for {host} is outside Proxmox's range 100-999999999")
+        if len(set(value.values())) != len(value):
+            raise ValueError("two hosts map to the same VM id")
+        return value
+
+
 class HostTelemetrySettings(BaseModel):
     """Analysis setup of a Bare Metal or Kubernetes Connect profile (see system_profiles.from_connect_profile).
 
@@ -675,6 +696,7 @@ class HostTelemetrySettings(BaseModel):
     # The run reverts early when any entry point's server-error share stays above this for two minutes.
     abort_error_percent: float = Field(default=5.0, gt=0, le=100)
     load: HostLoadSettings = Field(default_factory=HostLoadSettings)
+    proxmox: HostProxmoxSettings = Field(default_factory=HostProxmoxSettings)
 
 
 class HostTunnelSettings(BaseModel):

@@ -21,7 +21,8 @@
     "db_stop",
     "heap",
     "load",
-    "load_ramp"
+    "load_ramp",
+    "vm_stop"
   ],
   "host_doses": {
     "cpu": {

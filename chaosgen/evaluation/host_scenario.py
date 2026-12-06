@@ -46,11 +46,11 @@ def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3,
             else:
                 add(f"stage {s} step {i}", "plan", False, f"{step.get('fault')} on {step.get('unit')} does not plan")
         # Load runs in AIO, not in the host wrapper, so it may share a stage with a fault on the host it loads.
-        hosts = [p["ssh"]["host"] for p in plans if p.get("executor") != "local"]
+        hosts = [p["ssh"]["host"] for p in plans if not p.get("shares_host")]
         add(f"stage {s}", "one fault per host", len(hosts) == len(set(hosts)),
             "faults run on different hosts" if len(hosts) == len(set(hosts)) else
             "two faults in one stage share a host; the host wrapper runs one fault per host at a time. Chain them instead")
-        loads = sum(1 for p in plans if p.get("executor") == "local")
+        loads = sum(1 for p in plans if p.get("shares_host"))
         if loads > 1:
             add(f"stage {s}", "one load per stage", False, f"{loads} load steps together; one load step sets the whole rate")
         total += max((p["seconds"] for p in plans), default=0)

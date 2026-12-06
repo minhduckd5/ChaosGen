@@ -557,6 +557,25 @@ def put_system_password(system: str, body: ProfilePassword, lock: MutatingLockDe
     return {"saved": True, "profile_id": system}
 
 
+class ProxmoxToken(BaseModel):
+    secret: str = Field(min_length=8, max_length=128)
+
+
+@router.put("/telemetry/systems/{system}/proxmox-token",
+            summary="Save the Proxmox API token secret of a Bare Metal profile, for VM power faults (write-only)")
+def put_system_proxmox_token(system: str, body: ProxmoxToken, lock: MutatingLockDep = None,
+                             operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.config.secrets import profile_proxmox_token_key, save_secret
+    from chaosgen.config.settings import load_settings
+
+    if not any(p.profile_id == system for p in load_settings().connect.host_profiles):
+        raise HTTPException(404, "Save the Bare Metal profile first, then its Proxmox token.")
+    if not all(ch.isalnum() or ch == "-" for ch in body.secret):
+        raise HTTPException(422, "A Proxmox token secret holds only letters, digits and dashes (a UUID).")
+    save_secret(profile_proxmox_token_key(system), body.secret)
+    return {"saved": True, "profile_id": system}
+
+
 @router.post("/telemetry/systems/{system}/test", summary="Check a saved profile's units and entry points against its Prometheus")
 async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[str, Any]:
     """One read-only query per unit (`up`, or a container start time) and entry point (`up`). Nothing else is read."""
