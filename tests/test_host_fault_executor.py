@@ -364,3 +364,27 @@ def test_recent_traffic_window_comes_from_the_entry_points_own_rate():
     seconds = probe.traffic_windows[profile.entry_points[0].name]
     assert any(f"[{seconds}s]" in q for q in probe.prom.asked)
     assert hx.PrometheusProbe(Prom(two_rpm, 0.05), profile, "backend-jvm").recent_traffic() is True
+
+
+class LoadHost(FakeHost):
+    """A load fault's transport: answers like the wrapper and reports its own requests' error share per poll."""
+
+    def __init__(self, shares):
+        super().__init__()
+        self.shares = list(shares)
+
+    def live_error_share(self, run_id):
+        assert run_id == RUN
+        return self.shares.pop(0) if self.shares else 0.0
+
+
+def test_load_failures_the_server_never_saw_abort_on_the_error_budget(audit):
+    # S2 at 100 rps (run 9a4051ee): 3915 requests got no answer while nginx's own error share stayed under the limit
+    receipt, _ = run(audit, LoadHost([0.0, 0.4, 0.4, 0.4]), Samples())
+    assert receipt["outcome"] == "aborted" and receipt["abort_reason"].startswith("error share over 5")
+    assert hx.LOAD_GENERATOR in receipt["abort_reason"] and receipt["load_error_share_peak"] == 0.4
+
+
+def test_a_quiet_or_healthy_load_generator_never_aborts(audit):
+    receipt, _ = run(audit, LoadHost([None, 0.0, 0.01, None]), Samples())
+    assert receipt["outcome"] == "success" and receipt["abort_reason"] is None

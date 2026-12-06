@@ -164,3 +164,14 @@ def test_ssh_forward_uses_the_fault_transport_options_and_reports_a_refused_forw
     refused = lg.SshForward(ssh, 8080, popen=lambda argv, **kw: Proc(exits=255), connect=lambda port: False)
     with pytest.raises(TransportError, match="refuse port forwarding"):
         refused.open()
+
+
+def test_live_error_share_counts_unanswered_and_5xx_since_the_last_read_not_429():
+    t = lg.LocalLoadTransport(lambda: ("http://x", lambda: None), ["/"], 2.0)
+    run = t.runs["r"] = lg._Run("r", "load", 5, 60)
+    assert t.live_error_share("r") is None and t.live_error_share("missing") is None
+    run.by_class, run.errors = {"2xx": 6, "4xx": 2, "5xx": 1}, 1  # 10 finished: 1 unanswered + 1 server error
+    assert t.live_error_share("r") == 0.2
+    assert t.live_error_share("r") is None  # nothing new finished
+    run.by_class["4xx"] += 10  # only 429s since: answers, not failures
+    assert t.live_error_share("r") == 0.0

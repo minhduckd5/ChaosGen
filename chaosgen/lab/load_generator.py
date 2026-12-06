@@ -122,6 +122,7 @@ class _Run:
     started: float = 0.0
     ended: Optional[float] = None
     thread: Optional[threading.Thread] = None
+    seen: tuple[int, int] = (0, 0)  # (failed, finished) at the last live_error_share read
 
     def stats(self) -> dict[str, Any]:
         with self.lock:
@@ -158,6 +159,23 @@ class LocalLoadTransport:
         if verb == "revert":
             return self._revert(args[0])
         return {"refused": f"unknown verb {verb}"}
+
+    def live_error_share(self, run_id: str) -> Optional[float]:
+        """Share of this run's requests finished since the last call that failed: no HTTP answer at all (refused, reset,
+        timed out) or a 5xx. The executor feeds it to the error-budget abort beside the entry points, because a request
+        that never got an answer is invisible to the server's own metrics. A 4xx is an answer (a 429 is admission control
+        doing its job), so it does not count. None when nothing finished since the last call."""
+        run = self.runs.get(run_id)
+        if run is None:
+            return None
+        with run.lock:
+            failed = run.errors + run.by_class.get("5xx", 0)
+            finished = run.errors + sum(run.by_class.values())
+            before_failed, before_finished = run.seen
+            run.seen = (failed, finished)
+        if finished == before_finished:
+            return None
+        return (failed - before_failed) / (finished - before_finished)
 
     def _arm(self, fault: str, service: str, dose: str, seconds: str, run_id: str) -> dict[str, Any]:
         if run_id in self.runs:

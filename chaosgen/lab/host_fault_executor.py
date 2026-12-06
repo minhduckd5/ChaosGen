@@ -25,6 +25,7 @@ RECOVERY_HEALTHY_POLLS = 4  # consecutive healthy polls that count as recovered
 PREFLIGHT_TRAFFIC_POLLS = 4  # preflight samples while waiting for a request to show up (only for "no traffic")
 RECENT_TRAFFIC_REQUESTS = 2  # "recent" = the time in which an entry point's own usual rate brings this many requests
 RECENT_TRAFFIC_MAX_SECONDS = 300  # never looser than the fixed 5 m window this replaced
+LOAD_GENERATOR = "load generator"  # the name a load fault's own error share gets in an abort reason
 
 
 class TransportError(RuntimeError):
@@ -232,6 +233,8 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
     # 3. Watch until the planned end, or abort. Each poll also asks the target host for its identity over SSH: a
     # host AIO cannot reach is one it cannot revert, so the run stops early and leaves the end to the host's expiry.
     end, over_since, down_streak, unreachable, samples = started + plan["seconds"], None, 0, 0, 0
+    live_share = getattr(transport, "live_error_share", None)
+    live_share = live_share if callable(live_share) else None
     receipt["traffic_last_seen_s"] = None  # when a client stops mid-fault, the verdict says when it was last heard
     while clock() < end:
         wake = clock() + min(poll_seconds, max(0.0, end - clock()))
@@ -256,7 +259,13 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         samples += 1
         if any(s is not None for s in now_sample["error_share"].values()):
             receipt["traffic_last_seen_s"] = int(clock() - started)
-        over =[n for n, s in now_sample["error_share"].items() if s is not None and s > limit]
+        shares = dict(now_sample["error_share"])
+        if live_share is not None:  # a load fault's own requests: failures the server never saw count too
+            share = live_share(run_id)
+            shares[LOAD_GENERATOR] = share
+            if share is not None:
+                receipt["load_error_share_peak"] = max(share, receipt.get("load_error_share_peak") or 0.0)
+        over = [n for n, s in shares.items() if s is not None and s > limit]
         over_since = (over_since or clock()) if over else None
         down_streak = down_streak + 1 if now_sample["down_units"] else 0
         changed = _identity_changes(first, now_sample)
