@@ -40,10 +40,10 @@ def requests_due(fault: str, dose: int, seconds: int, elapsed: float) -> int:
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def fetch(url: str, timeout: float) -> int:
+def fetch(url: str, timeout: float, headers: Optional[dict[str, str]] = None) -> int:
     """GET one URL; returns the HTTP status. Raises for a connection error or a timeout."""
     opener = _OPENER
-    request = urllib.request.Request(url, headers={"User-Agent": "chaosgen-load/1"})
+    request = urllib.request.Request(url, headers={"User-Agent": "chaosgen-load/1", **(headers or {})})
     try:
         with opener.open(request, timeout=timeout) as response:
             response.read(65536)
@@ -117,12 +117,14 @@ class _Run:
     sent: int = 0
     skipped: int = 0
     errors: int = 0
+    error_kinds: dict[str, int] = field(default_factory=dict)  # no-answer failures by exception class
     by_class: dict[str, int] = field(default_factory=dict)
     latencies_ms: list[float] = field(default_factory=list)
     started: float = 0.0
     ended: Optional[float] = None
     thread: Optional[threading.Thread] = None
     seen: tuple[int, int] = (0, 0)  # (failed, finished) at the last live_error_share read
+    clients: int = 1
 
     def stats(self) -> dict[str, Any]:
         with self.lock:
@@ -132,8 +134,9 @@ class _Run:
             def pct(q: float) -> Optional[int]:
                 return round(done[min(len(done) - 1, math.ceil(q * len(done)) - 1)]) if done else None
 
-            return {"fault": self.fault, "dose_rps": self.dose, "planned": self.planned, "sent": self.sent, "skipped": self.skipped,
-                    "errors": self.errors, "by_class": dict(sorted(self.by_class.items())),
+            return {"fault": self.fault, "dose_rps": self.dose, "clients": self.clients,
+                    "planned": self.planned, "sent": self.sent, "skipped": self.skipped,
+                    "errors": self.errors, "error_kinds": dict(sorted(self.error_kinds.items())), "by_class": dict(sorted(self.by_class.items())),
                     "achieved_rps": round(self.sent / ran, 2), "latency_ms": {"p50": pct(0.5), "p95": pct(0.95)},
                     "ran_seconds": round(ran, 1)}
 
@@ -145,7 +148,9 @@ class LocalLoadTransport:
     open_forward: Callable[[], tuple[str, Callable[[], None]]]
     paths: list[str]
     timeout_seconds: float
-    fetch: Callable[[str, float], int] = fetch
+    fetch: Callable[..., int] = fetch
+    clients: int = 1
+    client_header: str = ""
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
     runs: dict[str, _Run] = field(default_factory=dict)
@@ -184,7 +189,8 @@ class LocalLoadTransport:
             base, close = self.open_forward()
         except TransportError as exc:
             return {"error": str(exc)}
-        run = self.runs[run_id] = _Run(run_id, fault, int(dose), int(seconds))
+        run = self.runs[run_id] = _Run(run_id, fault, int(dose), int(seconds),
+                                       clients=self.clients if self.client_header else 1)
         run.started = self.clock()
         run.thread = threading.Thread(target=self._generate, args=(run, base, close), name=f"load-{run_id}", daemon=True)
         run.thread.start()
@@ -215,9 +221,12 @@ class LocalLoadTransport:
                     break
                 run.planned = requests_due(run.fault, run.dose, run.seconds, elapsed)
                 while run.sent + run.skipped < run.planned and not run.stop.is_set():
-                    url = base + self.paths[(run.sent + run.skipped) % len(self.paths)]
+                    n = run.sent + run.skipped
+                    url = base + self.paths[n % len(self.paths)]
+                    # Consecutive requests go to different clients, so each client sends dose/clients per second.
+                    headers = {self.client_header: f"aio-{run.run_id[:8]}-{n % run.clients}"} if run.clients > 1 else None
                     try:
-                        work.put_nowait(url)
+                        work.put_nowait((url, headers))
                     except queue.Full:
                         with run.lock:
                             run.skipped += 1
@@ -235,23 +244,27 @@ class LocalLoadTransport:
 
     def _worker(self, run: _Run, work: queue.Queue) -> None:
         while True:
-            url = work.get()
-            if url is None:
+            item = work.get()
+            if item is None:
                 return
+            url, headers = item
             began = self.clock()
             try:
-                status = self.fetch(url, self.timeout_seconds)
+                status = self.fetch(url, self.timeout_seconds, headers) if headers else self.fetch(url, self.timeout_seconds)
                 with run.lock:
                     key = f"{status // 100}xx"
                     run.by_class[key] = run.by_class.get(key, 0) + 1
                     run.latencies_ms.append((self.clock() - began) * 1000)
-            except Exception:  # noqa: BLE001 - a refused or timed-out request is the measurement, not a crash
+            except Exception as exc:  # noqa: BLE001 - a refused or timed-out request is the measurement, not a crash
+                kind = type(getattr(exc, "reason", None) or exc).__name__  # URLError wraps the socket error
                 with run.lock:
                     run.errors += 1
+                    run.error_kinds[kind] = run.error_kinds.get(kind, 0) + 1
 
 
 def transport_for(plan: dict[str, Any], identity_file: Optional[str]) -> LocalLoadTransport:
     ssh = SshTransport(plan["ssh"]["host"], plan["ssh"]["user"], plan["ssh"]["port"], plan["ssh"]["jump_hosts"],
                        identity_file=identity_file)
     load = plan["load"]
-    return LocalLoadTransport(SshForward(ssh, load["remote_port"]).open, list(load["paths"]), load["timeout_seconds"])
+    return LocalLoadTransport(SshForward(ssh, load["remote_port"]).open, list(load["paths"]), load["timeout_seconds"],
+                              clients=int(load.get("clients", 1)), client_header=load.get("client_header", ""))

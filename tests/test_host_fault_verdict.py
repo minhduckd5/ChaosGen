@@ -415,3 +415,32 @@ def test_an_error_budget_abort_is_an_answer_even_when_the_recovery_after_it_went
     scenario = scenario_verdict(row, {PLAN["run_id"]: aborted})
     assert (scenario.verdict.value, scenario.metadata["run_outcome"], scenario.metadata["resilience"]) == ("fail", "FAIL", "untested")
     assert "Missed: s1:error_budget." in scenario.rationale
+
+
+def _load_revert(errors, by_class, kinds=None):
+    return {"ok": True, "attempts": 1, "answer": {"reverted": True, "load": {
+        "fault": "load_ramp", "dose_rps": 50, "errors": errors, "by_class": by_class,
+        **({"error_kinds": kinds} if kinds is not None else {})}}}
+
+
+def test_a_load_whose_own_requests_broke_the_budget_fails_without_an_abort():
+    # S2 c50ed606 (2026-12-07): the breakdown came late in the ramp, so the abort clock ran out with the fault
+    report = verdict_from_receipt(receipt(revert=_load_revert(1682, {"2xx": 8401, "5xx": 1138}, {"TimeoutError": 1682})))
+    budget = next(c for c in report.checks if c.id == "error_budget")
+    assert report.verdict.value == "fail" and not budget.passed and budget.observed == 25.13
+    assert "2820 of 11221 failed" in budget.message
+
+
+def test_a_load_within_budget_passes_and_429s_are_answers_not_failures():
+    report = verdict_from_receipt(receipt(revert=_load_revert(1, {"2xx": 900, "4xx": 500, "5xx": 2}, {"TimeoutError": 1})))
+    budget = next(c for c in report.checks if c.id == "error_budget")
+    assert report.verdict.value == "pass" and budget.passed and budget.observed == 0.21
+
+
+def test_unanswered_requests_without_a_timeout_are_reported_not_counted():
+    # step test aa489d1f stage 2: 88 requests lost before nginx, which counted none of them; no error kinds recorded yet
+    report = verdict_from_receipt(receipt(revert=_load_revert(88, {"2xx": 1099})))
+    budget = next(c for c in report.checks if c.id == "error_budget")
+    assert budget.passed and budget.observed == 0.0 and "88 more got no answer" in budget.message
+    reset = verdict_from_receipt(receipt(revert=_load_revert(90, {"2xx": 910}, {"RemoteDisconnected": 90})))
+    assert next(c for c in reset.checks if c.id == "error_budget").passed

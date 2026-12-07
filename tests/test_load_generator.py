@@ -34,7 +34,8 @@ def test_load_plans_a_local_run_capped_by_the_profiles_rate_limit():
     assert plan["executor"] == "local"
     assert plan["wrapper_argv"][:4] == ["chaosgen", "local", "load", "arm"]
     assert plan["wrapper_argv"][5] == "nginx.service"
-    assert plan["load"] == {"remote_port": 8080, "paths": ["/a", "/b"], "timeout_seconds": 5.0}
+    assert plan["load"] == {"remote_port": 8080, "paths": ["/a", "/b"], "timeout_seconds": 5.0,
+                            "clients": 1, "client_header": ""}
     over = plan_host_fault(plan12(), "frontend-host", "load", 11, 60)
     assert failed(over) == {"dose"} and "load limit" in next(c["detail"] for c in over["checks"] if c["check"] == "dose")
 
@@ -122,6 +123,8 @@ def test_revert_stops_early_and_a_failing_request_counts_as_an_error():
     answer = t.call(["chaosgen", "local", "load", "revert", "r2"])
     assert answer["reverted"] is True and closed == [True]
     assert answer["load"]["sent"] < 600 and answer["load"]["errors"] == answer["load"]["sent"]
+    n = answer["load"]["errors"]
+    assert answer["load"]["error_kinds"] == ({"OSError": n} if n else {})
     assert t.call(["chaosgen", "local", "load", "revert", "unknown"])["reverted"] is True
 
 
@@ -175,3 +178,30 @@ def test_live_error_share_counts_unanswered_and_5xx_since_the_last_read_not_429(
     assert t.live_error_share("r") is None  # nothing new finished
     run.by_class["4xx"] += 10  # only 429s since: answers, not failures
     assert t.live_error_share("r") == 0.0
+
+
+def test_many_clients_need_a_header_and_rotate_ids_so_each_client_sends_its_share():
+    no_header = plan_host_fault(plan12(clients=50), "frontend-host", "load", 10, 60)["plan"]["load"]
+    assert no_header["clients"] == 1  # without a header the entry point cannot tell clients apart
+    load = plan_host_fault(plan12(clients=3, client_header="X-AIO-Client", remote_port=8081),
+                           "frontend-host", "load", 10, 60)["plan"]["load"]
+    assert (load["clients"], load["client_header"], load["remote_port"]) == (3, "X-AIO-Client", 8081)
+    with pytest.raises(ValueError):
+        plan12(client_header="Host")  # only an X- header, so a surge cannot rewrite routing headers
+
+    clock, closed, seen = Clock(), [], []
+    lock = threading.Lock()
+
+    def fetch(url, timeout, headers=None):
+        with lock:
+            seen.append((headers or {}).get("X-AIO-Client"))
+        return 200
+
+    t = lg.LocalLoadTransport(lambda: ("http://127.0.0.1:1", lambda: closed.append(True)), ["/a"], 2.0, fetch=fetch,
+                              clients=3, client_header="X-AIO-Client", clock=clock, sleep=clock.sleep)
+    t.call(["chaosgen", "local", "load", "arm", "load", "nginx.service", "6", "10", "r4abcdefgh"])
+    t.runs["r4abcdefgh"].thread.join(timeout=10)
+    stats = t.call(["chaosgen", "local", "load", "revert", "r4abcdefgh"])["load"]
+    assert stats["clients"] == 3 and set(seen) == {"aio-r4abcdef-0", "aio-r4abcdef-1", "aio-r4abcdef-2"}
+    counts = [seen.count(c) for c in set(seen)]
+    assert max(counts) - min(counts) <= 1  # round robin: every client gets an equal share of the dose

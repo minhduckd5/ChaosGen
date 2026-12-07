@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, ExpectationVerdictReport
 from chaosgen.schemas.scenarios import ExperimentVerdict
@@ -123,6 +123,46 @@ def _first_clean(recovery: dict[str, Any]) -> float | None:
     return float(max(times)) if times else None
 
 
+def _load_failure_share(revert: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """A load fault's own requests over the whole fault. Counted as failed: a 5xx, or no answer before the client's
+    timeout (the server was too slow). Other unanswered requests (reset, disconnect) may have been lost on AIO's own SSH
+    forward and never reached the entry point (step test aa489d1f: 88 such, none in nginx's counters), so they are kept
+    apart and not counted; receipts from before error kinds were recorded count their 5xx only. A 429 is an answer.
+    None for other faults or when nothing finished."""
+    load = (revert.get("answer") or {}).get("load") if isinstance(revert.get("answer"), dict) else None
+    if not isinstance(load, dict):
+        return None
+    by_class = load.get("by_class") or {}
+    errors = int(load.get("errors") or 0)
+    timeouts = int((load.get("error_kinds") or {}).get("TimeoutError", 0))
+    finished = errors + sum(int(v) for v in by_class.values())
+    if not finished:
+        return None
+    failed = timeouts + int(by_class.get("5xx", 0))
+    return {"share": failed / finished, "failed": failed, "finished": finished, "uncounted": errors - timeouts}
+
+
+def _error_budget(abort: str, limit: Optional[float], revert: dict[str, Any]) -> ExpectationCheckResult:
+    """Broken by an error-share abort, or (load faults) by the run's own request totals: the abort needs the share to stay
+    over the limit for a while, so a breakdown late in the fault can end with the fault and never trip it (S2, 2026-12-07:
+    25 % of 11 221 requests failed, no abort)."""
+    if abort.startswith("error share"):
+        return ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=False, threshold=limit, op="<=",
+                                      message=abort)
+    load = _load_failure_share(revert)
+    if load is not None and limit is not None:
+        pct = load["share"] * 100
+        uncounted = (f" {load['uncounted']} more got no answer without a timeout (possibly lost on AIO's own forward; "
+                     "not counted)." if load["uncounted"] else "")
+        return ExpectationCheckResult(
+            id="error_budget", check_type="host_fault", passed=pct <= limit, threshold=limit, op="<=",
+            observed=round(pct, 2),
+            message=(f"The load's own requests: {load['failed']} of {load['finished']} failed ({pct:.1f}%: 5xx or timed "
+                     f"out), " + ("within" if pct <= limit else "over") + f" the {limit:g}% budget." + uncounted))
+    return ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=True, threshold=limit, op="<=",
+                                  message=f"Entry-point errors never stayed over {limit:g}% long enough to abort.")
+
+
 def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
     plan = receipt["plan"]
     abort = receipt.get("abort_reason") or ""
@@ -163,10 +203,7 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
         ExpectationCheckResult(id="revert_confirmed", check_type="host_fault", passed=bool(revert.get("ok")),
                                message="The host confirmed the revert." if revert.get("ok") else
                                "The revert was not confirmed; the host's armed expiry ended the fault."),
-        ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=not abort.startswith("error share"),
-                               threshold=limit, op="<=",
-                               message=abort if abort.startswith("error share") else
-                               f"Entry-point errors never stayed over {limit:g}% long enough to abort."),
+        _error_budget(abort, limit, revert),
         ExpectationCheckResult(id="no_collateral", check_type="host_fault", passed=not abort.startswith("non-target"),
                                message=abort if abort.startswith("non-target") else "No other unit restarted or went down."),
         ExpectationCheckResult(id="recovered", check_type="host_fault", passed=bool(recovery.get("recovered")),

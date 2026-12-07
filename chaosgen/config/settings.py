@@ -645,6 +645,10 @@ class HostLoadSettings(BaseModel):
     # Hard ceiling on the dose; raise it only after a step test showed the system holds the lower rate.
     max_rps: int = Field(default=5, ge=1, le=200)
     timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Many-client surge: requests rotate over this many synthetic client ids, sent in client_header. The entry point
+    # must key its per-client limits on that header (Plan12: nginx 127.0.0.1:8081), or every request is one client.
+    clients: int = Field(default=1, ge=1, le=1000)
+    client_header: str = Field(default="", pattern=r"^(X-[A-Za-z0-9-]{1,40})?$")
 
     @field_validator("paths")
     @classmethod
