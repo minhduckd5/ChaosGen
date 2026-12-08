@@ -208,7 +208,7 @@ class TestApiHealthAndAuth:
             "/v1/pending/0/arm?expected_scenario_id=0000000000000000000000000000000000000000000000000000000000000000",
             "/v1/pending/reject-all",
             "/v1/halt",
-            "/v1/catalog/dns-resolution-failure/queue",
+            "/v1/templates/restore-builtins",
             "/v1/experiments/run",
             "/v1/settings",
             "/v1/orphan-sweep",
@@ -559,44 +559,16 @@ class TestApiPendingEnrichment:
         assert item["consumed"] is False
 
 
-class TestApiCatalogRoutes:
-    def test_catalog_list(self, client: TestClient):
-        resp = client.get("/v1/catalog")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["count"] > 0
-        names = [s["name"] for s in data["scenarios"]]
-        assert any("DNS resolution failure" in n for n in names)
-
-    def test_catalog_queue_404(self, client: TestClient):
-        resp = client.post(
-            "/v1/catalog/non-existent-scenario-xyz/queue",
-            headers={"X-Operator-Name": "api-tester"},
-        )
-        assert resp.status_code == 404
-
-    def test_dns_template_is_refused_not_run_as_latency(self, client: TestClient, orch: ChaosOrchestrator):
-        resp = client.post("/v1/catalog/dns-resolution-failure/queue", headers={"X-Operator-Name": "api-tester"})
-        assert resp.status_code == 422
-        assert "DNS" in resp.json()["detail"]
-        assert orch.pending_experiments == []
-
-    def test_catalog_queue_appends_without_overwriting(self, client: TestClient, orch: ChaosOrchestrator):
-        # 1. Queue first scenario
-        resp1 = client.post(
-            "/v1/catalog/upstream-timeout-cascade/queue",
-            headers={"X-Operator-Name": "api-tester"},
-        )
-        assert resp1.status_code == 200
-        assert resp1.json()["queued"] is True
+class TestApiQueueAppends:
+    def test_queue_appends_without_overwriting(self, client: TestClient, orch: ChaosOrchestrator):
+        # 1. Queue an operator-authored script
+        orch.run_ai_experiment(AdvisorReport(anomalies_found=0, generated_experiments=[_make_experiment("same")]),
+                               approved=True, origin="catalog")
         assert len(orch.pending_experiments) == 1
 
         # 2. The same script again refreshes its entry
-        resp2 = client.post(
-            "/v1/catalog/upstream-timeout-cascade/queue",
-            headers={"X-Operator-Name": "api-tester"},
-        )
-        assert resp2.status_code == 200
+        orch.run_ai_experiment(AdvisorReport(anomalies_found=0, generated_experiments=[_make_experiment("same")]),
+                               approved=True, origin="catalog")
         assert len(orch.pending_experiments) == 1
 
         # 3. A different script appends; nothing waiting is lost

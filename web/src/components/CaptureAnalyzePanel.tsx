@@ -71,7 +71,7 @@ export function CaptureAnalyzePanel() {
           onChange={(event) => setConfirmed(event.target.checked)} />
         This capture contains synthetic lab aggregates only.
       </label>
-      {fileError && <p role="alert" className="text-sm text-amber-300">{fileError}</p>}
+      {fileError && <p role="alert" className="text-sm text-collapsed">{fileError}</p>}
       {pending && <StateBlock title="Analyzing capture…"><p>Please wait. You can leave this page; the job stays in this session.</p></StateBlock>}
       {error && <StateBlock failed title={frozenRefusal ? 'No eligible detector' : 'Capture analysis failed'}>
         <p>{error.replace(/^No eligible detector:\s*/, '')}</p>
@@ -93,7 +93,7 @@ export function CaptureAnalyzePanel() {
             : <p className="mt-1">{result.anomalies_found} anomaly indications · {result.metric_series} metric series</p>}
           {!result.review && <><p className="mt-1">Model: {decision?.bundle_id ?? 'Not reported'}</p>
             <p>Selection reason: {decision?.reason === 'KEEP_CURRENT' ? 'KEEP_CURRENT — retained the registered reference' : decision?.reason ?? 'Not reported'}</p></>}
-          {!!result.candidate_details?.unknown_entities?.length && <p className="mt-2 text-amber-200">Some entities have insufficient or incompatible support; they remain UNKNOWN.</p>}
+          {!!result.candidate_details?.unknown_entities?.length && <p className="mt-2 text-recovered">Some entities have insufficient or incompatible support; they remain UNKNOWN.</p>}
         </div>
       )}
       {result?.review && <TelemetryReviewPanel key={result.review.review_id} review={result.review} />}

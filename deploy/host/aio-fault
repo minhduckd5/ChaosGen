@@ -2,8 +2,9 @@
 """aio-fault: the only command the aio-chaos account may sudo (docs/adr-bare-metal-fault-executor.md, step 2).
 
     aio-fault arm <fault> <service> <dose> <seconds> <run-id>
-        faults: cpu memory kill stop latency loss partition db_block db_pause db_stop
-        dose:   cpu %, memory MiB, latency ms, loss %, partition 1 (outbound only) or 2 (both ways), 0 otherwise
+        faults: cpu memory kill stop latency loss partition db_block db_pause db_stop heap
+        dose:   cpu %, memory MiB, latency ms, loss %, partition 1 (outbound only) or 2 (both ways),
+                heap the JVM's new -Xmx in MiB (smaller is harsher), 0 otherwise
     aio-fault revert <run-id>
     aio-fault status <run-id>
     aio-fault identity <service>       (read-only: boot id, MainPID, InvocationID, state)
@@ -22,16 +23,20 @@ from pathlib import Path
 
 CONFIG = Path("/etc/aio-fault/allow.json")
 STATE_DIR = Path("/run/aio-fault")
+RUNTIME_UNITS = Path("/run/systemd/system")  # tmpfs: a runtime drop-in is gone after a reboot, whatever happens
+SELF = "/usr/local/sbin/aio-fault"           # the restore timer calls this wrapper's own revert
 SYSTEMCTL, SYSTEMD_RUN, TC, STRESS = "/usr/bin/systemctl", "/usr/bin/systemd-run", "/usr/sbin/tc", "/usr/bin/stress-ng"
 HARD_MAX_SECONDS = 600
 KILL_WAIT_SECONDS = 5
 POSIX = hasattr(os, "geteuid")  # root and file-owner checks; tests on other systems turn them off
-FAULTS = ("cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop")
+FAULTS = ("cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop", "heap")
 NETEM = ("latency", "loss", "partition", "db_block")  # tc on one peer:port only; a removal timer is armed first
-TIMED = ("stop", "db_stop", "db_pause") + NETEM       # faults that end on a restore timer, not on RuntimeMaxSec
+TIMED = ("stop", "db_stop", "db_pause", "heap") + NETEM  # faults that end on a restore timer, not on RuntimeMaxSec
 SERVICE = re.compile(r"^[A-Za-z0-9@._-]{1,120}\.service$")
 RUN_ID = re.compile(r"^[a-f0-9]{8,32}$")
 DEV = re.compile(r"^[A-Za-z0-9._-]{1,15}$")
+XMX = re.compile(r"(?<!\S)-Xmx(\d{1,7})([kKmMgG]?)(?!\S)")
+XMS = re.compile(r"(?<!\S)-Xms(\d{1,7})([kKmMgG]?)(?!\S)")
 PEER = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
 RESTARTS_ON_KILL = {"always", "on-failure", "on-abnormal", "on-abort"}
 DEFAULT_ROOT_QDISCS = {"noqueue", "fq_codel", "pfifo_fast", "mq", "fq"}
@@ -91,6 +96,33 @@ def timer_active(state):
     return out([SYSTEMCTL, "is-active", f"{state['restore']}.timer"]) == "active"
 
 
+def mib(number_text, suffix):
+    scale = {"": 1 / 1048576, "k": 1 / 1024, "m": 1, "g": 1024}[suffix.lower()]
+    return int(number_text) * scale
+
+
+def heap_exec_line(service, dose):
+    """The unit's own ExecStart= with -Xmx set to dose MiB (and -Xms no larger). Refuses anything it cannot read
+    exactly: a drop-in already in place, several ExecStart lines, or a heap flag that is missing or repeated."""
+    if out([SYSTEMCTL, "show", "-p", "DropInPaths", "--value", service]):
+        raise Refused(f"{service} already has drop-ins; not overriding them")
+    fragment = out([SYSTEMCTL, "show", "-p", "FragmentPath", "--value", service])
+    if not fragment:
+        raise Refused(f"{service} has no unit file")
+    lines = [line for line in Path(fragment).read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")]
+    if len(lines) != 1:
+        raise Refused(f"{service} must have exactly one ExecStart= line, found {len(lines)}")
+    flags = XMX.findall(lines[0])
+    if len(flags) != 1:
+        raise Refused(f"{service}'s ExecStart= must name -Xmx exactly once")
+    current = mib(*flags[0])
+    if dose >= current:
+        raise Refused(f"heap limit {dose} MiB is not below the current -Xmx ({current:g} MiB)")
+    line = XMX.sub(f"-Xmx{dose}m", lines[0])
+    line = XMS.sub(lambda m: f"-Xms{dose}m" if mib(*m.groups()) > dose else m.group(0), line)
+    return line, current
+
+
 def arm_restore_timer(unit, seconds, command):
     run([SYSTEMD_RUN, f"--unit={unit}", f"--on-active={seconds}", "--timer-property=AccuracySec=1s", "--quiet", *command])
     if out([SYSTEMCTL, "is-active", f"{unit}.timer"]) != "active":
@@ -113,7 +145,9 @@ def arm(fault, service, dose_text, seconds_text, run_id):
     if not 10 <= seconds <= cap:
         raise Refused(f"seconds must be 10-{cap}")
     limit = {"cpu": "max_percent", "memory": "max_mib", "latency": "max_ms", "loss": "max_percent",
-             "partition": "max_direction"}.get(fault)
+             "partition": "max_direction", "heap": "max_mib"}.get(fault)
+    if fault == "heap" and not int(rules.get("min_mib", 0)) <= dose:
+        raise Refused(f"heap limit must be at least {rules.get('min_mib', 0)} MiB on {service}")
     if limit is None and dose != 0:
         raise Refused(f"{fault} takes dose 0")
     if limit is not None and not 1 <= dose <= int(rules.get(limit, 0)):
@@ -169,6 +203,34 @@ def arm(fault, service, dose_text, seconds_text, run_id):
             run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
             raise
         state.update(expiry="resume timer")
+    elif fault == "heap":
+        line, current = heap_exec_line(service, dose)
+        drop = RUNTIME_UNITS / f"{service}.d" / f"90-aio-fault-{run_id}.conf"
+        state.update(restore=f"{unit}-restore", dropin=str(drop), old_xmx_mib=current, expiry="restore timer")
+        # the timer's revert reads the state, so it exists before the timer can fire
+        STATE_DIR.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(json.dumps(state), encoding="utf-8")
+        try:
+            arm_restore_timer(state["restore"], seconds, [SELF, "revert", run_id])
+        except (RuntimeError, subprocess.CalledProcessError):
+            path.unlink()
+            raise
+        try:
+            drop.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            temporary = drop.with_name(drop.name + ".new")
+            temporary.write_text(f"[Service]\nExecStart=\n{line}\n", encoding="utf-8")
+            temporary.chmod(0o644)
+            temporary.replace(drop)
+            run([SYSTEMCTL, "daemon-reload"])
+            run([SYSTEMCTL, "restart", "--no-block", service])
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            drop.unlink(missing_ok=True)
+            # if the undo fails too, the state and the restore timer stay: the timer's revert finishes it
+            run([SYSTEMCTL, "daemon-reload"])
+            run([SYSTEMCTL, "restart", "--no-block", service])
+            run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+            path.unlink()
+            raise
     else:
         dev, peer, port = rules.get("dev", ""), rules.get("peer", ""), int(rules.get("port", 0))
         if not (DEV.match(dev) and PEER.match(peer) and 0 < port < 65536) or port == 22:
@@ -226,6 +288,12 @@ def revert(run_id):
     elif state["fault"] == "db_pause":
         run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
         run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "SIGCONT", state["service"]])
+    elif state["fault"] == "heap":
+        # called by the restore timer too: stopping the timer only stops it firing again
+        run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
+        Path(state["dropin"]).unlink(missing_ok=True)
+        run([SYSTEMCTL, "daemon-reload"])
+        run([SYSTEMCTL, "restart", "--no-block", state["service"]])
     elif state["fault"] in NETEM:
         run([SYSTEMCTL, "stop", f"{state['restore']}.timer"], check=False)
         run([TC, "qdisc", "del", "dev", state["dev"], "root"], check=False)
@@ -233,8 +301,9 @@ def revert(run_id):
             run([SYSTEMCTL, "stop", f"{state['restore_in']}.timer"], check=False)
             run([TC, "qdisc", "del", "dev", state["dev"], "ingress"], check=False)
     path.unlink()
-    return {"reverted": True, "run_id": run_id, "fault": state["fault"],
-            "service_state": out([SYSTEMCTL, "is-active", state["service"]])}
+    # heap restarts with --no-block: is-active here would show the old JVM stopping, not the new one
+    service_state = "restart_queued" if state["fault"] == "heap" else out([SYSTEMCTL, "is-active", state["service"]])
+    return {"reverted": True, "run_id": run_id, "fault": state["fault"], "service_state": service_state}
 
 
 def status(run_id):

@@ -223,8 +223,10 @@ def test_the_batch_verdict_rolls_up_stages_and_services_and_is_saved(orch, clien
     services = {s["target"]: (s["outcome"], [r["stage"] for r in s["results"]]) for s in verdict["services"]}
     assert services == {"ns/checkout": ("PASS", [1]), "ns/cart": ("FAIL", [2, 3]), "ns/ads": ("NOT_RUN", [3])}
     assert verdict["armed_by"] == "batch-tester" and verdict["finished_at"]
-    assert client.get("/v1/batch/verdict").json() == verdict
-    assert client.get(f"/v1/batch/verdict/{content_id}").json() == verdict
+    for read in (client.get("/v1/batch/verdict").json(), client.get(f"/v1/batch/verdict/{content_id}").json()):
+        rating = read.pop("resilience")
+        assert read == verdict
+        assert rating["class"] == "not_judged"  # the fake records no failed recovery, and its run window has not settled
     assert client.get(f"/v1/batch/verdict/{'0' * 64}").status_code == 404
     assert client.get("/v1/batch/verdict/not-hex").status_code == 422
 

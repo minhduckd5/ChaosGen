@@ -344,8 +344,8 @@ class OpenAIProvider(LLMProvider):
 
     def probe(self) -> tuple[bool, str]:
         """
-        OpenAI-compatible routers (e.g. 9router) often lack a working /models list.
-        Fall back to a minimal chat completion using the configured model/combo name.
+        A minimal chat completion with the configured model: the call generation makes.
+        Some routers answer /models without a valid key, so a model list proves nothing.
         """
         base_label = self.base_url or "https://api.openai.com/v1"
         errors: list[str] = []
@@ -354,13 +354,6 @@ class OpenAIProvider(LLMProvider):
         if not tcp_ok:
             logger.warning("OpenAI TCP probe failed: %s", tcp_msg)
             return False, tcp_msg
-
-        try:
-            self._openai.models.list()
-            return True, f"models.list OK @ {base_label}"
-        except Exception as exc:
-            errors.append(f"models.list: {exc}")
-            logger.warning("OpenAI models.list failed: %s", exc)
 
         try:
             resp = self._openai.chat.completions.create(

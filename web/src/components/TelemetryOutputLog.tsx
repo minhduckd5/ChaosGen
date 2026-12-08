@@ -23,9 +23,9 @@ export const TelemetryOutputLog: React.FC<Props> = ({ collapsed = false, onToggl
   });
 
   const tone = (level: OutputLogLine['level']) => {
-    if (level === 'ok') return 'text-emerald-400';
-    if (level === 'warn') return 'text-amber-400';
-    if (level === 'error') return 'text-rose-400';
+    if (level === 'ok') return 'text-survived';
+    if (level === 'warn') return 'text-recovered';
+    if (level === 'error') return 'text-collapsed';
     return 'text-zinc-400';
   };
 

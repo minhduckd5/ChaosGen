@@ -71,6 +71,12 @@ router = APIRouter(prefix="/v1", tags=["telemetry"])
 
 MAX_CAPTURE_UPLOAD_BYTES = 16 * 2**20
 _CAPTURE_UPLOAD_LOCK = threading.Lock()
+_EFFECT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def effect_lock(key: str) -> asyncio.Lock:
+    """One run-window Analyze per cached effect: a second read of the same verdict waits, then reads the cache."""
+    return _EFFECT_LOCKS.setdefault(key, asyncio.Lock())
 _FROZEN_ADVISOR_LOCK = threading.Lock()
 _FROZEN_REVIEW_TTL = 30 * 60
 
@@ -248,6 +254,8 @@ class EvidenceCaptureUpload(BaseModel):
     http_baseline: list[dict[str, Any]] = Field(default_factory=list, max_length=7)
     # Optional pod restarts and replacements covering baseline and observation (schema lab-pod-lifecycle/1).
     lifecycle: dict[str, Any] | None = None
+    # Optional share of CPU periods throttled per service, covering baseline and observation (lab-cpu-throttling/1).
+    throttling: dict[str, Any] | None = None
     experiments: list[ExperimentWindow] = Field(default_factory=list, max_length=1000)
 
 
@@ -265,7 +273,7 @@ def _prepare_evidence_upload(payload, directory: Path):
             paths.append(path)
         groups.append(paths)
     return prepare_saved_captures(*groups, http=captures.http, http_baseline=captures.http_baseline,
-                                  lifecycle=captures.lifecycle,
+                                  lifecycle=captures.lifecycle, throttling=captures.throttling,
                                   experiments=[run.model_dump() for run in captures.experiments])
 
 
@@ -366,6 +374,7 @@ def _collect_live_payload(observation_minutes: int, baseline_hours: int,
                "http": live.collect_http(origin, start, end),
                "http_baseline": [live.collect_http(origin, base_start, base_end)],
                "lifecycle": live.collect_lifecycle(prom, base_start, end),
+               "throttling": live.collect_throttling(prom, base_start, end),
                "experiments": experiments}
     window = {"observation_start": start, "observation_end": end, "baseline_start": base_start,
               "baseline_end": base_end, "source": "approved lab Prometheus", "mode": "read-only queries",
@@ -382,6 +391,7 @@ async def analyze_live_evidence(
     baseline_end: Optional[int] = Query(None, ge=0, description="UTC epoch seconds, minute aligned: a fixed baseline of baseline_hours ending here. Omit for the hours right before the window."),
     inspect_model: bool = Query(False),
     system: Optional[str] = Query(None, max_length=64, description="Bare Metal profile id with telemetry enabled. Omit for the Boutique lab."),
+    auto_generate: bool = Query(True, description="Generate scenarios into Pending approvals when a real anomaly is found (Bare Metal and the Boutique lab)."),
     orch: OrchestratorDep = None,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
@@ -389,9 +399,27 @@ async def analyze_live_evidence(
 ) -> dict[str, Any]:
     if baseline_end is not None and baseline_end % 60:
         raise HTTPException(422, "The fixed baseline must end on a whole minute.")
+    from chaosgen.api.routes.host_faults import auto_generate as auto_generate_scenarios
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
+    owner = system or BOUTIQUE.id   # who generated proposals belong to: the profile the operator picked, or the lab
+    if system is not None and system in {p.profile_id for p in _boutique_linked_profiles()}:
+        system = None  # the built-in Boutique collector, exactly as for the default system
     if system is not None:
-        return await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
-                                          baseline_end)
+        result = await _analyze_system_live(system, observation_minutes, baseline_hours, observation_start, inspect_model,
+                                            baseline_end)
+    else:
+        result = await _analyze_boutique_live(observation_minutes, baseline_hours, observation_start, inspect_model,
+                                              baseline_end)
+    # a real anomaly files generated scenarios in Pending approvals, in the background; nothing is queued
+    result["auto_generate"] = (auto_generate_scenarios(owner, result, operator or "operator", orch) if auto_generate
+                               else {"status": "off", "reason": "Turned off for this analysis."})
+    return result
+
+
+async def _analyze_boutique_live(observation_minutes: int, baseline_hours: int, observation_start: Optional[int],
+                                 inspect_model: bool, baseline_end: Optional[int]) -> dict[str, Any]:
+    """The Boutique lab through the built-in collector (pinned Prometheus source), read-only."""
     if baseline_end is not None and baseline_end - baseline_hours * 3600 < int(time.time()) - LIVE_MAX_AGE_SECONDS:
         raise HTTPException(422, "That fixed baseline is older than the lab telemetry retention (about 13 days).")
     if observation_start is not None:
@@ -432,6 +460,30 @@ def _saved_profiles():
                 yield driver, saved
 
 
+def _pinned_boutique_origin() -> str | None:
+    """The approved lab Prometheus the built-in Boutique collector reads, or None when the pin is missing or altered."""
+    from chaosgen.ingestion.frozen_prometheus import SOURCE_APPROVAL_SHA256, load_source
+    from chaosgen.ml import frozen_pilot as pilot
+
+    try:
+        return str(load_source(pilot.PROJECT_ROOT, SOURCE_APPROVAL_SHA256)["origin"]).rstrip("/")
+    except Exception:  # noqa: BLE001 - no pin means no link; the built-in path itself still refuses on its own
+        return None
+
+
+def _boutique_linked_profiles() -> list:
+    """Kubernetes Connect profiles whose Prometheus is exactly the pinned Boutique source. Analyze reads them through
+    the built-in Boutique collector, unchanged; a profile with any other URL, and every Bare Metal profile, keeps the
+    profile path."""
+    from chaosgen.config.settings import load_settings
+
+    origin = _pinned_boutique_origin()
+    if not origin:
+        return []
+    return [p for p in load_settings().connect.kubernetes_profiles
+            if (p.prometheus_url or "").strip().rstrip("/") == origin]
+
+
 def _connection_error(exc: Exception) -> HTTPException:
     """Readable cause for a failed Prometheus call, without echoing credentials or URLs."""
     import ssl
@@ -451,8 +503,21 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.config.secrets import read_profile_password
     from chaosgen.ingestion import system_profiles
 
+    from chaosgen.ingestion.live_evidence import BOUTIQUE
+
     systems = []
+    linked = {p.profile_id for p in _boutique_linked_profiles()}
+    for saved in _boutique_linked_profiles():
+        # listed whether or not its own analysis setup is on: the built-in collector needs none of it
+        systems.append({"id": saved.profile_id, "name": saved.name, "driver": "kubernetes", "status": "ready",
+                        "collector": "builtin_boutique", "architecture": "microservices", "site": "kubernetes",
+                        "identity": "kubernetes_pod", "units": list(BOUTIQUE.roster),
+                        "entry_points": [BOUTIQUE.http_service, BOUTIQUE.rpc_service], "access_logs": [],
+                        "baseline_hours": LIVE_BASELINE_HOURS, "retention_seconds": LIVE_MAX_AGE_SECONDS,
+                        "blind_spots": []})
     for driver, saved in _saved_profiles():
+        if saved.profile_id in linked:
+            continue
         row = {"id": saved.profile_id, "name": saved.name, "driver": driver}
         try:
             profile, _digest = system_profiles.from_connect_profile(driver, saved.model_dump(mode="json"))
@@ -470,7 +535,7 @@ def list_system_profiles(_: GatewaySecretDep = None) -> dict[str, Any]:
                         "access_logs": [a.name for a in profile.access_logs],
                         "baseline_hours": profile.baseline_hours, "retention_seconds": profile.retention_seconds,
                         "blind_spots": list(profile.blind_spots)})
-    return {"default": "boutique-lab", "systems": systems}
+    return {"default": BOUTIQUE.id, "systems": systems}
 
 
 class ProfilePassword(BaseModel):
@@ -492,9 +557,28 @@ def put_system_password(system: str, body: ProfilePassword, lock: MutatingLockDe
     return {"saved": True, "profile_id": system}
 
 
+class ProxmoxToken(BaseModel):
+    secret: str = Field(min_length=8, max_length=128)
+
+
+@router.put("/telemetry/systems/{system}/proxmox-token",
+            summary="Save the Proxmox API token secret of a Bare Metal profile, for VM power faults (write-only)")
+def put_system_proxmox_token(system: str, body: ProxmoxToken, lock: MutatingLockDep = None,
+                             operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
+    from chaosgen.config.secrets import profile_proxmox_token_key, save_secret
+    from chaosgen.config.settings import load_settings
+
+    if not any(p.profile_id == system for p in load_settings().connect.host_profiles):
+        raise HTTPException(404, "Save the Bare Metal profile first, then its Proxmox token.")
+    if not all(ch.isalnum() or ch == "-" for ch in body.secret):
+        raise HTTPException(422, "A Proxmox token secret holds only letters, digits and dashes (a UUID).")
+    save_secret(profile_proxmox_token_key(system), body.secret)
+    return {"saved": True, "profile_id": system}
+
+
 @router.post("/telemetry/systems/{system}/test", summary="Check a saved profile's units and entry points against its Prometheus")
 async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[str, Any]:
-    """One read-only `up` query per unit and entry point of the saved profile. Nothing else is read."""
+    """One read-only query per unit (`up`, or a container start time) and entry point (`up`). Nothing else is read."""
     from chaosgen.ingestion import host_evidence, system_profiles
 
     from chaosgen.modules.profile_tunnel import TunnelConfigError, TunnelError
@@ -510,12 +594,12 @@ async def test_system_profile(system: str, _: GatewaySecretDep = None) -> dict[s
         raise HTTPException(422, f"Profile is not usable yet: {system_profiles.problem(exc)}") from exc
 
     def check() -> dict[str, Any]:
-        targets = [("unit", u.name, u.selector) for u in profile.units]
-        targets += [("entry_point", e.name, e.selector) for e in profile.entry_points]
+        targets = [("unit", u.name, host_evidence.presence_query(u)) for u in profile.units]
+        targets += [("entry_point", e.name, f"max(up{host_evidence._sel(e.selector)})") for e in profile.entry_points]
         rows = []
         with _held(tunnel):
-            for kind, name, selector in targets:
-                found = prom.vector(f"max(up{host_evidence._sel(selector)})")
+            for kind, name, query in targets:
+                found = prom.vector(query)
                 value = float(found[0]["value"][1]) if found else None
                 rows.append({"kind": kind, "name": name,
                              "status": "up" if value == 1 else "down" if value == 0 else "not_found"})

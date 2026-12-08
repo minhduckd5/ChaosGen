@@ -1,4 +1,6 @@
-import type { HostFault } from '../components/HostTelemetryForm';
+import UI from '../generated/ui-constants.json';
+import type { BatchBody } from './runDraft';
+import type { HostFault } from '../components/ProfileTelemetryForm';
 
 export interface HostFaultRequest { unit: string; fault: HostFault; dose: number; seconds: number }
 export interface HostFaultCheck { check: string; status: 'pass' | 'fail'; detail: string }
@@ -23,17 +25,19 @@ export interface HostFaultRow {
   kind?: 'scenario';
   plan: HostFaultPlan & Partial<Pick<HostScenarioPlan, 'name' | 'gap_seconds' | 'stages'>>;
   profile_id: string; request: HostFaultRequest | HostScenarioRequest; approved_hash: string; steps?: HostScenarioStep[];
-  queued_by: string; queued_at: number; state: 'queued' | 'running' | 'done'; trusted: boolean;
-  armed_by?: string; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
+  queued_by: string; queued_at: number;
+  /** a generated proposal it was approved from; absent when it came from the Run builder */
+  origin?: { kind: 'proposal'; proposal_id: string; trigger?: 'auto' | 'manual' | string; source?: string; model?: string | null };
+  state: 'queued' | 'running' | 'done'; trusted: boolean;
+  armed_by?: string; armed_at?: number; outcome?: string; abort_reason?: string | null; error?: string; receipt?: string; finished_at?: number;
 }
-/** Faults that take a dose, and its unit and limits (mirrors DOSES in chaosgen/evaluation/host_fault_plan.py). */
-export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: number; start: number }>> = {
-  cpu: { unit: '% of one core', low: 1, high: 100, start: 10 },
-  memory: { unit: 'MiB', low: 16, high: 4096, start: 64 },
-  latency: { unit: 'ms', low: 1, high: 5000, start: 100 },
-  loss: { unit: '% of packets', low: 1, high: 100, start: 5 },
-  partition: { unit: 'direction', low: 1, high: 2, start: 1 },
-};
+/** The builder's first value for a new step's dose; the units and limits come from the server. */
+const START: Partial<Record<HostFault, number>> = { cpu: 10, memory: 64, latency: 100, loss: 5, partition: 1, heap: 256 };
+
+/** Faults that take a dose, with its unit and limits from DOSES in chaosgen/evaluation/host_fault_plan.py. */
+export const DOSE: Partial<Record<HostFault, { unit: string; low: number; high: number; start: number }>> =
+  Object.fromEntries(Object.entries(UI.host_doses).map(([fault, dose]) =>
+    [fault, { ...dose, start: START[fault as HostFault] ?? dose.low }]));
 
 /** A fault drafted from Analyze evidence, waiting for the Run tab's Bare Metal panel. Never checked or queued by itself. */
 export interface HostFaultDraft { profile_id: string; request: HostFaultRequest; reason: string }
@@ -54,18 +58,63 @@ export function clearHostDraft(): void {
   try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
 }
 
+/** One anomaly the generator found; id formats are impact:svc:signal:epoch, deviation:unit:signal, path:caller:callee:epoch. */
+export interface GeneratedAnomaly { id: string; kind: string; service?: string; unit?: string; signal?: string;
+  caller?: string; callee?: string; start?: number; end?: number }
+
+const SIGNAL_NAMES: Record<string, string> = { latency_p95: 'p95 latency', error_rate: '5xx errors',
+  client_error_rate: '4xx errors', request_rate: 'request rate' };
+const minute = (epoch: number) => new Date(epoch * 1000).toISOString().slice(11, 16);
+
+/** A reader's name for an anomaly id ("backend-api p95 latency, 06:53–06:55 UTC"); the raw id stays in tooltips and JSON. */
+export function anomalyLabel(id: string, anomalies: GeneratedAnomaly[] = []): string {
+  const found = anomalies.find(a => a.id === id);
+  const [kind, a, b, at] = id.split(':');
+  const signal = (name?: string) => name ? SIGNAL_NAMES[name] ?? name.replace(/_/g, ' ') : '';
+  const start = found?.start ?? (at ? Number(at) : undefined);
+  const span = start && Number.isFinite(start)
+    ? `, ${minute(start)}${found?.end && found.end !== start ? `–${minute(found.end)}` : ''} UTC` : '';
+  if (kind === 'impact') return `${a} ${signal(b)}${span}`;
+  if (kind === 'deviation') return `${a} ${signal(b)}`;
+  if (kind === 'path') return `path ${a} → ${b}${span}`;
+  return id;
+}
+
+/** A generated scenario waiting in Pending approvals (chaosgen/storage/host_proposals.py). */
+export interface HostProposal {
+  id: string; profile_id: string; kind?: 'host' | 'kubernetes'; state: 'proposed'; created_at: number; created_by: string; trigger: 'auto' | 'manual';
+  source?: 'model' | 'fallback'; model?: string | null;
+  window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
+  scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
+}
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {
   name: string; mode: 'per_anomaly' | 'combined'; group_id: string | null; explains: string[]; why: string;
   request: HostScenarioRequest; content_id: string; estimated_seconds: number; adjustments?: string[];
+  batch?: BatchBody;   // Kubernetes: the Chaos Mesh batch that was checked; Approve queues exactly this
 }
 export interface GenerateResult {
   status: 'generated' | 'none_valid' | 'no_anomalies'; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
   retried?: boolean;
-  anomalies: { id: string; kind: string }[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
+  anomalies: GeneratedAnomaly[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
+  kind?: 'host' | 'kubernetes';
   scenarios: GeneratedScenario[]; rejected: { scenario: { name: string }; reason: string; round?: number }[];
+  filed?: string[];   // proposal ids filed in Pending approvals by this generation
 }
 export interface GenerateRequest {
   observation_start: number; observation_minutes: number; baseline_end: number; baseline_hours: number;
   mode: 'mix' | 'per_anomaly'; use_model: boolean;
 }
+
+/** The latest automatic generation for one system, kept in API memory. */
+export type AutoGeneration = {
+  status: 'none' | 'running' | 'generated' | 'none_valid' | 'no_anomalies' | 'failed';
+  started_at?: number; finished_at?: number; source?: 'model' | 'fallback'; note?: string | null;
+  filed?: number; rejected?: string[];
+};
+
+/** Where a proposal would run: its Kubernetes batch pin, or its Bare Metal profile. */
+export const proposalInfraId = (p: HostProposal) => p.kind === 'kubernetes'
+  ? (p.scenario.batch?.stages[0]?.steps[0] as { pinned_infra_id?: string } | undefined)?.pinned_infra_id ?? `connect-kubernetes:${p.profile_id}`
+  : `connect-host:${p.profile_id}`;
+

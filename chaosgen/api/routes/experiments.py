@@ -65,6 +65,7 @@ def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if row is not None and row.get("kind") == "scenario":
             if row.get("state") == "done":
                 run["status"], run["outcome"] = hv.scenario_history_outcome(row, hv.scenario_receipts(row, folder))
+                _scenario_timing(run, row)
             kept.append(run)
             continue
         try:
@@ -76,6 +77,19 @@ def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         run["status"], run["outcome"] = hv.history_outcome(receipt)
         kept.append(run)
     return kept
+
+
+def _scenario_timing(run: dict[str, Any], row: dict[str, Any]) -> None:
+    """A scenario's own audit has only its queue and arm events, so its run time comes from the queue row:
+    armed to finished, like a single fault's inject_started to inject_finished."""
+    from datetime import datetime, timezone
+
+    armed, finished = row.get("armed_at"), row.get("finished_at")
+    if not isinstance(armed, (int, float)) or not isinstance(finished, (int, float)) or finished < armed:
+        return
+    iso = lambda epoch: datetime.fromtimestamp(epoch, timezone.utc).isoformat()  # noqa: E731
+    run["started_at"], run["finished_at"] = iso(armed), iso(finished)
+    run["duration_seconds"] = float(finished - armed)
 
 
 @router.post(

@@ -21,7 +21,7 @@ import {
 } from '../lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
-import { HostTelemetryForm } from '../components/HostTelemetryForm';
+import { ProfileTelemetryForm } from '../components/ProfileTelemetryForm';
 import { HostTunnelFields, JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields,SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
@@ -30,6 +30,7 @@ import {
   resolvePrimaryInfraId,
 } from '../lib/primaryConnect';
 import { profileInfraId } from '../lib/connectedEnvironments';
+import UI from '../generated/ui-constants.json';
 
 type SettingsDoc = Record<string, any>;
 
@@ -48,7 +49,7 @@ type RailId = (typeof RAILS)[number];
 // [key, label, min, max, default, help]; the server validates the same bounds (BatchSettings)
 const BATCH_FIELDS: [string, string, number, number, number, string][] = [
   ['max_parallel_faults', 'Faults per parallel stage', 1, 20, 3, 'Faults one stage may run at once, each on a different service'],
-  ['max_stages', 'Stages per batch', 1, 50, 10, 'Stages run one after another'],
+  ['max_stages', 'Stages per batch', 1, 50, 10, 'Stages run one after another, in Kubernetes batches and Bare Metal scenarios alike'],
   ['max_batch_seconds', 'Longest batch (seconds)', 60, 7200, 900, 'All stages plus the gaps between them'],
   ['default_gap_seconds', 'Default gap between stages (seconds)', 0, 300, 30, 'Used for a new batch; each batch can change it'],
   ['max_memory_mib', 'Largest memory stress (MiB)', 64, 65536, 4096, 'Memory stress beyond the pod limit kills the pod'],
@@ -57,14 +58,8 @@ const BATCH_FIELDS: [string, string, number, number, number, string][] = [
   ['max_cpu_percent', 'Largest CPU stress (%)', 1, 100, 100, 'CPU load of the stress worker, percent of one core'],
 ];
 
-// MODIFIED: MS-G4 — drop serverless (no UCAL map; Settings Save would fail-silent).
-const ARCHITECTURES = [
-  'monolith',
-  'modular_monolith',
-  'microservices',
-  'event_driven',
-  'client_server',
-] as const;
+// The server's architectures without serverless (no UCAL map; Settings Save would fail silently) and unknown.
+const ARCHITECTURES = UI.architectures.filter((a) => a !== 'serverless' && a !== 'unknown');
 
 const P0 = new Set(['microservices', 'modular_monolith']);
 
@@ -557,12 +552,12 @@ export const SettingsPage: React.FC = () => {
   const loki = obsUrl(formSettings, 'loki');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-6 font-mono text-xs">
+    <div className="mx-auto max-w-6xl space-y-4 p-6 text-xs">
       <div className="rounded-lg border border-industrial-800 bg-industrial-900 p-5">
         <div className="flex items-center gap-2">
           <SettingsIcon className="h-5 w-5 text-zinc-300" />
           <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-            CONFIGURATION & GOVERNANCE SETTINGS
+            Configuration &amp; governance settings
           </h1>
         </div>
         <p className="mt-1 max-w-2xl text-xs text-zinc-400">
@@ -572,13 +567,13 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {saveSuccess && (
-        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+        <div className="flex items-center gap-2 rounded border border-survived-border bg-survived-muted p-3 text-survived">
           <CheckCircle2 className="h-4 w-4" />
           <span>Configuration saved and orchestrator reloaded successfully.</span>
         </div>
       )}
       {saveError && (
-        <div className="flex items-center gap-2 rounded border border-rose-700 bg-rose-950/80 p-3 text-rose-300">
+        <div className="flex items-center gap-2 rounded border border-collapsed-border bg-collapsed-muted p-3 text-collapsed">
           <AlertTriangle className="h-4 w-4" />
           <span>{saveError}</span>
         </div>
@@ -590,7 +585,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
       {localCredsSaved && (
-        <div className="flex items-center gap-2 rounded border border-emerald-700 bg-emerald-950/80 p-3 text-emerald-300">
+        <div className="flex items-center gap-2 rounded border border-survived-border bg-survived-muted p-3 text-survived">
           <CheckCircle2 className="h-4 w-4" />
           <span>Browser credentials saved (operator → localStorage; gateway secret → sessionStorage).</span>
         </div>
@@ -615,8 +610,8 @@ export const SettingsPage: React.FC = () => {
         <div className="space-y-4">
           {rail === 'session' && (
             <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-              <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                <KeyRound className="h-4 w-4 text-amber-400" />
+              <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
+                <KeyRound aria-hidden="true" className="h-4 w-4 text-zinc-500" />
                 Session — browser only
               </h2>
               <p className="text-[11px] text-zinc-500">
@@ -667,7 +662,7 @@ export const SettingsPage: React.FC = () => {
               {rail === 'ai' && (
                 <div className="space-y-4" data-testid="settings-ai-rail">
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Local Ollama
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -685,7 +680,7 @@ export const SettingsPage: React.FC = () => {
                   </section>
 
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Cloud LLM Providers
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -767,7 +762,7 @@ export const SettingsPage: React.FC = () => {
                   </section>
 
                   <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                    <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                    <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                       Active AI Advisor
                     </h2>
                     <p className="text-[11px] text-zinc-500">
@@ -860,8 +855,8 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'policy' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
-                    <Shield className="h-4 w-4 text-rose-400" />
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
+                    <Shield aria-hidden="true" className="h-4 w-4 text-zinc-500" />
                     Safety Policy & Blast Radius Limits
                   </h2>
                   <label className="block text-zinc-400">
@@ -949,7 +944,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'batches' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="batch-settings">
-                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     Batch limits
                   </h2>
                   <p className="text-xs text-zinc-500">
@@ -984,7 +979,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'maintenance' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5">
-                  <h2 className="border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     Maintenance & Resource Garbage Collection
                   </h2>
                   <div className="flex items-center justify-between rounded border border-industrial-800 bg-industrial-950 p-3.5">
@@ -1009,7 +1004,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'connect' && (
                 <section className="space-y-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="connect-forms">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     <Waypoints className="h-4 w-4" />
                     Connect
                   </h2>
@@ -1044,7 +1039,7 @@ export const SettingsPage: React.FC = () => {
                       Prometheus / Loki. Architecture:{' '}
                       <span className="text-zinc-200">{archFromProfile.replace(/_/g, ' ')}</span>
                       {' · '}
-                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-emerald-400' : 'text-amber-400'}>
+                      <span className={tierOf(archFromProfile) === 'P0' ? 'text-zinc-200' : 'text-recovered'}>
                         {tierOf(archFromProfile) === 'P0' ? 'P0 Live' : 'P1 Dry-run'}
                       </span>
                     </p>
@@ -1137,7 +1132,7 @@ export const SettingsPage: React.FC = () => {
                             Driver profile for execution/probes
                           </label>
                           {p.is_legacy_singleton ? (
-                            <span className="text-[10px] text-amber-300/90">legacy singleton (bare-id alias)</span>
+                            <span className="text-[10px] text-zinc-400">legacy singleton (bare-id alias)</span>
                           ) : null}
                           <button
                             type="button"
@@ -1151,7 +1146,7 @@ export const SettingsPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="text-[11px] text-rose-400"
+                            className="text-[11px] text-collapsed"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'kubernetes', p.profile_id))}
                           >
                             Remove
@@ -1187,7 +1182,7 @@ export const SettingsPage: React.FC = () => {
                           fallback={{ prometheus: prom, loki }}
                           onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, patch))}
                         />
-                        <HostTelemetryForm
+                        <ProfileTelemetryForm
                           profileId={String(p.profile_id)}
                           driver="kubernetes"
                           value={p.telemetry}
@@ -1283,7 +1278,7 @@ export const SettingsPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="text-[11px] text-rose-400"
+                            className="text-[11px] text-collapsed"
                             onClick={() => setFormSettings(removeDriverProfile(formSettings, 'docker', p.profile_id))}
                           >
                             Remove
@@ -1396,7 +1391,7 @@ export const SettingsPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              className="text-[11px] text-rose-400"
+                              className="text-[11px] text-collapsed"
                               onClick={() =>
                                 setFormSettings(removeDriverProfile(formSettings, 'broker', p.profile_id))
                               }
@@ -1525,7 +1520,7 @@ export const SettingsPage: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              className="text-[11px] text-rose-400"
+                              className="text-[11px] text-collapsed"
                               onClick={() =>
                                 setFormSettings(removeDriverProfile(formSettings, 'toxiproxy', p.profile_id))
                               }
@@ -1646,7 +1641,7 @@ export const SettingsPage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                className="text-[11px] text-rose-400"
+                                className="text-[11px] text-collapsed"
                                 onClick={() =>
                                   setFormSettings(removeDriverProfile(formSettings, 'host', p.profile_id))
                                 }
@@ -1697,7 +1692,7 @@ export const SettingsPage: React.FC = () => {
                               fallback={{ prometheus: prom, loki }}
                               onPatch={(patch) => setFormSettings(patchDriverProfile(formSettings, 'host', p.profile_id, patch))}
                             />
-                            <HostTelemetryForm
+                            <ProfileTelemetryForm
                               profileId={String(p.profile_id)}
                               value={p.telemetry}
                               status={systemsData?.systems.find((row) => row.id === p.profile_id)}
@@ -1732,11 +1727,11 @@ export const SettingsPage: React.FC = () => {
 
                   {connectDriverTab === 'serverless' && (
                     <div
-                      className="space-y-2 rounded border border-amber-900/50 bg-amber-950/20 p-4 text-amber-200"
+                      className="space-y-2 rounded border border-industrial-800 bg-industrial-950 p-4 text-zinc-300"
                       data-testid="connect-serverless-coming-soon"
                     >
                       <div className="font-semibold uppercase tracking-wider">Serverless — Coming soon</div>
-                      <p className="text-[11px] text-amber-200/80">
+                      <p className="text-[11px] text-zinc-400">
                         MS-G4: no UCAL execution map. Settings Save rejects effective serverless environment.
                         Use Kubernetes / Docker / Host profiles for demo inject.
                       </p>
@@ -1747,7 +1742,7 @@ export const SettingsPage: React.FC = () => {
 
               {rail === 'notifications' && (
                 <section className="space-y-2 rounded-lg border border-industrial-800 bg-industrial-900 p-5" data-testid="notifications-placeholder">
-                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-sm font-semibold uppercase tracking-wider text-zinc-200">
+                  <h2 className="flex items-center gap-2 border-b border-industrial-800 pb-2 text-section text-zinc-100">
                     <Bell className="h-4 w-4" />
                     Notifications
                   </h2>

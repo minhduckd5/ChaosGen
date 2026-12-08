@@ -1,233 +1,200 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-const user_click = (element: Element) => userEvent.setup().click(element);
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CatalogPage } from './CatalogPage';
+import type { CatalogTemplate } from '../types';
+
+const click = (element: Element) => userEvent.setup().click(element);
 
 vi.mock('../lib/api', () => ({
   api: {
-    getCatalog: vi.fn(),
-    queueCatalog: vi.fn(),
+    listTemplates: vi.fn(),
+    deleteTemplate: vi.fn(),
+    restoreBuiltinTemplates: vi.fn(),
     listBatchTemplates: vi.fn(),
     deleteBatchTemplate: vi.fn(),
     getSettings: vi.fn(),
-    getTargetInventory: vi.fn(),
-    setUpTarget: vi.fn(),
   },
 }));
 
 import { api } from '../lib/api';
 import { loadDraft } from '../lib/runDraft';
 
+const KUBE = { settings: { connect: { kubernetes_profiles: [{ profile_id: 'aaaa', profile_name: 'aaaa', kubeconfig: '/fake', context: 'aaaa' }],
+  active_kubernetes_profile_id: 'aaaa' } } };
+const HOST = { settings: { batch: { max_stages: 5 }, connect: { host_profiles: [{ profile_id: 'p12', name: 'plan12', hostname: '10.50.1.230',
+  telemetry: { max_fault_seconds: 120, units: [] } }] } } };
+
+const template = (patch: Partial<CatalogTemplate> & { name: string }): CatalogTemplate => ({
+  description: null, hypothesis: null, architecture: 'microservices', tags: [], source: 'builtin', environment: 'kubernetes',
+  unavailable_reason: null, gap_seconds: 30, stages: [], saved_by: null, saved_at: null, ...patch });
+
+const latency = template({ name: 'Upstream dependency timeout cascade', tags: ['latency'], hypothesis: 'callers fail fast',
+  stages: [{ steps: [{ slot: 'A', faults: [{ fault_type: 'network_latency', duration: '60s', latency: '2000ms', jitter: '200ms' }] }] }] });
+const memory = template({ name: 'Memory pressure', architecture: 'monolith',
+  stages: [{ steps: [{ slot: 'A', faults: [{ fault_type: 'resource_exhaustion', duration: '45s', memory_bytes: '512Mi' }] }] }] });
+const chain = template({ name: 'cpu-then-kill', source: 'saved', saved_by: 'operator', gap_seconds: 20, stages: [
+  { steps: [{ slot: 'A', faults: [{ fault_type: 'resource_exhaustion', duration: '30s', cpu_percent: 50 }] },
+    { slot: 'B', faults: [{ fault_type: 'resource_exhaustion', duration: '30s', cpu_percent: 50 }] }] },
+  { steps: [{ slot: 'A', faults: [{ fault_type: 'process_kill', duration: '30s' }] }] }] });
+const dbChain = template({ name: 'db-restart', environment: 'host', source: 'saved', architecture: 'client_server', gap_seconds: 60, stages: [
+  { steps: [{ slot: 'A', fault: 'db_block', dose: 0, seconds: 20 }] }, { steps: [{ slot: 'A', fault: 'db_stop', dose: 0, seconds: 15 }] }] });
+const dns = template({ name: 'DNS failure', unavailable_reason: 'DNS failure is unavailable: no DNS actuator.',
+  stages: [{ steps: [{ slot: 'A', faults: [{ fault_type: 'network_latency', duration: '30s' }] }] }] });
+const kubeBatch = { name: 'chain', saved_by: 'op', saved_at: 't', checked_content_id: 'a'.repeat(64), architecture: 'microservices', batch: {
+  name: 'chain', gap_seconds: 45, stages: [{ steps: [{ name: 'a', target: { name: 'cart', namespace: 'shop' },
+    faults: [{ fault_type: 'packet_loss', duration: '20s', loss_percentage: 30 }] }] }] } };
+
 beforeEach(() => {
   sessionStorage.clear();
-  vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
+  vi.mocked(api.listTemplates).mockResolvedValue({ count: 5, templates: [latency, memory, chain, dbChain, dns] });
+  vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [kubeBatch] });
+  vi.mocked(api.getSettings).mockResolvedValue(KUBE as never);
 });
 
-function renderPage() {
+function renderPage(onOpenRun = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <CatalogPage />
-    </QueryClientProvider>
-  );
+  render(<QueryClientProvider client={client}><CatalogPage onOpenRun={onOpenRun} /></QueryClientProvider>);
+  return onOpenRun;
 }
+const load = async (name: string, kind = 'template') =>
+  click(within(await screen.findByTestId(`${kind}-card-${name}`)).getByRole('button', { name: 'Load into run' }));
 
-describe('CatalogPage filter/sort', () => {
-  beforeEach(() => {
-    vi.mocked(api.getSettings).mockResolvedValue({ settings: {} } as any);
-    vi.mocked(api.getCatalog).mockResolvedValue({
-      count: 2,
-      scenarios: [
-        {
-          name: 'zeta-kill',
-          description: 'z',
-          architecture: 'microservices',
-          fault_type: 'process_kill',
-          tags: ['k8s'],
-          source: 'builtin',
-        },
-        {
-          name: 'alpha-latency',
-          description: 'a',
-          architecture: 'monolith',
-          fault_type: 'network_latency',
-          tags: ['docker'],
-          source: 'builtin',
-        },
-      ],
-    });
+describe('CatalogPage: templates and batches as one kind of card', () => {
+  it('shows both kinds alike and filters by kind, fault and search', async () => {
+    renderPage();
+    const card = await screen.findByTestId('template-card-cpu-then-kill');
+    expect(card).toHaveTextContent('template · 2 stages');
+    expect(within(card).getByTestId('template-stage-1')).toHaveTextContent(/2 together/);
+    expect(within(card).getByTestId('template-stage-2')).toHaveTextContent(/then \(\+20s\).*Pod kill.*target A/);
+    expect(screen.getByTestId('batch-card-chain')).toHaveTextContent('batch · 1 stage');
+    expect(screen.queryByRole('textbox', { name: /unit|target/i })).toBeNull();          // cards hold no target fields
+
+    await userEvent.selectOptions(screen.getByLabelText('Filter kind'), 'batch');
+    expect(screen.queryByTestId('template-card-cpu-then-kill')).toBeNull();
+    expect(screen.getByTestId('batch-card-chain')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Filter kind'), 'template');
+    await userEvent.selectOptions(screen.getByLabelText('Filter fault type'), 'network_latency');
+    expect(screen.getAllByTestId(/-card-/).map(c => c.dataset.testid)).toEqual(
+      ['template-card-DNS failure', 'template-card-Upstream dependency timeout cascade']);
+    await userEvent.selectOptions(screen.getByLabelText('Filter fault type'), 'all');
+    await userEvent.type(screen.getByPlaceholderText('Search scenarios or tags...'), 'latency');
+    expect(screen.getAllByTestId(/-card-/)).toHaveLength(1);
   });
 
-  it('filters by fault and sorts by name', async () => {
-    const user = userEvent.setup();
+  it('keeps an unavailable template visible with its reason', async () => {
     renderPage();
-    expect(await screen.findByText('zeta-kill')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText(/Filter fault type/i), 'network_latency');
-    expect(screen.queryByText('zeta-kill')).toBeNull();
-    expect(screen.getByText('alpha-latency')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText(/Filter fault type/i), 'all');
-    await user.selectOptions(screen.getByLabelText(/Sort catalog/i), 'name');
-    const cards = screen.getAllByRole('heading', { level: 3 });
-    expect(cards[0]).toHaveTextContent('alpha-latency');
-    expect(cards[1]).toHaveTextContent('zeta-kill');
+    const card = await screen.findByTestId('template-card-DNS failure');
+    expect(card).toHaveTextContent('no DNS actuator');
+    expect(within(card).getByRole('button', { name: 'Load into run' })).toBeDisabled();
   });
 });
 
-describe('CatalogPage configuration', () => {
-  const profile = (id: string) => ({ profile_id: id, profile_name: id, kubeconfig: '/fake', context: id });
-  beforeEach(() => {
-    vi.mocked(api.queueCatalog).mockReset().mockResolvedValue({ queued: true, name: 'x' });
-    vi.mocked(api.getTargetInventory).mockReset().mockResolvedValue({
-      profile: 'connect-kubernetes:aaaa', default_namespace: 'default', scope: 'cluster',
-      namespaces: {
-        default: [{ name: 'cartservice', role: 'application', blocked: false, has_check: true, has_abort: true },
-          { name: 'loadgenerator', role: 'traffic_source', blocked: true, has_check: false, has_abort: false }],
-        shop: [{ name: 'orders', role: null, blocked: false, has_check: false, has_abort: false }],
-      },
-    });
-    vi.mocked(api.getSettings).mockResolvedValue({ settings: { hints: { environment: 'kubernetes' }, connect: {
-      kubernetes_profiles: [profile('aaaa'), profile('bbbb')], active_kubernetes_profile_id: 'aaaa',
-    } } } as any);
-    vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{
-      name: 'latency', description: 'd', architecture: 'microservices', fault_type: 'network_latency', tags: [], source: 'builtin',
-      defaults: { name: 'latency', description: 'd', duration: '30s', params: { latency: '100ms' } },
-    }] });
-  });
-
-  it('loads targets on one click and adds the configured script to the Run draft without queueing', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByRole('option', { name: /aaaa.*execution profile/ });
-    expect(api.getTargetInventory).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: /Refresh namespaces and services/ }));
-    expect(await screen.findByRole('option', { name: /loadgenerator/ })).toBeDisabled();
-    expect(api.getTargetInventory).toHaveBeenCalledWith('connect-kubernetes:aaaa');
-    const stage = screen.getByRole('button', { name: /Add to run/ });
-    await user.selectOptions(screen.getByLabelText(/^Namespace/), 'shop');
-    await user.selectOptions(screen.getByLabelText(/^Target Service/), 'orders');
-    expect(screen.getByText(/Approval stays locked/)).toBeInTheDocument();
-    await user.click(screen.getByText('Configure script'));
-    const latency = screen.getByLabelText('Latency');
-    await user.clear(latency);
-    await user.type(latency, '250ms');
-    await user.click(stage);
-    expect(api.queueCatalog).not.toHaveBeenCalled();
-    const step = loadDraft().stages[0].steps[0];
-    expect([step.target, step.namespace, step.fault, step.latency, step.duration]).toEqual(['orders', 'shop', 'network_latency', '250ms', '30s']);
-  });
-
-  it('sets the role and success check without an extra cluster read', async () => {
-    vi.mocked(api.setUpTarget).mockResolvedValue({ saved: true, role: 'application', has_check: true, has_abort: true });
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByRole('option', { name: /aaaa/ });
-    await user.click(screen.getByRole('button', { name: /Refresh namespaces/ }));
-    await screen.findByRole('option', { name: /loadgenerator/ });
-    await user.selectOptions(screen.getByLabelText(/^Namespace/), 'shop');
-    await user.selectOptions(screen.getByLabelText(/^Target Service/), 'orders');
-    await user.click(screen.getByText(/Set up target/));
-    const save = screen.getByRole('button', { name: 'Save target setup' });
-    expect(save).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText(/^Role/), 'application');
-    await user.click(save);
-    expect(await screen.findByText('Role, success check and automatic abort set')).toBeInTheDocument();
-    expect(api.setUpTarget).toHaveBeenCalledWith({
-      profile: 'connect-kubernetes:aaaa', namespace: 'shop', name: 'orders', role: 'application', min_ready: 1, within_seconds: 60,
-    });
-    expect(api.getTargetInventory).toHaveBeenCalledTimes(1);
-  });
-
-  it('appends each added script as a new stage and refuses faults the builder lacks', async () => {
-    vi.mocked(api.getCatalog).mockResolvedValue({ count: 2, scenarios: [
-      { name: 'latency', description: 'd', architecture: 'microservices', fault_type: 'network_latency', tags: [], source: 'builtin',
-        defaults: { name: 'latency', description: 'd', duration: '30s', params: { latency: '100ms' } } },
-      { name: 'node', description: 'n', architecture: 'microservices', fault_type: 'node_failure', tags: [], source: 'builtin',
-        defaults: { name: 'node', description: 'n', duration: '30s', params: {} } }] });
-    const user = userEvent.setup();
-    renderPage();
-    const [latency, node] = await screen.findAllByRole('button', { name: /Add to run/ });
-    expect(node).toBeDisabled();
-    expect(screen.getByText(/no node_failure fault yet/)).toBeInTheDocument();
-    await user.click(latency);
-    await user.click(latency);
-    expect(loadDraft().stages).toHaveLength(2);
-  });
-
-  it('loads a saved batch into the Run draft, asking before it replaces one', async () => {
-    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'chain', saved_by: 'op', saved_at: 't',
-      checked_content_id: 'a'.repeat(64), batch: { name: 'chain', gap_seconds: 45, stages: [
-        { steps: [{ name: 'a', target: { name: 'cart', namespace: 'shop' }, faults: [{ fault_type: 'packet_loss', duration: '20s', loss_percentage: 30 }] }] }] } }] });
-    const onAdded = vi.fn();
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><CatalogPage onAdded={onAdded} /></QueryClientProvider>);
-    await user_click(await screen.findByRole('button', { name: 'Load into run' }));
+describe('Loading into the Kubernetes Run builder', () => {
+  it('fills a draft with the template faults and empty targets in shared slots, stays here and says so', async () => {
+    const onOpenRun = renderPage();
+    await load('cpu-then-kill');
     const draft = loadDraft();
-    expect([draft.name, draft.gap, draft.stages[0].steps[0].fault, draft.stages[0].steps[0].loss]).toEqual(['chain', 45, 'packet_loss', '30']);
-    expect(onAdded).toHaveBeenCalledOnce();
-    await user_click(screen.getByRole('button', { name: 'Load into run' }));
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent('already has a draft');
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of aaaa as stages 1–2.');
+    expect(onOpenRun).not.toHaveBeenCalled();
+    await click(screen.getByRole('button', { name: 'Open the Run builder' }));
+    expect(onOpenRun).toHaveBeenCalledOnce();
+    expect([draft.name, draft.gap]).toEqual(['cpu-then-kill', 20]);
+    expect(draft.stages.map(s => s.steps.map(st => [st.fault, st.target, st.slot, st.cpu]))).toEqual([
+      [['resource_exhaustion', '', 'A', '50'], ['resource_exhaustion', '', 'B', '50']], [['process_kill', '', 'A', '20']]]);
   });
 
-  it('keeps typed targets when the inventory fails', async () => {
-    vi.mocked(api.getTargetInventory).mockRejectedValue(new Error('unreachable'));
-    const user = userEvent.setup();
+  it('loads a memory template as memory stress with its size, and a built-in title as a builder name', async () => {
     renderPage();
-    await screen.findByRole('option', { name: /aaaa/ });
-    await user.click(screen.getByRole('button', { name: /Refresh namespaces/ }));
-    expect(await screen.findByText(/Typed targets are not verified/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Target Service/)).toHaveAttribute('type', 'text');
+    await click(within(await screen.findByTestId('template-card-Memory pressure')).getByRole('button', { name: 'Load into run' }));
+    const [step] = loadDraft().stages[0].steps;
+    expect([loadDraft().name, step.fault, step.memory, step.duration]).toEqual(['memory-pressure', 'memory_stress', '512Mi', '45s']);
+  });
+
+  it('adds each later entry after the draft, keeping its name and giving new templates unused target letters', async () => {
+    renderPage();
+    await load('chain', 'batch');
+    let draft = loadDraft();
+    expect([draft.name, draft.gap, draft.stages[0].steps[0].target, draft.stages[0].steps[0].loss]).toEqual(['chain', 45, 'cart', '30']);
+    expect(draft.filing?.architecture).toBe('microservices');
+    await load('cpu-then-kill');
+    await load('cpu-then-kill');
+    draft = loadDraft();
+    expect([draft.name, draft.gap, draft.stages.length]).toEqual(['chain', 45, 5]);
+    expect(draft.stages.map(s => s.steps.map(st => st.slot ?? '-'))).toEqual([['-'], ['A', 'B'], ['A'], ['C', 'D'], ['C']]);
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('as stages 4–5');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('refuses a Bare Metal template on a Kubernetes profile, with the reason', async () => {
+    renderPage();
+    const card = await screen.findByTestId('template-card-db-restart');
+    expect(card).toHaveTextContent('bare metal');
+    expect(card).toHaveTextContent('Choose a Bare Metal profile');
+    expect(within(card).getByRole('button', { name: 'Load into run' })).toBeDisabled();
   });
 });
 
-describe('CatalogPage: one catalog of single faults and batches', () => {
-  beforeEach(() => {
-    vi.mocked(api.getSettings).mockResolvedValue({ settings: {} } as any);
-    vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{
-      name: 'Memory pressure', description: 'oom', architecture: 'microservices', fault_type: 'resource_exhaustion',
-      tags: ['memory'], source: 'builtin', hypothesis: 'restarts within 60 s',
-      defaults: { name: 'memory-oom', description: 'm', duration: '45s', params: { memory_bytes: '512Mi' }, builder_fault: 'memory_stress' } }] });
-    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'shop-chain', saved_by: 'op', saved_at: 't',
-      checked_content_id: 'a'.repeat(64), architecture: 'monolith', tags: ['autoscaling'], hypothesis: 'checkout survives',
-      batch: { name: 'shop-chain', stages: [{ steps: [
-        { name: 'a', target: { name: 'cart' }, faults: [{ fault_type: 'process_kill', duration: '30s' }] },
-        { name: 'b', target: { name: 'email' }, faults: [{ fault_type: 'network_latency', duration: '60s' }] }] }] } }] });
+describe('Loading into the Bare Metal Run builder', () => {
+  beforeEach(() => { vi.mocked(api.getSettings).mockResolvedValue(HOST as never); });
+
+  it('maps a Kubernetes template onto host faults with empty units in shared slots', async () => {
+    renderPage();
+    await load('cpu-then-kill');
+    const saved = JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!);
+    expect(saved.stages.map((s: { steps: { unit: string; slot: string; fault: string; dose: number }[] }) =>
+      s.steps.map(st => [st.unit, st.slot, st.fault, st.dose]))).toEqual([[['', 'A', 'cpu', 50], ['', 'B', 'cpu', 50]], [['', 'A', 'kill', 0]]]);
+    expect(sessionStorage.getItem('chaosgen.host-open')).toBe('p12');
+    expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of plan12 as stages 1–2.');
   });
 
-  it('shows saved batches as catalog cards that the same filters and search apply to', async () => {
-    const user = userEvent.setup();
+  it('refuses an entry that would take the draft over the Settings stage limit, and leaves the draft alone', async () => {
     renderPage();
-    const card = await screen.findByTestId('batch-template-shop-chain');
-    expect(card).toHaveTextContent('batch · 1 stage');
-    const stage = within(card).getByTestId('template-stage-1');
-    expect(stage).toHaveTextContent('starts · 2 together');
-    expect(within(stage).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Pod killoncart30s', 'Network latencyonemail60s']);
-    expect(card).toHaveTextContent('Expect: checkout survives');
-    expect(screen.getByText('restarts within 60 s').parentElement).toHaveTextContent('Expect: restarts within 60 s');
-    await user.selectOptions(screen.getByLabelText('Filter kind'), 'batch');
-    expect(screen.queryByText('Memory pressure')).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Filter kind'), 'all');
-    await user.selectOptions(screen.getByLabelText(/Filter fault type/), 'network_latency');  // a fault inside the batch
-    expect(screen.getByTestId('batch-template-shop-chain')).toBeInTheDocument();
-    expect(screen.queryByText('Memory pressure')).toBeNull();
-    await user.selectOptions(screen.getByLabelText(/Filter fault type/), 'all');
-    await user.type(screen.getByPlaceholderText(/Search/), 'autoscal');
-    expect(screen.getByTestId('batch-template-shop-chain')).toBeInTheDocument();
-    expect(screen.queryByText('Memory pressure')).toBeNull();
+    await load('db-restart');
+    await load('db-restart');
+    const before = sessionStorage.getItem('chaosgen.host-scenario.p12');
+    expect(JSON.parse(before!).stages.map((s: { steps: { slot: string }[] }) => s.steps[0].slot)).toEqual(['A', 'A', 'B', 'B']);
+    await load('db-restart');
+    expect(screen.getByRole('status')).toHaveTextContent('makes 6, over the limit of 5');
+    expect(screen.queryByTestId('added-notice')).toBeNull();
+    expect(sessionStorage.getItem('chaosgen.host-scenario.p12')).toBe(before);
   });
 
-  it('adds a memory template to the run as memory stress with its size, not CPU stress', async () => {
-    const user = userEvent.setup();
+  it('loads a Bare Metal template as it is, and says why a Kubernetes batch cannot load', async () => {
     renderPage();
-    await user.click(await screen.findByRole('button', { name: /Add to run/ }));
-    const step = loadDraft().stages[0].steps[0];
-    expect([step.fault, step.memory, step.duration]).toEqual(['memory_stress', '512Mi', '45s']);
+    await click(within(await screen.findByTestId('template-card-db-restart')).getByRole('button', { name: 'Load into run' }));
+    const saved = JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!);
+    expect([saved.gap, saved.filing.architecture, saved.stages[1].steps[0].fault, saved.stages[1].steps[0].slot]).toEqual([60, 'client_server', 'db_stop', 'A']);
+    const batch = screen.getByTestId('batch-card-chain');
+    expect(batch).toHaveTextContent('this batch holds Kubernetes faults');
+    expect(within(batch).getByRole('button', { name: 'Load into run' })).toBeDisabled();
+  });
+});
+
+describe('Deleting and restoring', () => {
+  it('deletes a built-in template after confirmation and says it can be restored', async () => {
+    vi.mocked(api.deleteTemplate).mockResolvedValue({ deleted: true, name: latency.name });
+    renderPage();
+    await click(within(await screen.findByTestId(`template-card-${latency.name}`)).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Restore built-in templates brings it back');
+    await click(within(dialog).getByRole('checkbox'));
+    await click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(api.deleteTemplate).toHaveBeenCalledWith(latency.name);
+    expect(api.deleteBatchTemplate).not.toHaveBeenCalled();
   });
 
-  it('loads a batch with its filing, so saving it again keeps the architecture and tags', async () => {
+  it('deletes a batch through the batch store, and restores the built-ins on request', async () => {
+    vi.mocked(api.deleteBatchTemplate).mockResolvedValue({ deleted: true } as never);
+    vi.mocked(api.restoreBuiltinTemplates).mockResolvedValue({ restored: ['a', 'b'] });
     renderPage();
-    await user_click(await screen.findByRole('button', { name: 'Load into run' }));
-    expect(loadDraft().filing).toEqual({ architecture: 'monolith', tags: ['autoscaling'], hypothesis: 'checkout survives' });
+    await click(within(await screen.findByTestId('batch-card-chain')).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await click(within(dialog).getByRole('checkbox'));
+    await click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(api.deleteBatchTemplate).toHaveBeenCalledWith('chain');
+    await click(screen.getByRole('button', { name: /Restore built-in templates/ }));
+    expect(await screen.findByText('Restored 2 built-in template(s).')).toBeInTheDocument();
   });
 });

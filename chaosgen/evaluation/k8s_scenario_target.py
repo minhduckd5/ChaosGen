@@ -1,0 +1,107 @@
+"""A Kubernetes system as a scenario-generator target (Track B).
+
+The generator speaks one small fault vocabulary (kill, cpu, memory, latency, loss) on named units. For a Kubernetes
+system the units are the analysed services and a generated scenario becomes a Chaos Mesh batch, built exactly as the
+Run builder builds one (web/src/components/BatchBuilder.tsx buildBatch/faultBody), and is checked by the same batch
+Check the Run builder uses. Nothing here injects: the batch still goes through Approve (Send to queue) and Arm.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+FAULTS = ("kill", "cpu", "memory", "latency", "loss")
+# The traffic source must keep running: it is how impact is measured (Track A lesson: the client is in the blast radius).
+PROTECTED = ("loadgenerator",)
+NAME = re.compile(r"[^a-z0-9-]+")
+
+
+@dataclass(frozen=True)
+class Unit:
+    name: str
+    role: str
+    allowed_faults: tuple[str, ...]
+    ssh_host: Optional[str] = None
+    service: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class EntryPoint:
+    name: str
+    upstream: str = ""
+
+
+@dataclass(frozen=True)
+class Telemetry:
+    units: tuple[Unit, ...]
+    entry_points: tuple[EntryPoint, ...]
+    max_fault_seconds: int
+
+
+@dataclass
+class KubernetesTarget:
+    """Duck-types the parts of a saved host profile the generator reads, plus its own ``check``."""
+    profile_id: str
+    namespace: str
+    telemetry: Telemetry
+    batch_check: Callable[[dict[str, Any]], dict[str, Any]]
+    kind: str = "kubernetes"
+    infra_id: Optional[str] = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def check(self, request: dict[str, Any], max_parallel: int) -> dict[str, Any]:
+        """The batch Check on the Chaos Mesh form of ``request``; the batch rides along for Approve."""
+        batch = to_batch(request, self.namespace, self.infra_id)
+        unknown = [f"stage {s} step {i}: {st['fault']} is not a Kubernetes fault the generator can plan"
+                   for s, stage in enumerate(request["stages"], 1) for i, st in enumerate(stage["steps"], 1)
+                   if st["fault"] not in FAULTS]
+        crowded = [f"stage {s}: {len(stage['steps'])} steps, more than {max_parallel} in parallel"
+                   for s, stage in enumerate(request["stages"], 1) if len(stage["steps"]) > max_parallel]
+        if unknown or crowded:
+            return {"valid": False, "content_id": None, "estimated_seconds": None, "batch": batch,
+                    "checks": [{"where": "scenario", "check": "faults", "status": "fail", "detail": d}
+                               for d in unknown + crowded]}
+        return {**self.batch_check(batch), "batch": batch}
+
+
+def target(profile_id: str, namespace: str, services: list[str], batch_check: Callable[[dict[str, Any]], dict[str, Any]],
+           *, entry_points: tuple[str, ...] = (), max_fault_seconds: int = 120,
+           infra_id: Optional[str] = None) -> KubernetesTarget:
+    units = tuple(Unit(name=s, role="protected" if s in PROTECTED else "target",
+                       allowed_faults=() if s in PROTECTED else FAULTS, service=s) for s in services)
+    return KubernetesTarget(profile_id=profile_id, namespace=namespace, infra_id=infra_id, batch_check=batch_check,
+                            telemetry=Telemetry(units=units, entry_points=tuple(EntryPoint(e) for e in entry_points),
+                                                max_fault_seconds=max_fault_seconds))
+
+
+def _fault(step: dict[str, Any]) -> dict[str, Any]:
+    seconds, dose = f"{int(step['seconds'])}s", step.get("dose") or 0
+    if step["fault"] == "kill":
+        return {"fault_type": "process_kill", "duration": seconds}
+    if step["fault"] == "cpu":
+        return {"fault_type": "resource_exhaustion", "duration": seconds, "cpu_percent": int(dose)}
+    if step["fault"] == "memory":
+        return {"fault_type": "resource_exhaustion", "duration": seconds, "memory_bytes": f"{int(dose)}Mi"}
+    if step["fault"] == "latency":
+        return {"fault_type": "network_latency", "duration": seconds, "latency": f"{int(dose)}ms", "jitter": "0ms"}
+    if step["fault"] == "loss":
+        return {"fault_type": "packet_loss", "duration": seconds, "loss_percentage": float(dose)}
+    return {"fault_type": step["fault"], "duration": seconds}  # refused by check(); kept so the batch still renders
+
+
+def to_batch(request: dict[str, Any], namespace: str, infra_id: Optional[str] = None) -> dict[str, Any]:
+    """The Chaos Mesh batch for a generated scenario, step names as the Run builder makes them."""
+    # Cut, then strip: a cut can end on a dash ("productcatalogservice-restart-impact"[:30]), which Check refuses.
+    name = NAME.sub("-", request["name"].lower())[:30].strip("-") or "generated"
+    stages = []
+    for s, stage in enumerate(request["stages"], 1):
+        many = len(stage["steps"]) > 1
+        stages.append({"steps": [{
+            "name": f"{name}-s{s}{chr(97 + i) if many else ''}"[:40],
+            "target": {"type": "service", "name": st["unit"], "namespace": namespace},
+            "faults": [_fault(st)], "rollback": True,
+            **({"pinned_infra_id": infra_id} if infra_id else {}),
+        } for i, st in enumerate(stage["steps"])]})
+    return {"name": name, "description": "Generated from Analyze anomalies; review before Arm.",
+            "gap_seconds": int(request.get("gap_seconds", 30)), "stages": stages}

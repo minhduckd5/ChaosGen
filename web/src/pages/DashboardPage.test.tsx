@@ -182,13 +182,26 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     expect(document.querySelector('[data-testid="ops-kpis"] iframe')).toBeNull();
   });
 
+  it('leads with the latest verdict as a summary and leaves the evidence to the Verdict page', async () => {
+    renderDash();
+    expect(await screen.findByTestId('verdict-full-link')).toHaveAttribute('href', '/evaluation');
+    expect(screen.getByRole('heading', { name: /Latest verdict/ })).toBeInTheDocument();
+    expect(screen.queryByText('Where to improve')).toBeNull();
+    expect(screen.queryByText('Raw verdict record')).toBeNull();
+    expect(screen.queryByLabelText('Verdict source')).toBeNull();
+    // the answer comes before the filter that scopes the counts below it
+    const verdict = screen.getByTestId('verdict-status');
+    const filter = screen.getByTestId('connected-environments');
+    expect(verdict.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // MODIFIED: Dashboard must use the same failure semantics as Evaluation.
   it('does not color a failed verdict as success', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
     renderDash();
     const line = await screen.findByTestId('verdict-status');
     await waitFor(() => expect(line).toHaveTextContent('FAILED — IMPROVE'));
-    expect(line.className).toContain('text-rose-300');
+    expect(line).toHaveAttribute('data-role', 'collapsed');
   });
 
   it('omits sparkline with honest empty when no runs in scope (no flat-zero series)', async () => {
@@ -270,13 +283,15 @@ describe('DashboardPage outcome colors and newer-run notice', () => {
       metadata: { run_id: 's1a' }, checks: [{ id: 'ready', check_type: 'prometheus_threshold', passed: true, required: true, message: 'ok' }] });
   });
 
-  it('gives error and halted runs their own colors, a legend and counts', async () => {
+  it('marks each recent run by role and label (not colour alone), with a legend and counts', async () => {
     renderDash();
     const spark = await screen.findByTestId('ops-sparkline');
     await waitFor(() => expect(spark.querySelector('[title="s2a: error"]')).toBeTruthy());
-    expect(spark.querySelector('[title="s2a: error"]')?.className).toContain('bg-purple-600');
-    expect(spark.querySelector('[title="h1: halted"]')?.className).toContain('bg-orange-500');
-    expect(spark.querySelector('[title="s1a: pass"]')?.className).toContain('bg-emerald-500');
+    expect(spark.querySelector('[title="s2a: error"]')).toHaveAttribute('data-role', 'neutral');
+    expect(spark.querySelector('[title="h1: halted"]')).toHaveAttribute('data-role', 'recovered');
+    expect(spark.querySelector('[title="s1a: pass"]')).toHaveAttribute('data-role', 'survived');
+    expect(spark).toHaveTextContent('h1: HALTED'); // the screen-reader label, so no outcome is colour-only
+    expect(spark).toHaveTextContent('Last 3 runs in scope');
     const legend = screen.getByTestId('ops-sparkline-legend');
     expect(legend).toHaveTextContent('pass (1)');
     expect(legend).toHaveTextContent('error (1)');
@@ -318,7 +333,7 @@ describe('DashboardPage during a batch and with inconclusive runs', () => {
     vi.mocked(api.getStatus).mockResolvedValue({ state: 'verifying', pending_count: 0 });
     renderDash();
     const spark = await screen.findByTestId('ops-sparkline');
-    await waitFor(() => expect(spark.querySelector('[title="s1: inconclusive"]')?.className).toContain('bg-indigo-400'));
+    await waitFor(() => expect(spark.querySelector('[title="s1: inconclusive"]')).toHaveAttribute('data-role', 'neutral'));
     expect(screen.getByTestId('kpi-inconclusive')).toHaveTextContent('1');
     expect(screen.getByTestId('ops-sparkline-legend')).toHaveTextContent('inconclusive (1)');
     expect(await screen.findByTestId('verdict-newer-run')).toHaveTextContent('Latest run s2 is still running.');

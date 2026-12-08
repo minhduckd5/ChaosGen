@@ -48,14 +48,28 @@ _KNOWN_KEYS = {
 
 
 # One Prometheus password per Connect profile (e.g. a school observer gateway). Write-only from the web UI.
-_PROFILE_PASSWORD = re.compile(r"^CHAOSGEN_PROFILE_[A-Z0-9_]{1,40}_PROM_PASSWORD$")
+# Also one Proxmox API token secret per profile (Bare Metal VM power faults), write-only the same way.
+_PROFILE_PASSWORD = re.compile(r"^CHAOSGEN_PROFILE_[A-Z0-9_]{1,40}_(PROM_PASSWORD|PROXMOX_TOKEN)$")
 
 
-def profile_password_key(profile_id: str) -> str:
+def _profile_key(profile_id: str, what: str) -> str:
     token = re.sub(r"[^A-Za-z0-9]", "_", profile_id or "").upper()[:40]
     if not token:
         raise ValueError("A profile id is required")
-    return f"CHAOSGEN_PROFILE_{token}_PROM_PASSWORD"
+    return f"CHAOSGEN_PROFILE_{token}_{what}"
+
+
+def profile_password_key(profile_id: str) -> str:
+    return _profile_key(profile_id, "PROM_PASSWORD")
+
+
+def profile_proxmox_token_key(profile_id: str) -> str:
+    return _profile_key(profile_id, "PROXMOX_TOKEN")
+
+
+def read_profile_proxmox_token(profile_id: str) -> str | None:
+    """The saved Proxmox API token secret, or None. Only ever passed to the Authorization header."""
+    return read_secrets_file().get(profile_proxmox_token_key(profile_id)) or None
 
 
 def read_profile_password(profile_id: str) -> str | None:

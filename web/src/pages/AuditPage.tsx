@@ -1,4 +1,6 @@
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
+import { ROLE_FILL, outcomeTextStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ScrollText, Download, ChevronRight } from 'lucide-react';
@@ -14,10 +16,12 @@ import {
 } from '../lib/auditEnums';
 import { useInfraContext } from '../context/InfraContext';
 
-function infraHint(ev: AuditEvent): string {
+export function infraHint(ev: AuditEvent): string {
   const ctx = ev.target_cluster_context as Record<string, unknown> | null | undefined;
   if (!ctx) return 'unknown';
   const env = String(ctx.environment_hint || ctx.cluster_type || '').toLowerCase();
+  // host fault events carry infra_id connect-host:<profile> and hint bare_metal; the filter offers them as type host
+  if (String(ctx.infra_id || '').startsWith('connect-host') || env.includes('bare_metal')) return 'host';
   if (env.includes('k8s') || env.includes('kube')) return 'kubernetes';
   if (env.includes('docker')) return 'docker';
   if (env.includes('broker') || env.includes('kafka')) return 'broker';
@@ -172,39 +176,27 @@ export const AuditPage: React.FC = () => {
     return null;
   }, [selectedEvent, historyData, verdict]);
 
+  // A log is mostly routine: only steps that need a second look get a status colour (Carbon: no
+  // indicator where no action follows). The outcome column carries success or failure.
   const getEventTypeColor = (type: string) => {
     switch (type) {
-      case 'queued':
-        return 'text-cyan-400 bg-cyan-950/70 border-cyan-800';
-      case 'script_approved':
-        return 'text-cyan-300 bg-cyan-950/70 border-cyan-800';
-      case 'approved':
-        return 'text-emerald-400 bg-emerald-950/70 border-emerald-800';
-      case 'rejected':
-        return 'text-zinc-400 bg-zinc-900 border-zinc-700';
-      case 'inject_started':
-        return 'text-rose-400 bg-rose-950/70 border-rose-800 font-bold';
-      case 'inject_finished':
-        return 'text-purple-400 bg-purple-950/70 border-purple-800 font-semibold';
       case 'rollback':
-        return 'text-amber-400 bg-amber-950/70 border-amber-800';
+        return `${ROLE_FILL.recovered} font-semibold`;
       case 'hatch_used':
-        return 'text-orange-400 bg-orange-950/70 border-orange-800 font-bold';
-      case 'orphan_sweep':
-        return 'text-blue-400 bg-blue-950/70 border-blue-800';
+        return `${ROLE_FILL.collapsed} font-bold`;
       default:
-        return 'text-zinc-400 bg-zinc-900 border-zinc-800';
+        return 'text-zinc-400 border-industrial-700';
     }
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-6 font-mono">
+    <div className="mx-auto max-w-7xl space-y-6 p-6 [font-variant-numeric:tabular-nums]">
       <div className="flex flex-col gap-4 rounded-lg border border-industrial-800 bg-industrial-900 p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <ScrollText className="h-5 w-5 text-emerald-400" />
             <h1 className="text-lg font-bold tracking-tight text-zinc-100">
-              AUDIT TRAIL & INCIDENT TIMELINE
+              Audit trail &amp; incident timeline
             </h1>
           </div>
           <p className="mt-1 max-w-2xl text-xs text-zinc-400">
@@ -324,13 +316,13 @@ export const AuditPage: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-industrial-800 bg-industrial-950 text-[11px] uppercase tracking-wider text-zinc-400">
-                  <th className="px-4 py-3 font-medium">Timestamp</th>
-                  <th className="px-4 py-3 font-medium">Event Type</th>
-                  <th className="px-4 py-3 font-medium">Actor & Path</th>
-                  <th className="px-4 py-3 font-medium">Experiment</th>
-                  <th className="px-4 py-3 font-medium">Outcome</th>
-                  <th className="px-4 py-3 text-right font-medium">Peek</th>
+                <tr className="border-b border-industrial-800 bg-industrial-950 text-[11px] text-zinc-400">
+                  <th className="px-4 py-2 font-medium">Timestamp</th>
+                  <th className="px-4 py-2 font-medium">Event type</th>
+                  <th className="px-4 py-2 font-medium">Actor · path</th>
+                  <th className="px-4 py-2 font-medium">Experiment</th>
+                  <th className="px-4 py-2 font-medium">Outcome</th>
+                  <th className="px-4 py-2 text-right font-medium">Peek</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-industrial-800">
@@ -340,35 +332,33 @@ export const AuditPage: React.FC = () => {
                     onClick={() => setSelectedEvent(ev)}
                     className="cursor-pointer transition hover:bg-industrial-850/50"
                   >
-                    <td className="whitespace-nowrap px-4 py-3 text-[11px] text-zinc-400">
+                    <td className="whitespace-nowrap px-4 py-2 text-[11px] text-zinc-400">
                       {new Date(ev.timestamp).toLocaleString()}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-2">
                       <span
-                        className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${getEventTypeColor(
+                        className={`rounded-control border px-1.5 py-0.5 text-[11px] ${getEventTypeColor(
                           ev.event_type
                         )}`}
                       >
                         {ev.event_type.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="font-medium text-zinc-200">{ev.actor}</div>
-                      <div className="mt-0.5 text-[10px] text-purple-400">{ev.path_used}</div>
+                    <td className="whitespace-nowrap px-4 py-2">
+                      <span className="font-medium text-zinc-200">{ev.actor}</span>
+                      {ev.path_used && <span className="text-zinc-500"> · {ev.path_used}</span>}
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    <td className="px-4 py-2 text-zinc-300">
                       {ev.experiment_name || <span className="italic text-zinc-600">—</span>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-2">
                       {ev.outcome ? (
-                        <span className="text-[11px] font-semibold text-zinc-300">
-                          {ev.outcome.toUpperCase()}
-                        </span>
+                        <StatusIndicator status={outcomeTextStatus(ev.outcome.toUpperCase())} variant="compact" className="text-[11px]" />
                       ) : (
                         <span className="italic text-zinc-600">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-2 text-right">
                       <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-cyan-400">
                         View
                         <ChevronRight className="h-3.5 w-3.5" />

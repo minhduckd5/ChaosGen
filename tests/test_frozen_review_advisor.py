@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from chaosgen.advisor import frozen_review, pipeline, scenario_describer
 from chaosgen.advisor.grounding import EvidenceAdvice
-from chaosgen.api.routes import catalog, pending, telemetry
+from chaosgen.api.routes import pending, telemetry
 from chaosgen.config.settings import ChaosGenSettings
 from chaosgen.analysis.pipeline import AnalysisResult
 from chaosgen.orchestrator import ChaosOrchestrator
@@ -42,7 +42,7 @@ def review_client(monkeypatch):
     for method in ("run_ai_experiment", "_enqueue", "_save_queue", "_awaiting_approval"):
         setattr(orch, method, partial(getattr(ChaosOrchestrator, method), orch))
     app = FastAPI()
-    for router in (catalog.router, pending.router, telemetry.router):
+    for router in (pending.router, telemetry.router):
         app.include_router(router)
     app.state.orchestrator = orch
     app.state.mutating_lock = Lock()
@@ -137,11 +137,3 @@ def test_generate_uses_real_advisor_and_stages_blocked_draft(review_client, monk
     orch.pending_experiments.clear()
     orch.state = "idle"
     assert generate(client, review_id).status_code == 404
-
-
-def test_disk_fill_cannot_enter_pending_queue(review_client):
-    client, _, orch = review_client
-    response = client.post("/v1/catalog/Disk fill to 95% under write-heavy load/queue")
-    assert response.status_code == 422
-    assert "no disk actuator" in response.json()["detail"]
-    assert not orch.pending_experiments

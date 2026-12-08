@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from chaosgen.advisor.chaos_eligibility import is_non_injectable_service, target_role
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
-from chaosgen.api.routes.catalog import K8S_NAME
+from chaosgen.schemas.batch import K8S_NAME
 from chaosgen.config.connect_routing import (
     is_unsupported_execution_environment,
     sync_inject_from_connect,

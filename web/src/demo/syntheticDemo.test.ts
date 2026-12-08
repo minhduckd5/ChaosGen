@@ -27,7 +27,6 @@ it('explicit demo flag keeps capture, staging and refused execution entirely off
     review: { ...live.review!, summary: { ...live.review!.summary, model_effective: 'dynamic_fit' } } },
     '0 of 26 models qualify')?.live_model_decision).toMatchObject({ mode: 'Fit on this run', model: null,
     catalog: '0 of 26 models qualify' });
-  await api.queueCatalog('Synthetic blocked scenario');
   expect((await api.getPending()).pending[0].arm_allowed).toBe(false);
   expect((await api.analyzeCapture(file)).analyzed).toBe(true); // a waiting queue does not block analysis
   await expect(api.approveScript(0, 'd'.repeat(64))).rejects.toMatchObject({ status: 403 });

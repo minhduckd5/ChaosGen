@@ -1,216 +1,171 @@
 import React, { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Layers,
-  PlusCircle,
-  CheckCircle2,
-  Filter,
-  Tag,
-  RefreshCw,
-  Cpu as CpuIcon,
-  Network as NetworkIcon,
-  Skull,
-  Timer,
-} from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Cpu as CpuIcon, X as XIcon, Filter, Layers, Network as NetworkIcon, RotateCcw, Skull, Tag, Timer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
-import { TargetSetup } from '../components/TargetSetup';
-import type { BatchTemplate, CatalogOverride, CatalogScenario } from '../types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { appendToDraft, draftFromBatch, hasDraftContent, isBuilderFault, replaceDraft } from '../lib/runDraft';
+import type { CatalogBatch, CatalogTemplate } from '../types';
+import { appendDraft, draftFromBatch, draftStageCount, type Draft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
-import { summarizeFault, type FaultFamily } from '../lib/faultSummary';
+import { summarizeFault, summarizeHostFault, type FaultFamily, type FaultSummary } from '../lib/faultSummary';
+import { envOfInfraId } from '../lib/environments';
+import { appendToBuilder, hostStageCount } from '../components/HostScenarioBuilder';
+import type { HostTelemetry } from '../components/ProfileTelemetryForm';
+import { hostRequestFromCatalogTemplate, kubernetesDraftFromTemplate } from '../lib/templates';
 
-const PARAM_LABELS: Record<string, string> = {
-  latency: 'Latency', jitter: 'Jitter', loss_percentage: 'Packet loss (%)', cpu_percent: 'CPU load (%)',
-  memory_bytes: 'Memory (e.g. 512Mi)', rate: 'Rate (e.g. 1mbps)', corrupt_percentage: 'Corrupted (%)',
-  duplicate_percentage: 'Duplicated (%)',
-};
+/** The Catalog has two kinds: a template keeps the whole fault configuration without its targets, a batch is the same
+ *  with every target filled for one profile. Both are filtered, sorted and shown alike. */
+type Item = { kind: 'template'; t: CatalogTemplate } | { kind: 'batch'; t: CatalogBatch };
+type Kind = 'all' | Item['kind'];
 
-/** One Catalog: single-fault templates and saved batches side by side, filtered and sorted together. */
-type Item = { kind: 'scenario'; sc: CatalogScenario } | { kind: 'batch'; t: BatchTemplate };
-const itemName = (item: Item) => (item.kind === 'scenario' ? item.sc.name : item.t.name);
-const itemArch = (item: Item) => (item.kind === 'scenario' ? item.sc.architecture : item.t.architecture || 'unknown');
-const itemFaults = (item: Item): string[] => (item.kind === 'scenario' ? [item.sc.fault_type]
-  : item.t.batch.stages.flatMap(stage => stage.steps.map(step => String(step.faults[0]?.fault_type ?? ''))).filter(Boolean));
-const itemTags = (item: Item) => (item.kind === 'scenario' ? item.sc.tags : item.t.tags || []);
-const itemText = (item: Item) => (item.kind === 'scenario'
-  ? [item.sc.name, item.sc.description, item.sc.hypothesis || '']
-  : [item.t.name, item.t.description || '', item.t.hypothesis || '']).join(' ').toLowerCase();
-const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-purple-500 mt-0.5';
+const itemFaults = (item: Item): string[] => [...new Set(item.kind === 'template'
+  ? item.t.stages.flatMap(stage => stage.steps.flatMap(step => step.faults ? step.faults.map(f => String(f.fault_type ?? '')) : [String(step.fault ?? '')]))
+  : item.t.environment === 'host' ? item.t.batch.stages.flatMap(stage => stage.steps.map(step => step.fault))
+    : item.t.batch.stages.flatMap(stage => stage.steps.map(step => String(step.faults[0]?.fault_type ?? ''))))].filter(Boolean);
+const itemText = (item: Item) => [item.t.name, item.t.description || '', item.t.hypothesis || ''].join(' ').toLowerCase();
+const itemArch = (item: Item) => item.t.architecture || 'unknown';
+const SELECT = 'bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-cyan-500';
+const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus:border-cyan-500 mt-0.5';
 
 export const CatalogRoute: React.FC = () => {
   const navigate = useNavigate();
-  return <CatalogPage onAdded={() => navigate('/experiments?tab=run')} />;
+  return <CatalogPage onOpenRun={() => navigate('/experiments?tab=run')} />;
 };
 
-/** Knowledge base and templates. It fills the Run builder; only Run checks and queues. */
-export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => {
+/** Templates and batches. Each Load into run adds the entry's stages after the Run draft's, where targets are chosen;
+ *  the page stays here so several entries can be added. Only Run checks and queues. */
+export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun }) => {
   const queryClient = useQueryClient();
-  const [selectedArch, setSelectedArch] = useState<string>('all');
-  const [selectedFault, setSelectedFault] = useState<string>('all');
+  const [selectedKind, setSelectedKind] = useState<Kind>('all');
+  const [selectedArch, setSelectedArch] = useState('all');
+  const [selectedFault, setSelectedFault] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
-  const [selectedKind, setSelectedKind] = useState<'all' | 'scenario' | 'batch'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Target customization state
-  const [targetOverrides, setTargetOverrides] = useState<Record<string, CatalogOverride>>({});
-
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const catalogQuery = useQuery({
-    queryKey: ['catalog'],
-    queryFn: api.getCatalog,
-  });
-
-  const { data: catalogData, isLoading } = catalogQuery;
+  const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates });
+  const batchesQuery = useQuery({ queryKey: ['batch-templates'], queryFn: api.listBatchTemplates });
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const settingsDoc = settingsData?.settings as SettingsDoc | undefined;
-  const profiles = listPrimaryConnectOptions(settingsDoc).filter((p) => p.type === 'kubernetes');
+  const profiles = listPrimaryConnectOptions(settingsDoc).filter((p) => p.type === 'kubernetes' || p.type === 'host');
   const activeProfile = resolvePrimaryInfraId(settingsDoc);
   const [chosenProfile, setChosenProfile] = useState('');
   const profile = chosenProfile || profiles.find((p) => p.id === activeProfile)?.id || profiles[0]?.id || '';
-  const otherProfile = !!profile && profile !== activeProfile;
+  const env = envOfInfraId(profile);
+  const hostId = env.kind === 'host' ? profile.replace(/^connect-host:/, '') : null;
+  const hostTelemetry = hostId ? (settingsDoc as { connect?: { host_profiles?: { profile_id: string; telemetry?: Partial<HostTelemetry> }[] } } | undefined)
+    ?.connect?.host_profiles?.find(p => p.profile_id === hostId)?.telemetry : undefined;
 
-  // Cluster reads happen only when Refresh is clicked: no polling, no read on page load.
-  const inventoryQuery = useQuery({
-    queryKey: ['target-inventory', profile],
-    queryFn: () => api.getTargetInventory(profile),
-    enabled: false,
-    retry: false,
-  });
-  const inventory = inventoryQuery.isError ? undefined : inventoryQuery.data;
-  const scenarios = catalogData?.scenarios || [];
-
-  const templatesQuery = useQuery({ queryKey: ['batch-templates'], queryFn: api.listBatchTemplates });
-  const [replacing, setReplacing] = useState<BatchTemplate | null>(null);
-  const [deleting, setDeleting] = useState<BatchTemplate | null>(null);
-  const deleteTemplate = useMutation({
-    mutationFn: (name: string) => api.deleteBatchTemplate(name),
-    onSuccess: () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ['batch-templates'] }); },
+  const [added, setAdded] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Item | null>(null);
+  const remove = useMutation({
+    mutationFn: (item: Item) => item.kind === 'template' ? api.deleteTemplate(item.t.name) : api.deleteBatchTemplate(item.t.name),
+    onSuccess: (_, item) => {
+      setDeleting(null);
+      setFeedback(`Deleted ${item.t.name} from the Catalog. Queued runs are not changed.`);
+      queryClient.invalidateQueries({ queryKey: [item.kind === 'template' ? 'templates' : 'batch-templates'] });
+    },
     onError: (err: Error) => { setDeleting(null); setFeedback(`Delete failed: ${err.message}`); },
   });
-  const loadTemplate = (template: BatchTemplate) => {
-    replaceDraft(draftFromBatch(template.batch, { architecture: template.architecture, tags: template.tags,
-      hypothesis: template.hypothesis ?? undefined }));
-    onAdded?.();
+  const restore = useMutation({
+    mutationFn: api.restoreBuiltinTemplates,
+    onSuccess: ({ restored }) => {
+      setFeedback(restored.length ? `Restored ${restored.length} built-in template(s).` : 'Every built-in template is already in the Catalog.');
+      queryClient.invalidateQueries({ queryKey: ['templates'] });
+    },
+    onError: (err: Error) => setFeedback(`Restore failed: ${err.message}`),
+  });
+
+  const profileName = profiles.find(p => p.id === profile)?.profileName || profiles.find(p => p.id === profile)?.label || 'this profile';
+  // Settings, Batches: one stage limit for every environment; Check enforces it again
+  const maxStages = Number((settingsDoc as { batch?: { max_stages?: number } } | undefined)?.batch?.max_stages ?? 10);
+  const tooLong = (count: number) => {
+    const have = hostId ? hostStageCount(hostId) : draftStageCount();
+    return have + count > maxStages
+      ? `The Run draft has ${have} stage(s); adding ${count} makes ${have + count}, over the limit of ${maxStages}. Clear the draft or remove stages first.`
+      : null;
+  };
+  const say = (name: string, at: { first: number; last: number }) => {
+    setFeedback(null);
+    setAdded(`Added ${name} to the Run builder of ${profileName} as ${at.first === at.last ? `stage ${at.first}` : `stages ${at.first}–${at.last}`}.`);
+  };
+  /** Add when it fits; otherwise say why, without changing the draft. */
+  const addKubernetes = (name: string, draft: Draft) => () => {
+    const why = tooLong(draft.stages.length);
+    if (why) { setAdded(null); setFeedback(why); return; }
+    say(name, appendDraft(draft));
+  };
+  const addHost = (name: string, ...args: Parameters<typeof appendToBuilder> extends [string, ...infer R] ? R : never) => () => {
+    const why = tooLong(args[0].stages.length);
+    if (why) { setAdded(null); setFeedback(why); return; }
+    say(name, appendToBuilder(hostId!, ...args));
   };
 
-  /** Why a template cannot fill the builder, or null. */
-  const builderFault = (sc: CatalogScenario) => sc.defaults?.builder_fault || sc.fault_type;
-  const notAddable = (sc: CatalogScenario): string | null =>
-    sc.unavailable_reason ? sc.unavailable_reason
-      : !isBuilderFault(builderFault(sc)) ? `The Run builder has no ${sc.fault_type} fault yet.`
-        : !sc.defaults?.duration ? 'A template with several faults cannot fill one step.' : null;
+  /** What Load into run does for this item on the chosen profile, or why it cannot. */
+  const loader = (item: Item): { load: () => void } | { reason: string } => {
+    if (item.kind === 'batch') {
+      const b = item.t;
+      if (b.environment === 'host') return hostId ? { load: addHost(b.name, b.batch, { description: b.description,
+        filing: { architecture: b.architecture || 'unknown', tags: b.tags || [], hypothesis: b.hypothesis || '' } }) }
+        : { reason: `Not available for ${env.name} yet: this batch holds Bare Metal faults. Choose a Bare Metal profile.` };
+      return hostId ? { reason: `Not available for ${env.name} yet: this batch holds Kubernetes faults.` }
+        : { load: addKubernetes(b.name, draftFromBatch(b.batch, { architecture: b.architecture, tags: b.tags, hypothesis: b.hypothesis ?? undefined })) };
+    }
+    if (!profile) return { reason: 'Add a Connect profile in Settings first.' };
+    if (hostId) {
+      const host = hostRequestFromCatalogTemplate(item.t, hostTelemetry?.max_fault_seconds);
+      return 'reason' in host ? host : { load: addHost(item.t.name, host.request, host) };
+    }
+    const kube = kubernetesDraftFromTemplate(item.t);
+    return 'reason' in kube ? kube : { load: addKubernetes(item.t.name, kube.draft) };
+  };
 
-  function addToRun(sc: CatalogScenario, override: CatalogOverride) {
-    const params = { ...(sc.defaults?.params || {}), ...Object.fromEntries(
-      Object.entries(override.params || {}).filter(([, v]) => v !== '' && v !== undefined)) } as Record<string, unknown>;
-    const text = (key: string) => (params[key] != null ? { [key]: String(params[key]) } : {});
-    appendToDraft({
-      target: override.target || '', namespace: override.namespace || inventory?.default_namespace || 'default',
-      fault: builderFault(sc) as never, duration: override.duration || sc.defaults?.duration || '30s',
-      ...text('latency'), ...text('jitter'), ...text('rate'),
-      ...(params.loss_percentage != null ? { loss: String(params.loss_percentage) } : {}),
-      ...(params.cpu_percent != null ? { cpu: String(params.cpu_percent) } : {}),
-      ...(params.memory_bytes != null ? { memory: String(params.memory_bytes) } : {}),
-      ...(params.corrupt_percentage != null ? { corrupt: String(params.corrupt_percentage) } : {}),
-      ...(params.duplicate_percentage != null ? { duplicate: String(params.duplicate_percentage) } : {}),
-    });
-    onAdded?.();
-  }
-
-  const items: Item[] = [...scenarios.map((sc): Item => ({ kind: 'scenario', sc })),
-    ...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'batch', t }))];
+  const items: Item[] = [...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'template', t })),
+    ...(batchesQuery.data?.templates || []).map((t): Item => ({ kind: 'batch', t }))];
   const architectures = ['all', ...Array.from(new Set(items.map(itemArch))).sort()];
   const faultTypes = ['all', ...Array.from(new Set(items.flatMap(itemFaults))).sort()];
   const query = searchQuery.toLowerCase();
-  const sortKey = (item: Item) => (sortBy === 'name' ? itemName(item) : sortBy === 'architecture' ? itemArch(item) : itemFaults(item)[0] || '');
-
-  const filteredItems = items
+  const sortKey = (item: Item) => (sortBy === 'name' ? item.t.name : sortBy === 'architecture' ? itemArch(item) : itemFaults(item)[0] || '');
+  const filtered = items
     .filter((item) => (selectedKind === 'all' || item.kind === selectedKind)
       && (selectedArch === 'all' || itemArch(item) === selectedArch)
       && (selectedFault === 'all' || itemFaults(item).includes(selectedFault))
-      && (!query || itemText(item).includes(query) || itemTags(item).some((t) => t.toLowerCase().includes(query))))
-    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || itemName(a).localeCompare(itemName(b)));
-
-  const patchOverride = (name: string, change: CatalogOverride) =>
-    setTargetOverrides((prev) => ({ ...prev, [name]: { ...prev[name], ...change } }));
-
-  const changeProfile = (id: string) => {
-    setChosenProfile(id);
-    setTargetOverrides((prev) => Object.fromEntries(Object.entries(prev).map(
-      ([name, value]) => [name, { ...value, target: undefined, namespace: undefined }])));
-  };
+      && (!query || itemText(item).includes(query) || (item.t.tags || []).some((t) => t.toLowerCase().includes(query))))
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.t.name.localeCompare(b.t.name));
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto font-mono">
-      {/* Top Header */}
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-purple-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">
-              Scenario catalog
-            </h1>
+            <Layers className="w-5 h-5 text-cyan-400" />
+            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Scenario catalog</h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Templates for the Run builder: single faults and saved batches. A template is not proof of readiness
-            or resilience, and carries no profile or success check; Run checks it again every time.
+            Templates keep a fault configuration (faults, doses, durations, stages) without targets; batches are the same
+            with every target filled for one profile. Neither is proof of resilience: the Run builder fills the targets,
+            checks and queues.
           </p>
         </div>
-
-        {/* Filter controls */}
         <div className="flex flex-wrap items-center gap-3" data-testid="catalog-filters">
-          <input
-            type="text"
-            placeholder="Search scenarios or tags..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="bg-industrial-950 border border-industrial-700 text-xs text-zinc-200 px-3 py-1.5 rounded focus:outline-none focus:border-purple-500 w-52"
-          />
-
+          <input type="text" placeholder="Search scenarios or tags..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+            className="bg-industrial-950 border border-industrial-700 text-xs text-zinc-200 px-3 py-1.5 rounded focus:outline-none focus:border-cyan-500 w-52" />
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             <Filter className="w-3.5 h-3.5" />
-            <select aria-label="Filter kind" value={selectedKind}
-              onChange={(e) => setSelectedKind(e.target.value as 'all' | 'scenario' | 'batch')}
-              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500">
-              <option value="all">ALL TEMPLATES</option>
-              <option value="scenario">SINGLE FAULT</option>
+            <select aria-label="Filter kind" value={selectedKind} onChange={(e) => setSelectedKind(e.target.value as Kind)} className={SELECT}>
+              <option value="all">ALL</option>
+              <option value="template">TEMPLATES</option>
               <option value="batch">BATCHES</option>
             </select>
-            <select
-              aria-label="Filter architecture"
-              value={selectedArch}
-              onChange={(e) => setSelectedArch(e.target.value)}
-              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
-            >
-              {architectures.map((arch) => (
-                <option key={arch} value={arch}>
-                  {arch === 'all' ? 'ALL ARCH' : arch.replace(/_/g, ' ').toUpperCase()}
-                </option>
-              ))}
+            <select aria-label="Filter architecture" value={selectedArch} onChange={(e) => setSelectedArch(e.target.value)} className={SELECT}>
+              {architectures.map((arch) => <option key={arch} value={arch}>{arch === 'all' ? 'ALL ARCH' : arch.replace(/_/g, ' ').toUpperCase()}</option>)}
             </select>
-            <select
-              aria-label="Filter fault type"
-              value={selectedFault}
-              onChange={(e) => setSelectedFault(e.target.value)}
-              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
-            >
-              {faultTypes.map((f) => (
-                <option key={f} value={f}>
-                  {f === 'all' ? 'ALL FAULTS' : f}
-                </option>
-              ))}
+            <select aria-label="Filter fault type" value={selectedFault} onChange={(e) => setSelectedFault(e.target.value)} className={SELECT}>
+              {faultTypes.map((f) => <option key={f} value={f}>{f === 'all' ? 'ALL FAULTS' : f}</option>)}
             </select>
-            <select
-              aria-label="Sort catalog"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'name' | 'architecture' | 'fault_type')}
-              className="bg-industrial-950 border border-industrial-700 text-zinc-200 px-2.5 py-1.5 rounded focus:outline-none focus:border-purple-500"
-            >
+            <select aria-label="Sort catalog" value={sortBy} onChange={(e) => setSortBy(e.target.value as 'name' | 'architecture' | 'fault_type')} className={SELECT}>
               <option value="name">Sort: name</option>
               <option value="architecture">Sort: architecture</option>
               <option value="fault_type">Sort: fault</option>
@@ -220,200 +175,81 @@ export const CatalogPage: React.FC<{ onAdded?: () => void }> = ({ onAdded }) => 
       </div>
 
       {feedback && (
-        <div className="p-3 bg-emerald-950/80 border border-emerald-700 text-emerald-300 rounded text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{feedback}</span>
+        <div role="status" className="p-3 bg-survived-muted border border-survived-border text-survived rounded text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-survived" /><span>{feedback}</span>
         </div>
       )}
 
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-3 flex flex-wrap items-end gap-3 text-xs">
-        <label className="text-zinc-500">Target profile
-          <select value={profile} onChange={(e) => changeProfile(e.target.value)} className={FIELD}>
-            {profiles.length === 0 && <option value="">No Kubernetes profile in Settings</option>}
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.profileName || p.label}{p.id === activeProfile ? ' (execution profile)' : ''}
-              </option>
-            ))}
+        <label className="text-zinc-500">Load into the Run builder of
+          <select aria-label="Target profile" value={profile} onChange={(e) => setChosenProfile(e.target.value)} className={FIELD}>
+            {profiles.length === 0 && <option value="">No Connect profile in Settings</option>}
+            {profiles.map((p) => <option key={p.id} value={p.id}>
+              {p.profileName || p.label} · {envOfInfraId(p.id).name}{p.id === activeProfile ? ' (execution profile)' : ''}</option>)}
           </select>
         </label>
-        <button type="button" disabled={!profile || inventoryQuery.isFetching} onClick={() => void inventoryQuery.refetch()}
-          className="flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-200 disabled:opacity-40">
-          <RefreshCw className="w-3.5 h-3.5" />
-          {inventoryQuery.isFetching ? 'Loading targets...' : 'Refresh namespaces and services'}
-        </button>
-        <p role="status" className="text-zinc-400">
-          {inventoryQuery.isError
-            ? `Could not load targets: ${inventoryQuery.error.message}. Typed targets are not verified.`
-            : inventory
-              ? `${Object.values(inventory.namespaces).flat().length} services in ${Object.keys(inventory.namespaces).length} namespaces, updated ${new Date(inventoryQuery.dataUpdatedAt).toLocaleTimeString([], { hour12: false })}.${inventory.scope === 'namespace' ? ' This profile can only list its default namespace.' : ''}`
-              : 'Click Refresh to choose targets from the cluster.'}
-        </p>
-        {otherProfile && <p className="w-full text-zinc-400">
-          You are browsing a profile that is not the execution profile. The Run builder chooses the profile a batch runs on.
-        </p>}
+        <p className="text-zinc-400 self-center">Each load adds its stages after the Run draft's; targets are chosen there.</p>
+        <button type="button" onClick={() => restore.mutate()} disabled={restore.isPending}
+          title="Add back any built-in template that was deleted; saved templates are not touched"
+          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-300 disabled:opacity-60">
+          <RotateCcw className="w-3.5 h-3.5" /> Restore built-in templates</button>
       </div>
 
-      <ConfirmDialog open={!!replacing} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
-        description={`The Run builder already has a draft. Loading ${replacing?.name ?? ''} replaces it.`}
-        onCancel={() => setReplacing(null)} onConfirm={() => { if (replacing) loadTemplate(replacing); setReplacing(null); }} />
-      <ConfirmDialog open={!!deleting} mode="danger" title="Delete batch template" confirmLabel="Delete" requireArm
-        armLabel={`I want to delete ${deleting?.name ?? ''}.`} description="The template is removed from the Catalog. Queued runs are not changed."
-        confirmDisabled={deleteTemplate.isPending} onCancel={() => setDeleting(null)}
-        onConfirm={() => deleting && deleteTemplate.mutate(deleting.name)} />
+      {added && <div role="status" data-testid="added-notice"
+        className="fixed bottom-4 right-4 z-40 max-w-md p-3 bg-survived-muted border border-survived-border text-survived rounded shadow-lg text-xs flex items-start gap-2">
+        <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-survived" />
+        <span>{added} Targets are chosen there; nothing is checked or queued yet.
+          {onOpenRun && <button type="button" className="ml-2 underline font-semibold text-survived" onClick={onOpenRun}>Open the Run builder</button>}</span>
+        <button type="button" aria-label="Dismiss" className="ml-auto text-survived" onClick={() => setAdded(null)}><XIcon className="w-3.5 h-3.5" /></button>
+      </div>}
+      <ConfirmDialog open={!!deleting} mode="danger" title={`Delete ${deleting?.kind ?? ''}`} confirmLabel="Delete" requireArm
+        armLabel={`I want to delete ${deleting?.t.name ?? ''}.`}
+        description={deleting?.kind === 'template' && deleting.t.source === 'builtin'
+          ? 'The built-in template is removed from the Catalog. Restore built-in templates brings it back.'
+          : 'It is removed from the Catalog. Queued runs are not changed.'}
+        confirmDisabled={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting)} />
 
-      {/* Scenario Grid */}
-      <QueryFeedback label="Scenario catalog" query={catalogQuery} />
-      {isLoading ? (
-        <div className="p-12 text-center text-xs text-zinc-500">
-          Loading scenario catalog...
-        </div>
-      ) : !catalogData ? null : filteredItems.length === 0 ? (
-        <div className="p-12 text-center text-zinc-500 text-xs">
-          No templates match the current filters.
-        </div>
+      <QueryFeedback label="Templates" query={templatesQuery} />
+      <QueryFeedback label="Batches" query={batchesQuery} />
+      {templatesQuery.isLoading || batchesQuery.isLoading ? (
+        <div className="p-12 text-center text-xs text-zinc-500">Loading the catalog...</div>
+      ) : filtered.length === 0 ? (
+        <div className="p-12 text-center text-zinc-500 text-xs">Nothing matches the current filters.</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredItems.map((item) => {
-            if (item.kind === 'batch') return <BatchCard key={`batch:${item.t.name}`} t={item.t}
-              onLoad={() => (hasDraftContent() ? setReplacing(item.t) : loadTemplate(item.t))} onDelete={() => setDeleting(item.t)} />;
-            const sc = item.sc;
-            const override = targetOverrides[sc.name] || {};
-            const namespace = override.namespace || inventory?.default_namespace || '';
-            const services = inventory?.namespaces[namespace] || [];
-            const selected = services.find((s) => s.name === override.target && !s.blocked);
-            return (
-              <div
-                key={sc.name}
-                className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-zinc-100">{sc.name}</h3>
-                    <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800 shrink-0">
-                      {sc.architecture}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
-                    {sc.description}
-                  </p>
-                  {sc.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{sc.hypothesis}</p>}
-                  {sc.unavailable_reason && <p className="mt-2 text-amber-300">{sc.unavailable_reason}</p>}
-
-                  {/* Fault Badge */}
-                  <div className="mt-3 flex items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-500">Fault:</span>
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900 font-medium">
-                      {sc.fault_type}
-                    </span>
-                  </div>
-
-                  {/* Tags */}
-                  {sc.tags && sc.tags.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {sc.tags.map((t) => (
-                        <span
-                          key={t}
-                          className="inline-flex items-center gap-1 text-[10px] text-zinc-500 bg-industrial-950 px-1.5 py-0.5 rounded border border-industrial-800"
-                        >
-                          <Tag className="w-2.5 h-2.5" />
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Target Override Inputs & Stage Button */}
-                <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[10px] text-zinc-500">Namespace
-                        {inventory ? (
-                          <select value={inventory.namespaces[namespace] ? namespace : ''} className={FIELD}
-                            onChange={(e) => patchOverride(sc.name, { namespace: e.target.value, target: '' })}>
-                            <option value="" disabled>Choose a namespace</option>
-                            {Object.keys(inventory.namespaces).map((ns) => <option key={ns} value={ns}>{ns}</option>)}
-                          </select>
-                        ) : (
-                          <input type="text" placeholder="default" value={override.namespace || ''} className={FIELD}
-                            onChange={(e) => patchOverride(sc.name, { namespace: e.target.value })} />
-                        )}
-                      </label>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-zinc-500">Target Service
-                        {inventory ? (
-                          <select value={selected?.name || ''} className={FIELD}
-                            onChange={(e) => patchOverride(sc.name, { namespace, target: e.target.value })}>
-                            <option value="" disabled>Choose a service</option>
-                            {services.map((s) => (
-                              <option key={s.name} value={s.name} disabled={s.blocked}>
-                                {s.name} ({s.blocked ? `${s.role || 'protected'}, not allowed` : s.role || 'no role yet'})
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input type="text" placeholder="e.g. checkoutservice" value={override.target || ''} className={FIELD}
-                            onChange={(e) => patchOverride(sc.name, { target: e.target.value })} />
-                        )}
-                      </label>
-                    </div>
-                  </div>
-                  {selected && !otherProfile && (
-                    <TargetSetup key={`${profile}|${namespace}/${selected.name}`} profile={profile} namespace={namespace} target={selected} />
-                  )}
-
-                  {sc.defaults && (
-                    <details>
-                      <summary className="cursor-pointer text-zinc-400">Configure script</summary>
-                      <div className="grid grid-cols-2 gap-2 pt-2">
-                        {(['name', 'description', 'duration'] as const).map((key) => sc.defaults?.[key] != null && (
-                          <label key={key} className={`text-[10px] text-zinc-500 ${key === 'description' ? 'col-span-2' : ''}`}>
-                            {{ name: 'Experiment name', description: 'Description', duration: 'Duration (up to 120s)' }[key]}
-                            <input value={override[key] ?? sc.defaults[key] ?? ''} className={FIELD}
-                              onChange={(e) => patchOverride(sc.name, { [key]: e.target.value })} />
-                          </label>
-                        ))}
-                        {Object.entries(sc.defaults.params).map(([key, initial]) => (
-                          <label key={key} className="text-[10px] text-zinc-500">{PARAM_LABELS[key] || key}
-                            <input type={typeof initial === 'number' ? 'number' : 'text'} value={override.params?.[key] ?? initial} className={FIELD}
-                              onChange={(e) => patchOverride(sc.name, { params: { ...override.params, [key]: e.target.value } })} />
-                          </label>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-
-                  {notAddable(sc) && !sc.unavailable_reason && <p className="text-zinc-500">{notAddable(sc)}</p>}
-                  <button
-                    onClick={() => addToRun(sc, override)}
-                    disabled={Boolean(notAddable(sc))}
-                    className="disabled:opacity-40 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-medium rounded transition"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Add to run</span>
-                  </button>
-                </div>
-              </div>
-            );
+          {filtered.map((item) => {
+            const action = loader(item);
+            return <CatalogCard key={`${item.kind}:${item.t.name}`} item={item}
+              unavailable={'reason' in action ? action.reason : undefined}
+              onLoad={() => { if ('load' in action) action.load(); }} onDelete={() => setDeleting(item)} />;
           })}
         </div>
       )}
-
     </div>
   );
 };
 
 const FAMILY: Record<FaultFamily, { icon: typeof Skull; chip: string; name: string }> = {
-  process: { icon: Skull, chip: 'border-rose-800 bg-rose-950/40 text-rose-300', name: 'process' },
-  resource: { icon: CpuIcon, chip: 'border-amber-800 bg-amber-950/40 text-amber-300', name: 'resource' },
-  network: { icon: NetworkIcon, chip: 'border-cyan-800 bg-cyan-950/40 text-cyan-300', name: 'network' },
+  process: { icon: Skull, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'process' },
+  resource: { icon: CpuIcon, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'resource' },
+  network: { icon: NetworkIcon, chip: 'border-industrial-700 bg-industrial-850 text-zinc-300', name: 'network' },
+};
+
+/** One fault on one target (a batch) or on a target slot (a template), the same shape for every environment. */
+type TimelineStage = { steps: { target: string; slot: boolean; fault: FaultSummary }[] };
+
+const timelineOf = (item: Item): TimelineStage[] => {
+  if (item.kind === 'template') return item.t.stages.map(stage => ({ steps: stage.steps.flatMap(step => step.faults
+    ? step.faults.map(fault => ({ target: `target ${step.slot}`, slot: true, fault: summarizeFault(fault) }))
+    : [{ target: `target ${step.slot}`, slot: true, fault: summarizeHostFault({ fault: step.fault!, dose: step.dose ?? 0, seconds: step.seconds ?? 0 }) }]) }));
+  const t = item.t;
+  return t.environment === 'host'
+    ? t.batch.stages.map(stage => ({ steps: stage.steps.map(step => ({ target: step.unit, slot: false, fault: summarizeHostFault(step) })) }))
+    : t.batch.stages.map(stage => ({ steps: stage.steps.map(step => ({ target: step.target.name, slot: false, fault: summarizeFault(step.faults[0]) })) }));
 };
 
 /** Stages top to bottom: chained stages run one after another, faults inside a stage run together. */
-const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({ stages }) => (
+const StageTimeline: React.FC<{ stages: TimelineStage[]; gap?: number }> = ({ stages, gap }) => (
   <ol className="mt-3 space-y-0" aria-label="Stages">
     {stages.map((stage, i) => (
       <li key={i} className="relative flex gap-3 pb-3 last:pb-0" data-testid={`template-stage-${i + 1}`}>
@@ -422,10 +258,9 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
           {i + 1}</span>
         <div className="min-w-0 flex-1">
           <p className="text-[10px] uppercase tracking-wider text-zinc-500">
-            {i === 0 ? 'starts' : 'then'}{stage.steps.length > 1 ? ` · ${stage.steps.length} together` : ''}</p>
+            {i === 0 ? 'starts' : `then${gap ? ` (+${gap}s)` : ''}`}{stage.steps.length > 1 ? ` · ${stage.steps.length} together` : ''}</p>
           <ul className="mt-1 space-y-1">
-            {stage.steps.map((step, j) => {
-              const fault = summarizeFault(step.faults[0]);
+            {stage.steps.map(({ target, slot, fault }, j) => {
               const { icon: Icon, chip, name } = FAMILY[fault.family];
               return <li key={j} className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-[11px] ${chip}`}
                 title={`${name} fault`}>
@@ -433,7 +268,7 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
                 <span className="font-semibold">{fault.label}</span>
                 {fault.dose && <span className="opacity-80">{fault.dose}</span>}
                 <span className="text-zinc-400">on</span>
-                <span className="rounded bg-industrial-950 px-1.5 text-zinc-200">{step.target.name}</span>
+                <span className={`rounded px-1.5 ${slot ? 'border border-dashed border-zinc-600 text-zinc-400' : 'bg-industrial-950 text-zinc-200'}`}>{target}</span>
                 {fault.duration && <span className="ml-auto inline-flex items-center gap-0.5 text-zinc-400">
                   <Timer className="h-3 w-3" aria-hidden />{fault.duration}</span>}
               </li>;
@@ -445,39 +280,50 @@ const StageTimeline: React.FC<{ stages: BatchTemplate['batch']['stages'] }> = ({
   </ol>
 );
 
-/** A saved batch in the Catalog grid: its stages, filing and who saved it. Loading replaces the Run draft. */
-const BatchCard: React.FC<{ t: BatchTemplate; onLoad: () => void; onDelete: () => void }> = ({ t, onLoad, onDelete }) => (
-  <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
-    data-testid={`batch-template-${t.name}`}>
-    <div>
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold text-zinc-100">{t.name}</h3>
-        <span className="flex gap-1 shrink-0">
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-            batch · {t.batch.stages.length} stage{t.batch.stages.length === 1 ? '' : 's'}
-          </span>
-          <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">
-            {(t.architecture || 'unknown').replace(/_/g, ' ')}
-          </span>
-        </span>
-      </div>
-      {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
-      {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
-      <StageTimeline stages={t.batch.stages} />
-      {(t.tags || []).length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {t.tags!.map(tag => (
-            <span key={tag} className="inline-flex items-center gap-1 text-[10px] text-zinc-500 bg-industrial-950 px-1.5 py-0.5 rounded border border-industrial-800">
-              <Tag className="w-2.5 h-2.5" />{tag}
-            </span>
-          ))}
+const BADGE = 'text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border';
+const SOURCE: Record<CatalogTemplate['source'], string> = { builtin: 'built-in', saved: 'saved', promoted: 'promoted from a run' };
+
+/** A template or a batch in the Catalog grid: its stages, filing and where it came from. Read-only: targets are chosen
+ *  in the Run builder after Load into run. */
+const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => void; onDelete: () => void }> = ({ item, unavailable, onLoad, onDelete }) => {
+  const t = item.t;
+  const stages = timelineOf(item);
+  const count = item.kind === 'template' ? item.t.stages.length : item.t.batch.stages.length;
+  const gap = item.kind === 'template' ? item.t.gap_seconds : item.t.batch.gap_seconds;
+  const environment = t.environment === 'host' ? 'bare metal' : 'kubernetes';
+  const origin = item.kind === 'template'
+    ? `${SOURCE[item.t.source]}${item.t.saved_by ? ` · saved by ${item.t.saved_by}` : ''}`
+    : `saved by ${item.t.saved_by}${item.t.environment === 'host' && item.t.source_profile ? ` · from ${item.t.source_profile}` : ''}`;
+  return (
+    <div className="bg-industrial-900 border border-industrial-800 rounded-lg p-4 flex flex-col justify-between hover:border-industrial-700 transition space-y-3"
+      data-testid={`${item.kind}-card-${t.name}`}>
+      <div>
+        <h3 className="text-sm font-semibold text-zinc-100 break-words">{t.name}</h3>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          <span className={`${BADGE} ${item.kind === 'template' ? 'bg-industrial-850 text-zinc-300 border-industrial-700' : 'bg-cyan-950 text-cyan-300 border-cyan-800'}`}>
+            {item.kind}{count ? ` · ${count} stage${count === 1 ? '' : 's'}` : ''}</span>
+          <span className={`${BADGE} bg-industrial-950 text-zinc-300 border-industrial-700`}>{environment}</span>
+          <span className={`${BADGE} border-industrial-700 text-zinc-400`}>{(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
         </div>
-      )}
-      <p className="mt-2 text-[10px] text-zinc-600">saved by {t.saved_by} · {t.saved_at}</p>
+        {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
+        {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
+        {stages.length > 0 && <StageTimeline stages={stages} gap={gap} />}
+        {(t.tags || []).length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {t.tags!.map(tag => <span key={tag} className="inline-flex items-center gap-1 text-[10px] text-zinc-500 bg-industrial-950 px-1.5 py-0.5 rounded border border-industrial-800">
+              <Tag className="w-2.5 h-2.5" />{tag}</span>)}
+          </div>
+        )}
+        <p className="mt-2 text-[10px] text-zinc-600">{origin}{t.saved_at ? ` · ${t.saved_at}` : ''}</p>
+      </div>
+      <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
+        {unavailable && <p className="text-zinc-500">{unavailable}</p>}
+        <div className="flex gap-2">
+          <button type="button" className="flex-1 px-3 py-1.5 rounded bg-cyan-600 hover:brightness-95 text-accent-on font-medium disabled:opacity-60"
+            onClick={onLoad} disabled={!!unavailable} title={unavailable}>Load into run</button>
+          <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
+        </div>
+      </div>
     </div>
-    <div className="pt-3 border-t border-industrial-800 flex gap-2 text-xs">
-      <button type="button" className="flex-1 px-3 py-1.5 rounded bg-purple-700 hover:bg-purple-600 text-white font-medium" onClick={onLoad}>Load into run</button>
-      <button type="button" className="px-3 py-1.5 rounded border border-industrial-700 text-zinc-400" onClick={onDelete}>Delete</button>
-    </div>
-  </div>
-);
+  );
+};

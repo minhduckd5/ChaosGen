@@ -1,21 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Plus, Send, ShieldCheck, X } from 'lucide-react';
+import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
+import { draftFromBatch, freshSlots, noFiling, saveDraft, type Filing } from '../lib/runDraft';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
-import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type HostScenarioRequest } from '../lib/hostFaults';
-import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit } from './HostTelemetryForm';
+import { clearHostDraft, DOSE, peekHostDraft, type HostFaultRequest, type HostScenarioCheck, type GeneratedScenario, type HostScenarioRequest } from '../lib/hostFaults';
+import { HOST_FAULTS, type HostFault, type HostTelemetry, type HostTelemetryUnit } from './ProfileTelemetryForm';
 
 const field = 'mt-1 w-full rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200';
 
 const LABEL: Record<HostFault, string> = { cpu: 'CPU stress', memory: 'Memory stress', kill: 'Process kill', stop: 'Service stop',
   latency: 'Network latency', loss: 'Packet loss', partition: 'Network partition', db_block: 'Database port block',
-  db_pause: 'Database pause', db_stop: 'Database clean stop' };
-const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Memory', latency: 'Latency', loss: 'Loss' };
+  db_pause: 'Database pause', db_stop: 'Database clean stop', heap: 'JVM heap limit',
+  load: 'Request load (flat)', load_ramp: 'Request load (ramp, then hold)',
+  vm_stop: 'VM hard stop (Proxmox)' };
+const DOSE_LABEL: Partial<Record<HostFault, string>> = { cpu: 'CPU', memory: 'Memory', latency: 'Latency', loss: 'Loss', heap: 'Heap limit', load: 'Rate', load_ramp: 'Peak rate' };
 
-type Step = HostFaultRequest & { id: number };
+type Step = HostFaultRequest & { id: number; slot?: string };
 type Stage = { id: number; steps: Step[] };
-type HostProfile = { profile_id: string; name: string; telemetry?: Partial<HostTelemetry> };
-type Draft = { name: string; gap: number; stages: Stage[] };
+type HostProfile = { profile_id: string; name: string; architecture?: string | null; telemetry?: Partial<HostTelemetry> };
+/** description and filing are optional: drafts saved before they existed still load. */
+type Draft = { name: string; gap: number; stages: Stage[]; description?: string; filing?: Filing;
+  /** only the builder's own blank stage: a Catalog load replaces it instead of adding after it */
+  pristine?: boolean };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -25,13 +33,58 @@ function load(profile: string): Draft | null {
   try { return JSON.parse(sessionStorage.getItem(KEY(profile)) ?? 'null'); } catch { return null; }
 }
 
+const bodyOf = (draft: Draft): HostScenarioRequest => ({ name: draft.name.trim(), gap_seconds: draft.gap,
+  stages: draft.stages.map(stage => ({ steps: stage.steps.map(({ unit, fault, dose, seconds }) => ({ unit, fault, dose, seconds })) })) });
+
+/** Add one fault as a new chained stage of this profile's draft (the Catalog's Add to run) and open the builder on it. */
+export function appendHostStage(profile: string, request: HostFaultRequest): void {
+  const draft = load(profile) ?? { name: 'my-scenario', gap: 30, stages: [] };
+  const next: Draft = { ...draft, stages: [...draft.stages, { id: newId(), steps: [{ id: newId(), ...request }] }] };
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
+  openInBuilder(profile);
+}
+
 const OPEN = 'chaosgen.host-open';
 
-/** Put a generated scenario into this profile's builder draft and ask the Run builder to open on the profile. */
-export function loadIntoBuilder(profile: string, request: HostScenarioRequest): void {
-  const draft: Draft = { name: request.name, gap: request.gap_seconds, stages: request.stages.map(stage => ({ id: newId(),
-    steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
+/** Ask the Run builder to open on this host profile (it reads the request once). */
+export function openInBuilder(profile: string): void {
+  try { sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
+
+/** Put a scenario (generated, or a Catalog batch with its description and filing) into this profile's builder draft
+ *  and ask the Run builder to open on the profile. */
+export function loadIntoBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
+  meta: { description?: string | null; filing?: Filing } = {}): void {
+  const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
+    stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
+}
+
+/** Fill the Run builder with a generated scenario: a Kubernetes batch replaces the Kubernetes draft, a Bare Metal one the
+ *  profile's draft. Check, Send to queue and Arm stay in the Run builder. */
+export function loadGenerated(profileId: string, s: GeneratedScenario): void {
+  if (s.batch) { saveDraft(draftFromBatch(s.batch)); return; }
+  loadIntoBuilder(profileId, s.request);
+}
+
+/** Stages already in this profile's draft; an untouched draft counts as empty. */
+export const hostStageCount = (profile: string) => { const draft = load(profile); return !draft || draft.pristine ? 0 : draft.stages.length; };
+
+/** Add a Catalog entry's stages after this profile's draft (an untouched draft takes the entry whole), and ask the Run
+ *  builder to open on the profile. Returns the new stages' numbers. */
+export function appendToBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
+  meta: { description?: string | null; filing?: Filing } = {}): { first: number; last: number } {
+  const existing = load(profile);
+  if (!existing || existing.pristine || !existing.stages.length) {
+    loadIntoBuilder(profile, request, meta);
+    return { first: 1, last: request.stages.length };
+  }
+  const added = freshSlots(existing.stages, request.stages as { steps: (HostFaultRequest & { slot?: string })[] }[]).map(stage =>
+    ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) }));
+  const next: Draft = { ...existing, pristine: false, stages: [...existing.stages, ...added] };
+  try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
+  openInBuilder(profile);
+  return { first: existing.stages.length + 1, last: existing.stages.length + request.stages.length };
 }
 
 /** The host profile a generated scenario asked to open on, once. */
@@ -72,19 +125,19 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     const incoming = peekHostDraft();
     if (!incoming || incoming.profile_id !== profileId) return;
     clearHostDraft();
-    setDraft(d => ({ ...d, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
+    setDraft(d => ({ ...d, pristine: false, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
     setDrafted(incoming.reason);
   }, [profileId]);
   // never overwrite a stage that arrived in the same render (the Analyze draft above)
-  useEffect(() => { if (targets.length) setDraft(d => d.stages.length ? d : { ...d, stages: [{ id: newId(), steps: [blank()] }] }); },
+  useEffect(() => { if (targets.length) setDraft(d => d.stages.length ? d : { ...d, pristine: true, stages: [{ id: newId(), steps: [blank()] }] }); },
     [targets.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { sessionStorage.setItem(KEY(profileId), JSON.stringify(draft)); } catch { /* optional */ } }, [draft, profileId]);
 
-  const body: HostScenarioRequest = { name: draft.name.trim(), gap_seconds: draft.gap,
-    stages: draft.stages.map(stage => ({ steps: stage.steps.map(({ unit, fault, dose, seconds }) => ({ unit, fault, dose, seconds })) })) };
+  const body = bodyOf(draft);
   const json = JSON.stringify(body);
   const [report, setReport] = useState<{ json: string; result: HostScenarioCheck } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
   const current = report?.json === json && report.result.valid ? report.result : null;
   const check = useMutation({ mutationFn: () => api.checkHostScenario(profileId, body),
     onMutate: () => setMessage(null), onSuccess: result => setReport({ json, result }) });
@@ -93,114 +146,124 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       setMessage(`Queued ${row.plan.name}. Nothing was injected. Arm it from the Pending queue tab.`);
       client.invalidateQueries({ queryKey: ['host-faults'] });
     } });
+  // a batch in the Catalog, beside the Kubernetes batches; checked again whenever it is used
+  const [filingOpen, setFilingOpen] = useState(false);
+  const filing = draft.filing || { ...noFiling(), architecture: profile?.architecture || 'unknown' };
+  const saveTemplate = useMutation({ mutationFn: () => api.saveHostBatch(profileId, body, current!.content_id!, {
+      description: draft.description?.trim() || undefined, architecture: filing.architecture, tags: filing.tags,
+      hypothesis: filing.hypothesis.trim() || undefined }),
+    onSuccess: saved => {
+      setFilingOpen(false);
+      setMessage(`Saved ${saved.name} to the Catalog as a batch. Nothing was queued.`);
+      client.invalidateQueries({ queryKey: ['batch-templates'] });
+    } });
 
-  const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, stages: update(d.stages) })); setMessage(null); };
+  const saveAsTemplate = useMutation({ mutationFn: () => api.saveHostTemplate(profileId, body, current!.content_id!, {
+      description: draft.description?.trim() || undefined, architecture: filing.architecture, tags: filing.tags,
+      hypothesis: filing.hypothesis.trim() || undefined }),
+    onSuccess: saved => {
+      setFilingOpen(false);
+      setMessage(`Saved ${saved.name} to the Catalog as a template, without its units. Nothing was queued.`);
+      client.invalidateQueries({ queryKey: ['templates'] });
+    } });
+  const sharing = (slot?: string) => slot ? draft.stages.flatMap(stage => stage.steps).filter(step => step.slot === slot).length : 1;
+  /** a new unit for a step, keeping its fault when the unit allows it */
+  const withUnit = (step: Step, name: string): Step => {
+    const next = targets.find(u => u.name === name);
+    const fault = next?.allowed_faults?.includes(step.fault) ? step.fault : (next?.allowed_faults?.[0] ?? step.fault) as HostFault;
+    return { ...step, unit: name, fault, dose: fault === step.fault ? step.dose : DOSE[fault]?.start ?? 0 };
+  };
+  const setUnit = (s: number, i: number, name: string) => {
+    const slot = draft.stages[s].steps[i].slot;
+    edit(all => all.map((stage, si) => ({ ...stage, steps: stage.steps.map((step, ii) =>
+      (si === s && ii === i) || (slot && step.slot === slot) ? withUnit(step, name) : step) })));
+  };
+
+  const edit = (update: (stages: Stage[]) => Stage[]) => { setDraft(d => ({ ...d, pristine: false, stages: update(d.stages) })); setMessage(null); };
+  const [clearing, setClearing] = useState(false);
+  const clearDraft = () => {
+    setDraft({ name: 'my-scenario', gap: 30, pristine: true, stages: [{ id: newId(), steps: [blank()] }] });
+    setReport(null); setFilingOpen(false); setClearing(false); setMessage('Cleared the draft. Nothing was queued or changed on a host.');
+  };
   const setStep = (s: number, i: number, patch: Partial<Step>) => edit(all => all.map((stage, si) => si !== s ? stage
     : { ...stage, steps: stage.steps.map((step, ii) => ii === i ? { ...step, ...patch } : step) }));
-  const move = (from: number, to: number) => edit(all => { const copy = [...all]; const [it] = copy.splice(from, 1); copy.splice(to, 0, it); return copy; });
 
   if (settings.isLoading) return <p className="text-zinc-500">Loading the profile…</p>;
   if (!targets.length) return <p className="text-amber-300" data-testid="host-fault-no-targets">
     This profile has no fault targets yet. Mark a unit as a target and allow faults in Settings, Connect.</p>;
-  const error = [check.error, send.error].find(Boolean) as Error | undefined;
+  const error = [check.error, send.error, saveTemplate.error, saveAsTemplate.error].find(Boolean) as Error | undefined;
   const failures = report?.json === json ? report.result.checks.filter(c => c.status !== 'pass') : [];
 
   return <div className="space-y-3" data-testid="host-scenario-builder">
     <div className="grid md:grid-cols-3 gap-3">
       <label className="text-zinc-500">Name
-        <input aria-label="Scenario name" className={field} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
+        <input aria-label="Scenario name" className={field} value={draft.name} onChange={e => setDraft({ ...draft, pristine: false, name: e.target.value })} /></label>
+      <label className="text-zinc-500">Description
+        <input aria-label="Batch description" className={field} maxLength={300} value={draft.description || ''}
+          onChange={e => setDraft({ ...draft, pristine: false, description: e.target.value })} /></label>
       <label className="text-zinc-500">Gap between stages (s)
         <input aria-label="Gap between stages" type="number" min={0} max={300} className={field} value={draft.gap}
-          onChange={e => setDraft({ ...draft, gap: Number(e.target.value) })} /></label>
-      <p className="text-zinc-500 self-end">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
+          onChange={e => setDraft({ ...draft, pristine: false, gap: Number(e.target.value) })} /></label>
+      <p className="text-zinc-500 md:col-span-3">Each stage waits for the system to recover before the gap. Faults in one stage run on different hosts.
         {protectedUnits.length > 0 && <> Protected, never targeted: {protectedUnits.map(u => u.name).join(', ')}.</>}</p>
     </div>
     {drafted && <p className="text-cyan-300" data-testid="host-fault-drafted">
       Added a stage drafted from Analyze evidence ({drafted}). Check the scenario before sending it to the queue.</p>}
 
-    <ol className="space-y-2" aria-label="Stages">
-      {draft.stages.map((stage, s) => <li key={stage.id} data-testid={`host-stage-${s + 1}`}
-        className="rounded border border-industrial-800 bg-industrial-950/50 p-2">
-        <div className="flex items-center gap-2 text-zinc-400">
-          <span className="font-semibold text-zinc-200">Stage {s + 1}</span>
-          <span>({stage.steps.length > 1 ? 'parallel' : 'chain'})</span>
-          <span className="ml-auto flex gap-1">
-            <button type="button" aria-label={`Move stage ${s + 1} up`} disabled={s === 0} onClick={() => move(s, s - 1)}>
-              <ArrowUp className="w-3.5 h-3.5" /></button>
-            <button type="button" aria-label={`Move stage ${s + 1} down`} disabled={s === draft.stages.length - 1} onClick={() => move(s, s + 1)}>
-              <ArrowDown className="w-3.5 h-3.5" /></button>
-          </span>
-        </div>
-        {stage.steps.map((step, i) => {
-          const unit = targets.find(u => u.name === step.unit);
-          const dose = DOSE[step.fault];
-          const where = `Stage ${s + 1} step ${i + 1}`;
-          return <div key={step.id} className="mt-2 flex flex-wrap items-end gap-2">
-            <label className="text-zinc-500 w-56">Unit
-              <select aria-label={`${where} unit`} className={field} value={step.unit} onChange={e => {
-                const next = targets.find(u => u.name === e.target.value);
-                const fault = next?.allowed_faults?.includes(step.fault) ? step.fault : (next?.allowed_faults?.[0] ?? step.fault) as HostFault;
-                setStep(s, i, { unit: e.target.value, fault, dose: fault === step.fault ? step.dose : DOSE[fault]?.start ?? 0 });
-              }}>
-                {targets.map(u => <option key={u.name} value={u.name}>{u.name} ({u.ssh_host || '?'}, {u.service || 'no service'})</option>)}
-              </select></label>
-            <label className="text-zinc-500 w-60">Fault
-              <select aria-label={`${where} fault`} className={field} value={step.fault}
-                onChange={e => { const fault = e.target.value as HostFault; setStep(s, i, { fault, dose: DOSE[fault]?.start ?? 0 }); }}>
-                {HOST_FAULTS.map(f => { const why = blockedReason(unit, f);
-                  return <option key={f} value={f} disabled={!!why}>{LABEL[f]}{why ? ` (${why})` : ''}</option>; })}
-              </select></label>
-            {step.fault === 'partition' && <label className="text-zinc-500 w-40">Direction
-              <select aria-label={`${where} dose`} className={field} value={step.dose}
-                onChange={e => setStep(s, i, { dose: Number(e.target.value) })}>
-                <option value={1}>one-way (requests lost)</option><option value={2}>both ways</option>
-              </select></label>}
-            {dose && step.fault !== 'partition' && <label className="text-zinc-500 w-32">{DOSE_LABEL[step.fault]} ({dose.unit})
-              <input aria-label={`${where} dose`} type="number" min={dose.low} max={dose.high} className={field} value={step.dose}
-                onChange={e => setStep(s, i, { dose: Number(e.target.value) })} /></label>}
-            <label className="text-zinc-500 w-28" title={step.fault === 'kill' ? 'A kill happens once; this is how long AIO watches afterwards.' : undefined}>
-              {step.fault === 'kill' ? 'Watch (s)' : 'Duration (s)'}
-              <input aria-label={`${where} seconds`} type="number" min={10} max={maxSeconds} className={field} value={step.seconds}
-                onChange={e => setStep(s, i, { seconds: Number(e.target.value) })} /></label>
-            <button type="button" aria-label={`Remove ${where.toLowerCase()}`} className="ml-auto pb-1.5 text-zinc-500 hover:text-rose-300"
-              onClick={() => edit(all => all.map((st, si) => si !== s ? st : { ...st, steps: st.steps.filter((_, ii) => ii !== i) })
-                .filter(st => st.steps.length > 0))}><X className="w-3.5 h-3.5" /></button>
-          </div>;
-        })}
-        {stage.steps.length < maxParallel && <button type="button" className="mt-2 inline-flex items-center gap-1 text-cyan-300"
-          onClick={() => edit(all => all.map((st, si) => si === s ? { ...st, steps: [...st.steps, blank()] } : st))}>
-          <Plus className="w-3 h-3" /> Add parallel fault</button>}
-      </li>)}
-    </ol>
-    <button type="button" className="inline-flex items-center gap-1 text-cyan-300"
-      onClick={() => edit(all => [...all, { id: newId(), steps: [blank()] }])}><Plus className="w-3 h-3" /> Add chained fault</button>
+    <StageEditor stages={draft.stages} edit={edit} maxParallel={maxParallel} newStep={blank} newStageId={newId}
+      onError={setMoveError} renderFields={(step, s, i) => {
+        const unit = targets.find(u => u.name === step.unit);
+        const dose = DOSE[step.fault];
+        const where = `Stage ${s + 1} step ${i + 1}`;
+        return <>
+          <label className="text-zinc-500 w-56">Unit<LinkedNote count={sharing(step.slot)} />
+            <select aria-label={`${where} unit`} className={field} value={step.unit} onChange={e => setUnit(s, i, e.target.value)}>
+              {!step.unit && <option value="">Choose a unit</option>}
+              {targets.map(u => <option key={u.name} value={u.name}>{u.name} ({u.ssh_host || '?'}, {u.service || 'no service'})</option>)}
+            </select></label>
+          <label className="text-zinc-500 w-60">Fault
+            <select aria-label={`${where} fault`} className={field} value={step.fault}
+              onChange={e => { const fault = e.target.value as HostFault; setStep(s, i, { fault, dose: DOSE[fault]?.start ?? 0 }); }}>
+              {HOST_FAULTS.map(f => { const why = blockedReason(unit, f);
+                return <option key={f} value={f} disabled={!!why}>{LABEL[f]}{why ? ` (${why})` : ''}</option>; })}
+            </select></label>
+          {step.fault === 'partition' && <label className="text-zinc-500 w-40">Direction
+            <select aria-label={`${where} dose`} className={field} value={step.dose}
+              onChange={e => setStep(s, i, { dose: Number(e.target.value) })}>
+              <option value={1}>one-way (requests lost)</option><option value={2}>both ways</option>
+            </select></label>}
+          {dose && step.fault !== 'partition' && <label className="text-zinc-500 w-32">{DOSE_LABEL[step.fault]} ({dose.unit})
+            <input aria-label={`${where} dose`} type="number" min={dose.low} max={dose.high} className={field} value={step.dose}
+              onChange={e => setStep(s, i, { dose: Number(e.target.value) })} /></label>}
+          <label className="text-zinc-500 w-28" title={step.fault === 'kill' ? 'A kill happens once; this is how long AIO watches afterwards.' : undefined}>
+            {step.fault === 'kill' ? 'Watch (s)' : 'Duration (s)'}
+            <input aria-label={`${where} seconds`} type="number" min={10} max={maxSeconds} className={field} value={step.seconds}
+              onChange={e => setStep(s, i, { seconds: Number(e.target.value) })} /></label>
+        </>;
+      }} />
 
-    <div className="flex flex-wrap items-center gap-2 border-t border-industrial-800 pt-3">
-      <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 disabled:opacity-40"
-        disabled={check.isPending || !draft.stages.length} onClick={() => check.mutate()}>
-        <ShieldCheck className="w-3.5 h-3.5" /> {check.isPending ? 'Checking…' : 'Check'}</button>
-      <button type="button" className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-emerald-800 text-white disabled:opacity-40"
-        disabled={!current || send.isPending} onClick={() => send.mutate()}
-        title={current ? 'Counts as your approval. Arm is a separate step in the Pending queue tab.' : 'Check the scenario first; any edit needs a new Check.'}>
-        <Send className="w-3.5 h-3.5" /> Send to queue</button>
-      {report && <span role="status" className={report.result.valid ? 'text-emerald-400' : 'text-rose-400'}>
-        {report.result.valid ? `${report.result.checks.length} checks passed · ${report.result.content_id!.slice(0, 8)}${report.json !== json ? ' · edited since Check' : ''}`
-          : `${report.result.checks.filter(c => c.status === 'fail').length} problem(s)`}</span>}
-    </div>
+    <CheckSendBar checking={check.isPending} canCheck={draft.stages.length > 0} onCheck={() => check.mutate()} canSend={!!current}
+      sending={send.isPending} onSend={() => send.mutate()}
+      sendTitle={current ? 'Counts as your approval. Arm is a separate step in the Pending queue tab.' : 'Check the scenario first; any edit needs a new Check.'}
+      status={report && { valid: report.result.valid, text: report.result.valid
+        ? `${report.result.checks.length} checks passed · ${report.result.content_id!.slice(0, 8)}${report.json !== json ? ' · edited since Check' : ''}`
+        : `${report.result.checks.filter(c => c.status === 'fail').length} problem(s)` }}
+      extra={<DraftExtras canSave={!!current && !saveTemplate.isPending} onSave={() => setFilingOpen(open => !open)}
+        onClear={() => setClearing(true)} filesUnavailable={`Not available for ${ENVIRONMENTS.host.name} scenarios yet: JSON files hold Kubernetes batches.`} />} />
+    {filingOpen && current && <FilingPanel filing={filing} onChange={f => setDraft({ ...draft, pristine: false, filing: f })}
+      saving={saveTemplate.isPending || saveAsTemplate.isPending} onSave={() => saveTemplate.mutate()}
+      onSaveTemplate={() => saveAsTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
+    <ConfirmDialog open={clearing} title="Clear the Run draft" requireArm={false} confirmLabel="Clear"
+      description="Stages, name, description and filing are emptied. Nothing queued or saved in the Catalog is changed." onCancel={() => setClearing(false)} onConfirm={clearDraft} />
     {error && <p role="alert" className="text-rose-400">{error.message}</p>}
     {message && <p role="status" className="text-emerald-300">{message}</p>}
-    {failures.length > 0 && <ul aria-label="Check results" className="space-y-1">
-      {failures.map((c, i) => <li key={i} className="text-rose-300"><span className="font-semibold">FAIL</span> {c.where} · {c.check}: {c.detail}</li>)}
-    </ul>}
-    {current?.plan && <table className="w-full font-mono text-[11px]" aria-label="Plan">
-      <thead><tr className="text-zinc-500 text-left"><th>Stage</th><th>Starts</th><th>Unit</th><th>Host</th><th>Runs</th><th>Ends by</th></tr></thead>
-      <tbody>{current.plan.stages.flatMap((stage, s) => stage.steps.map((p, i) => <tr key={p.run_id} className="text-zinc-300">
-        <td>{s + 1}{stage.steps.length > 1 ? String.fromCharCode(97 + i) : ''}</td>
-        <td>{s === 0 ? 'at Arm' : `after stage ${s} recovers, +${current.plan!.gap_seconds}s`}</td>
-        <td>{p.unit}</td><td>{p.ssh.host}</td><td>{p.wrapper_argv.slice(3, -1).join(' ')}</td><td>{p.expiry}</td>
-      </tr>))}</tbody>
-      {current.estimated_seconds != null && <tfoot><tr><td colSpan={6} className="text-zinc-500">
-        About {current.estimated_seconds}s of faults and gaps, plus each stage's recovery watch.</td></tr></tfoot>}
-    </table>}
+    {moveError && <p role="alert" className="text-rose-400">{moveError}</p>}
+    <CheckFindings findings={failures.map(c => ({ level: 'fail' as const, where: c.where, check: c.check, detail: c.detail }))} />
+    {current?.plan && <PlanTable headers={['Stage', 'Starts', 'Unit', 'Host', 'Runs', 'Ends by']}
+      rows={current.plan.stages.flatMap((stage, s) => stage.steps.map((p, i) => ({ key: p.run_id, cells: [
+        `${s + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + i) : ''}`,
+        s === 0 ? 'at Arm' : `after stage ${s} recovers, +${current.plan!.gap_seconds}s`,
+        p.unit, p.ssh.host, p.wrapper_argv.slice(3, -1).join(' '), p.expiry] })))}
+      foot={current.estimated_seconds != null ? `About ${current.estimated_seconds}s of faults and gaps, plus each stage's recovery watch.` : null} />}
   </div>;
 }

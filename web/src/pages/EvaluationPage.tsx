@@ -1,21 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { RefreshCw, Scale } from 'lucide-react';
 import { api } from '../lib/api';
 import { Button, Panel, StateBlock } from '../components/AnalyzePrimitives';
 import { QueryFeedback } from '../components/QueryFeedback';
-import { VerdictReport, VerdictTone, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+import { VerdictReport, verdictDisplay, verdictEffect, verdictRunId } from '../lib/verdict';
+import { resilienceStatus, runOutcomeStatus, verdictStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
+import { envOfInfraId } from '../lib/environments';
+import { RunTimeline, type RunWindow } from '../components/RunTimeline';
 
-const toneClasses: Record<VerdictTone, string> = {
-  success: 'border-emerald-800 bg-emerald-950/30 text-emerald-300',
-  warning: 'border-amber-800 bg-amber-950/30 text-amber-300',
-  danger: 'border-rose-800 bg-rose-950/30 text-rose-300',
-  neutral: 'border-zinc-700 bg-zinc-900 text-zinc-300',
-};
-
-// Bare Metal verdicts (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
-const RESILIENCE_TONE: Record<string, VerdictTone> = { resilient: 'success', recovered: 'warning', collapsed: 'danger', untested: 'neutral' };
+// Resilience class (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
 const RESILIENCE_TEXT: Record<string, string> = {
   resilient: 'Kept serving and was healthy right after the revert',
   recovered: 'Degraded, then came back by itself within the recovery window',
@@ -23,17 +20,11 @@ const RESILIENCE_TEXT: Record<string, string> = {
   untested: 'The fault did not run to a usable answer',
 };
 
-type RunWindow = {
-  status: string; window: { observation_start: number; observation_minutes: number; baseline_end: number };
-  impact_windows?: { service: string; signal: string; first_minute_end: number; last_minute_end: number; peak: number }[];
-  eligible?: { unit: string; rank: number | null; signals: string[] }[];
-  network_paths?: { caller: string; callee: string; status: string }[];
-};
 const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
 const peakText = (signal: string, peak: number) =>
   signal.startsWith('latency') ? `${Number((peak * 1000).toFixed(1))} ms` : `${Number(peak.toFixed(3))}/s`;
 
-/** What Analyze saw over a Bare Metal run's own window: evidence for the verdict, with the exact window to re-run it. */
+/** What Analyze saw over a run's own window: evidence for the verdict, with the exact window to re-run it. */
 function RunWindowEvidence({ effect }: { effect: RunWindow }) {
   const { window: w } = effect;
   return <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-run-window">
@@ -41,9 +32,13 @@ function RunWindowEvidence({ effect }: { effect: RunWindow }) {
     <p className="mt-1 text-zinc-500">
       {hhmm(w.observation_start)} for {w.observation_minutes} min, baseline the 2 h before {hhmm(w.baseline_end)}. Re-run it on the
       Analyze page with Specific window and this fixed baseline end.</p>
+    {effect.baseline && effect.baseline.status !== 'clean' && <p data-testid="verdict-run-window-baseline"
+      className={`mt-1 ${effect.baseline.status === 'moved' ? 'text-zinc-400' : 'text-recovered'}`}>{effect.baseline.detail}</p>}
     {effect.status !== 'pending' && <ul className="mt-2 space-y-1">
       {(effect.impact_windows ?? []).map(i => <li key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
-        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}</li>)}
+        User impact: {i.service} {i.signal.replace(/_/g, ' ')} {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)}, peak {peakText(i.signal, i.peak)}
+        {i.baseline_p95 != null && i.material_limit != null &&
+          ` (normal ${peakText(i.signal, i.baseline_p95)}, counted as impact above ${peakText(i.signal, i.material_limit)})`}</li>)}
       {(effect.eligible ?? []).map(e => <li key={e.unit}>Flagged #{e.rank ?? '—'}: {e.unit}{e.signals.length ? ` (${e.signals.join(', ').replace(/_/g, ' ')})` : ''}</li>)}
       {(effect.network_paths ?? []).map(n => <li key={`${n.caller}-${n.callee}`}>Path {n.caller} → {n.callee}: {n.status.replace(/_/g, ' ')}</li>)}
       {!effect.impact_windows?.length && !effect.eligible?.length && !effect.network_paths?.length && <li>Nothing flagged in this window.</li>}
@@ -57,8 +52,9 @@ function detail(value: unknown): string {
 
 // --- START MODIFICATION ---
 // Present the persisted operational verdict using the legacy GUI's stakeholder fields.
-export const EvaluationPage: React.FC = () => {
-  // ?run=<16 hex> opens one Bare Metal fault's verdict (rebuilt from its receipt); otherwise the last experiment's.
+/** summary: the Overview's focal card - the answer and its timeline, with the evidence one click away on the Verdict page. */
+export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = false }) => {
+  // ?run=<run id> opens that run's verdict, whatever its environment; otherwise the last saved verdict.
   const [hostRun, setHostRun] = useState<string | null>(() => new URLSearchParams(window.location.search).get('run'));
   const choose = (runId: string | null) => {
     setHostRun(runId);
@@ -70,15 +66,14 @@ export const EvaluationPage: React.FC = () => {
     queryKey: hostRun ? ['run-verdict', hostRun] : ['last-verdict'],
     queryFn: () => (hostRun ? api.getRunVerdict(hostRun) : api.getLastVerdict()),
     retry: false,
-    // a Bare Metal verdict re-reads while its run-window Analyze is still waiting for the telemetry to settle
+    // a verdict re-reads while its run-window Analyze is still waiting for the telemetry to settle
     refetchInterval: q => (!hostRun ? 10000
       : (q.state.data as VerdictReport | undefined)?.metadata?.effect && verdictEffect(q.state.data as VerdictReport)?.status === 'pending' ? 30000 : false),
   });
-  const hostRuns = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), retry: false });
-  const finished = [...(hostRuns.data?.items ?? [])].filter(row => row.state === 'done').reverse();
-
   // the saved verdict can be older than the newest run: a run that failed to inject saves none
   const history = useQuery({ queryKey: ['history'], queryFn: api.getHistory, refetchInterval: 5000, retry: false });
+  // one source list for every environment: History's finished runs, newest first
+  const finished = (history.data?.runs ?? []).filter(run => runOutcome(run) !== 'running').slice(0, 50);
 
   const { data, error, refetch, isFetching } = query;
   const report = data as VerdictReport | undefined;
@@ -93,12 +88,18 @@ export const EvaluationPage: React.FC = () => {
   const latest = history.data?.runs?.[0];
   const newerRun = !hostRun && report && latest && latest.run_id !== runId ? latest : null;
   const resilience = typeof report?.metadata?.resilience === 'string' ? report.metadata.resilience : null;
-  const runWindow = (report?.metadata?.effect as RunWindow | undefined)?.window ? report!.metadata!.effect as RunWindow : null;
+  const shownEnv = envOfInfraId(history.data?.runs?.find(run => run.run_id === (hostRun ?? runId))?.infra_id);
+  // Bare Metal keeps the run-window Analyze in effect; a Chaos Mesh run keeps its injection effect there and the
+  // run-window Analyze in run_window (chaosgen/api/routes/verdict.py _rate_kubernetes_run)
+  const windowed = (value: unknown) => (value as RunWindow | undefined)?.window ? value as RunWindow : null;
+  const runWindow = windowed(report?.metadata?.run_window) ?? windowed(report?.metadata?.effect);
+  const resilienceReason = typeof report?.metadata?.resilience_reason === 'string' ? report.metadata.resilience_reason : null;
+  const resiliencePending = typeof report?.metadata?.resilience_pending === 'string' ? report.metadata.resilience_pending : null;
   // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
   const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
-  // a Bare Metal run keeps its verdict with its receipt, never as the last saved verdict: offer it instead of waiting
-  const newerHost = !!newerRun && /^[0-9a-f]{16}$/.test(newerRun.run_id);
+  // a host run keeps its verdict with its receipt, never as the last saved verdict: offer it instead of waiting
+  const newerHost = !!newerRun && envOfInfraId(newerRun.infra_id).kind === 'host';
   const verdictPending = !!newerRun && !newerHost && JUDGED.includes(runOutcome(newerRun));
   const newerId = newerRun?.run_id;
   useEffect(() => {
@@ -113,12 +114,14 @@ export const EvaluationPage: React.FC = () => {
       <Panel className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-zinc-100">
-            <Scale className="h-5 w-5 text-blue-400" /> Operational verdict
+            <Scale className="h-5 w-5 text-cyan-400" /> {summary ? 'Latest verdict' : 'Operational verdict'}
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
             After a chaos test: did the system meet its resilience claim, and where should it improve?
           </p>
         </div>
+        {summary && report && <Link to="/evaluation" className="ml-auto text-xs text-cyan-400 hover:text-cyan-300" data-testid="verdict-full-link">
+          Full verdict and evidence →</Link>}
         <Button
           type="button"
           onClick={() => void refetch()}
@@ -129,15 +132,15 @@ export const EvaluationPage: React.FC = () => {
         </Button>
       </Panel>
 
-      {finished.length > 0 && (
+      {!summary && finished.length > 0 && (
         <Panel className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
           <label htmlFor="verdict-source">Show the verdict of</label>
           <select id="verdict-source" aria-label="Verdict source" value={hostRun ?? ''} onChange={e => choose(e.target.value || null)}
             className="rounded border border-industrial-800 bg-industrial-950 px-2 py-1 text-zinc-200">
-            <option value="">the latest experiment run</option>
-            {finished.map(row => <option key={row.plan.run_id} value={row.plan.run_id}>
-              {row.kind === 'scenario' ? `Scenario ${row.plan.name}` : `Bare Metal ${row.plan.fault} on ${row.plan.unit}`}, {row.outcome ?? 'done'}
-              {row.finished_at ? `, ${new Date(row.finished_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
+            <option value="">the latest saved verdict</option>
+            {finished.map(run => <option key={run.run_id} value={run.run_id}>
+              {run.name} · {envOfInfraId(run.infra_id).name} · {outcomeLabel(runOutcome(run)).toUpperCase()}
+              {run.started_at ? ` · ${String(run.started_at).slice(0, 16).replace('T', ' ')}` : ''}
             </option>)}
           </select>
         </Panel>
@@ -147,9 +150,9 @@ export const EvaluationPage: React.FC = () => {
       {report && display ? (
         <section className="space-y-5 rounded-lg border border-industrial-800 bg-industrial-900 p-6">
           {newerRun && (
-            <p className="rounded border border-amber-800 bg-amber-950/30 px-3 py-2 text-xs text-amber-300" data-testid="verdict-newer-run">
+            <p className="rounded border border-recovered-border bg-recovered-muted px-3 py-2 text-xs text-recovered" data-testid="verdict-newer-run">
               {newerHost && runOutcome(newerRun) !== 'running' ? <>
-                  Latest run {newerRun.name} is a Bare Metal fault that ended {outcomeLabel(runOutcome(newerRun)).toUpperCase()}.{' '}
+                  Latest run {newerRun.name} is a {envOfInfraId(newerRun.infra_id).name} run that ended {outcomeLabel(runOutcome(newerRun)).toUpperCase()}.{' '}
                   <button type="button" className="underline" onClick={() => choose(newerRun.run_id)}>Open its verdict</button>.{' '}
                 </>
                 : runOutcome(newerRun) === 'running'
@@ -162,12 +165,17 @@ export const EvaluationPage: React.FC = () => {
           )}
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className={`inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[display.tone]}`} data-testid="verdict-status">
-                {display.label}
+              {/* what users felt leads; whether the checks held is the second answer */}
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusIndicator status={resilienceStatus(resilience ?? (resiliencePending ? 'not_judged' : null))} testId="verdict-resilience"
+                  title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
+                    : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`} />
+                <span className="text-xs text-zinc-500">Checks</span>
+                <StatusIndicator status={verdictStatus(report)} variant="compact" testId="verdict-status" className="text-xs" />
               </div>
-              {resilience && <div className={`ml-2 inline-block rounded border px-3 py-1 text-xs font-bold ${toneClasses[RESILIENCE_TONE[resilience] ?? 'neutral']}`}
-                data-testid="verdict-resilience" title={RESILIENCE_TEXT[resilience]}>{resilience.toUpperCase()}</div>}
+              {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
               <h2 className="mt-3 text-lg font-semibold text-zinc-100">
+                {/* the API words a pass that users felt (recovered / collapsed): ExpectationVerdictReport.stakeholder_headline */}
                 {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
               </h2>
             </div>
@@ -179,6 +187,8 @@ export const EvaluationPage: React.FC = () => {
             </div>
           </div>
 
+          {summary && runWindow && <RunTimeline effect={runWindow} resilience={resilience} />}
+          {!summary && <>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
               <h3 className="text-xs font-semibold text-zinc-400">What we claimed</h3>
@@ -208,9 +218,8 @@ export const EvaluationPage: React.FC = () => {
                 {checks.map((check, index) => (
                   <li key={`${check.id}-${index}`} className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={check.passed ? 'font-bold text-emerald-400' : check.inconclusive ? 'font-bold text-amber-400' : 'font-bold text-rose-400'}>
-                        {check.passed ? 'PASS' : check.inconclusive ? 'INCONCLUSIVE' : 'FAIL'}
-                      </span>
+                      <StatusIndicator variant="compact" className="font-bold"
+                        status={runOutcomeStatus(check.passed ? 'pass' : check.inconclusive ? 'inconclusive' : 'fail')} />
                       <span className="text-zinc-100">{check.id}</span>
                       <span className="text-zinc-500">{check.required ? 'required' : 'optional'} · {check.check_type}</span>
                     </div>
@@ -224,14 +233,19 @@ export const EvaluationPage: React.FC = () => {
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-amber-300">No verification checks were recorded for this outcome.</p>
+              <p className="text-xs text-recovered">No verification checks were recorded for this outcome.</p>
             )}
           </div>
 
           <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-effect">
             Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
           </p>
-          {runWindow && <RunWindowEvidence effect={runWindow} />}
+          {runWindow ? <><RunTimeline effect={runWindow} resilience={resilience} /><RunWindowEvidence effect={runWindow} /></>
+            : <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
+              Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
+                : resiliencePending ? resiliencePending
+                : `not available for ${shownEnv.name} runs yet. Open Analyze with Specific window over the run's time to see it.`}</p>}
+          </>}
           {peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
               <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>
@@ -250,6 +264,7 @@ export const EvaluationPage: React.FC = () => {
               </ul>
             </div>
           )}
+          {!summary && <>
           <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
             <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
             <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>
@@ -260,7 +275,7 @@ export const EvaluationPage: React.FC = () => {
             <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
           )}
 
-          <p className="rounded border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">
+          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-400">
             AI anomaly alignment is not included in this verdict record. Historical alignment artifacts are not paired to this run without matching run evidence.
           </p>
 
@@ -270,6 +285,7 @@ export const EvaluationPage: React.FC = () => {
               {JSON.stringify(report, null, 2)}
             </pre>
           </details>
+          </>}
         </section>
       ) : null}
     </div>

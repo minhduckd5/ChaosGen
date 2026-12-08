@@ -75,10 +75,21 @@ class Source(_Strict):
 
 class Unit(_Strict):
     name: str
-    resources: Literal["node_exporter", "jvm_actuator"]
+    # container: cAdvisor metrics of a Kubernetes workload's containers, whatever runs inside (JVM, Go, Node, ...).
+    resources: Literal["node_exporter", "jvm_actuator", "container"]
     selector: dict[str, str]
+    # container units only: the Deployment or StatefulSet name its pods are named after.
+    workload: str | None = None
 
     _check = field_validator("selector")(classmethod(lambda cls, v: _selector(v)))
+
+    @model_validator(mode="after")
+    def workload_for_containers(self) -> Unit:
+        if self.resources == "container" and not (self.workload and _NAME.match(self.workload)):
+            raise ValueError("A container unit needs its workload: the Deployment or StatefulSet name")
+        if self.resources != "container" and self.workload is not None:
+            raise ValueError("Only container units name a workload")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -193,16 +204,27 @@ class Profile(_Strict):
             raise ValueError("rate_window must hold at least four scrapes")
         if self.baseline_hours * 3600 >= self.retention_seconds:
             raise ValueError("Baseline must fit inside retention")
+        if self.identity == "host" and any(u.resources == "container" for u in self.units):
+            raise ValueError("Container units read cAdvisor in a Kubernetes cluster; use a Kubernetes profile")
         required = "instance" if self.identity == "host" else "namespace"
         if any(required not in u.selector for u in self.units):
             raise ValueError(f"Every unit needs its {required} label for this kind of system")
-        if self.identity == "kubernetes_pod" and any(u.resources != "jvm_actuator" for u in self.units):
-            raise ValueError("Kubernetes units read the app's own JVM metrics; host metrics are not scraped there")
+        if self.identity == "kubernetes_pod" and any(u.resources == "node_exporter" for u in self.units):
+            raise ValueError("Kubernetes units read the app's JVM metrics or its containers (cAdvisor); host metrics are not scraped there")
         return self
 
 
 def _selector_of(row: dict[str, Any], *keys: str) -> dict[str, str]:
     return {key: row.get(key) for key in keys if row.get(key)} | {"job": row.get("job")}
+
+
+def _unit(row: dict[str, Any], host: bool) -> dict[str, Any]:
+    if row.get("resources") == "container":
+        # cAdvisor series carry one job per node scraper, so a container unit is found by namespace and workload only.
+        return {"name": row.get("name"), "resources": "container", "workload": row.get("workload") or None,
+                "selector": {"namespace": row.get("namespace")} if row.get("namespace") else {}}
+    return {"name": row.get("name"), "resources": row.get("resources"),
+            "selector": _selector_of(row, "instance") if host else _selector_of(row, "namespace", "instance")}
 
 
 def _entry_point(row: dict[str, Any]) -> dict[str, Any]:
@@ -241,9 +263,7 @@ def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile,
         "retention_seconds": int(telemetry.get("retention_days") or 0) * 86400,
         "baseline_hours": telemetry.get("baseline_hours"),
         "calibration": "provisional", "identity": "host" if host else "kubernetes_pod",
-        "units": [{"name": u.get("name"), "resources": u.get("resources"),
-                   "selector": _selector_of(u, "instance") if host else _selector_of(u, "namespace", "instance")}
-                  for u in telemetry.get("units") or []],
+        "units": [_unit(u, host) for u in telemetry.get("units") or []],
         "entry_points": [_entry_point(e) for e in telemetry.get("entry_points") or []],
         "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None},
         "blind_spots": [line for line in telemetry.get("blind_spots") or [] if line.strip()],

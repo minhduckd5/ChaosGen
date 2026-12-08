@@ -1,0 +1,50 @@
+{
+  "schema": "chaosgen-batch-templates/1",
+  "name": "s7-db-restart-takes-app-down",
+  "description": "S7 Database restart takes the app down (observed plan12 12-01, run 3c579159): db_block 20 s, db_pause 10 s, db_stop 15 s. Expected COLLAPSED.",
+  "saved_by": "Duke",
+  "saved_at": "2026-12-01T17:04:09Z",
+  "checked_content_id": "6c0fa52090887c501aca1a35a58167fee10a41a5186d81fe7f07546bcf6ed5db",
+  "architecture": "client_server",
+  "tags": [],
+  "hypothesis": null,
+  "environment": "host",
+  "source_profile": "0a3597336475",
+  "batch": {
+    "name": "s7-db-restart-takes-app-down",
+    "gap_seconds": 60,
+    "stages": [
+      {
+        "steps": [
+          {
+            "unit": "backend-host",
+            "fault": "db_block",
+            "dose": 0,
+            "seconds": 20
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "unit": "backend-host",
+            "fault": "db_pause",
+            "dose": 0,
+            "seconds": 10
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "unit": "backend-host",
+            "fault": "db_stop",
+            "dose": 0,
+            "seconds": 15
+          }
+        ]
+      }
+    ],
+    "description": "S7 Database restart takes the app down (observed plan12 12-01, run 3c579159): db_block 20 s, db_pause 10 s, db_stop 15 s. Expected COLLAPSED."
+  }
+}

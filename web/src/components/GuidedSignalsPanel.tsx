@@ -85,7 +85,7 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
                 if (mode === 'custom') setOpenBuckets({});
                 onIngestModeChange(mode);
               }}
-              className="rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200 disabled:opacity-40"
+              className="rounded border border-industrial-700 bg-industrial-950 px-2 py-1 text-zinc-200 disabled:opacity-60"
               title={
                 telemetryConnected
                   ? undefined
@@ -157,7 +157,7 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
               type="button"
               onClick={onSuggested}
               disabled={!catalog || discovering}
-              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-40"
+              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-60"
             >
               Suggested
             </button>
@@ -165,7 +165,7 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
               type="button"
               onClick={onSelectAll}
               disabled={!catalog || discovering}
-              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-40"
+              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-60"
             >
               Select all
             </button>
@@ -173,7 +173,7 @@ export const GuidedSignalsPanel: React.FC<Props> = ({
               type="button"
               onClick={onDeselectAll}
               disabled={!catalog || discovering}
-              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-40"
+              className="rounded border border-industrial-700 px-2 py-1 text-zinc-300 disabled:opacity-60"
             >
               Deselect all
             </button>

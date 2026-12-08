@@ -9,6 +9,7 @@ Everything external is injected (transport, probe, audit, clock), so the flow is
 from __future__ import annotations
 
 import json
+import math
 import random
 import shlex
 import subprocess
@@ -22,6 +23,9 @@ DOWN_POLLS = 2              # a non-target unit must read down on this many poll
 REVERT_ATTEMPTS = 3         # reverting is retried; the fault itself never is
 RECOVERY_HEALTHY_POLLS = 4  # consecutive healthy polls that count as recovered
 PREFLIGHT_TRAFFIC_POLLS = 4  # preflight samples while waiting for a request to show up (only for "no traffic")
+RECENT_TRAFFIC_REQUESTS = 2  # "recent" = the time in which an entry point's own usual rate brings this many requests
+RECENT_TRAFFIC_MAX_SECONDS = 300  # never looser than the fixed 5 m window this replaced
+LOAD_GENERATOR = "load generator"  # the name a load fault's own error share gets in an abort reason
 
 
 class TransportError(RuntimeError):
@@ -49,14 +53,17 @@ class SshTransport:
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run
 
     def argv(self, remote: list[str]) -> list[str]:
+        # The remote side runs one command string; every word was validated by the plan and is quoted again here.
+        return self.options() + [f"{self.user}@{self.host}", "--", shlex.join(remote)]
+
+    def options(self) -> list[str]:
         cmd = ["ssh", "-p", str(self.port), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
                "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
         if self.identity_file:
             cmd += ["-i", self.identity_file, "-o", "IdentitiesOnly=yes"]
         if self.jump_hosts:
             cmd += ["-J", ",".join(self.jump_hosts)]
-        # The remote side runs one command string; every word was validated by the plan and is quoted again here.
-        return cmd + [f"{self.user}@{self.host}", "--", shlex.join(remote)]
+        return cmd
 
     def call(self, remote: list[str]) -> dict[str, Any]:
         try:
@@ -99,13 +106,34 @@ class PrometheusProbe:
         identities = {u.name: value(host_evidence.identity_query(u)) for u in others}
         return {"error_share": shares, "down_units": down, "identities": identities}
 
-    def recent_traffic(self, window: str = "5m") -> bool:
-        """Every entry point had requests over ``window``. Preflight asks this when the 1-minute rate reads empty: at a
-        few requests a minute, a 1-minute rate from 15 s scrapes is often zero while traffic is flowing."""
+    traffic_windows: dict[str, Optional[int]] = field(default_factory=dict)  # last recent_traffic answer, for the receipt
+
+    def traffic_window(self, entry: Any) -> Optional[int]:
+        """Seconds that count as "recent" for one entry point, from its own traffic: the time its rate over the profile's
+        baseline brings RECENT_TRAFFIC_REQUESTS requests, at least four scrapes (the profile's own rate rule), at most
+        RECENT_TRAFFIC_MAX_SECONDS. None when it had no traffic in the whole baseline. A fixed 5 m window let a later
+        stage arm about 100 s after a 2 rpm client had stopped (scenarios df107f49, 4d2ea781)."""
         from chaosgen.ingestion import host_evidence
 
+        found = self.prom.vector(host_evidence.http_queries(entry, f"{self.profile.baseline_hours}h")["request_rate"])
+        rate = float(found[0]["value"][1]) if found else 0.0
+        if rate <= 0:
+            return None
+        floor = 4 * self.profile.scrape_interval_seconds
+        return int(min(RECENT_TRAFFIC_MAX_SECONDS, max(floor, math.ceil(RECENT_TRAFFIC_REQUESTS / rate))))
+
+    def recent_traffic(self) -> bool:
+        """Every entry point had a request within its own "recent" window (traffic_window). Preflight asks this when the
+        1-minute rate reads empty: at a few requests a minute, a 1-minute rate from 15 s scrapes is often zero while
+        traffic is flowing."""
+        from chaosgen.ingestion import host_evidence
+
+        self.traffic_windows = {}
         for entry in self.profile.entry_points:
-            found = self.prom.vector(host_evidence.http_queries(entry, window)["request_rate"])
+            window = self.traffic_windows[entry.name] = self.traffic_window(entry)
+            if window is None:
+                return False
+            found = self.prom.vector(host_evidence.http_queries(entry, f"{window}s")["request_rate"])
             if not found or not float(found[0]["value"][1]):
                 return False
         return True
@@ -182,7 +210,8 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
             break
         sleep(poll_seconds)
     problems = unwell + (["an entry point has no traffic, so impact cannot be watched"] if quiet else [])
-    receipt["preflight"] = {"sample": first, "problems": problems, "samples": attempts}
+    receipt["preflight"] = {"sample": first, "problems": problems, "samples": attempts,
+                            **({"traffic_windows_s": probe.traffic_windows} if getattr(probe, "traffic_windows", None) else {})}
     receipt["identity_before"] = identity()
     if problems or "error" in (receipt["identity_before"] or {}) or "refused" in (receipt["identity_before"] or {}):
         return {**receipt, "outcome": "blocked"}
@@ -204,6 +233,9 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
     # 3. Watch until the planned end, or abort. Each poll also asks the target host for its identity over SSH: a
     # host AIO cannot reach is one it cannot revert, so the run stops early and leaves the end to the host's expiry.
     end, over_since, down_streak, unreachable, samples = started + plan["seconds"], None, 0, 0, 0
+    live_share = getattr(transport, "live_error_share", None)
+    live_share = live_share if callable(live_share) else None
+    receipt["traffic_last_seen_s"] = None  # when a client stops mid-fault, the verdict says when it was last heard
     while clock() < end:
         wake = clock() + min(poll_seconds, max(0.0, end - clock()))
         while clock() < wake and not halted():
@@ -225,7 +257,15 @@ def execute(plan: dict[str, Any], *, transport: Transport, probe: Probe, audit: 
         except Exception:  # noqa: BLE001 - a blind poll is not an abort; the host expiry still bounds the fault
             continue
         samples += 1
-        over = [n for n, s in now_sample["error_share"].items() if s is not None and s > limit]
+        if any(s is not None for s in now_sample["error_share"].values()):
+            receipt["traffic_last_seen_s"] = int(clock() - started)
+        shares = dict(now_sample["error_share"])
+        if live_share is not None:  # a load fault's own requests: failures the server never saw count too
+            share = live_share(run_id)
+            shares[LOAD_GENERATOR] = share
+            if share is not None:
+                receipt["load_error_share_peak"] = max(share, receipt.get("load_error_share_peak") or 0.0)
+        over = [n for n, s in shares.items() if s is not None and s > limit]
         over_since = (over_since or clock()) if over else None
         down_streak = down_streak + 1 if now_sample["down_units"] else 0
         changed = _identity_changes(first, now_sample)

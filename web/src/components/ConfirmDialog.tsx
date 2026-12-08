@@ -88,7 +88,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className={`flex items-center gap-3 ${isDanger ? 'text-rose-400' : 'text-amber-400'}`}
           >
             {isDanger ? (
-              <OctagonAlert className="h-8 w-8 shrink-0 animate-pulse" />
+              <OctagonAlert aria-hidden="true" className="h-8 w-8 shrink-0" />
             ) : (
               <AlertTriangle className="h-8 w-8 shrink-0" />
             )}
@@ -122,7 +122,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                   value={opt.value}
                   checked={scope === opt.value}
                   onChange={() => setScope(opt.value)}
-                  className="border-rose-600 text-rose-500 focus:ring-0"
+                  className="border-collapsed-border text-collapsed-solid focus-visible:ring-2 focus-visible:ring-cyan-500"
                 />
                 <span>{opt.label}</span>
               </label>
@@ -142,7 +142,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               type="checkbox"
               checked={armed}
               onChange={(e) => setArmed(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-amber-600 bg-industrial-900 text-amber-500 focus:ring-0"
+              className="mt-0.5 h-4 w-4 rounded border-industrial-600 bg-industrial-900 text-cyan-600 focus-visible:ring-2 focus-visible:ring-cyan-500"
             />
             <span>{armLabel}</span>
           </label>
@@ -161,7 +161,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             disabled={!canConfirm}
             onClick={() => onConfirm(isDanger ? scope : undefined)}
-            className={`rounded px-5 py-2 text-xs font-bold text-white shadow-lg transition disabled:opacity-40 ${
+            className={`rounded px-5 py-2 text-xs font-bold text-white shadow-lg transition disabled:opacity-60 ${
               isDanger
                 ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-900/40'
                 : 'bg-emerald-600 hover:bg-emerald-500'

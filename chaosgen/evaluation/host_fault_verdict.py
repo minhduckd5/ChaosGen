@@ -5,7 +5,9 @@ Resilience (the thesis question "did it handle the fault, recover, or collapse")
   resilient  - no abort, and every recovery poll after the revert was healthy
   recovered  - it broke (an abort, or unhealthy polls after the revert) and came back within the recovery window
   collapsed  - it was not healthy again within the recovery window
-  untested   - the fault never ran, or ran without a usable answer (blocked, failure, operator halt, host unreachable)
+  untested   - the fault never ran, or ran without a usable answer (blocked, failure, operator halt, host unreachable,
+               or no traffic at any entry point through the whole recovery window: the client stopped, so recovery
+               was not measured)
 """
 
 from __future__ import annotations
@@ -13,12 +15,13 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, ExpectationVerdictReport
 from chaosgen.schemas.scenarios import ExperimentVerdict
 
 RUN_ID = re.compile(r"[0-9a-f]{16}")
+MEASURED_ABORTS = ("error share", "non-target")  # aborts that are themselves an answer: the claim failed during the fault
 _UNTESTED_ABORTS = ("operator halt", "target host", "scenario stopped")  # the run stopped for a reason that says nothing about the system
 
 
@@ -35,11 +38,74 @@ def load_receipt(directory: Path, run_id: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+NO_TRAFFIC_REASON = "no traffic at any entry point by the end of the recovery window, so recovery was not measured (the client stopped)"
+
+
+def _is_silent(poll: dict[str, Any]) -> bool:
+    """Telemetry read, no unit down, and no entry point had any traffic."""
+    return (bool(poll.get("error_share")) and all(v is None for v in poll["error_share"].values()) and not poll.get("down_units")
+            and all(str(x).endswith(" no traffic") for x in poll.get("problems") or []))
+
+
+def _trailing_silence(polls: list[dict[str, Any]]) -> int:
+    count = 0
+    for poll in reversed(polls):
+        if not _is_silent(poll):
+            break
+        count += 1
+    return count
+
+
+def _silent_recovery(recovery: dict[str, Any]) -> bool:
+    """Not recovered only because nothing sent requests: the window closed on at least as many silent polls as the
+    executor needs to confirm a recovery, so there was room to see one but nobody was asking, and no poll ever read a
+    unit down or failed to read telemetry. Errors early in the window do not change that (scenario ce6bff1e: nginx 100 %
+    errors for 30 s after the revert, a clean request at +26 s, then the loader's p95 guard stopped it). Silence is no
+    evidence of failure; errors right before the close still are."""
+    from chaosgen.lab.host_fault_executor import RECOVERY_HEALTHY_POLLS
+
+    polls = recovery.get("polls") or []
+    return (not recovery.get("recovered") and bool(polls) and _trailing_silence(polls) >= min(len(polls), RECOVERY_HEALTHY_POLLS)
+            and all(p.get("error_share") and not p.get("down_units") for p in polls))
+
+
+def untested_reason(receipt: dict[str, Any]) -> str:
+    """Why a run gave no answer, in words: never just the outcome repeated ("blocked: blocked")."""
+    preflight = receipt.get("preflight") or {}
+    return (receipt.get("abort_reason") or preflight.get("error") or "; ".join(preflight.get("problems") or [])
+            or (NO_TRAFFIC_REASON if _silent_recovery(receipt.get("recovery") or {}) else None)
+            or "no reason recorded")
+
+
+def client_stopped(receipt: dict[str, Any]) -> str | None:
+    """The client sent requests before the fault (preflight passes only with traffic) and then stopped before recovery
+    was confirmed. Why is outside AIO's view (runs 1734a24c, ce6bff1e: the loader's own p95 guard), but a client that
+    gives up under a fault is user impact, so the verdict names it instead of only saying "not measured"."""
+    recovery = receipt.get("recovery") or {}
+    if not _silent_recovery(recovery) or (receipt.get("preflight") or {}).get("problems"):
+        return None
+    polls = recovery.get("polls") or []
+    quiet = _trailing_silence(polls)
+    if quiet == len(polls):
+        seen = receipt.get("traffic_last_seen_s")
+        when = (f"; the last request was seen {seen}s into the {receipt['plan']['seconds']}s fault" if seen is not None
+                else "" if "traffic_last_seen_s" not in receipt else "; no request was seen at all during the fault")
+        what = f"during the fault: every entry point had traffic before it and none after the revert{when}"
+    else:
+        what = f"about {polls[len(polls) - quiet].get('at')}s after the revert, before recovery was confirmed"
+    clean = _first_clean(recovery)
+    seen_clean = f" A clean request was seen {clean:g}s after the revert (access log)." if clean is not None else ""
+    return (f"The client stopped sending {what}.{seen_clean} A client that gives up under a fault means "
+            "users were affected; why it stopped is outside AIO's view.")
+
+
 def _resilience(receipt: dict[str, Any]) -> str:
     abort = receipt.get("abort_reason") or ""
     if receipt.get("outcome") in ("blocked", "failure") or abort.startswith(_UNTESTED_ABORTS):
         return "untested"
     recovery = receipt.get("recovery") or {}
+    if _silent_recovery(recovery):
+        return "untested"
     if not recovery.get("recovered"):
         return "collapsed"
     polls = recovery.get("polls")
@@ -57,6 +123,46 @@ def _first_clean(recovery: dict[str, Any]) -> float | None:
     return float(max(times)) if times else None
 
 
+def _load_failure_share(revert: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """A load fault's own requests over the whole fault. Counted as failed: a 5xx, or no answer before the client's
+    timeout (the server was too slow). Other unanswered requests (reset, disconnect) may have been lost on AIO's own SSH
+    forward and never reached the entry point (step test aa489d1f: 88 such, none in nginx's counters), so they are kept
+    apart and not counted; receipts from before error kinds were recorded count their 5xx only. A 429 is an answer.
+    None for other faults or when nothing finished."""
+    load = (revert.get("answer") or {}).get("load") if isinstance(revert.get("answer"), dict) else None
+    if not isinstance(load, dict):
+        return None
+    by_class = load.get("by_class") or {}
+    errors = int(load.get("errors") or 0)
+    timeouts = int((load.get("error_kinds") or {}).get("TimeoutError", 0))
+    finished = errors + sum(int(v) for v in by_class.values())
+    if not finished:
+        return None
+    failed = timeouts + int(by_class.get("5xx", 0))
+    return {"share": failed / finished, "failed": failed, "finished": finished, "uncounted": errors - timeouts}
+
+
+def _error_budget(abort: str, limit: Optional[float], revert: dict[str, Any]) -> ExpectationCheckResult:
+    """Broken by an error-share abort, or (load faults) by the run's own request totals: the abort needs the share to stay
+    over the limit for a while, so a breakdown late in the fault can end with the fault and never trip it (S2, 2026-12-07:
+    25 % of 11 221 requests failed, no abort)."""
+    if abort.startswith("error share"):
+        return ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=False, threshold=limit, op="<=",
+                                      message=abort)
+    load = _load_failure_share(revert)
+    if load is not None and limit is not None:
+        pct = load["share"] * 100
+        uncounted = (f" {load['uncounted']} more got no answer without a timeout (possibly lost on AIO's own forward; "
+                     "not counted)." if load["uncounted"] else "")
+        return ExpectationCheckResult(
+            id="error_budget", check_type="host_fault", passed=pct <= limit, threshold=limit, op="<=",
+            observed=round(pct, 2),
+            message=(f"The load's own requests: {load['failed']} of {load['finished']} failed ({pct:.1f}%: 5xx or timed "
+                     f"out), " + ("within" if pct <= limit else "over") + f" the {limit:g}% budget." + uncounted))
+    return ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=True, threshold=limit, op="<=",
+                                  message=f"Entry-point errors never stayed over {limit:g}% long enough to abort.")
+
+
 def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
     plan = receipt["plan"]
     abort = receipt.get("abort_reason") or ""
@@ -69,14 +175,27 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
     claim = (f"{plan['unit']} tolerates {fault}: entry-point errors stay under {limit:g}% "
              f"and the system is healthy again after the revert." if limit is not None else f"{plan['unit']} tolerates {fault}.")
 
-    if resilience == "untested":
-        reason = abort or receipt.get("preflight", {}).get("error") or receipt.get("outcome", "not run")
+    # an error-budget or collateral abort is an answer (the claim failed) even when the recovery after it went unmeasured
+    measured_failure = abort.startswith(MEASURED_ABORTS) and _silent_recovery(recovery)
+    if resilience == "untested" and not measured_failure:
+        reason = untested_reason(receipt)
+        stopped = client_stopped(receipt)
+        checks = [ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
+                                         message=f"Outcome {receipt.get('outcome')}: {reason}.")]
+        if stopped:
+            checks.append(ExpectationCheckResult(id="client_stopped", check_type="host_fault", required=False,
+                                                 passed=False, message=stopped))
+        metadata = _metadata(receipt, resilience, "ABORTED" if abort else "INCONCLUSIVE")
+        if stopped:
+            metadata.update(client_stopped=True, resilience_reason=(
+                "Recovery not measured: the client stopped sending during the fault, so nothing showed whether users "
+                "were served again. Users were affected: a client that gives up under a fault is user impact."))
         return ExpectationVerdictReport(
-            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Bare Metal {fault}",
-            rationale=f"The fault did not run to a usable answer ({reason}), so the claim was not tested.",
-            checks=[ExpectationCheckResult(id="fault_ran", check_type="host_fault", passed=False, inconclusive=True,
-                                           message=f"Outcome {receipt.get('outcome')}: {reason}.")],
-            metadata=_metadata(receipt, resilience, "ABORTED" if abort else "INCONCLUSIVE"))
+            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Bare Metal {fault}", checks=checks,
+            rationale=(f"The fault ran, but {reason}; the claim was not tested." if reason == NO_TRAFFIC_REASON else
+                       f"The fault did not run to a usable answer ({reason}), so the claim was not tested.")
+            + (" Users were affected: the client stopped sending during the fault." if stopped else ""),
+            metadata=metadata)
 
     seconds = recovery.get("seconds")
     first_clean = _first_clean(recovery)
@@ -84,38 +203,48 @@ def verdict_from_receipt(receipt: dict[str, Any]) -> ExpectationVerdictReport:
         ExpectationCheckResult(id="revert_confirmed", check_type="host_fault", passed=bool(revert.get("ok")),
                                message="The host confirmed the revert." if revert.get("ok") else
                                "The revert was not confirmed; the host's armed expiry ended the fault."),
-        ExpectationCheckResult(id="error_budget", check_type="host_fault", passed=not abort.startswith("error share"),
-                               threshold=limit, op="<=",
-                               message=abort if abort.startswith("error share") else
-                               f"Entry-point errors never stayed over {limit:g}% long enough to abort."),
+        _error_budget(abort, limit, revert),
         ExpectationCheckResult(id="no_collateral", check_type="host_fault", passed=not abort.startswith("non-target"),
                                message=abort if abort.startswith("non-target") else "No other unit restarted or went down."),
         ExpectationCheckResult(id="recovered", check_type="host_fault", passed=bool(recovery.get("recovered")),
-                               observed=float(seconds) if seconds is not None else None,
+                               observed=float(seconds) if seconds is not None else None, inconclusive=measured_failure,
                                message=f"Healthy again {seconds}s after the revert." if recovery.get("recovered") else
+                               f"Recovery not measured: {NO_TRAFFIC_REASON}." if measured_failure else
                                f"Not healthy within {seconds}s after the revert."),
     ]
+    stopped = client_stopped(receipt) if measured_failure else None
+    if stopped:
+        checks.append(ExpectationCheckResult(id="client_stopped", check_type="host_fault", required=False,
+                                             passed=False, message=stopped))
     if first_clean is not None:
         checks.append(ExpectationCheckResult(id="first_clean_request", check_type="access_log", required=False, passed=True,
                                              observed=first_clean,
                                              message=f"First clean request {first_clean:g}s after the revert (access log)."
                                              if first_clean >= 0 else f"Clean requests resumed {-first_clean:g}s before the revert: "
                                              "the service came back by itself during the fault window (access log)."))
-    failed = [c.id for c in checks if c.required and not c.passed]
+    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     rationale = {
         "resilient": "The system kept serving within its error budget and was healthy right after the revert.",
         "recovered": "The system degraded but came back by itself within the recovery window.",
         "collapsed": "The system did not return to health within the recovery window after the revert.",
+        "untested": f"The fault broke the claim ({abort}); whether the system recovered was not measured ({NO_TRAFFIC_REASON}).",
     }[resilience]
     if resilience == "recovered" and not abort and recovery.get("polls") is None:
         rationale = (f"The system was healthy again {seconds}s after the revert. This receipt predates recovery polls, "
                      "so a clean run cannot be told from a quick recovery.")
     if failed:
         rationale += f" Missed: {', '.join(failed)}."
+    metadata = _metadata(receipt, resilience, verdict.value.upper())
+    if measured_failure:
+        metadata["recovery_not_measured"] = True
+        metadata["resilience_reason"] = ("Recovery not measured: the client stopped sending after the fault, so nothing "
+                                         "showed whether users were served again." + (" Users were affected." if stopped else ""))
+        if stopped:
+            metadata["client_stopped"] = True
+            rationale += " Users were affected: the client stopped sending."
     return ExpectationVerdictReport(claim=claim, verdict=verdict, rationale=rationale, checks=checks,
-                                    experiment_name=f"Bare Metal {fault}",
-                                    metadata=_metadata(receipt, resilience, verdict.value.upper()))
+                                    experiment_name=f"Bare Metal {fault}", metadata=metadata)
 
 
 def _metadata(receipt: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:
@@ -124,7 +253,8 @@ def _metadata(receipt: dict[str, Any], resilience: str, run_outcome: str) -> dic
             "run_outcome": run_outcome, "host_outcome": receipt.get("outcome"), "abort_reason": receipt.get("abort_reason"),
             "fault_window": receipt.get("fault_window"), "approved_by": receipt.get("approved_by"),
             "cleanup_status": "reverted" if (receipt.get("revert") or {}).get("ok") else "host expiry",
-            "recovery_status": (f"{recovery.get('seconds')}s" if recovery.get("recovered") else "not recovered")
+            "recovery_status": (f"{recovery.get('seconds')}s" if recovery.get("recovered") else
+                                "not measured (no traffic)" if _silent_recovery(recovery) else "not recovered")
             if recovery else "not measured"}
 
 
@@ -154,8 +284,11 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
                  "signals": [d["signal"] for d in ((services.get(row["service"]) or {}).get("triage") or {}).get("deviations", [])]}
                 for row in ranking]
     paths = [{"caller": p["caller"], "callee": p["callee"], "status": p["status"]} for p in report.get("network_paths") or []]
+    # the detector's own bar travels with each window, so the verdict can say how big the impact was against normal
     windows = [{"service": w["service"], "signal": w["signal"], "first_minute_end": w["first_minute_end"],
-                "last_minute_end": w["last_minute_end"], "peak": w["peak"]} for w in impact]
+                "last_minute_end": w["last_minute_end"], "peak": w["peak"],
+                **{k: w[k] for k in ("minutes", "baseline_p95", "material_limit") if w.get(k) is not None}}
+               for w in impact]
     targets = [target_unit] if isinstance(target_unit, str) else list(target_unit)
     target_flagged = any(e["unit"] in targets for e in eligible)
     parts = []
@@ -174,6 +307,15 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
 def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> ExpectationVerdictReport:
     """Attach the run-window evidence. The optional check records whether the fault showed at all; it never flips the verdict."""
     report.metadata["effect"] = effect
+    # Resilience is what users felt over the run window: impact the recovery polls missed (they watch error share, not
+    # latency) lowers the class, by the same rule a Kubernetes run gets. The run window never raises it.
+    from chaosgen.evaluation.batch_verdict import impact_class
+
+    felt = impact_class(effect)
+    now = report.metadata.get("resilience")
+    if felt and now in _RESILIENCE_ORDER and _RESILIENCE_ORDER.index(felt["class"]) > _RESILIENCE_ORDER.index(now):
+        report.metadata["resilience"], report.metadata["resilience_reason"] = felt["class"], felt["reason"]
+        report.rationale += f" Over the run window, though: {felt['summary']} The resilience reason gives each window's size and timing."
     if effect.get("status") in ("observed", "none") and report.metadata.get("resilience") != "untested":
         report.checks.append(ExpectationCheckResult(
             id="effect_observed", check_type="live_evidence", required=False, passed=effect["status"] == "observed",
@@ -185,7 +327,7 @@ def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> Exp
 def effect_path(directory: Path, run_id: str) -> Path:
     if not RUN_ID.fullmatch(run_id):
         raise ValueError("A Bare Metal run_id is 16 lowercase hex characters")
-    return directory / f"host-fault-effect-{run_id}.json"
+    return directory / f"host-fault-run-window-{run_id}.json"  # renamed with the clean-baseline check: old caches are redone
 
 
 def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:
@@ -203,6 +345,20 @@ def history_outcome(receipt: dict[str, Any]) -> tuple[str, str]:
 
 # --- B1: one verdict for a multi-step scenario, from its steps' receipts ---
 _RESILIENCE_ORDER = ("resilient", "recovered", "collapsed")  # worst last
+
+
+def fault_spans(receipts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each step's fault window and when its unit was healthy again, for the Verdict page's timeline."""
+    spans = []
+    for r in receipts:
+        fault = r.get("fault_window")
+        if not fault:
+            continue
+        seconds = (r.get("recovery") or {}).get("seconds")
+        spans.append({"name": f"{r['plan'].get('fault', 'fault')} on {r['plan']['unit']}", "target": r["plan"]["unit"],
+                      "start": fault["start"], "end": fault["end"], "closed": True,
+                      **({"recovered": fault["end"] + int(seconds)} if seconds is not None else {})})
+    return sorted(spans, key=lambda f: (f["start"], f["name"]))
 
 
 def scenario_window(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -223,6 +379,9 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
     plan = row["plan"]
     checks: list[ExpectationCheckResult] = []
     tested: list[ExpectationVerdictReport] = []
+    no_answer: list[str] = []  # steps with a receipt but no usable answer, each with its reason
+    stopped: list[str] = []    # steps during which the client stopped sending
+    measured: list[str] = []   # steps that gave an answer, with their resilience class
     halted = row.get("abort_reason") == "operator halt"
     for s, stage in enumerate(plan["stages"], 1):
         for i, step in enumerate(stage["steps"]):
@@ -231,35 +390,68 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
             receipt = receipts.get(step["run_id"])
             if receipt is None:
                 checks.append(ExpectationCheckResult(id=f"{tag}:ran", check_type="host_fault", required=False, passed=False,
-                                                     inconclusive=True, message=f"{what}: skipped, an earlier step did not succeed"
+                                                     inconclusive=True, message=f"{what}: skipped, an earlier step did not succeed or recover"
                                                      if not halted else f"{what}: skipped, the scenario was halted"))
                 continue
             report = verdict_from_receipt(receipt)
             checks += [c.model_copy(update={"id": f"{tag}:{c.id}", "message": f"{what}: {c.message}"}) for c in report.checks]
             if report.metadata["resilience"] != "untested":
                 tested.append(report)
+                measured.append(f"{tag} {report.metadata['resilience']}")
+            elif report.metadata.get("recovery_not_measured"):
+                no_answer.append(f"{what}: recovery after it, {NO_TRAFFIC_REASON}")
+            else:
+                no_answer.append(f"{what}: {untested_reason(receipt)}")
+            if report.metadata.get("client_stopped"):
+                stopped.append(tag)
     steps = sum(len(stage["steps"]) for stage in plan["stages"])
     claim = (f"The system tolerates scenario {plan['name']} ({len(plan['stages'])} stage(s), {steps} fault(s)): every step stays "
              "within its error budget and the system is healthy again after each revert.")
-    if not tested:
+    users = f" Users were affected: the client stopped sending during {', '.join(stopped)}." if stopped else ""
+    # an unmeasured step is "no answer", never a miss: only checks that measured something can fail the scenario
+    failed = [c.id for c in checks if c.required and not c.passed and not c.inconclusive]
+    if not tested and not failed:
+        metadata = _scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE")
+        if stopped:
+            metadata.update(client_stopped=True, resilience_reason=(
+                f"Recovery not measured: the client stopped sending during {', '.join(stopped)}, so nothing showed "
+                "whether users were served again. Users were affected: a client that gives up under a fault is user impact."))
         return ExpectationVerdictReport(
             claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Scenario {plan['name']}", checks=checks,
-            rationale="No step ran to a usable answer, so the claim was not tested.",
-            metadata=_scenario_metadata(row, "untested", "ABORTED" if halted or row.get("abort_reason") else "INCONCLUSIVE"))
-    resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index)
-    failed = [c.id for c in checks if c.required and not c.passed]
+            rationale="No step gave a usable answer, so the claim was not tested"
+            + (f" ({'; '.join(no_answer)})." if no_answer else ".") + users,
+            metadata=metadata)
+    if no_answer and not failed:
+        reasons = no_answer + ([f"the client stopped sending during {', '.join(stopped)}"] if stopped else [])
+        metadata = _scenario_metadata(row, "untested", "ABORTED" if halted else "INCONCLUSIVE")
+        metadata.update(inconclusive_reasons=reasons, measured_steps=measured, resilience_reason=(
+            f"Only part of the scenario was measured ({'; '.join(measured)}), so it has no class as a whole"
+            + (". Users were affected: a client that gives up under a fault is user impact" if stopped else "") + "."))
+        if stopped:
+            metadata["client_stopped"] = True
+        return ExpectationVerdictReport(
+            claim=claim, verdict=ExperimentVerdict.FAIL, experiment_name=f"Scenario {plan['name']}", checks=checks,
+            rationale=f"Part of the scenario gave no usable answer, so the claim was not tested as a whole. Measured: "
+            f"{'; '.join(measured)}. No usable answer from {'; '.join(no_answer)}." + users,
+            metadata=metadata)
+    resilience = max((r.metadata["resilience"] for r in tested), key=_RESILIENCE_ORDER.index) if tested else "untested"
     verdict = ExperimentVerdict.FAIL if failed else ExperimentVerdict.PASS
     skipped = len([c for c in checks if c.id.endswith(":ran")])
     rationale = {"resilient": "Every step kept serving within its error budget and was healthy right after its revert.",
                  "recovered": "The system degraded during the scenario but came back by itself after each step.",
-                 "collapsed": "After at least one step the system did not return to health within the recovery window."}[resilience]
+                 "collapsed": "After at least one step the system did not return to health within the recovery window.",
+                 "untested": "A step broke the claim, but no step's recovery was measured."}[resilience]
     if skipped:
         rationale += f" {skipped} step(s) did not run."
+    if no_answer:
+        rationale += f" No usable answer from {'; '.join(no_answer)}."
     if failed:
         rationale += f" Missed: {', '.join(failed)}."
+    rationale += users
     return ExpectationVerdictReport(claim=claim, verdict=verdict, rationale=rationale, checks=checks,
                                     experiment_name=f"Scenario {plan['name']}",
-                                    metadata=_scenario_metadata(row, resilience, verdict.value.upper()))
+                                    metadata={**_scenario_metadata(row, resilience, verdict.value.upper()),
+                                              **({"client_stopped": True} if stopped else {})})
 
 
 def _scenario_metadata(row: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:

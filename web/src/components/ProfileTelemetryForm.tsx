@@ -1,14 +1,18 @@
 import React from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import UI from '../generated/ui-constants.json';
 import type { SystemProfile } from '../lib/systemProfiles';
 
 // Analysis setup of a Bare Metal or Kubernetes Connect profile: the fields Analyze > Live analysis reads.
 // Mirrors HostTelemetrySettings in chaosgen/config/settings.py; the server validates on use.
-export type HostFault = 'cpu' | 'memory' | 'kill' | 'stop' | 'latency' | 'loss' | 'partition' | 'db_block' | 'db_pause' | 'db_stop';
-export const HOST_FAULTS: HostFault[] = ['cpu', 'memory', 'kill', 'stop', 'latency', 'loss', 'partition', 'db_block', 'db_pause', 'db_stop'];
+export type HostFault = 'cpu' | 'memory' | 'kill' | 'stop' | 'latency' | 'loss' | 'partition' | 'db_block' | 'db_pause' | 'db_stop' | 'heap' | 'load' | 'load_ramp' | 'vm_stop';
+/** From FAULTS in chaosgen/evaluation/host_fault_plan.py, through the generated file. */
+export const HOST_FAULTS = UI.host_faults as HostFault[];
 export interface HostTelemetryUnit {
-  name: string; resources: 'node_exporter' | 'jvm_actuator'; job: string; instance: string; namespace?: string;
+  // container: cAdvisor metrics of a Kubernetes workload's containers, whatever runtime it uses (Kubernetes only).
+  name: string; resources: 'node_exporter' | 'jvm_actuator' | 'container'; job: string; instance: string; namespace?: string;
+  workload?: string;
   // Bare Metal fault target; a unit stays protected with no faults until these are set.
   ssh_host?: string; service?: string; role?: 'target' | 'protected'; allowed_faults?: HostFault[];
 }
@@ -59,7 +63,7 @@ function Cell({ label, aria, value, placeholder, onChange }: { label: string; ar
   );
 }
 
-export const HostTelemetryForm: React.FC<{
+export const ProfileTelemetryForm: React.FC<{
   profileId: string;
   driver?: Driver;
   value?: Partial<HostTelemetry>;
@@ -79,17 +83,20 @@ export const HostTelemetryForm: React.FC<{
 
   return (
     <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`host-telemetry-${profileId}`}>
+      {status?.collector === 'builtin_boutique' && <p className="text-[11px] text-cyan-300" data-testid={`host-telemetry-linked-${profileId}`}>
+        This profile&apos;s Prometheus is the pinned Boutique lab source, so Analyze already lists it and reads it with the
+        built-in Boutique collector. The setup below is not needed and its units are not used.</p>}
       <label className="flex items-center gap-2 text-zinc-300">
         <input type="checkbox" checked={t.enabled} aria-label={`Use for live evidence analysis ${profileId}`}
           onChange={e => set({ enabled: e.target.checked })} />
         Use for Analyze &gt; Live analysis (read-only Prometheus queries)
       </label>
       {t.enabled && <>
-        {status && <p className={`text-[11px] ${status.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}
+        {status && status.collector !== 'builtin_boutique' && <p className={`text-[11px] ${status.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}
           data-testid={`host-telemetry-status-${profileId}`}>
           {status.status === 'ready' ? 'Ready for live analysis (saved settings).' : `Not usable yet: ${status.problem}`}
         </p>}
-        {status?.status === 'ready' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        {status?.status === 'ready' && status.collector !== 'builtin_boutique' && <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <button type="button" className="rounded border border-industrial-700 px-2 py-0.5 text-cyan-300"
             disabled={probe.isPending} onClick={() => probe.mutate()} data-testid={`host-telemetry-test-${profileId}`}>
             {probe.isPending ? 'Testing...' : t.access_logs.length ? 'Test Prometheus and Loki' : 'Test Prometheus'}
@@ -121,7 +128,7 @@ export const HostTelemetryForm: React.FC<{
         </div>
 
         <div className="flex items-center justify-between text-zinc-300">
-          <span>{k8s ? 'Units (one app, matched by its job and namespace labels; JVM metrics)'
+          <span>{k8s ? 'Units (one app in a namespace: its JVM metrics by job label, or its containers by workload name, any runtime)'
             : 'Units (a host or one JVM, matched by exact job and instance labels)'}</span>
           <button type="button" className="rounded border border-cyan-800 px-2 py-0.5 text-[11px] text-cyan-300"
             onClick={() => set({ units: [...t.units, { name: '', resources: k8s ? 'jvm_actuator' : 'node_exporter', job: '', instance: '', namespace: '' }] })}>
@@ -132,15 +139,25 @@ export const HostTelemetryForm: React.FC<{
           <div key={i} className={row} data-testid={`host-unit-${profileId}-${i}`}>
             <Cell label="Name" aria={`Unit name ${i}`} value={u.name} placeholder={k8s ? 'petclinic' : 'backend-jvm'} onChange={v => setUnit(i, { name: v })} />
             {k8s
-              ? <Cell label="namespace" aria={`Unit namespace ${i}`} value={u.namespace} placeholder="lab-monolith" onChange={v => setUnit(i, { namespace: v, resources: 'jvm_actuator' })} />
+              ? <Cell label="namespace" aria={`Unit namespace ${i}`} value={u.namespace} placeholder="lab-monolith" onChange={v => setUnit(i, { namespace: v })} />
               : <label className="block text-[11px] text-zinc-400">Metrics
                   <select aria-label={`Unit metrics ${i}`} value={u.resources} onChange={e => setUnit(i, { resources: e.target.value as HostTelemetryUnit['resources'] })} className={small}>
                     <option value="node_exporter">host (node_exporter)</option>
                     <option value="jvm_actuator">JVM (Spring actuator)</option>
                   </select></label>}
-            <Cell label="job" aria={`Unit job ${i}`} value={u.job} placeholder={k8s ? 'app' : 'nodes'} onChange={v => setUnit(i, { job: v })} />
-            <Cell label={k8s ? 'instance (optional)' : 'instance'} aria={`Unit instance ${i}`} value={u.instance}
-              placeholder={k8s ? '' : '10.0.0.1:9100'} onChange={v => setUnit(i, { instance: v })} />
+            {k8s && <label className="block text-[11px] text-zinc-400">Metrics
+              <select aria-label={`Unit metrics ${i}`} value={u.resources === 'container' ? 'container' : 'jvm_actuator'} className={small}
+                onChange={e => setUnit(i, { resources: e.target.value as HostTelemetryUnit['resources'] })}>
+                <option value="jvm_actuator">JVM (Spring actuator)</option>
+                <option value="container">containers (cAdvisor, any runtime)</option>
+              </select></label>}
+            {u.resources === 'container'
+              ? <Cell label="workload" aria={`Unit workload ${i}`} value={u.workload} placeholder="cartservice" onChange={v => setUnit(i, { workload: v })} />
+              : <>
+                <Cell label="job" aria={`Unit job ${i}`} value={u.job} placeholder={k8s ? 'app' : 'nodes'} onChange={v => setUnit(i, { job: v })} />
+                <Cell label={k8s ? 'instance (optional)' : 'instance'} aria={`Unit instance ${i}`} value={u.instance}
+                  placeholder={k8s ? '' : '10.0.0.1:9100'} onChange={v => setUnit(i, { instance: v })} />
+              </>}
             <button type="button" className="text-[11px] text-rose-400" onClick={() => set({ units: t.units.filter((_, j) => j !== i) })}>Remove</button>
             {!k8s && <fieldset className="col-span-full grid grid-cols-2 items-end gap-2 md:grid-cols-[1fr_1fr_auto_2fr]"
               data-testid={`host-unit-faults-${profileId}-${i}`}>

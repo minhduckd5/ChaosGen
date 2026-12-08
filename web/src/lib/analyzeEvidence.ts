@@ -98,9 +98,11 @@ export type EvidenceResult = {
     user_impact?: UserImpact | null;
     correlated_deviations?: Record<string, { services: string[]; of: number }>;
     eligible_ranking?: (Service & EvidenceStrength & { rank: number; common_cause_suspected: boolean })[];
-    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage;
+    services: (Service & { signals: Record<string, SignalSummary>; triage?: EvidenceTriage; kubernetes_namespace?: string;
       pod_lifecycle?: PodLifecycle })[];
   };
+  // host systems: whether a real anomaly started automatic scenario generation (proposals go to Pending approvals)
+  auto_generate?: { status: 'started' | 'skipped' | 'not_available' | 'off'; reason?: string; anomalies?: number; started_at?: number };
   inspection_status: 'not_requested' | 'unconfigured' | 'unavailable' | 'complete' | 'partial' | 'no_services';
   inspection: { services: InspectionService[]; usage: { requests: number; reserved_tokens: number } } | null;
 };

@@ -159,3 +159,34 @@ class TestCriteriaValidation:
                 poll=False,
             )
             assert v == ExperimentVerdict.FAIL
+
+
+def _passed(**metadata):
+    from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult, ExpectationVerdictReport
+
+    return ExpectationVerdictReport(
+        claim="c", verdict=ExperimentVerdict.PASS, rationale="r", metadata=metadata,
+        checks=[ExpectationCheckResult(id="ready", check_type="prometheus_threshold", passed=True, message="ok")])
+
+
+def test_a_pass_where_users_were_affected_does_not_read_as_no_gaps():
+    report = _passed(resilience="recovered", resilience_reason="Users were affected (frontend error_rate; 2 impact minute(s)).")
+    assert report.stakeholder_headline().startswith("Every check passed, but users were affected")
+    notes = report.improvement_notes()
+    assert len(notes) == 1 and "No blocking gaps" not in notes[0]
+    assert "frontend error_rate; 2 impact minute(s)" in notes[0] and "add a check" in notes[0]
+    assert report.stakeholder_status_label() == "PASSED"  # the checks did pass; the class says what users felt
+
+
+def test_a_pass_that_collapsed_says_fix_recovery_first():
+    report = _passed(resilience="collapsed")
+    assert "not healthy again" in report.stakeholder_headline()
+    assert report.improvement_notes()[0].startswith(
+        "The system did not recover within the run window although every check passed.")
+
+
+def test_a_pass_that_survived_or_was_not_rated_keeps_the_plain_pass_text():
+    for metadata in ({"resilience": "resilient"}, {}):
+        report = _passed(**metadata)
+        assert report.stakeholder_headline() == "System met the resilience claim"
+        assert report.improvement_notes()[0].startswith("No blocking gaps")

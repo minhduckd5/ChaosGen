@@ -43,30 +43,6 @@ export interface PendingResponse {
   active_infra_id?: string | null;
 }
 
-export interface CatalogScenario {
-  unavailable_reason?: string | null;
-  name: string;
-  description: string;
-  architecture: string;
-  fault_type: string;
-  tags: string[];
-  source: string;
-  acceptance_criteria?: Record<string, unknown> | null;
-  hypothesis?: string | null;
-  defaults?: { name: string; description: string; duration: string | null; params: Record<string, string | number>;
-    builder_fault?: string | null } | null;
-}
-
-export interface CatalogOverride {
-  target?: string;
-  namespace?: string;
-  profile?: string;
-  name?: string;
-  description?: string;
-  duration?: string;
-  params?: Record<string, string | number>;
-}
-
 export interface TargetInventory {
   profile: string;
   default_namespace: string;
@@ -224,9 +200,14 @@ export interface BatchVerdict {
   finished_at?: string;
   armed_by?: string | null;
   save_error?: string;
+  /** Survive / recover / collapse from the steps' recovery and Analyze over the batch window (batch_verdict.resilience). */
+  resilience?: { class: 'resilient' | 'recovered' | 'collapsed' | 'untested' | 'not_judged'; reason: string;
+                 effect?: { status: string; detail?: string } | null };
 }
 
+/** A Kubernetes batch saved to the Catalog (chaosgen/storage/batch_templates.py). */
 export interface BatchTemplate {
+  environment?: 'kubernetes';
   name: string;
   description?: string | null;
   saved_by: string;
@@ -238,6 +219,31 @@ export interface BatchTemplate {
   batch: { name: string; description?: string | null; gap_seconds?: number;
     stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
 }
+
+/** A Bare Metal batch in the same store: units, faults, doses and seconds, checked on source_profile. */
+export interface HostBatch {
+  environment: 'host';
+  name: string; description?: string | null; saved_by: string; saved_at: string; checked_content_id: string;
+  architecture?: string; tags?: string[]; hypothesis?: string | null; source_profile?: string | null;
+  batch: import('./lib/hostFaults').HostScenarioRequest & { description?: string | null };
+}
+
+/** One template step: a slot instead of a target, with Kubernetes fault specs or one Bare Metal fault. */
+export interface TemplateStep {
+  slot: string;
+  faults?: Record<string, unknown>[];
+  fault?: import('./components/ProfileTelemetryForm').HostFault; dose?: number; seconds?: number;
+}
+
+/** A Catalog template (chaosgen/storage/fault_templates.py): the whole fault configuration, no targets. */
+export interface CatalogTemplate {
+  name: string; description?: string | null; hypothesis?: string | null; architecture: string; tags: string[];
+  source: 'builtin' | 'saved' | 'promoted'; environment: 'kubernetes' | 'host'; unavailable_reason?: string | null;
+  gap_seconds: number; stages: { steps: TemplateStep[] }[]; saved_by?: string | null; saved_at?: string | null;
+}
+
+/** Every saved batch in the Catalog, whichever environment it runs on. */
+export type CatalogBatch = BatchTemplate | HostBatch;
 
 export interface ToolsDetect {
   profile: string | null;

@@ -63,7 +63,7 @@ export function EvidenceCapturePanel({ onDrafted }: { onDrafted?: () => void } =
       <Button variant="primary" disabled={!confirmed || !observations.length || tooMany || needsHttp || busy} onClick={() => analysis.mutate()}>
         {analysis.isPending ? 'Analyzing evidence…' : 'Analyze evidence'}
       </Button>
-      {analysis.error && <p role="alert" className="text-sm text-amber-300">{analysis.error.message}</p>}
+      {analysis.error && <p role="alert" className="text-sm text-collapsed">{analysis.error.message}</p>}
       {analysis.data && <EvidenceResults result={analysis.data} onDrafted={onDrafted} />}
     </div>
   </Panel>;

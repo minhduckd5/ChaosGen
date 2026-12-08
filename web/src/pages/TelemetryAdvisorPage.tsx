@@ -4,13 +4,13 @@ import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/
 import { api } from '../lib/api';
 import { CaptureAnalyzePanel } from '../components/CaptureAnalyzePanel';
 import { EvidenceCapturePanel, EvidenceResults } from '../components/EvidenceCapturePanel';
-import { ScenarioGenerator } from '../components/ScenarioGenerator';
+import { ScenarioGenerator, ScenarioGeneratorUnavailable } from '../components/ScenarioGenerator';
 import type { EvidenceResult, LiveWindow } from '../lib/analyzeEvidence';
 import { SYNTHETIC_DEMO } from '../demo/syntheticDemo';
 import { TelemetryReviewPanel } from '../components/TelemetryReviewPanel';
 import { TelemetryOutputLog } from '../components/TelemetryOutputLog';
 import { PendingApprovals } from '../components/PendingApprovals';
-import { inStage } from '../lib/queueStage';
+import { useQueueState } from '../lib/queue';
 import { LabMeshPanel } from '../components/LabMeshPanel';
 import { ANALYZE_MUTATION_KEY, ANALYZE_UI_IDLE, ANALYZE_UI_KEY, useAnalysisState,
   reviewWithModelDecision, type AnalyzeUiState } from '../lib/analyzeTelemetryJob';
@@ -27,7 +27,8 @@ import {
   type AnalysisOptionsState,
 } from '../components/TelemetryAnalysisOptions';
 import { SystemProfileSummary } from '../components/SystemProfileSummary';
-import { BOUTIQUE_SYSTEM, readySystems } from '../lib/systemProfiles';
+import { envOfDriver, envOfScope } from '../lib/environments';
+import { BOUTIQUE_SYSTEM, linkedBoutique, readySystems } from '../lib/systemProfiles';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
 import {
@@ -79,6 +80,8 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Live analysis with the current evidence pipeline (observation window + earlier baseline).
   const [observationMinutes, setObservationMinutes] = useState(15);
   const [liveInspect, setLiveInspect] = useState(false);
+  // host systems: generate scenarios into Pending approvals when the analysis finds a real anomaly
+  const [autoGenerate, setAutoGenerate] = useState(true);
   // 'lookback' ends now. 'specific' starts at a chosen time in the browser's local zone.
   const [windowKind, setWindowKind] = useState<'lookback' | 'specific'>('lookback');
   const [startLocal, setStartLocal] = useState('');
@@ -87,7 +90,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // Which system to read: the Boutique lab (default, no profile) or a repo-pinned evidence profile.
   const [liveSystem, setLiveSystem] = useState(BOUTIQUE_SYSTEM);
   const systemProfiles = useQuery({ queryKey: ['system-profiles'], queryFn: api.listSystemProfiles, retry: false });
-  const selectedProfile = readySystems(systemProfiles.data).find(system => system.id === liveSystem);
+  // A Kubernetes profile on the pinned Boutique source stands in for the built-in lab and runs exactly like it.
+  const linkedLab = linkedBoutique(systemProfiles.data);
+  const shownSystem = liveSystem === BOUTIQUE_SYSTEM && linkedLab ? linkedLab.id : liveSystem;
+  const picked = readySystems(systemProfiles.data).find(system => system.id === shownSystem);
+  const selectedProfile = picked?.collector === 'builtin_boutique' ? undefined : picked;
+  const env = envOfDriver(selectedProfile?.driver);
+  // The generator plans Bare Metal profiles and the Boutique lab (Chaos Mesh batches); other systems not yet.
+  const generates = env.kind === 'host' || !selectedProfile;
   const [liveResult, setLiveResult] = useState<(EvidenceResult & { live_window: LiveWindow }) | null>(null);
   const [outputCollapsed, setOutputCollapsed] = useState(false);
   const [reviewApprovalError, setReviewApprovalError] = useState<string | null>(null);
@@ -128,7 +138,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const primaryOptions = listPrimaryConnectOptions(settingsDoc);
   const primaryInfraId = resolvePrimaryInfraId(settingsDoc);
   const { clusteringMode: clusterMode, nClusters: clusterCount } = analysisOpts;
-  const pending = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const queue = useQueueState();
   const ui = useAnalysisState<AnalyzeUiState>(ANALYZE_UI_KEY, ANALYZE_UI_IDLE);
   const review = useAnalysisState<AnalyzeReview | null>(ANALYZE_REVIEW_KEY, null);
   const liveBusy = useIsMutating({ mutationKey: ANALYZE_MUTATION_KEY, exact: true }) > 0 || ui.phase === 'running';
@@ -136,7 +146,14 @@ export const TelemetryAdvisorPage: React.FC = () => {
   const validLookback = Number.isFinite(lookbackHours) && lookbackHours >= 1 && lookbackHours <= 24;
   const validObservation = Number.isInteger(observationMinutes) && observationMinutes >= 5 && observationMinutes <= 1440;
   const startEpoch = startLocal ? Math.floor(new Date(startLocal).getTime() / 60000) * 60 : null;
-  const nowEpoch = Math.floor(Date.now() / 1000);
+  // the clock moves on while the form is open: a window that ends too recently becomes valid without retyping
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(tick);
+  }, []);
+  const nowEpoch = Math.floor(nowMs / 1000);
+  const readyAt = startEpoch !== null && Number.isFinite(startEpoch) ? startEpoch + observationMinutes * 60 + LIVE_SETTLE_SECONDS : null;
   // A profiled system has its own retention, and its baseline must fit inside it too.
   const maxAgeSeconds = selectedProfile
     ? (selectedProfile.retention_seconds || 0) - (selectedProfile.baseline_hours || 0) * 3600
@@ -194,13 +211,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
         ...(windowKind === 'specific' && startEpoch !== null ? { observationStart: startEpoch } : {}),
         ...(baselineEndEpoch !== null ? { baselineEnd: baselineEndEpoch } : {}),
       };
-      if (!selectedProfile) {
-        return Object.keys(specific).length ? api.analyzeLiveEvidence(observationMinutes, liveInspect, specific)
-          : api.analyzeLiveEvidence(observationMinutes, liveInspect);
-      }
+      if (!selectedProfile) return api.analyzeLiveEvidence(observationMinutes, liveInspect, { ...specific, autoGenerate });
       // Model review is built for pod captures; a profiled system returns triage only.
       return api.analyzeLiveEvidence(observationMinutes, false,
-        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours });
+        { ...specific, system: selectedProfile.id, baselineHours: selectedProfile.baseline_hours, autoGenerate: autoGenerate && generates });
     },
     onMutate: () => {
       setLiveResult(null);
@@ -314,7 +328,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   return (
     <div className="analyze-workspace">
       <header className="analyze-header"><div><h1>Analyze</h1><p>Analyze live lab telemetry, or a dataset you pulled earlier. Both use the same evidence triage and optional model review.</p></div>
-        <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{pending.data ? inStage(pending.data.pending, 'approval').length : '—'}</strong></Link>
+        <Link className="approval-shortcut" to="/telemetry#approvals">Pending approvals <strong>{queue.loaded ? queue.counts.approval : '—'}</strong></Link>
       </header>
       {legacy && <CaptureAnalyzePanel />}
       {!SYNTHETIC_DEMO && <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300" data-testid="analysis-source">
@@ -337,18 +351,24 @@ export const TelemetryAdvisorPage: React.FC = () => {
               <p className="text-sm text-zinc-400">Read the latest lab telemetry, compare it with an earlier baseline, and triage each service. Read-only: nothing is injected or staged.</p>
             </div>
             <label className="block text-sm text-zinc-300">System
-              <select data-testid="live-system-select" value={liveSystem} disabled={anyAnalysisBusy}
+              <select data-testid="live-system-select" value={shownSystem} disabled={anyAnalysisBusy}
                 onChange={event => { setLiveSystem(event.target.value); setLiveResult(null); }}
                 className="mt-1 block rounded border border-industrial-800 bg-industrial-950 px-2 py-1.5 text-zinc-200">
-                <option value={BOUTIQUE_SYSTEM}>Boutique lab (Kubernetes)</option>
+                {!linkedLab && <option value={BOUTIQUE_SYSTEM} title="Built in, read through the approved lab Prometheus that the thesis evidence came from; it knows the 12 Boutique services only. Any other system is analyzed through its Connect profile.">
+                  Boutique lab (Kubernetes, pinned thesis source)</option>}
                 {readySystems(systemProfiles.data).map(system => (
-                  <option key={system.id} value={system.id}>{system.name || system.id} ({String(system.architecture).replace(/_/g, ' ')})</option>
+                  <option key={system.id} value={system.id}>{system.name || system.id} ({system.collector === 'builtin_boutique'
+                    ? 'Kubernetes, built-in Boutique collector, pinned thesis source'
+                    : String(system.architecture).replace(/_/g, ' ')})</option>
                 ))}
               </select>
             </label>
+            {picked?.collector === 'builtin_boutique' && <p className="text-[11px] text-zinc-500" data-testid="live-system-linked">
+              {picked.name || picked.id} uses the pinned Boutique lab Prometheus, so it is read by the built-in Boutique collector:
+              the same queries and services as the thesis evidence. The profile&apos;s own units are not used.</p>}
             {selectedProfile && <div className="rounded border border-industrial-800 p-2" data-testid="live-system-summary">
               <SystemProfileSummary profile={selectedProfile} />
-              <p className="mt-1 text-[11px] text-zinc-500">Its Prometheus is read through a local tunnel: the profile&apos;s own SSH tunnel if turned on in Settings, otherwise one you open by hand. Model review is not available for this system yet.</p>
+              <p className="mt-1 text-[11px] text-zinc-500">Its Prometheus is read through a local tunnel: the profile&apos;s own SSH tunnel if turned on in Settings, otherwise one you open by hand.</p>
             </div>}
             <fieldset className="flex flex-wrap gap-4 text-sm text-zinc-300">
               <legend className="text-zinc-400">Window</legend>
@@ -390,42 +410,66 @@ export const TelemetryAdvisorPage: React.FC = () => {
             </div>
             <label className="flex items-center gap-2 text-sm text-zinc-300">
               <input type="checkbox" checked={liveInspect && !selectedProfile} disabled={anyAnalysisBusy || !!selectedProfile}
-                onChange={event => setLiveInspect(event.target.checked)} />
+                aria-describedby="live-inspect-note" onChange={event => setLiveInspect(event.target.checked)} />
               Also send flagged services to the configured model for review.
             </label>
+            <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-300" data-testid="auto-generate-controls">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={autoGenerate && generates} disabled={anyAnalysisBusy || !generates}
+                  aria-describedby="auto-generate-note" onChange={event => setAutoGenerate(event.target.checked)} />
+                Generate chaos scenarios automatically when a real anomaly is found.
+              </label>
+              <button type="button" className="ui-button" data-testid="test-model-btn" disabled={llmTestMutation.isPending}
+                onClick={() => llmTestMutation.mutate()}>{llmTestMutation.isPending ? 'Testing model…' : 'Test model'}</button>
+              {llmTestMsg && <span role="status" className="text-xs text-zinc-400" data-testid="test-model-result">{llmTestMsg}</span>}
+            </div>
+            <p id="auto-generate-note" className="-mt-2 text-[11px] text-zinc-500">
+              {generates
+                ? `Uses the Settings → AI model (${activeProvider}${activeModel ? ` / ${activeModel}` : ''}) inside the generator's rules, rule draft if it fails. Proposals go to Pending approvals; nothing is queued.`
+                : `Not available for ${env.name} yet: the generator plans Bare Metal and Boutique lab faults only.`}</p>
+            <p id="live-inspect-note" className="-mt-2 text-[11px] text-zinc-500" data-testid="live-inspect-note">
+              {selectedProfile
+                ? `Not available for ${selectedProfile.name || selectedProfile.id}: model review reads Kubernetes pod captures only. The scenario generator below uses the Settings → AI model.`
+                : 'Uses the inspection model set on the API server (CHAOSGEN_INSPECTION_*), not the Settings → AI model.'}</p>
             {!validObservation && <p role="alert">Choose an observation window from 5 to 1440 minutes.</p>}
             {windowKind === 'specific' && !validWindowStart && <p role="alert" data-testid="live-window-invalid">
               {startLocal
-                ? `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
+                ? readyAt !== null && readyAt > nowEpoch && startEpoch! >= nowEpoch - maxAgeSeconds
+                  ? `The window must end at least two minutes ago: Analyze opens at ${new Date(readyAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })} local.`
+                  : `The window must start within the last ${Math.floor(maxAgeSeconds / 86400)} days and end at least two minutes ago.`
                 : 'Choose a start time for the window.'}
             </p>}
             {!validBaselineEnd && <p role="alert" data-testid="live-baseline-end-invalid">
               The fixed baseline must end no later than the window start and stay inside the telemetry retention.</p>}
-            {liveEvidence.error && <p role="alert" className="text-sm text-amber-300">{liveEvidence.error.message}</p>}
+            {liveEvidence.error && <p role="alert" className="text-sm text-collapsed">{liveEvidence.error.message}</p>}
             {liveResult && <p className="text-xs text-zinc-400" data-testid="live-window-note">
               {liveResult.live_window.window_kind === 'specific' ? 'Specific window: ' : 'Latest window: '}
-              {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,
+              {utcTime(liveResult.live_window.observation_start)} to {utcTime(liveResult.live_window.observation_end).slice(11)} UTC,{' '}
               {liveResult.live_window.baseline_kind === 'fixed'
                 ? `compared with the fixed baseline ${utcTime(liveResult.live_window.baseline_start)} to ${utcTime(liveResult.live_window.baseline_end).slice(11)} UTC.`
                 : `compared with the ${Math.round((liveResult.live_window.baseline_end - liveResult.live_window.baseline_start) / 3600)} h before it.`}
             </p>}
             {liveResult && liveResult.live_window.window_kind === 'specific' && (() => {
               const unknown = liveResult.report.services.filter(service => service.triage?.verdict === 'unknown').length;
-              return unknown > 0 && <p role="status" className="text-xs text-amber-200" data-testid="live-window-no-data">
+              return unknown > 0 && <p role="status" className="text-xs text-recovered" data-testid="live-window-no-data">
                 {unknown} of {liveResult.report.services.length} services have no usable data in that window. Collection uses the pods
                 running now, so a service whose pod was replaced after the window cannot be analyzed.
               </p>;
             })()}
             {liveResult && <EvidenceResults result={liveResult} onDrafted={toRun} />}
-            {liveResult && selectedProfile && liveResult.report.resource_scope === 'host' &&
-              <ScenarioGenerator key={`${selectedProfile.id}-${liveResult.live_window.observation_start}`} profileId={selectedProfile.id}
-                window={liveResult.live_window} onLoaded={toRun} />}
+            {liveResult && ((selectedProfile && liveResult.report.resource_scope === 'host') || !selectedProfile
+              ? <ScenarioGenerator key={`${selectedProfile?.id ?? BOUTIQUE_SYSTEM}-${liveResult.live_window.observation_start}`}
+                profileId={selectedProfile?.id ?? BOUTIQUE_SYSTEM}
+                window={liveResult.live_window} onLoaded={toRun} auto={liveResult.auto_generate} />
+              : <ScenarioGeneratorUnavailable envName={envOfScope(liveResult.report.resource_scope).name} />)}
       </section>}
       <div className="advanced-body" id="live-tools" style={{ padding: 0 }}>
           {legacy && <details className="ui-panel" data-testid="frozen-rollback">
             <summary className="cursor-pointer text-sm text-zinc-300">Rollback: frozen detectors (legacy)</summary>
             {/* Previous live analysis, kept as the rollback path. It scores the trained frozen detectors and
                 refuses when pod identity no longer matches the frozen bundle. */}
+            <p className="mt-2 text-[11px] text-zinc-500">The options and execution profile below apply only to this frozen path.
+              The live analysis above ignores them; the Run builder picks the profile an experiment runs on.</p>
             <div className="live-analysis-fields mt-3">
               <label>Lookback hours
                 <input type="number" min={1} max={24} value={lookbackHours}
@@ -484,6 +528,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
           </section>}
           */}
 
+          {legacy && <>
           <TelemetryAnalysisOptions
             frozen
             clusteringBusy={liveBusy || anyAnalysisBusy}
@@ -539,9 +584,19 @@ export const TelemetryAdvisorPage: React.FC = () => {
               Manage profiles → Settings Lab Profile / Connect
             </Link>
           </div>
+          </>}
 
-          <LabMeshPanel />
-          {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-rose-700 p-3 text-rose-300">{ui.error}</div>}
+          <section className="ui-panel space-y-2 text-sm" data-testid="environment-preparation" aria-labelledby="env-prep-title">
+            <h2 id="env-prep-title" className="flex items-center gap-2 font-semibold">Environment preparation
+              <span className="rounded border border-industrial-700 px-1.5 text-[10px] uppercase tracking-wider text-zinc-300"
+                data-testid="environment-badge">{env.name}</span></h2>
+            {selectedProfile
+              ? <p className="text-zinc-400" data-testid="environment-preparation-note">{env.kind === 'host'
+                ? `Nothing to prepare for ${selectedProfile.name || selectedProfile.id}: ${env.name} faults run through the aio-fault script installed on each host.`
+                : `Not available for ${selectedProfile.name || selectedProfile.id} yet: Lab Mesh prepares the Boutique lab only.`}</p>
+              : <LabMeshPanel />}
+          </section>
+          {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-collapsed-border bg-collapsed-muted p-3 text-collapsed">{ui.error}</div>}
           {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="review-outcome">{ui.outcome}</div>}
           {reviewApprovalError && <p role="alert">{reviewApprovalError}</p>}
           {review && <TelemetryReviewPanel key={review.review_id} review={review} onApproveScenario={scenario => {

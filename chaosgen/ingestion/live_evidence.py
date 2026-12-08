@@ -6,6 +6,8 @@ Identity is read before and after the range queries, and the capture is refused 
 
 collect_lifecycle: a lab-pod-lifecycle/1 file of every pod per service and its container restarts.
 
+collect_throttling: a lab-cpu-throttling/1 file (share of CFS periods throttled per service and minute).
+
 collect_http: a lab-http-evidence/1 file (request rate, error rate, p95 latency) for the frontend HTTP
 and checkoutservice RPC entry points.
 
@@ -18,7 +20,9 @@ import math
 import re
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 
+from chaosgen.evaluation.cpu_throttling import MAX_POINTS as THROTTLE_MAX_POINTS, SCHEMA as THROTTLE_SCHEMA
 from chaosgen.evaluation.http_evidence import MAX_POINTS, MINUTE, SCHEMA as HTTP_SCHEMA, load as load_http
 from chaosgen.evaluation.pod_lifecycle import SCHEMA as LIFECYCLE_SCHEMA
 from chaosgen.ml.frozen_capture import MAX_BINS, METRICS, SCHEMA
@@ -31,10 +35,28 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-ROSTER = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
-          "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
-          "redis-cart", "shippingservice")
-NAMESPACE = "default"
+@dataclass(frozen=True)
+class LabSystem:
+    """The built-in Boutique lab: the one system analyzed without a Connect profile, read through the pinned source.
+
+    Kept on purpose while the thesis evidence (Pack C, 12d, 12f) depends on this exact path; other Kubernetes
+    apps are analyzed through a Connect profile with container units instead."""
+    id: str
+    name: str
+    namespace: str
+    roster: tuple[str, ...]
+    http_service: str   # the HTTP entry point (OpenTelemetry service_name)
+    rpc_service: str    # the gRPC entry point
+
+
+BOUTIQUE = LabSystem(
+    id="boutique-lab", name="Boutique lab", namespace="default",
+    roster=("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
+            "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
+            "redis-cart", "shippingservice"),
+    http_service="frontend", rpc_service="checkoutservice")
+ROSTER = BOUTIQUE.roster
+NAMESPACE = BOUTIQUE.namespace
 MAX_RESPONSE = 6 * 1024 * 1024
 RESOURCE_METRICS = tuple(m for m in METRICS if not m.startswith("container_network"))
 NETWORK_METRICS = tuple(m for m in METRICS if m.startswith("container_network"))
@@ -161,8 +183,8 @@ def collect_resources(prom: Prometheus, start: int, end: int, roster=ROSTER) -> 
 
 
 
-HTTP = 'service_name="frontend"'
-RPC = 'service_name="checkoutservice"'
+HTTP = f'service_name="{BOUTIQUE.http_service}"'
+RPC = f'service_name="{BOUTIQUE.rpc_service}"'
 HC, HB = "http_server_request_duration_seconds_count", "http_server_request_duration_seconds_bucket"
 RC, RB = "rpc_server_call_duration_seconds_count", "rpc_server_call_duration_seconds_bucket"
 # Lab scrape interval is 30 s: a 1m rate window holds two samples and drops whole minutes of
@@ -214,6 +236,30 @@ def collect_lifecycle(prom: Prometheus, start: int, end: int, roster=ROSTER) -> 
         row["restarts"].sort(key=lambda e: (e["minute_end"], e["pod"]))
     return {"schema": LIFECYCLE_SCHEMA, "source_provenance": PROVENANCE, "start": start, "end": end,
             "services": services}
+
+
+def collect_throttling(prom: Prometheus, start: int, end: int, roster=ROSTER) -> dict:
+    """Per service and minute, the share of CFS periods throttled (the highest of its pods in that minute)."""
+    if start % MINUTE or end % MINUTE or not 0 < end - start or (end - start) // MINUTE > THROTTLE_MAX_POINTS:
+        raise ValueError("Use a minute-aligned window within the bounded point count")
+    pods = "^(" + "|".join(map(re.escape, roster)) + ")-[a-z0-9]+-[a-z0-9]+$"
+    flt = f'namespace="{NAMESPACE}",pod=~{json.dumps(pods)},container!="",job=~"k3s-cadvisor.*"'
+    share = (f"sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{{{flt}}}[{RATE_WINDOW}]))"
+             f" / sum by (pod) (rate(container_cpu_cfs_periods_total{{{flt}}}[{RATE_WINDOW}]))")
+    rows = prom.get("/api/v1/query_range", {"query": share, "start": start + MINUTE, "end": end,
+                                            "step": MINUTE})["data"]["result"]
+    by_minute: dict[str, dict[int, float]] = {name: {} for name in roster}
+    for row in rows:
+        service = re.match(pods, row["metric"].get("pod", ""))
+        if service is None:
+            raise ValueError("Throttling series outside the roster")
+        minutes = by_minute[service.group(1)]
+        for stamp, value in row["values"]:
+            tick, number = int(float(stamp)), float(value)
+            if tick % MINUTE == 0 and start < tick <= end and math.isfinite(number):
+                minutes[tick] = max(minutes.get(tick, 0.0), min(1.0, max(0.0, number)))
+    return {"schema": THROTTLE_SCHEMA, "source_provenance": PROVENANCE, "start": start, "end": end,
+            "services": {name: [[t, v] for t, v in sorted(m.items())] for name, m in by_minute.items()}}
 
 
 def collect_http(origin: str, start: int, end: int, provenance: str = PROVENANCE, *, opener=None) -> dict:

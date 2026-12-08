@@ -5,7 +5,8 @@ import { api } from '../lib/api';
 import { appendToDraft } from '../lib/runDraft';
 import { draftHostFault, draftPathFault, draftStep, faultLabel, type HostDraft } from '../lib/evidenceDraft';
 import { DOSE, saveHostDraft } from '../lib/hostFaults';
-import type { HostTelemetry } from './HostTelemetryForm';
+import { envOfScope } from '../lib/environments';
+import type { HostTelemetry } from './ProfileTelemetryForm';
 import type { CitedMeasurement, EvidenceResult, EvidenceStrength, LogCrossCheck, NetworkPathFinding } from '../lib/analyzeEvidence';
 
 type ServiceRow = EvidenceResult['report']['services'][number];
@@ -38,7 +39,7 @@ export function crossCheckText(check: LogCrossCheck): string {
   return only ? `${head} ${only} seen only in the logs.` : head;
 }
 export function networkPathText(f: NetworkPathFinding): string {
-  const at = `${new Date(f.first_minute_end * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
+  const at = `${new Date((f.first_minute_end - 60) * 1000).toISOString().slice(11, 16)}-${new Date(f.last_minute_end * 1000).toISOString().slice(11, 16)} UTC`;
   const upstream = f.caller_upstream_peak == null ? '' : `, ${f.caller} upstream time ${impactPeak('latency', f.caller_upstream_peak)}`;
   const peaks = `${f.caller} p95 ${impactPeak('latency', f.caller_peak)}, ${f.callee} ${f.callee_peak == null ? 'no data' : impactPeak('latency', f.callee_peak)}${upstream}`;
   return `${at} (${peaks}): ` + {
@@ -52,11 +53,12 @@ export function networkPathText(f: NetworkPathFinding): string {
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}/${row.service}`;
 
-const verdicts: Record<Verdict | 'none', { label: string; tone: string; rank: number; count: (n: number) => string }> = {
+// term is the triage verdict as stored in the evidence JSON, shown so the page and the file use one word.
+const verdicts: Record<Verdict | 'none', { label: string; term?: string; tone: string; rank: number; count: (n: number) => string }> = {
   eligible: { label: 'Eligible to draft', tone: 'attention', rank: 0, count: n => `${n} eligible to draft an experiment` },
-  transient: { label: 'Needs review', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
-  unknown: { label: 'Incomplete', tone: 'neutral', rank: 2, count: n => `${n} incomplete` },
-  noise: { label: 'Within range', tone: 'quiet', rank: 3, count: n => `${n} within range` },
+  transient: { label: 'Needs review', term: 'transient', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
+  unknown: { label: 'Incomplete', term: 'unknown', tone: 'neutral', rank: 2, count: n => `${n} incomplete` },
+  noise: { label: 'Within range', term: 'noise', tone: 'quiet', rank: 3, count: n => `${n} within range` },
   none: { label: 'Not triaged', tone: 'neutral', rank: 4, count: n => `${n} not triaged` },
 };
 const verdictOf = (row: ServiceRow) => verdicts[row.triage?.verdict ?? 'none'];
@@ -85,6 +87,37 @@ const impactLabel = {
   no_observations: 'Entry-point evidence had too few samples in the window. Impact is unknown.',
 };
 const impactCell = { observed: 'Observed', none_observed: 'None observed', unknown: 'Unknown' };
+// Impact is only compared for a service that deviated, so an in-range row was never checked rather than unknown.
+const impactOf = (row: ServiceRow) => !row.triage ? '—'
+  : row.triage.impact === 'unknown' && !row.triage.deviations.length ? 'Not checked' : impactCell[row.triage.impact];
+
+const HEAD = {
+  impact: 'Whether a user-facing error or latency window at the entry point overlapped this service’s deviation. Checked only for services that deviated.',
+  signals: 'Signals that stayed above their threshold for at least the persistence minimum.',
+  above: 'Minutes in the window above the threshold, summed over the unusual signals.',
+  longest: 'The longest unbroken stretch above the threshold, in minutes.',
+  range: 'The 5th to 95th percentile of the baseline.',
+  threshold: 'A minute is flagged above max(p95 + 2 × (p95 − p05), median × 1.2) of the baseline.',
+  lowest: 'The lowest minute in the observation window.',
+  highest: 'The highest minute in the observation window.',
+  change: 'How far the window left the normal range: highest minus p95, or lowest minus p05, and that as a share of the bound.',
+  aboveSignal: 'Minutes in the window above the threshold.',
+  episodes: 'Separate stretches above the threshold that lasted at least the persistence minimum.',
+  coverage: 'Minutes with a usable sample out of the minutes in the window.',
+};
+
+export function changeText(summary: { minimum: { value: number } | null; peak: { value: number } | null; unit: string;
+  baseline_comparison: { p05?: number; p95?: number } }): string {
+  const { p05, p95 } = summary.baseline_comparison;
+  if (p05 === undefined || p95 === undefined || !summary.peak || !summary.minimum) return '—';
+  const [delta, bound] = summary.peak.value > p95 ? [summary.peak.value - p95, p95]
+    : summary.minimum.value < p05 ? [summary.minimum.value - p05, p05] : [0, 0];
+  if (!delta) return 'Inside';
+  // a share is already a percentage: its change is in percentage points, and a share of a share would mislead
+  if (summary.unit === 'share') return `${delta > 0 ? '+' : '−'}${Number(Math.abs(delta * 100).toFixed(1))} points`;
+  const share = bound ? ` (${delta > 0 ? '+' : '−'}${Number(Math.abs(delta / bound * 100).toFixed(1))}%)` : '';
+  return `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), summary.unit)}${share}`;
+}
 const inspectionLabel: Record<EvidenceResult['inspection_status'], string> = {
   not_requested: 'Model inspection was not requested.',
   unconfigured: 'Model inspection requires a server provider and gateway authentication.',
@@ -118,12 +151,12 @@ function modelCell(review?: InspectionRow) {
 
 function Pill({ row }: { row: ServiceRow }) {
   const verdict = verdictOf(row);
-  return <span className="verdict-pill" data-tone={verdict.tone}>{verdict.label}</span>;
+  return <span className="verdict-pill" data-tone={verdict.tone}>{verdict.label}{verdict.term && ` (${verdict.term})`}</span>;
 }
 
 type HostProfile = { profile_id: string; telemetry?: Partial<HostTelemetry> };
 
-/** The saved Bare Metal profile's fault targets, read once: undefined while loading, null when the profile is gone. */
+/** A host profile's fault targets, read once: undefined while loading, null when the profile is gone. */
 function useHostProfile(profileId: string | undefined): HostProfile | null | undefined {
   const [profile, setProfile] = useState<HostProfile | null | undefined>(undefined);
   useEffect(() => {
@@ -141,38 +174,42 @@ function useHostProfile(profileId: string | undefined): HostProfile | null | und
 const hostDose = ({ request }: HostDraft) => DOSE[request.fault]
   ? ` ${request.dose} ${DOSE[request.fault]!.unit}` : '';
 
-function HostDraftButton({ profileId, draft, onDrafted }: { profileId: string; draft: HostDraft; onDrafted: () => void }) {
+/** One Draft fault button for every environment; only what it adds and where it stores it differ. */
+function DraftFault({ what, apply, onDrafted }: { what: string; apply: () => void; onDrafted: () => void }) {
   return <div className="evidence-draft">
-    <Button onClick={() => { saveHostDraft({ profile_id: profileId, ...draft }); onDrafted(); }}>Draft Bare Metal fault</Button>
-    <p>Adds {draft.request.fault}{hostDose(draft)} on {draft.request.unit} for {draft.request.seconds}s as a new stage in the Run
-      builder, from {draft.reason}, at the lowest dose. Check, Send to queue and Arm stay with you.</p>
+    <Button onClick={() => { apply(); onDrafted(); }}>Draft fault</Button>
+    <p>Adds {what} as one new stage in the Run builder, at the lowest dose. Draft tests one finding; Generate builds a
+      multi-stage scenario. Nothing is queued: Check, Send to queue and Arm stay with you.</p>
   </div>;
 }
 
+const hostWhat = (draft: HostDraft) =>
+  `${draft.request.fault}${hostDose(draft)} on ${draft.request.unit} for ${draft.request.seconds}s, from ${draft.reason},`;
+
 function DraftButton({ row, scope, onDrafted }: { row: ServiceRow; scope?: string; onDrafted: () => void }) {
-  const host = scope === 'host';
-  const profile = useHostProfile(host ? row.namespace : undefined);
-  if (host) {
+  const env = envOfScope(scope);
+  const profile = useHostProfile(env.kind === 'host' ? row.namespace : undefined);
+  if (env.kind === 'host') {
     const draft = profile && draftHostFault(row, profile.telemetry?.units ?? [], profile.telemetry?.max_fault_seconds);
-    if (draft) return <HostDraftButton profileId={row.namespace} draft={draft} onDrafted={onDrafted} />;
+    if (draft) return <DraftFault what={hostWhat(draft)} onDrafted={onDrafted}
+      apply={() => saveHostDraft({ profile_id: row.namespace, ...draft })} />;
     return <p data-testid="draft-unavailable">{profile === undefined ? 'Reading the profile’s fault targets…'
-      : profile ? `No allowed Bare Metal fault on ${row.service} matches the deviating signals. Allowed faults are set in Settings > Connect.`
+      : profile ? `No allowed ${env.name} fault on ${row.service} matches the deviating signals. Allowed faults are set in Settings > Connect.`
       : 'This profile is no longer saved, so no fault can be drafted.'}</p>;
   }
   const step = draftStep(row, scope);
   if (!step) return <p data-testid="draft-unavailable">{scope && scope !== 'pod'
     ? 'No fault can be drafted for this resource scope.'
-    : 'No builder fault matches the deviating signals. Build the experiment in the Run tab.'}</p>;
-  return <div className="evidence-draft">
-    <Button onClick={() => { appendToDraft(step); onDrafted(); }}>Draft in Run builder</Button>
-    <p>Adds {faultLabel(step.fault)} on {row.service} for {step.duration} as a new stage, at the lowest dose. Check, Send to queue and Arm stay with you.</p>
-  </div>;
+    : `No ${env.name} fault matches the deviating signals. Build the experiment in the Run tab.`}</p>;
+  return <DraftFault what={`${faultLabel(step.fault)} on ${row.service} for ${step.duration}`} onDrafted={onDrafted}
+    apply={() => appendToDraft(step)} />;
 }
 
 function PathDraft({ finding, profileId, onDrafted }: { finding: NetworkPathFinding; profileId: string; onDrafted: () => void }) {
   const profile = useHostProfile(finding.status === 'path_suspected' ? profileId : undefined);
   const draft = profile && draftPathFault(finding, profile.telemetry?.units ?? [], profile.telemetry?.max_fault_seconds);
-  return draft ? <HostDraftButton profileId={profileId} draft={draft} onDrafted={onDrafted} /> : null;
+  return draft ? <DraftFault what={hostWhat(draft)} onDrafted={onDrafted}
+    apply={() => saveHostDraft({ profile_id: profileId, ...draft })} /> : null;
 }
 
 function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
@@ -207,14 +244,14 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
             {deviation.signal === 'pod_lifecycle' || deviation.signal === 'restarts'
               ? <>{deviation.signal === 'restarts' ? 'Restarts' : 'Pod lifecycle'}: {(row.pod_lifecycle?.events ?? []).map(e =>
                   `${e.kind} at ${clock(e.minute_end)}`).join(', ') || plural(deviation.episodes, 'event')}</>
-              : <>{label(deviation.signal)}: {deviation.outside_minutes} min outside range, {plural(deviation.episodes, 'episode')},
+              : <>{label(deviation.signal)}: {deviation.outside_minutes} min above threshold, {plural(deviation.episodes, 'episode')},
                 longest {deviation.longest_episode_minutes} min</>}
           </li>)}
           {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
-            {window.service} {label(window.signal)}: {window.minutes} min above range from {clock(window.first_minute_end)}, peak {impactPeak(window.signal, window.peak)}
+            {window.service} {label(window.signal)}: {window.minutes} min above its limit from {clock(window.first_minute_end - 60)}, peak {impactPeak(window.signal, window.peak)}
           </li>)}
           {triage.isolated_excursions?.map(item => <li key={`iso-${item.signal}`}>
-            {label(item.signal)}: isolated excursion, {item.outside_minutes} min outside range
+            {label(item.signal)}: isolated excursion, {item.outside_minutes} min above threshold
           </li>)}
         </ul>}
     </div>}
@@ -233,19 +270,27 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
     <div className="evidence-table-wrap">
       <table className="evidence-table">
         <caption>Signals</caption>
-        <thead><tr><th scope="col">Metric</th><th scope="col">Usable minutes</th><th scope="col">Minimum</th><th scope="col">Peak</th>
-          <th scope="col">Historical range</th><th scope="col">Outside minutes</th></tr></thead>
+        <thead><tr><th scope="col">Metric</th><th scope="col" title={HEAD.range}>Normal range</th>
+          <th scope="col" title={HEAD.threshold}>Threshold</th><th scope="col" title={HEAD.lowest}>Lowest</th>
+          <th scope="col" title={HEAD.highest}>Highest</th><th scope="col" title={HEAD.change}>Change vs normal</th>
+          <th scope="col" title={HEAD.aboveSignal}>Minutes above threshold</th><th scope="col" title={HEAD.episodes}>Episodes</th>
+          <th scope="col" title={HEAD.coverage}>Data coverage</th></tr></thead>
         <tbody>{Object.entries(row.signals).map(([signal, summary]) => {
           const comparison = summary.baseline_comparison;
+          const episodes = triage?.deviations.find(d => d.signal === signal)?.episodes;
           return <tr key={signal}>
             <th scope="row">{label(signal)}</th>
-            <td>{summary.usable_minutes}/{summary.expected_minutes}</td>
+            <td>{comparison.p05 !== undefined && comparison.p95 !== undefined
+              ? comparison.p05 === comparison.p95 ? `always ${formatValue(comparison.p05, summary.unit)}`
+                : `${formatValue(comparison.p05, summary.unit)} to ${formatValue(comparison.p95, summary.unit)}` : label(comparison.status)}</td>
+            <td>{comparison.reference_high != null ? formatValue(comparison.reference_high, summary.unit) : '—'}</td>
             {[summary.minimum, summary.peak].map((point, index) => <td key={index}>{point
               ? <>{formatValue(point.value, summary.unit)}<time dateTime={utc(point.minute_end)}>{clock(point.minute_end)}</time></>
               : '—'}</td>)}
-            <td>{comparison.p05 !== undefined && comparison.p95 !== undefined
-              ? `${formatValue(comparison.p05, summary.unit)} to ${formatValue(comparison.p95, summary.unit)}` : label(comparison.status)}</td>
+            <td>{changeText(summary)}</td>
             <td>{comparison.outside_minutes ?? '—'}</td>
+            <td>{episodes ?? (comparison.outside_minutes ? '—' : 0)}</td>
+            <td>{summary.usable_minutes}/{summary.expected_minutes} min</td>
           </tr>;
         })}</tbody>
       </table>
@@ -256,7 +301,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
       <p>{modelCell(review)}{review.reason && `. Reason: ${label(review.reason)}`}</p>
       {!!review.baseline_deviations.length && <div><h6>Baseline deviations</h6><Measurements points={review.baseline_deviations} /></div>}
       {!!review.evidence?.length && <div><h6>Model citations</h6><Measurements points={review.evidence} /></div>}
-      {review.rejected_assessment && <div><h6 className="text-amber-200">Rejected assessment for review</h6>
+      {review.rejected_assessment && <div><h6 className="text-recovered">Rejected assessment for review</h6>
         <p>{label(review.rejected_assessment.assessment)}: {label(review.rejected_assessment.reason)}</p>
         <Measurements points={review.rejected_assessment.evidence} />
       </div>}
@@ -264,7 +309,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
   </section>;
 }
 
-/** onDrafted (navigate to the Run tab) enables Draft in Run builder on eligible services. */
+/** onDrafted (navigate to the Run tab) enables Draft fault on eligible services. */
 export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult; onDrafted?: () => void }) {
   const { report, inspection } = result;
   const reviewOf = (row: ServiceRow) => inspection?.services.find(item => keyOf(item) === keyOf(row));
@@ -303,8 +348,9 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
       <table className="evidence-table evidence-overview">
         <caption>{namespace ? `Services in ${namespace}` : 'Services'}, most urgent first; eligible services by recurrence, then severity. Select one to see its signals.</caption>
         <thead><tr>
-          <th scope="col">Service</th><th scope="col">Verdict</th><th scope="col">Deviating signals</th>
-          <th scope="col">Outside min</th><th scope="col">Longest min</th><th scope="col">User impact</th>
+          <th scope="col">Service</th><th scope="col">Verdict</th><th scope="col" title={HEAD.impact}>User impact</th>
+          <th scope="col" title={HEAD.signals}>Unusual signals</th><th scope="col" title={HEAD.above}>Time above threshold</th>
+          <th scope="col" title={HEAD.longest}>Longest stretch</th>
           {inspection && <th scope="col">Model</th>}
         </tr></thead>
         <tbody>{rows.map(row => {
@@ -318,10 +364,10 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
             </th>
             <td><Pill row={row} />{rankOf(row) && report.eligible_ranking!.length > 1 &&
               <span className="evidence-meta"> #{rankOf(row)} by evidence</span>}</td>
+            <td>{impactOf(row)}</td>
             <td>{deviations.length ? deviations.map(d => label(d.signal)).join(', ') : '—'}</td>
-            <td>{deviations.length ? deviations.reduce((sum, d) => sum + d.outside_minutes, 0) : '—'}</td>
-            <td>{deviations.length ? Math.max(...deviations.map(d => d.longest_episode_minutes)) : '—'}</td>
-            <td>{row.triage ? impactCell[row.triage.impact] : '—'}</td>
+            <td>{deviations.length ? `${deviations.reduce((sum, d) => sum + d.outside_minutes, 0)} min` : '—'}</td>
+            <td>{deviations.length ? `${Math.max(...deviations.map(d => d.longest_episode_minutes))} min` : '—'}</td>
             {inspection && <td>{modelCell(reviewOf(row))}</td>}
           </tr>;
         })}</tbody>
@@ -341,14 +387,17 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
           {report.baseline_experiments.runs.map(run => run.run_id.slice(0, 8)).join(', ')} and 5 min of recovery after each.
         </span>}</dd></div>
       {report.user_impact && <div><dt>Entry point</dt>
-        <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.</dd></div>}
+        <dd>{impactLabel[report.user_impact.status]} Workload: {report.user_impact.workload.status}.
+          {report.user_impact.status === 'evaluated' && <span data-testid="impact-summary">{report.user_impact.windows.length
+            ? ` User impact: ${report.user_impact.windows.map(w => `${w.service} ${label(w.signal)} ${clock(w.first_minute_end - 60).slice(0, 5)}–${clock(w.last_minute_end)}, peak ${impactPeak(w.signal, w.peak)}`).join('; ')}.`
+            : ' User impact: none in this window.'}</span>}</dd></div>}
       {report.log_cross_check?.map(check => <div key={check.access_log} data-testid={`log-cross-check-${check.access_log}`}>
         <dt>Access log {check.access_log}</dt><dd>{crossCheckText(check)}</dd></div>)}
       {report.network_paths?.map(f => <div key={`${f.caller}-${f.first_minute_end}`} data-testid={`network-path-${f.caller}-${f.first_minute_end}`}>
         <dt>Path {f.caller} → {f.callee}</dt><dd>{networkPathText(f)}
           {onDrafted && report.resource_scope === 'host' && namespace &&
             <PathDraft finding={f} profileId={namespace} onDrafted={onDrafted} />}</dd></div>)}
-      <div><dt>Unavailable inputs</dt><dd>{report.unavailable_inputs.join(', ') || 'None'}</dd></div>
+      <div><dt>Not used in this analysis</dt><dd>{report.unavailable_inputs.join(', ') || 'Nothing: every input was collected.'}</dd></div>
       <div><dt>Model</dt><dd>{inspectionLabel[result.inspection_status]}
         {inspection && ` ${inspection.usage.requests} model calls, ${inspection.usage.reserved_tokens.toLocaleString()} tokens reserved.`}</dd></div>
     </dl>

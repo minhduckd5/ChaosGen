@@ -72,3 +72,12 @@ it('adds optional entry-point evidence to the evidence envelope only when suppli
     http_baseline: [{ entry: 'a' }, { entry: 'b' }],
   });
 });
+
+it('names the failed checks of an object error detail instead of [object Object]', async () => {
+  const { api } = await import('./api');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: { message: 'The scenario does not pass its checks.',
+    checks: [{ where: 'stage 1 step 1', check: 'fault_allowed', status: 'fail', detail: 'kill is not allowed on backend-host' },
+      { where: 'scenario', check: 'name', status: 'pass', detail: 'ok' }] } }), { status: 422 })));
+  await expect(api.approveHostProposal('x')).rejects.toThrow(
+    'The scenario does not pass its checks. stage 1 step 1 · fault_allowed: kill is not allowed on backend-host');
+});

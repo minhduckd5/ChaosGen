@@ -1,4 +1,4 @@
-"""Generate Bare Metal chaos scenarios from the anomalies one Analyze report caught (Track A).
+"""Generate chaos scenarios from the anomalies one Analyze report caught (Track A on Bare Metal, Track B on Kubernetes).
 
 Grouping is the "mix" the user chose on 2026-12-01:
 1. This module proposes candidate groups from evidence only: impact windows that overlap in time, a deviation that
@@ -7,8 +7,8 @@ Grouping is the "mix" the user chose on 2026-12-01:
 2. The configured model decides within those groups: one combined scenario per group, or one scenario per anomaly.
    It must cite the anomaly ids each scenario explains and say why.
 3. A deterministic validator rejects anything that is not backed by shared evidence or does not pass the same
-   host_scenario.check_scenario the Run builder uses. Without a model, a rule-based draft gives one scenario per
-   anomaly that a unit's own signal can reproduce.
+   host_scenario.check_scenario the Run builder uses (a Kubernetes target brings its own ``check``: the batch Check).
+   Without a model, a rule-based draft gives one scenario per anomaly that a unit's own signal can reproduce.
 Nothing here runs a fault: a generated scenario still goes through Check, Send to queue and Arm.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from chaosgen.evaluation.host_fault_plan import DOSES, FAULTS
 from chaosgen.evaluation.host_scenario import check_scenario
+from chaosgen.evaluation.telemetry_evidence import MIN_PERSISTENCE
 
 MAX_SCENARIOS = 6
 SLACK_SECONDS = 60  # impact windows within a minute of each other count as overlapping
@@ -127,11 +128,17 @@ def groups(report: dict[str, Any], found: list[dict[str, Any]]) -> list[dict[str
 
 # --- 2. the model's proposal (or the rule-based fallback) ----------------------------------------------------------
 
-RULES = {  # a unit's own signal → the wrapper fault that reproduces it, lowest rung (same as the Run builder draft)
-    r"^(pod_lifecycle|restarts)$": ("kill", 0, 30),
-    r"^(host_cpu_busy|jvm_cpu)$": ("cpu", 10, 60),
-    r"^(host_memory_used|jvm_heap_used)$": ("memory", 64, 60),
-    r"^host_(rx|tx)_bytes$": ("latency", 100, 60),
+RESTART = r"^(pod_lifecycle|restarts)$"
+CPU = r"^(host_cpu_busy|jvm_cpu|cpu_usage_\w+|cpu_throttled|container_cpu|container_throttled)$"
+MEMORY = r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used|memory_usage|memory_working_set|container_memory)$"
+TRAFFIC = r"^(host_|container_)?(rx|tx)_bytes$"
+HEAP = r"^(jvm_heap_after_gc|jvm_gc_per_minute)$"   # heap pressure: the heap fault, not a memory limit (OOM kill)
+RULES = {  # a unit's own signal → the fault that reproduces it, lowest rung (same as the Run builder draft)
+    RESTART: ("kill", 0, 30),
+    CPU: ("cpu", 10, 60),
+    MEMORY: ("memory", 64, 60),
+    TRAFFIC: ("latency", 100, 60),
+    HEAP: ("heap", 256, 180),
 }
 
 
@@ -140,11 +147,12 @@ def topology(profile: Any) -> dict[str, Any]:
     return {"units": [{"name": u.name, "role": u.role, "host": u.ssh_host, "service": u.service,
                        "allowed_faults": list(u.allowed_faults)} for u in t.units],
             "entry_points": [{"name": e.name, "forwards_to": getattr(e, "upstream", "") or None} for e in t.entry_points],
-            "doses": {f: ({"unit": DOSES[f][0], "low": DOSES[f][1], "high": DOSES[f][2]} if DOSES[f] else None) for f in FAULTS},
+            "doses": {f: ({"unit": DOSES[f][0], "low": DOSES[f][1], "high": DOSES[f][2]} if DOSES[f] else None)
+                      for f in FAULTS if any(f in u.allowed_faults for u in t.units)},
             "seconds": {"low": 10, "high": t.max_fault_seconds}}
 
 
-SYSTEM = """You design chaos-engineering scenarios for a bare-metal system. The anomalies below were observed in it.
+SYSTEM = """You design chaos-engineering scenarios for a running system. The anomalies below were observed in it.
 Propose scenarios that reproduce them in a controlled way, so the operator can test whether the system handles the
 incident and recovers. Reply with one JSON object: {"scenarios": [{"name", "mode", "group_id", "explains", "why",
 "stages": [{"steps": [{"unit", "fault", "dose", "seconds"}]}]}]}.
@@ -154,9 +162,11 @@ Rules:
   (set group_id). Never combine anomalies from different groups or ungrouped anomalies.
 - Use only units with role "target" and only their allowed_faults. Dose within the fault's range (0 for kill/stop);
   seconds within the given range. Start low: the operator raises the dose after a clean run.
-- Stages run one after another; steps inside one stage run together and must be on different hosts.
+- Stages run one after another; steps inside one stage run together and must be on different units.
 - Every anomaly in explains must be reproduced by a fault in the scenario: a restart needs kill or stop on that unit,
-  a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, a suspected network path needs
+  a cpu deviation needs cpu on that unit, a memory deviation needs memory on that unit, heap pressure (jvm_heap_after_gc,
+  jvm_gc_per_minute) needs heap on that unit (dose = the new heap limit in MiB; smaller is harsher; the validator sets
+  it from the heap limit seen in the window and runs heap at least 180 s), a suspected network path needs
   latency, loss or partition, a slow callee needs a resource fault behind it (cpu, memory, kill, stop, or a database
   fault db_block / db_pause / db_stop on the database unit). Anomalies with reproducible=false (user-impact windows,
   deviations on protected units) are effects and need no fault of their own, but a scenario must also explain at
@@ -198,13 +208,22 @@ def fallback(found: list[dict[str, Any]], profile: Any) -> GenReply:
 
 # Which faults reproduce a unit's own signal. A user-impact window is an effect, so it needs no fault of its own.
 REPRODUCES = [
-    (r"^(pod_lifecycle|restarts)$", {"kill", "stop"}),
-    (r"^(host_cpu_busy|jvm_cpu)$", {"cpu"}),
-    (r"^(host_memory_used|jvm_heap_used|jvm_nonheap_used)$", {"memory"}),
-    (r"^host_(rx|tx)_bytes$", {"latency", "loss", "partition"}),
+    (RESTART, {"kill", "stop"}),
+    (CPU, {"cpu"}),
+    (MEMORY, {"memory"}),
+    (TRAFFIC, {"latency", "loss", "partition"}),
+    (HEAP, {"heap"}),
 ]
 LOWEST_DOSE = {"cpu": 10, "memory": 64, "latency": 100, "loss": 5}  # the Run builder's first rung; raise it after a clean run
-RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop"}
+MILDEST_HEAP = 256  # heap is the other way round: the first rung is the largest limit; lower it after a clean run
+# A heap run must outlast Analyze's persistence rule after the JVM restarts onto the smaller heap (about 30-60 s), or
+# heap-after-GC is out for one minute only and the run is judged on restarts (2026-12-05: 120 s missed, 300 s named it).
+HEAP_MIN_SECONDS = MIN_PERSISTENCE * 60 + 60
+# The JVM's reported heap max (jvm_memory_max_bytes, area=heap) leaves out one survivor space under Serial GC, so it
+# reads below -Xmx; measured on plan12 at 768 MiB (742.4 reported) and 36 MiB (34.8 reported), the same 1.0345 both times.
+REPORTED_TO_XMX = 1.0345
+MIB = 1 << 20
+RESOURCE_FAULTS = {"cpu", "memory", "kill", "stop", "db_block", "db_pause", "db_stop", "heap"}
 NETWORK_FAULTS = {"latency", "loss", "partition"}
 
 
@@ -250,19 +269,56 @@ def uncovered(explains: list[str], steps: list[dict[str, Any]], by_id: dict[str,
     return missing
 
 
-def clamp(request: dict[str, Any]) -> list[str]:
-    """Lower every dose above the first rung to it, in place. Returns what changed."""
-    notes = []
+def heap_limits(report: dict[str, Any]) -> dict[str, tuple[int, float]]:
+    """{unit: (dose, reported MiB)} for units whose heap limit fell in the window: the lowest reported heap max is
+    under 90 % of its baseline median. The dose is that limit as -Xmx, so a generated run reproduces the incident's
+    heap instead of starting at the mildest rung. Units without such evidence are absent."""
+    out = {}
+    for row in report.get("services") or []:
+        signal = (row.get("signals") or {}).get("jvm_heap_max") or {}
+        low = (signal.get("minimum") or {}).get("value")
+        base = (signal.get("baseline_comparison") or {}).get("median")
+        if low and base and low < 0.9 * base:
+            dose = round(low / MIB * REPORTED_TO_XMX)
+            out[row["service"]] = (max(dose, DOSES["heap"][1]), round(low / MIB, 1))
+    return out
+
+
+def clamp(request: dict[str, Any], heap: Optional[dict[str, tuple[int, float]]] = None,
+          max_seconds: Optional[int] = None) -> list[str]:
+    """Set doses in place: every dose above the first rung is lowered to it, except heap, which takes the window's own
+    heap limit when the evidence shows one (else its mildest rung) and runs at least HEAP_MIN_SECONDS (capped by the
+    profile's limit). Returns what changed, one line each."""
+    notes, heap = [], heap or {}
     for s_index, stage in enumerate(request["stages"], 1):
         for step in stage["steps"]:
+            where = f"stage {s_index}: {step['fault']} on {step['unit']}"
+            if step["fault"] == "heap":
+                seen = heap.get(step["unit"])
+                if seen and step["dose"] != seen[0]:
+                    notes.append(f"dose set from the evidence (heap limit fell to {seen[1]} MiB in the window): "
+                                 f"{where} {step['dose']} -> {seen[0]}")
+                    step["dose"] = seen[0]
+                elif not seen and step["dose"] < MILDEST_HEAP:
+                    notes.append(f"dose set to the first rung: {where} {step['dose']} -> {MILDEST_HEAP}")
+                    step["dose"] = MILDEST_HEAP
+                floor = min(HEAP_MIN_SECONDS, max_seconds or HEAP_MIN_SECONDS)
+                if step["seconds"] < floor:
+                    notes.append(f"duration raised so Analyze can judge heap after GC ({MIN_PERSISTENCE} min must "
+                                 f"persist): {where} {step['seconds']} s -> {floor} s")
+                    step["seconds"] = floor
+                elif max_seconds and step["seconds"] > max_seconds:
+                    step["seconds"] = max_seconds
+                continue
             low = LOWEST_DOSE.get(step["fault"])
             if low is not None and step["dose"] > low:
-                notes.append(f"stage {s_index}: {step['fault']} on {step['unit']} {step['dose']} -> {low}")
+                notes.append(f"dose set to the first rung: {where} {step['dose']} -> {low}")
                 step["dose"] = low
     return notes
 
 def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: list[dict[str, Any]], profile: Any,
-             mode: str, max_parallel: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+             mode: str, max_parallel: int,
+             heap: Optional[dict[str, tuple[int, float]]] = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     known = {a["id"] for a in found}
     by_id = {a["id"]: a for a in found}
     group_of = {m: g["id"] for g in candidate_groups for m in g["anomalies"]}
@@ -295,8 +351,9 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
         if missing:
             refuse("does not reproduce what it claims to explain: " + "; ".join(missing))
             continue
-        clamped = clamp(request)
-        result = check_scenario(profile, request, max_parallel)
+        clamped = clamp(request, heap, getattr(getattr(profile, "telemetry", None), "max_fault_seconds", None))
+        own_check = getattr(profile, "check", None)  # a Kubernetes target checks with the batch Check
+        result = own_check(request, max_parallel) if callable(own_check) else check_scenario(profile, request, max_parallel)
         if not result["valid"]:
             refuse("does not pass Check: " + "; ".join(f"{c['where']} {c['check']}: {c['detail']}"
                                                       for c in result["checks"] if c["status"] != "pass"))
@@ -305,10 +362,10 @@ def validate(reply: GenReply, found: list[dict[str, Any]], candidate_groups: lis
             refuse("duplicate of another proposal")
             continue
         seen.add(result["content_id"])
-        accepted.append({"name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
+        accepted.append({**({"batch": result["batch"]} if "batch" in result else {}), "name": request["name"], "mode": s.mode, "group_id": group_of.get(s.explains[0]) if s.mode == "combined" else None,
                          "explains": s.explains, "why": s.why, "request": request, "content_id": result["content_id"],
                          "estimated_seconds": result["estimated_seconds"],
-                         "adjustments": [f"dose lowered to the first rung: {n}" for n in clamped]})
+                         "adjustments": clamped})
         if len(accepted) == MAX_SCENARIOS:
             break
     return accepted, rejected
@@ -353,18 +410,20 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
             note = f"model unavailable ({_cause(exc)}); used the rule-based draft"
     if reply is None:
         reply = fallback(found, profile)
-    accepted, rejected = validate(reply, found, candidate_groups, profile, mode, max_parallel)
+    heap = heap_limits(report)
+    accepted, rejected = validate(reply, found, candidate_groups, profile, mode, max_parallel, heap)
     retried = False
     if source == "model" and rejected:
         # one retry, never more: the model sees what the validator refused and why
         try:
             again, still = validate(ask_model(provider, view, mode, rejected), found, candidate_groups, profile, mode,
-                                    max_parallel)
+                                    max_parallel, heap)
             retried = True
             ids = {a["content_id"] for a in accepted}
             accepted += [a for a in again if a["content_id"] not in ids][:max(0, MAX_SCENARIOS - len(accepted))]
             rejected = [{**r, "round": 1} for r in rejected] + [{**r, "round": 2} for r in still]
         except Exception as exc:  # noqa: BLE001
             note = f"retry unavailable ({_cause(exc)}); kept the first answer"
-    return {**base, "status": "generated" if accepted else "none_valid", "source": source, "note": note,
+    return {**base, "kind": getattr(profile, "kind", "host"), "status": "generated" if accepted else "none_valid",
+            "source": source, "note": note,
             "retried": retried, "scenarios": accepted, "rejected": rejected}

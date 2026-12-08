@@ -13,12 +13,12 @@ export function ToolsPage() {
   const found = detect.data;
   return (
     <div className="space-y-4" data-testid="tools-page">
-      <section className="p-6 pb-0 max-w-6xl mx-auto font-mono space-y-3">
+      <section className="p-6 pb-0 max-w-6xl mx-auto space-y-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Wrench className="w-5 h-5 text-violet-400" />
-          <h1 className="text-lg font-bold text-zinc-100 tracking-tight">TOOLS</h1>
+          <Wrench className="w-5 h-5 text-cyan-400" />
+          <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Tools</h1>
           <button type="button" disabled={detect.isPending} onClick={() => detect.mutate()}
-            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-industrial-700 text-xs text-zinc-200 disabled:opacity-40">
+            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-industrial-700 text-xs text-zinc-200 disabled:opacity-60">
             <RefreshCw className="w-3.5 h-3.5" /> {detect.isPending ? 'Detecting…' : 'Detect on execution profile'}
           </button>
         </div>

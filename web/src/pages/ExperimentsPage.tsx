@@ -2,12 +2,8 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical,
-  OctagonAlert,
   Play,
   RotateCcw,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
   Clock,
   Terminal,
 } from 'lucide-react';
@@ -16,19 +12,21 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
-import { inStage } from '../lib/queueStage';
-import { countRunOutcomes, outcomeLabel, runOutcome } from '../lib/runOutcome';
+import { hostInfraId, hostRunName, runningHost, useQueueState } from '../lib/queue';
+import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
+import { runOutcomeStatus } from '../lib/status';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
 import { BatchBuilder } from '../components/BatchBuilder';
-import { HostQueue } from '../components/HostQueue';
+import { HaltButton } from '../components/HaltButton';
 
 export const ExperimentsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const tabs = ['queue', 'run', 'history'] as const;
   const tab = tabs.find(value => value === params.get('tab')) || 'queue'; // also old ?tab=approvals links
-  const pendingQuery = useQuery({ queryKey: ['pending'], queryFn: api.getPending, refetchInterval: 3000 });
+  const queue = useQueueState();
   const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown> } | null>(null);
   const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
@@ -129,10 +127,13 @@ export const ExperimentsPage: React.FC = () => {
   };
 
   // a batch holds the run between stages, so HALT must stay available in its gaps too
-  // EMERGENCY HALT also reaches Bare Metal faults, which run outside the orchestrator's state machine
-  const hostRunning = useQuery({ queryKey: ['host-faults'], queryFn: () => api.listHostFaults(), refetchInterval: 5000, retry: false });
+  // EMERGENCY HALT also reaches host faults, which run outside the orchestrator's state machine
   const isActive = !!status?.run_in_progress || (status?.state && status.state !== 'idle' && status.state !== 'pending_approval')
-    || !!hostRunning.data?.running.length;
+    || queue.counts.running > 0;
+  // Active run detail follows the Kubernetes orchestrator; while it is idle, a running Bare Metal run takes its place
+  const host = isActiveRun ? undefined : runningHost(queue);
+  const hostSteps = host?.steps ?? [];
+  const hostTotal = host?.plan.stages?.reduce((n, stage) => n + stage.steps.length, 0) ?? (host ? 1 : 0);
 
   const counts = countRunOutcomes(runs);
   const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
@@ -161,7 +162,7 @@ export const ExperimentsPage: React.FC = () => {
           </p>
         </div>
 
-        <button className="approval-shortcut" onClick={() => setParams({ tab: 'queue' })}>Pending queue <strong>{pendingQuery.data ? inStage(pendingQuery.data.pending, 'queued').length : '—'}</strong></button>
+        <button className="approval-shortcut" onClick={() => setParams({ tab: 'queue' })}>Pending queue <strong>{queue.loaded ? queue.counts.queued : '—'}</strong></button>
         {/* Emergency HALT & Operator Direct Hatch */}
         <div className="flex items-center gap-3">
           <button
@@ -172,14 +173,7 @@ export const ExperimentsPage: React.FC = () => {
             <span>Advanced JSON</span>
           </button>
 
-          <button
-            onClick={() => setHaltDialogOpen(true)}
-            disabled={haltMutation.isPending || !isActive}
-            className="flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded shadow-lg shadow-rose-900/40 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <OctagonAlert className="w-4 h-4" />
-            <span>EMERGENCY HALT</span>
-          </button>
+          <HaltButton active={isActive} busy={haltMutation.isPending} onClick={() => setHaltDialogOpen(true)} />
         </div>
       </div>
 
@@ -195,7 +189,7 @@ export const ExperimentsPage: React.FC = () => {
           }}>
           {value === 'queue' ? 'Pending queue' : value[0].toUpperCase() + value.slice(1)}</button>)}
       </div>
-      {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /><HostQueue /></section>}
+      {tab === 'queue' && <section role="tabpanel" id="panel-queue" aria-labelledby="tab-queue"><PendingApprovals stage="queued" /></section>}
       {tab === 'run' && <section role="tabpanel" id="panel-run" aria-labelledby="tab-run" className="experiment-run">
       <QueryFeedback label="Run status" query={statusQuery} />
       <BatchBuilder />
@@ -215,44 +209,50 @@ export const ExperimentsPage: React.FC = () => {
               state-only — logs come from /v1/runs/active/log.
             </p>
           </div>
-          <div className="text-xs font-mono space-y-1 text-right">
+          <div className="text-xs space-y-1 text-right [font-variant-numeric:tabular-nums]">
             <div>
               <span className="text-zinc-500">state </span>
-              <span className="text-amber-300" data-testid="active-run-fsm">
-                {status?.state || 'unknown'}
+              <span className="text-zinc-200" data-testid="active-run-fsm">
+                {host ? 'bare metal running' : status?.state || 'unknown'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">run_id </span>
               <span className="text-zinc-300">
-                {status?.active_run?.run_id || activeLog?.run_id || '—'}
+                {host?.plan.run_id || status?.active_run?.run_id || activeLog?.run_id || '—'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">infra </span>
-              <span className="text-cyan-300">
-                {status?.active_run?.infra_id || activeLog?.infra_id || '—'}
+              <span className="font-mono text-zinc-300">
+                {host ? hostInfraId(host.profile_id) : status?.active_run?.infra_id || activeLog?.infra_id || '—'}
               </span>
             </div>
             <div>
               <span className="text-zinc-500">elapsed </span>
               <span className="text-zinc-300">
-                {status?.active_run?.elapsed_seconds != null
+                {host?.armed_at != null
+                  ? `${Math.max(0, Math.round(Date.now() / 1000 - host.armed_at))}s`
+                  : status?.active_run?.elapsed_seconds != null
                   ? `${status.active_run.elapsed_seconds}s`
                   : '—'}
               </span>
             </div>
           </div>
         </div>
-        <div className="p-3 border-b border-industrial-800 text-xs font-mono text-zinc-400 flex flex-wrap gap-3">
-          <span>experiment: {status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
-          <span>sources: {(activeLog?.sources || []).join(', ') || '—'}</span>
+        <div className="p-3 border-b border-industrial-800 text-xs text-zinc-400 flex flex-wrap gap-3">
+          <span>experiment: {host ? hostRunName(host) : status?.active_run?.name || activeLog?.experiment_name || '—'}</span>
+          <span>sources: {host ? 'Bare Metal queue' : (activeLog?.sources || []).join(', ') || '—'}</span>
         </div>
         <pre
           className="p-4 max-h-[32rem] overflow-auto text-[11px] font-mono text-zinc-300 bg-industrial-950/80 whitespace-pre-wrap"
           data-testid="active-run-log"
         >
-          {activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}
+          {host
+            ? [`Bare Metal run in progress, armed by ${host.armed_by || 'unknown'}: ${hostSteps.length} of ${hostTotal} step(s) finished.`,
+              ...hostSteps.map(s => `stage ${s.stage} · ${s.fault} on ${s.unit}: ${s.outcome}${s.abort_reason ? ` (${s.abort_reason})` : ''}`),
+              'Each step ends on its host\'s own timer; EMERGENCY HALT or the row\'s Halt in Pending queue reverts it now.'].join('\n')
+            : activeLog?.lines?.length ? activeLog.lines.join('\n') : !status ? 'Run status unavailable.' : isActiveRun ? 'Waiting for run output.' : 'No active run.'}
         </pre>
       </div>
 
@@ -384,7 +384,6 @@ export const ExperimentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-industrial-800">
                 {filteredRuns.map((run) => {
-                  const outcome = outcomeLabel(runOutcome(run)).toUpperCase();
                   return (
                     <tr key={run.run_id} className="hover:bg-industrial-850/50 transition-colors">
                       {/* Run ID & Name */}
@@ -392,7 +391,7 @@ export const ExperimentsPage: React.FC = () => {
                         <div className="font-semibold text-zinc-100">{run.name}</div>
                         <div className="text-[10px] text-zinc-500 mt-0.5">
                           ID: <span className="text-zinc-400">{run.run_id.substring(0, 8)}...</span>
-                          {/^[0-9a-f]{16}$/.test(run.run_id) && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
+                          {runOutcome(run) !== 'running' && <a className="ml-2 text-cyan-300 underline" href={`/evaluation?run=${run.run_id}`}>Verdict</a>}
                         </div>
                       </td>
 
@@ -430,36 +429,7 @@ export const ExperimentsPage: React.FC = () => {
 
                       {/* Outcome Badge */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        {outcome === 'RUNNING' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800 text-[10px] animate-pulse">
-                            <RotateCcw className="w-3 h-3 animate-spin" />
-                            RUNNING
-                          </span>
-                        ) : outcome === 'PASS' || outcome === 'SUCCESS' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" />
-                            PASS
-                          </span>
-                        ) : outcome === 'FAIL' || outcome === 'FAILURE' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800 text-[10px] font-bold">
-                            <XCircle className="w-3 h-3" />
-                            FAIL
-                          </span>
-                        ) : outcome === 'PARTIAL' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800 text-[10px] font-bold">
-                            <AlertTriangle className="w-3 h-3" />
-                            PARTIAL
-                          </span>
-                        ) : outcome === 'HALTED' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-950 text-orange-400 border border-orange-800 text-[10px] font-bold">
-                            <OctagonAlert className="w-3 h-3" />
-                            HALTED
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px]">
-                            {outcome || 'UNKNOWN'}
-                          </span>
-                        )}
+                        <StatusIndicator status={runOutcomeStatus(runOutcome(run))} variant="compact" className="text-[11px]" />
                       </td>
 
                       {/* Notes */}

@@ -34,9 +34,9 @@ export interface NarrativeVsFactsDiffProps {
 // MODIFIED: ground-truth labels inherit the recorded outcome's severity.
 function factVerdictColor(value: string): string {
   const outcome = value.toUpperCase();
-  if (outcome.includes('FAIL') || outcome.includes('BREACH')) return 'text-rose-400';
-  if (outcome.includes('PARTIAL') || outcome.includes('INCONCLUSIVE') || outcome.includes('DEGRADED')) return 'text-amber-400';
-  if (outcome.includes('PASS') || outcome.includes('HEALTHY')) return 'text-emerald-400';
+  if (outcome.includes('FAIL') || outcome.includes('BREACH')) return 'text-collapsed';
+  if (outcome.includes('PARTIAL') || outcome.includes('INCONCLUSIVE') || outcome.includes('DEGRADED')) return 'text-recovered';
+  if (outcome.includes('PASS') || outcome.includes('HEALTHY')) return 'text-survived';
   return 'text-zinc-300';
 }
 
@@ -109,17 +109,17 @@ export const NarrativeVsFactsDiff: React.FC<NarrativeVsFactsDiffProps> = ({
           )}
         </div>
 
-        <div className="rounded border border-emerald-900/40 bg-industrial-950/80 p-3">
-          <div className="mb-2 flex items-center gap-1.5 font-semibold uppercase tracking-wider text-emerald-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+        <div className="rounded border border-industrial-800 bg-industrial-950/80 p-3">
+          <div className="mb-2 flex items-center gap-1.5 font-semibold uppercase tracking-wider text-zinc-300">
+            <span className="h-2 w-2 rounded-full bg-zinc-500" />
             Ground Truth (Hard Facts)
           </div>
           {unpaired ? (
-            <div className="space-y-2 rounded border border-amber-900/50 bg-amber-950/30 p-3 text-amber-200">
-              <div className="font-semibold uppercase tracking-wider text-amber-400">
+            <div className="space-y-2 rounded border border-recovered-border bg-recovered-muted p-3 text-recovered">
+              <div className="font-semibold uppercase tracking-wider text-recovered">
                 No matching telemetry / verdict
               </div>
-              <p className="text-[11px] text-amber-200/90">
+              <p className="text-[11px] text-recovered">
                 {unpairedReason ||
                   `No paired ground-truth row for run_id=${runId || '∅'}. Numbers are not fabricated.`}
               </p>
@@ -149,7 +149,7 @@ export const NarrativeVsFactsDiff: React.FC<NarrativeVsFactsDiffProps> = ({
                   <span className="text-zinc-500">Steady State Restored:</span>
                   <span
                     className={
-                      telemetryFacts.steady_state_recovered ? 'text-emerald-400' : 'text-amber-400'
+                      telemetryFacts.steady_state_recovered ? 'text-survived' : 'text-recovered'
                     }
                   >
                     {telemetryFacts.steady_state_recovered ? 'YES' : 'NO / DRIFT'}

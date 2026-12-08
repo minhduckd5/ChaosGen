@@ -2,6 +2,11 @@
  * Theme tokens. Tailwind utilities resolve these channels so existing
  * industrial/zinc/cyan/status classes follow the Settings selection.
  * Channel values are space-separated RGB for Tailwind alpha modifiers.
+ *
+ * --s-<role>-* are status roles (survived, recovered, collapsed, running,
+ * pending, neutral): fg = text/icon, bg = muted fill, border, solid = strong fill,
+ * on = text on solid. Components use roles, never raw hues for status.
+ * tokens.contrast.test.ts enforces WCAG AA for every pair in every theme.
  */
 
 :root,
@@ -34,6 +39,7 @@ html[data-theme='claude'] {
   --c-cyan-800: 228 200 188;
   --c-cyan-900: 236 214 204;
   --c-cyan-950: 246 235 230;
+  --c-accent-on: 255 255 255;
   --c-emerald-300: 21 128 84;
   --c-emerald-400: 15 122 78;
   --c-emerald-500: 5 122 85;
@@ -74,6 +80,39 @@ html[data-theme='claude'] {
   --c-scroll-track: 240 238 230;
   --c-scroll-thumb: 212 208 196;
   --c-scroll-thumb-hover: 183 179 168;
+  --s-survived-fg: 4 120 87;
+  --s-survived-bg: 230 245 236;
+  --s-survived-border: 5 150 105;
+  --s-survived-solid: 4 120 87;
+  --s-survived-on: 255 255 255;
+  --s-recovered-fg: 166 74 6;
+  --s-recovered-bg: 253 243 224;
+  --s-recovered-border: 194 100 10;
+  --s-recovered-solid: 166 74 6;
+  --s-recovered-on: 255 255 255;
+  --s-collapsed-fg: 190 18 60;
+  --s-collapsed-bg: 253 236 238;
+  --s-collapsed-border: 215 30 70;
+  --s-collapsed-solid: 190 18 60;
+  --s-collapsed-on: 255 255 255;
+  --s-running-fg: 29 78 216;
+  --s-running-bg: 232 240 254;
+  --s-running-border: 59 110 230;
+  --s-running-solid: 29 78 216;
+  --s-running-on: 255 255 255;
+  --s-pending-fg: 84 79 128;
+  --s-pending-bg: 238 237 245;
+  --s-pending-border: 125 120 165;
+  --s-pending-solid: 84 79 128;
+  --s-pending-on: 255 255 255;
+  --s-neutral-fg: 94 93 89;
+  --s-neutral-bg: 240 238 230;
+  --s-neutral-border: 143 139 128;
+  --s-neutral-solid: 94 93 89;
+  --s-neutral-on: 255 255 255;
+  --shadow-e1: 0 1px 2px rgb(42 38 32 / 0.06);
+  --shadow-e2: 0 2px 8px rgb(42 38 32 / 0.08);
+  --shadow-e3: 0 12px 32px rgb(42 38 32 / 0.14);
 }
 
 html[data-theme='claude-dark'] {
@@ -105,6 +144,7 @@ html[data-theme='claude-dark'] {
   --c-cyan-800: 107 70 56;
   --c-cyan-900: 74 48 40;
   --c-cyan-950: 61 44 38;
+  --c-accent-on: 255 255 255;
   --c-emerald-300: 110 231 183;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;
@@ -145,6 +185,39 @@ html[data-theme='claude-dark'] {
   --c-scroll-track: 48 48 46;
   --c-scroll-thumb: 92 90 84;
   --c-scroll-thumb-hover: 122 119 111;
+  --s-survived-fg: 110 231 183;
+  --s-survived-bg: 22 60 46;
+  --s-survived-border: 16 185 129;
+  --s-survived-solid: 52 211 153;
+  --s-survived-on: 20 20 19;
+  --s-recovered-fg: 252 211 77;
+  --s-recovered-bg: 72 50 14;
+  --s-recovered-border: 217 150 30;
+  --s-recovered-solid: 251 191 36;
+  --s-recovered-on: 20 20 19;
+  --s-collapsed-fg: 253 164 175;
+  --s-collapsed-bg: 82 28 40;
+  --s-collapsed-border: 251 113 133;
+  --s-collapsed-solid: 251 113 133;
+  --s-collapsed-on: 20 20 19;
+  --s-running-fg: 147 197 253;
+  --s-running-bg: 30 46 84;
+  --s-running-border: 96 165 250;
+  --s-running-solid: 96 165 250;
+  --s-running-on: 20 20 19;
+  --s-pending-fg: 200 195 235;
+  --s-pending-bg: 58 56 78;
+  --s-pending-border: 150 144 190;
+  --s-pending-solid: 180 174 220;
+  --s-pending-on: 20 20 19;
+  --s-neutral-fg: 212 209 199;
+  --s-neutral-bg: 58 57 53;
+  --s-neutral-border: 143 139 128;
+  --s-neutral-solid: 183 179 168;
+  --s-neutral-on: 20 20 19;
+  --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.30);
+  --shadow-e2: 0 2px 8px rgb(0 0 0 / 0.35);
+  --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 html[data-theme='industrial'] {
@@ -176,6 +249,7 @@ html[data-theme='industrial'] {
   --c-cyan-800: 21 94 117;
   --c-cyan-900: 22 78 99;
   --c-cyan-950: 8 51 68;
+  --c-accent-on: 9 10 15;
   --c-emerald-300: 110 231 183;
   --c-emerald-400: 52 211 153;
   --c-emerald-500: 16 185 129;
@@ -216,4 +290,37 @@ html[data-theme='industrial'] {
   --c-scroll-track: 14 17 23;
   --c-scroll-thumb: 40 48 70;
   --c-scroll-thumb-hover: 60 71 100;
+  --s-survived-fg: 110 231 183;
+  --s-survived-bg: 6 46 36;
+  --s-survived-border: 16 185 129;
+  --s-survived-solid: 52 211 153;
+  --s-survived-on: 9 10 15;
+  --s-recovered-fg: 252 211 77;
+  --s-recovered-bg: 62 36 6;
+  --s-recovered-border: 217 150 30;
+  --s-recovered-solid: 251 191 36;
+  --s-recovered-on: 9 10 15;
+  --s-collapsed-fg: 253 164 175;
+  --s-collapsed-bg: 70 10 28;
+  --s-collapsed-border: 251 113 133;
+  --s-collapsed-solid: 251 113 133;
+  --s-collapsed-on: 9 10 15;
+  --s-running-fg: 147 197 253;
+  --s-running-bg: 22 36 80;
+  --s-running-border: 96 165 250;
+  --s-running-solid: 96 165 250;
+  --s-running-on: 9 10 15;
+  --s-pending-fg: 200 195 235;
+  --s-pending-bg: 40 38 70;
+  --s-pending-border: 140 134 190;
+  --s-pending-solid: 180 174 220;
+  --s-pending-on: 9 10 15;
+  --s-neutral-fg: 212 212 216;
+  --s-neutral-bg: 39 39 42;
+  --s-neutral-border: 113 113 122;
+  --s-neutral-solid: 161 161 170;
+  --s-neutral-on: 9 10 15;
+  --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.40);
+  --shadow-e2: 0 2px 8px rgb(0 0 0 / 0.45);
+  --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.55);
 }

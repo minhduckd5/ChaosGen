@@ -7,14 +7,15 @@ import { InfraProvider } from '../context/InfraContext';
 import { ExperimentsPage } from './ExperimentsPage';
 import { CatalogRoute } from './CatalogPage';
 import { api } from '../lib/api';
+import { draftStageCount, loadDraft } from '../lib/runDraft';
 import type { PendingExperiment } from '../types';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(), getPending: vi.fn(), getStatus: vi.fn(), getHistory: vi.fn(), getActiveRunLog: vi.fn(),
-  getCatalog: vi.fn(), queueCatalog: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
+  listTemplates: vi.fn(), saveTemplate: vi.fn(), approveScript: vi.fn(), armPending: vi.fn(), rejectPending: vi.fn(), rejectAllPending: vi.fn(),
   halt: vi.fn(), runDirect: vi.fn(), updateSettings: vi.fn(),
   checkBatch: vi.fn(), queueBatch: vi.fn(), armBatch: vi.fn(), removeBatch: vi.fn(), getBatchVerdict: vi.fn(), getTargetInventory: vi.fn(),
-  listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(),
+  listBatchTemplates: vi.fn(), saveBatchTemplate: vi.fn(), deleteBatchTemplate: vi.fn(), listHostFaults: vi.fn(),
 } }));
 
 let queue: PendingExperiment[] = [];
@@ -26,15 +27,15 @@ beforeEach(() => {
   queue = [];
   sessionStorage.clear();
   vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 0, templates: [] });
+  vi.mocked(api.listTemplates).mockResolvedValue({ count: 0, templates: [] });
   vi.mocked(api.getBatchVerdict).mockRejectedValue(new Error('404'));
   vi.mocked(api.getSettings).mockResolvedValue({ settings: { connect: { primary_driver: 'kubernetes',
     active_kubernetes_profile_id: 'synthetic', kubernetes_profiles: [{ profile_id: 'synthetic', name: 'Synthetic profile', kubeconfig: 'synthetic-config', context: 'synthetic' }] } } });
   vi.mocked(api.getPending).mockImplementation(async () => ({ state: queue.length ? 'pending_approval' : 'idle', count: queue.length, pending: queue }));
   vi.mocked(api.getStatus).mockResolvedValue({ state: 'idle', pending_count: 0 });
   vi.mocked(api.getHistory).mockResolvedValue({ count: 0, runs: [] });
+  vi.mocked(api.listHostFaults).mockResolvedValue({ items: [], running: [] });
   vi.mocked(api.getActiveRunLog).mockResolvedValue({ state: 'idle', active: false, lines: [], sources: [] });
-  vi.mocked(api.getCatalog).mockResolvedValue({ scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture', architecture: 'synthetic', fault_type: 'network_latency', tags: ['synthetic'], source: 'synthetic' }], count: 1 });
-  vi.mocked(api.queueCatalog).mockImplementation(async () => { queue = [scenario]; return { queued: true, name: scenario.name }; });
   vi.mocked(api.armPending).mockResolvedValue({ ran: false, reason: 'Synthetic execution deliberately blocked' });
   vi.mocked(api.runDirect).mockResolvedValue({ status: 'synthetic', run_id: 'synthetic-run', result: {} });
   vi.spyOn(window, 'alert').mockImplementation(() => {});
@@ -49,17 +50,25 @@ function setup(tab = 'library') {
   </QueryClientProvider>);
 }
 
-it('adds a Catalog script to the Run builder instead of the queue', async () => {
-  vi.mocked(api.getCatalog).mockResolvedValue({ count: 1, scenarios: [{ name: scenario.name, description: 'Synthetic UI fixture',
-    architecture: 'synthetic', fault_type: 'network_latency', tags: [], source: 'synthetic',
-    defaults: { name: 'synthetic', description: 'd', duration: '45s', params: { latency: '150ms' } } }] });
+it('loads a Catalog template into the Run builder, where steps sharing a target are linked', async () => {
+  vi.mocked(api.listTemplates).mockResolvedValue({ count: 1, templates: [{ name: 'latency-then-kill', description: 'd',
+    hypothesis: null, architecture: 'synthetic', tags: [], source: 'saved', environment: 'kubernetes', unavailable_reason: null,
+    gap_seconds: 30, saved_by: 'synthetic', saved_at: null, stages: [
+      { steps: [{ slot: 'A', faults: [{ fault_type: 'network_latency', duration: '45s', latency: '150ms' }] }] },
+      { steps: [{ slot: 'A', faults: [{ fault_type: 'process_kill', duration: '30s' }] }] }] }] });
   setup();
-  await userEvent.click(await screen.findByRole('button', { name: 'Add to run' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Load into run' }));
+  expect(screen.getByTestId('added-notice')).toHaveTextContent('as stages 1–2');
+  expect(screen.queryByTestId('batch-builder')).toBeNull();                    // stays on the Catalog
+  await userEvent.click(screen.getByRole('button', { name: 'Open the Run builder' }));
   expect(await screen.findByTestId('batch-builder')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByLabelText('Stage 1 step 1 fault')).toHaveValue('network_latency');
   expect(screen.getByLabelText('Stage 1 step 1 duration')).toHaveValue('45s');
-  expect(api.queueCatalog).not.toHaveBeenCalled();
+  expect(screen.getAllByTestId('linked-target')[0]).toHaveTextContent('linked to 1 other step');
+  await userEvent.type(screen.getByLabelText('Stage 2 step 1 target'), 'cart');
+  expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('cart');
+  expect(screen.getByLabelText('Stage 2 step 1 target')).toHaveValue('cart');
 });
 
 it('saves a checked batch to the Catalog only while it is unchanged since Check', async () => {
@@ -74,7 +83,7 @@ it('saves a checked batch to the Catalog only while it is unchanged since Check'
   await userEvent.selectOptions(screen.getByLabelText('Template architecture'), 'microservices');
   await userEvent.type(screen.getByLabelText('Template tags'), 'CPU, Auto Scaling, cpu');
   await userEvent.type(screen.getByLabelText('Template hypothesis'), 'cart keeps answering');
-  await userEvent.click(screen.getByRole('button', { name: 'Save template' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save batch' }));
   expect(await screen.findByText(/Saved my-batch to the Catalog/)).toBeInTheDocument();
   expect(api.saveBatchTemplate).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[0][0], CHECKED_EARLY.content_id,
     { architecture: 'microservices', tags: ['cpu', 'auto-scaling'], hypothesis: 'cart keeps answering' });
@@ -123,6 +132,25 @@ it('keeps HALT armed and never calls it when the operator cancels', async () => 
   expect(screen.getByRole('button', { name: 'EXECUTE HALT' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Abort / Cancel' }));
   expect(api.halt).not.toHaveBeenCalled();
+});
+
+it('shows a running Bare Metal scenario in Active run detail while the orchestrator is idle', async () => {
+  const armed = Math.round(Date.now() / 1000) - 40;
+  vi.mocked(api.listHostFaults).mockResolvedValue({ running: ['9a9a9a9a9a9a9a9a'], items: [{ kind: 'scenario',
+    profile_id: 'p12', approved_hash: 'h', queued_by: 'owner', queued_at: armed - 60, state: 'running', trusted: true,
+    armed_by: 'owner', armed_at: armed, request: { name: 'cpu-then-kill', gap_seconds: 30, stages: [] },
+    plan: { run_id: '9a9a9a9a9a9a9a9a', name: 'cpu-then-kill', stages: [{ steps: [{}] }, { steps: [{}] }] } as never,
+    steps: [{ run_id: 'aaaaaaaaaaaaaaaa', stage: 1, unit: 'backend-jvm', fault: 'cpu', outcome: 'success' }] }] });
+  setup('run');
+  const detail = await screen.findByTestId('active-run-detail');
+  await waitFor(() => expect(within(detail).getByTestId('active-run-fsm')).toHaveTextContent('bare metal running'));
+  expect(detail).toHaveTextContent('9a9a9a9a9a9a9a9a');
+  expect(detail).toHaveTextContent('connect-host:p12');
+  expect(detail).toHaveTextContent('experiment: cpu-then-kill');
+  expect(detail).toHaveTextContent(/elapsed 4\ds/);
+  expect(screen.getByTestId('active-run-log')).toHaveTextContent('1 of 2 step(s) finished');
+  expect(screen.getByTestId('active-run-log')).toHaveTextContent('stage 1 · cpu on backend-jvm: success');
+  expect(screen.getByRole('button', { name: 'EMERGENCY HALT' })).toBeEnabled();
 });
 
 it('leaves HALT uncovered while a direct run is still in flight', async () => {
@@ -369,4 +397,26 @@ it('clears the last batch summary from the page until a newer batch finishes', a
   setup('queue');  // the next batch's summary shows again
   expect(await screen.findByTestId('batch-verdict')).toBeInTheDocument();
   localStorage.clear();
+});
+
+it('shows the batch resilience class next to the step outcomes', async () => {
+  localStorage.clear();
+  vi.mocked(api.getBatchVerdict).mockResolvedValue({ ...VERDICT, resilience: {
+    class: 'recovered', reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.' } });
+  setup('queue');
+  const line = await screen.findByTestId('batch-resilience');
+  expect(line).toHaveTextContent('RECOVERED · Users were affected (frontend error_rate; 2 impact minute(s))');
+  expect(line.querySelector('[data-role]')).toHaveAttribute('data-role', 'recovered');
+  localStorage.clear();
+});
+
+it('clears a Kubernetes draft after confirmation, so the next Catalog load starts it again', async () => {
+  setup('run');
+  await userEvent.type(await screen.findByLabelText('Stage 1 step 1 target'), 'cart');
+  await waitFor(() => expect(draftStageCount()).toBe(1));
+  await userEvent.click(screen.getByRole('button', { name: /Clear draft/ }));
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+  expect(screen.getByLabelText('Stage 1 step 1 target')).toHaveValue('');
+  await waitFor(() => expect(draftStageCount()).toBe(0));
+  expect(loadDraft().name).toBe('my-batch');
 });

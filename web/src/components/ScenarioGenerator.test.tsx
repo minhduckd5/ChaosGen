@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { api } from '../lib/api';
 import { ScenarioGenerator } from './ScenarioGenerator';
 import { takeOpenRequest } from './HostScenarioBuilder';
@@ -36,4 +37,24 @@ it('generates from the Analyze window without the model unless asked, and loads 
   expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
   expect(takeOpenRequest()).toBe('p12');
   expect(takeOpenRequest()).toBeNull();
+});
+
+it('says when the automatic generation after an Analyze filed nothing, and why', async () => {
+  const poll = vi.spyOn(api, 'getAutoGeneration').mockResolvedValue({ status: 'none_valid', started_at: 5, finished_at: 9,
+    source: 'model', filed: 0, rejected: ['does not pass Check: s1 dose'] });
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
+    <ScenarioGenerator profileId="p12" window={window} onLoaded={vi.fn()} auto={{ status: 'started', anomalies: 3, started_at: 5 }} />
+  </QueryClientProvider></MemoryRouter>);
+  expect(await screen.findByTestId('auto-generate-result')).toHaveTextContent(
+    "Automatic generation filed nothing: every proposal broke the generator's rules (does not pass Check: s1 dose)");
+  expect(poll).toHaveBeenCalledWith('p12');
+});
+
+it('ignores an automatic generation result from an older Analyze', async () => {
+  vi.spyOn(api, 'getAutoGeneration').mockResolvedValue({ status: 'generated', started_at: 1, filed: 2, source: 'model' });
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
+    <ScenarioGenerator profileId="p12" window={window} onLoaded={vi.fn()} auto={{ status: 'started', anomalies: 3, started_at: 5 }} />
+  </QueryClientProvider></MemoryRouter>);
+  await waitFor(() => expect(api.getAutoGeneration).toHaveBeenCalled());
+  expect(screen.queryByTestId('auto-generate-result')).toBeNull();
 });

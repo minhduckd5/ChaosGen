@@ -26,7 +26,7 @@ export const EventDrawer: React.FC<EventDrawerProps> = ({
         <div className="flex items-center gap-2">
           <Radio
             className={`w-4 h-4 ${
-              connected ? 'text-emerald-400 animate-pulse' : 'text-zinc-500'
+              connected ? 'text-survived' : 'text-zinc-500'
             }`}
           />
           <span className="text-xs font-semibold text-zinc-200 uppercase tracking-wider">

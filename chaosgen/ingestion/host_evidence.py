@@ -1,11 +1,13 @@
 """Read-only evidence collection for profiled systems: native hosts and Kubernetes pods.
 
-A unit is a host (node_exporter) or one JVM application (Spring Boot actuator) selected by exact labels from the
-profile. Identity depends on the profile:
+A unit is a host (node_exporter), one JVM application (Spring Boot actuator) selected by exact labels from the
+profile, or a Kubernetes workload's containers (cAdvisor), whatever runtime they use. Identity depends on the unit:
 
 - host: the scrape instance. A change in node_boot_time_seconds or process_start_time_seconds is a restart.
-- kubernetes_pod: the pod_uid label on the app's own series. A new pod_uid is a replacement; a change in
+- kubernetes_pod, JVM: the pod_uid label on the app's own series. A new pod_uid is a replacement; a change in
   process_start_time_seconds within one pod is a container restart.
+- kubernetes_pod, container: the pod name, from container_start_time_seconds. A new pod is a replacement; a moved
+  start time within one pod is a container restart.
 
 The output feeds the same triage as the Boutique path, with this module's signal set.
 """
@@ -37,10 +39,17 @@ MINUTE = 60
 SUPPORT = 360
 MAX_WINDOW = 24 * 3600
 MAX_PODS_PER_UNIT = 64
+# Heap pressure (Track A: -Xmx36m kept the heap full after every GC). Older Micrometer versions lack some of these,
+# so a capture without them leaves the signal out instead of making the unit incomplete.
+# A node_exporter without the conntrack collector (or a host without nf_conntrack loaded) likewise leaves it out.
+OPTIONAL = frozenset({"jvm_heap_after_gc", "jvm_gc_per_minute", "jvm_heap_max", "host_conntrack_fill"})
 UNITS = {
     "host_cpu_busy": "cores", "host_memory_used": "bytes",
-    "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second",
+    "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second", "host_conntrack_fill": "share",
     "jvm_cpu": "cores", "jvm_heap_used": "bytes", "jvm_nonheap_used": "bytes", "jvm_threads": "threads",
+    "jvm_heap_after_gc": "share", "jvm_gc_per_minute": "runs/minute", "jvm_heap_max": "bytes",
+    "container_cpu": "cores", "container_memory": "bytes", "container_throttled": "periods/second",
+    "container_rx_bytes": "bytes/second", "container_tx_bytes": "bytes/second",
 }
 
 
@@ -145,8 +154,35 @@ def _sel(selector: dict, *extra: str) -> str:
     return "{" + ",".join(parts) + "}"
 
 
+def workload_pods(unit: Unit) -> str:
+    """Pod names of a Deployment (name-<template hash>-<5 char id>) or StatefulSet (name-<ordinal>), as a pod=~ matcher.
+
+    The fixed suffix shapes keep a sibling workload out: frontend-v2-0 is not a pod of frontend."""
+    return "pod=~" + json.dumps(f"^{unit.workload}-([a-z0-9]{{6,10}}-[a-z0-9]{{5}}|[0-9]+)$")
+
+
+def _containers(unit: Unit, metric: str, rate_window: str | None = None) -> str:
+    """One series per container: max by (pod, container) drops duplicate scrapes (cAdvisor has one job per node);
+    container!="" leaves out the pod cgroup and the sandbox."""
+    series = f'{metric}{_sel(unit.selector, workload_pods(unit), "container!=" + json.dumps(""))}'
+    if rate_window:
+        series = f"rate({series}[{rate_window}])"
+    return f"sum(max by (pod, container) ({series}))"
+
+
 def resource_queries(unit: Unit, window: str) -> dict[str, str]:
     s = unit.selector
+    if unit.resources == "container":
+        # Pod network is counted once per pod and interface (the series has no container label).
+        net = lambda metric: (f"sum(max by (pod, interface) (rate({metric}"
+                              f"{_sel(s, workload_pods(unit))}[{window}])))")
+        return {
+            "container_cpu": _containers(unit, "container_cpu_usage_seconds_total", window),
+            "container_memory": _containers(unit, "container_memory_working_set_bytes"),
+            "container_throttled": _containers(unit, "container_cpu_cfs_throttled_periods_total", window),
+            "container_rx_bytes": net("container_network_receive_bytes_total"),
+            "container_tx_bytes": net("container_network_transmit_bytes_total"),
+        }
     busy, nic = "mode!=" + json.dumps("idle"), "device!=" + json.dumps("lo")
     if unit.resources == "node_exporter":
         return {
@@ -154,20 +190,38 @@ def resource_queries(unit: Unit, window: str) -> dict[str, str]:
             "host_memory_used": f"sum(node_memory_MemTotal_bytes{_sel(s)} - node_memory_MemAvailable_bytes{_sel(s)})",
             "host_rx_bytes": f"sum(rate(node_network_receive_bytes_total{_sel(s, nic)}[{window}]))",
             "host_tx_bytes": f"sum(rate(node_network_transmit_bytes_total{_sel(s, nic)}[{window}]))",
+            # S2 c50ed606: VM230's 8192-entry table filled and the kernel dropped new connections; rx/tx only rose
+            "host_conntrack_fill": f"max(node_nf_conntrack_entries{_sel(s)} / node_nf_conntrack_entries_limit{_sel(s)})",
         }
     return {
         "jvm_cpu": f"max(process_cpu_usage{_sel(s)}) * max(system_cpu_count{_sel(s)})",
         "jvm_heap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("heap"))})',
         "jvm_nonheap_used": f'sum(jvm_memory_used_bytes{_sel(s, "area=" + json.dumps("nonheap"))})',
         "jvm_threads": f"sum(jvm_threads_live_threads{_sel(s)})",
+        # share of the long-lived heap still used right after a collection: near 1 when the heap is too small
+        "jvm_heap_after_gc": f"max(jvm_memory_usage_after_gc{_sel(s)})",
+        "jvm_gc_per_minute": f"sum(rate(jvm_gc_pause_seconds_count{_sel(s)}[{window}])) * 60",
+        # a pool without a limit reports -1 (G1 eden, survivor); the old generation then carries the heap limit
+        "jvm_heap_max": f'sum(jvm_memory_max_bytes{_sel(s, "area=" + json.dumps("heap"))} > 0)',
     }
 
 
 def identity_query(unit: Unit, identity: str = "host") -> str:
+    if unit.resources == "container":
+        return (f'max by (pod) (container_start_time_seconds'
+                f'{_sel(unit.selector, workload_pods(unit), "container!=" + json.dumps(""))})')
     if identity == "kubernetes_pod":
         return f"max by (pod, pod_uid) (process_start_time_seconds{_sel(unit.selector)})"
     metric = "node_boot_time_seconds" if unit.resources == "node_exporter" else "process_start_time_seconds"
     return f"max({metric}{_sel(unit.selector)})"
+
+
+def presence_query(unit: Unit) -> str:
+    """What the profile Test reads for a unit: its scrape target's up, or for a container unit whether any of its
+    containers report a start time (cAdvisor has no per-workload target)."""
+    if unit.resources == "container":
+        return f"(count({identity_query(unit)}) > bool 0)"
+    return f"max(up{_sel(unit.selector)})"
 
 
 NGINX_ALLOY = "loki_process_custom_nginx_api_"  # Alloy stage.metrics names (Plan12 cs_frontend.alloy)
@@ -314,7 +368,9 @@ def _identities(prom: Prometheus, profile: Profile, unit: Unit, start: int, end:
         raise ValueError("Too many pods for one unit in this window")
     found = []
     for row in rows:
-        pod, uid = row["metric"].get("pod"), row["metric"].get("pod_uid")
+        pod = row["metric"].get("pod")
+        # A container unit has no pod_uid label; a pod name is unique for the life of the pod, so it stands in.
+        uid = pod if unit.resources == "container" else row["metric"].get("pod_uid")
         if not (isinstance(pod, str) and pod and isinstance(uid, str) and uid):
             raise ValueError("Kubernetes unit series need pod and pod_uid labels")
         points = _points(row["values"], start, end)
@@ -397,7 +453,8 @@ def window(capture: dict, profile: Profile, digest: str) -> tuple:
     for unit in profile.units:
         row = capture["units"][unit.name]
         columns = {name: pd.Series({t: v for t, v in row["signals"].get(name, [])}, index=index, dtype=float)
-                   for name in resource_queries(unit, profile.rate_window)}
+                   for name in resource_queries(unit, profile.rate_window)
+                   if name not in OPTIONAL or row["signals"].get(name)}
         frame = pd.DataFrame(columns, index=index).replace([np.inf, -np.inf], np.nan)
         if profile.identity == "host":
             frame["pod_uid"] = row["instance"]
@@ -425,6 +482,11 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
     report = telemetry_evidence._report_from_windows(
         windows, reference, impact, excluded, pod_lifecycle.load(lifecycle), units=UNITS, resource_scope=scope,
         experiments=experiments)
+    if profile.identity == "kubernetes_pod":
+        # Rows are keyed by profile id; a fault drafted from one needs the unit's own Kubernetes namespace.
+        namespaces = {u.name: u.selector["namespace"] for u in profile.units}
+        for row in report["services"]:
+            row["kubernetes_namespace"] = namespaces[row["service"]]
     if profile.identity == "host":
         # A host has no pods: its lifecycle events are restarts of the machine or the process.
         for row in report["services"]:

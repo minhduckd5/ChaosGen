@@ -70,8 +70,11 @@ describe('TelemetryAdvisorPage default sources', () => {
     expect(screen.queryByText('Live tools (advanced)')).not.toBeInTheDocument();
     // Guided Discovery (with its Check connection) is commented out in the page.
     expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
-    expect(screen.getByTestId('advisor-target-banner')).toBeVisible();
+    // Frozen-path options and the execution profile live with the legacy path; Settings > AI tests the model.
+    expect(screen.queryByRole('button', { name: 'Test LLM connection' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('advisor-target-banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('environment-badge')).toHaveTextContent('Kubernetes');
+    expect(screen.getByTestId('lab-mesh-panel')).toBeInTheDocument();
     expect(screen.queryByText('Synthetic lab capture')).not.toBeInTheDocument();
     expect(screen.queryByTestId('frozen-rollback')).not.toBeInTheDocument();
     expect(screen.queryByTestId('analyze-frozen-btn')).not.toBeInTheDocument();
@@ -79,9 +82,9 @@ describe('TelemetryAdvisorPage default sources', () => {
     await userEvent.click(within(source).getByLabelText('Offline (pulled dataset)'));
     expect(screen.getByRole('heading', { name: 'Offline analysis' })).toBeVisible();
     expect(screen.queryByTestId('analyze-live-evidence-btn')).not.toBeInTheDocument();
-    // Golden-signal discovery needs Prometheus, so it is live only; model and profile tools stay.
+    // Golden-signal discovery needs Prometheus, so it is live only; environment preparation stays.
     expect(screen.queryByRole('button', { name: 'Check connection' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Test LLM connection' })).toBeVisible();
+    expect(screen.getByTestId('environment-preparation')).toBeVisible();
   });
 });
 
@@ -709,8 +712,8 @@ it('runs live analysis with the evidence pipeline and keeps frozen detectors as 
   });
   renderPage();
   await user.click(await screen.findByTestId('analyze-live-evidence-btn'));
-  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false);
-  expect(screen.getByTestId('live-window-note')).toHaveTextContent('compared with the 2 h before it');
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { autoGenerate: true });
+  expect(screen.getByTestId('live-window-note')).toHaveTextContent(/UTC, compared with the 2 h before it/);
   expect(screen.queryByLabelText('Baseline hours')).not.toBeInTheDocument();
   expect(await screen.findByText('1 services in the capture')).toBeInTheDocument();
   expect(api.analyzeFrozenWindow).not.toHaveBeenCalled();
@@ -753,7 +756,7 @@ it('analyzes a specific window chosen in local time and says which window was us
   expect(screen.getByTestId('live-start-utc')).toHaveTextContent('UTC');
   expect(button).toBeEnabled();
   await user.click(button);
-  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { observationStart: expected });
+  expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, { observationStart: expected, autoGenerate: true });
   expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/Specific window: 2026-11-\d\d \d\d:\d\d to \d\d:\d\d UTC/);
 });
 
@@ -768,12 +771,35 @@ it('rejects a window that is in the future or older than the retention before ca
   const button = screen.getByTestId('analyze-live-evidence-btn');
   fireEvent.change(input, { target: { value: localInput(-3600000) } });          // an hour from now
   expect(button).toBeDisabled();
-  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('within the last 13 days');
+  expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('Analyze opens at');
   fireEvent.change(input, { target: { value: localInput(20 * 86400000) } });     // 20 days ago
   expect(button).toBeDisabled();
   fireEvent.change(input, { target: { value: localInput(86400000) } });
   expect(button).toBeEnabled();
   expect(api.analyzeLiveEvidence).not.toHaveBeenCalled();
+});
+
+it('enables Analyze once a too-recent window is old enough, without retyping it', async () => {
+  const { act, fireEvent } = await import('@testing-library/react');
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    renderPage();
+    fireEvent.click(await screen.findByLabelText('Specific window'));
+    const button = screen.getByTestId('analyze-live-evidence-btn');
+    // 15 min ending about a minute ago: inside the two-minute settle time
+    fireEvent.change(screen.getByLabelText('Window start (your local time)'), { target: { value: localInput(16 * 60000) } });
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId('live-window-invalid')).toHaveTextContent('Analyze opens at');
+    clock.mockReturnValue(new Date().getTime() + 90000);
+    act(() => { vi.advanceTimersByTime(15000); });
+    expect(button).toBeEnabled();
+    expect(screen.queryByTestId('live-window-invalid')).not.toBeInTheDocument();
+  } finally {
+    clock.mockRestore();
+    vi.useRealTimers();
+  }
 });
 
 it('pins a fixed baseline before the window, refuses one after it, and says which baseline was used', async () => {
@@ -798,7 +824,7 @@ it('pins a fixed baseline before the window, refuses one after it, and says whic
   await user.click(button);
   expect(api.analyzeLiveEvidence).toHaveBeenCalledWith(15, false, {
     observationStart: Math.floor(new Date(start).getTime() / 60000) * 60,
-    baselineEnd: Math.floor(new Date(pinned).getTime() / 60000) * 60 });
+    baselineEnd: Math.floor(new Date(pinned).getTime() / 60000) * 60, autoGenerate: true });
   expect(await screen.findByTestId('live-window-note')).toHaveTextContent(/compared with the fixed baseline/);
 });
 
@@ -816,7 +842,7 @@ it('explains a specific window with no usable data and switching back to the lat
   vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
   await user.click(screen.getByLabelText('Last N minutes (ending now)'));
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
-  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false]);
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[1]).toEqual([15, false, { autoGenerate: true }]);
 });
 
 
@@ -832,5 +858,52 @@ it('analyzes a bare-metal system profile with its baseline and without model rev
   expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeDisabled();
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
   expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual(
-    [15, false, { system: 'client-server-plan12', baselineHours: 2 }]);
+    [15, false, { system: 'client-server-plan12', baselineHours: 2, autoGenerate: false }]);
+  // the profile has no host driver: automatic generation is shown, disabled, with the reason
+  expect(screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.')).toBeDisabled();
+  expect(screen.getByTestId('test-model-btn')).toBeVisible();
+});
+
+it('sends the automatic-generation choice for a host system before Analyze, and tests the model from the form', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.getSettings).mockResolvedValue({ settings: { llm_provider: 'openai', llm_model: 'openclaw-full' } } as any);
+  vi.mocked(api.getPending).mockResolvedValue({ pending: [] } as any);
+  vi.mocked(api.listSystemProfiles).mockResolvedValueOnce({ default: 'boutique-lab', systems: [{ id: 'p12', name: 'plan12', driver: 'host',
+    status: 'ready', architecture: 'client_server', units: ['backend-jvm'], entry_points: [], baseline_hours: 2,
+    retention_seconds: 604800 }] } as any);
+  vi.mocked(api.checkAi).mockResolvedValue({ ok: true, provider: 'openai', model: 'openclaw-full', message: 'models.list OK' } as any);
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  renderPage();
+  await screen.findByRole('option', { name: /plan12/ });
+  await user.selectOptions(screen.getByTestId('live-system-select'), 'p12');
+  const auto = screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.');
+  expect(auto).toBeChecked();
+  expect(screen.getByText(/Uses the Settings → AI model \(openai \/ openclaw-full\)/)).toBeVisible();
+  await user.click(screen.getByTestId('test-model-btn'));
+  expect(await screen.findByTestId('test-model-result')).toHaveTextContent('ok openai/openclaw-full');
+  await user.click(auto);
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0][2]).toMatchObject({ system: 'p12', autoGenerate: false });
+});
+
+it('shows a Kubernetes profile on the pinned Boutique source in place of the built-in lab and analyzes it the same way', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const user = userEvent.setup();
+  vi.mocked(api.listSystemProfiles).mockResolvedValueOnce({ default: 'boutique-lab', systems: [
+    { id: 'boutiq01aaaa', name: 'kube boutique', driver: 'kubernetes', status: 'ready', collector: 'builtin_boutique',
+      architecture: 'microservices', units: ['adservice'], entry_points: ['frontend', 'checkoutservice'], baseline_hours: 2,
+      retention_seconds: 13 * 86400 }] });
+  vi.mocked(api.analyzeLiveEvidence).mockReset();
+  vi.mocked(api.analyzeLiveEvidence).mockResolvedValueOnce(liveResultFor('lookback', 'noise'));
+  renderPage();
+  const option = await screen.findByRole('option', { name: /kube boutique \(Kubernetes, built-in Boutique collector/ });
+  expect(screen.queryByRole('option', { name: /^Boutique lab/ })).toBeNull();          // listed once
+  expect(screen.getByTestId('live-system-select')).toHaveValue('boutiq01aaaa');
+  expect(option).toBeInTheDocument();
+  expect(screen.getByTestId('live-system-linked')).toHaveTextContent('built-in Boutique collector');
+  expect(screen.queryByTestId('live-system-summary')).toBeNull();
+  expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeEnabled();
+  await user.click(screen.getByTestId('analyze-live-evidence-btn'));
+  expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual([15, false, { autoGenerate: true }]);     // exactly the built-in request
 });

@@ -1,11 +1,10 @@
 import {
   ToolsDetect,
   BatchArmResult, BatchVerdict,
-  BatchTemplate,
+  CatalogBatch,
   BatchCheckReport,
   AuditSummary,
   AuditEvent,
-  CatalogScenario,
   ExperimentRun,
   PendingResponse,
   StatusResponse,
@@ -73,9 +72,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     let errorDetail = `HTTP ${res.status} ${res.statusText}`;
     try {
       const errJson = await res.json();
-      if (errJson && errJson.detail) {
-        errorDetail = errJson.detail;
-      }
+      const detail = errJson?.detail;
+      if (typeof detail === 'string' && detail) errorDetail = detail;
+      // e.g. a re-check that failed: {message, checks}; name the failed checks instead of "[object Object]"
+      else if (detail && typeof detail === 'object') errorDetail = typeof detail.message === 'string'
+        ? [detail.message, ...(Array.isArray(detail.checks) ? detail.checks : [])
+          .filter((c: { status?: string }) => c.status === 'fail')
+          .map((c: { where?: string; check?: string; detail?: string }) => `${c.where ? `${c.where} · ` : ''}${c.check}: ${c.detail}`)].join(' ')
+        : JSON.stringify(detail);
     } catch {
       // keep default message
     }
@@ -96,13 +100,14 @@ export const api = {
   }),
   // Live analysis with the current evidence pipeline: read-only collection from the approved lab Prometheus.
   analyzeLiveEvidence: (observationMinutes: number, inspectModel: boolean,
-    options?: { baselineHours?: number; observationStart?: number; baselineEnd?: number; system?: string }) =>
+    options?: { baselineHours?: number; observationStart?: number; baselineEnd?: number; system?: string; autoGenerate?: boolean }) =>
     request<import('./analyzeEvidence').EvidenceResult & { live_window: import('./analyzeEvidence').LiveWindow }>(
       `/v1/telemetry/analyze-live-evidence?observation_minutes=${observationMinutes}&inspect_model=${inspectModel}`
         + (options?.baselineHours ? `&baseline_hours=${options.baselineHours}` : '')
         + (options?.observationStart !== undefined ? `&observation_start=${options.observationStart}` : '')
         + (options?.baselineEnd !== undefined ? `&baseline_end=${options.baselineEnd}` : '')
-        + (options?.system ? `&system=${encodeURIComponent(options.system)}` : ''),
+        + (options?.system ? `&system=${encodeURIComponent(options.system)}` : '')
+        + (options?.autoGenerate === false ? '&auto_generate=false' : ''),
       { method: 'POST' }),
   // Repo-pinned evidence system profiles (bare metal); Boutique is the default and has no profile.
   listSystemProfiles: () => request<import('./systemProfiles').SystemProfilesResponse>('/v1/telemetry/systems'),
@@ -126,7 +131,36 @@ export const api = {
   generateHostScenarios: (id: string, body: import('./hostFaults').GenerateRequest) =>
     request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
       { method: 'POST', body: JSON.stringify(body) }),
+  // how the latest automatic generation after an Analyze ended (running / generated / none_valid / failed)
+  getAutoGeneration: (id: string) => request<import('./hostFaults').AutoGeneration>(
+    `/v1/telemetry/systems/${encodeURIComponent(id)}/auto-generation`),
   listHostFaults: () => request<{ items: import('./hostFaults').HostFaultRow[]; running: string[] }>('/v1/host-faults'),
+  // Pending approvals: generated proposals. Approve checks again and queues (never runs); a proposal is never armable.
+  listHostProposals: () => request<{ items: import('./hostFaults').HostProposal[] }>('/v1/host-proposals'),
+  approveHostProposal: (id: string) => request<{ approved: boolean; run_id?: string; queue_id?: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+  rejectHostProposal: (id: string) => request<{ rejected: boolean }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
+  batchFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/batch`, { method: 'POST' }),
+  // Catalog: a checked Bare Metal batch, saved beside the Kubernetes batches (listed and deleted with them).
+  saveHostTemplate: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
+    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/template`,
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...filing }) }),
+  templateFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/template`, { method: 'POST' }),
+  // Catalog templates: the fault configuration without targets (built-in, saved and promoted).
+  listTemplates: () => request<{ count: number; templates: import('../types').CatalogTemplate[] }>('/v1/templates'),
+  saveTemplate: (batch: unknown, filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>('/v1/templates', { method: 'POST', body: JSON.stringify({ batch, ...filing }) }),
+  deleteTemplate: (name: string) => request<{ deleted: boolean; name: string }>(
+    `/v1/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  restoreBuiltinTemplates: () => request<{ restored: string[] }>('/v1/templates/restore-builtins', { method: 'POST' }),
+  saveHostBatch: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
+    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/batch-template`,
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...filing }) }),
   armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
     `/v1/host-faults/${encodeURIComponent(runId)}/arm`, { method: 'POST' }),
   haltHostFault: (runId: string) => request<{ run_id: string; halt: string }>(
@@ -202,9 +236,6 @@ export const api = {
       method: 'POST',
     }),
 
-  // Scenario Catalog
-  getCatalog: () =>
-    request<{ count: number; scenarios: CatalogScenario[] }>('/v1/catalog'),
   getTargetInventory: (profile: string) =>
     request<import('../types').TargetInventory>('/v1/connect/kubernetes/inventory', {
       method: 'POST',
@@ -215,14 +246,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  queueCatalog: (name: string, override?: import('../types').CatalogOverride) =>
-    request<{ queued: boolean; name: string; target?: string; namespace?: string }>(
-      `/v1/catalog/${encodeURIComponent(name)}/queue`,
-      {
-        method: 'POST',
-        body: override ? JSON.stringify(override) : undefined,
-      }
-    ),
 
   // Experiments & Control
   getHistory: () =>
@@ -260,7 +283,7 @@ export const api = {
 
   // read-only: lists CRDs and probes the Chaos Mesh controller on the execution profile
   detectTools: () => request<ToolsDetect>('/v1/tools/detect', { method: 'POST' }),
-  listBatchTemplates: () => request<{ count: number; templates: BatchTemplate[] }>('/v1/batch/templates'),
+  listBatchTemplates: () => request<{ count: number; templates: CatalogBatch[] }>('/v1/batch/templates'),
   // Requires the content_id of a passing Check. Never queues or injects.
   saveBatchTemplate: (batch: unknown, expectedContentId: string,
     filing?: { architecture: string; tags: string[]; hypothesis?: string }) =>

@@ -1,0 +1,69 @@
+{
+  "architectures": [
+    "monolith",
+    "modular_monolith",
+    "microservices",
+    "event_driven",
+    "client_server",
+    "serverless",
+    "unknown"
+  ],
+  "host_faults": [
+    "cpu",
+    "memory",
+    "kill",
+    "stop",
+    "latency",
+    "loss",
+    "partition",
+    "db_block",
+    "db_pause",
+    "db_stop",
+    "heap",
+    "load",
+    "load_ramp",
+    "vm_stop"
+  ],
+  "host_doses": {
+    "cpu": {
+      "unit": "% of one core",
+      "low": 1,
+      "high": 100
+    },
+    "memory": {
+      "unit": "MiB",
+      "low": 16,
+      "high": 4096
+    },
+    "latency": {
+      "unit": "ms",
+      "low": 1,
+      "high": 5000
+    },
+    "loss": {
+      "unit": "% of packets",
+      "low": 1,
+      "high": 100
+    },
+    "partition": {
+      "unit": "direction (1 one-way, 2 both)",
+      "low": 1,
+      "high": 2
+    },
+    "heap": {
+      "unit": "MiB heap limit (-Xmx)",
+      "low": 16,
+      "high": 4096
+    },
+    "load": {
+      "unit": "requests per second",
+      "low": 1,
+      "high": 200
+    },
+    "load_ramp": {
+      "unit": "requests per second at the peak",
+      "low": 1,
+      "high": 200
+    }
+  }
+}

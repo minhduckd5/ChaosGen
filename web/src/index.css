@@ -4,8 +4,8 @@
 
 @layer components {
   .ui-panel { @apply rounded-lg border border-industrial-800 bg-industrial-900; padding: 16px; }
-  .ui-button { @apply rounded border border-industrial-700 bg-industrial-850 text-zinc-300 disabled:opacity-40; min-height: 30px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
-  .ui-button-primary { @apply bg-cyan-600 border-cyan-600 text-white; }
+  .ui-button { @apply rounded border border-industrial-700 bg-industrial-850 text-zinc-300 disabled:opacity-60; min-height: 30px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+  .ui-button-primary { @apply bg-cyan-600 border-cyan-600 text-accent-on; }
   .ui-button-danger { @apply border-rose-600 text-rose-300; }
   .ui-button:not(:disabled):hover { filter: brightness(.96); }
   .ui-button:not(:disabled):active { transform: translateY(1px); }
@@ -24,24 +24,27 @@
   .ui-state-failed { @apply border-amber-600; }
   .state-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
   .state-actions span { @apply text-zinc-400; font-size: 12px; max-width: 50ch; }
-  .app-nav { @apply border-r border-industrial-800 bg-industrial-900/60 font-mono; width: 256px; flex-shrink: 0; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; }
+  .app-nav { @apply border-r border-industrial-800 bg-industrial-900/60; width: 256px; flex-shrink: 0; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; }
   .nav-group { display: grid; gap: 4px; margin-bottom: 20px; }
   .nav-group > p { @apply text-zinc-500; margin: 0 12px 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .075em; }
   .nav-link { @apply rounded-md border border-transparent text-zinc-400; display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 36px; font-size: 12px; font-weight: 500; }
   .nav-link:hover { @apply bg-industrial-850 text-zinc-200; }
   .nav-current, .nav-current:hover { @apply border-cyan-800 bg-cyan-950 text-cyan-300; }
+  /* one icon colour: position and the label tell pages apart, the accent marks where you are */
+  .nav-icon { @apply text-zinc-500; flex-shrink: 0; }
+  .nav-current .nav-icon { @apply text-cyan-400; }
   .nav-footnote { @apply rounded border border-industrial-800 bg-industrial-950 text-zinc-500; margin-top: 12px; padding: 8px 12px; font-size: 11px; }
   .nav-approvals { @apply rounded border border-industrial-800 bg-industrial-950 text-zinc-400; display: flex; justify-content: space-between; padding: 8px 12px; gap: 8px; font-size: 11px; }
   .application-shell main { min-width: 0; }
-  .analyze-workspace { @apply font-mono text-xs; max-width: 72rem; min-width: 0; margin: auto; padding: 24px; display: grid; gap: 24px; }
+  .analyze-workspace { @apply text-[13px] leading-5; max-width: 72rem; min-width: 0; margin: auto; padding: 24px; display: grid; gap: 24px; }
   .analyze-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
-  .application-shell main h1 { text-transform: uppercase; }
+  .analyze-workspace table { font-variant-numeric: tabular-nums; }
   .analyze-header h1 { @apply text-lg font-bold tracking-tight; }
   .analyze-header p, .capture-panel > div > p, .result-retained { @apply text-zinc-400; }
   .approval-shortcut { @apply rounded border border-industrial-800 bg-industrial-900; padding: 8px 12px; }
   .approval-shortcut strong { @apply bg-industrial-800; margin-left: 12px; padding: 2px 8px; border-radius: 4px; }
   .capture-panel { display: grid; gap: 16px; }
-  .capture-panel h2 { @apply text-sm font-semibold uppercase tracking-wider; }
+  .capture-panel h2 { @apply text-section text-zinc-100; }
   .capture-kind { font-size: 11px; }
   .capture-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
   .capture-controls > label { flex: 1 1 100%; min-width: 0; }
@@ -97,7 +100,7 @@
   .review-panel { font-size: 12px; }
   .review-header, .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .review-header { justify-content: space-between; }
-  .review-header h2, .capture-panel .review-header h2 { @apply text-sm font-semibold uppercase tracking-wider; margin: 0; }
+  .review-header h2, .capture-panel .review-header h2 { @apply text-section text-zinc-100; margin: 0; }
   .review-tabs { @apply border-b border-industrial-700; display: flex; gap: 12px; flex-wrap: wrap; }
   .review-tabs button { @apply text-[11px] uppercase tracking-wider text-zinc-500; min-height: 32px; padding: 4px 12px; border-bottom: 2px solid transparent; }
   .review-tabs button[aria-pressed=true] { @apply border-cyan-500 font-semibold text-cyan-300; }
@@ -196,6 +199,8 @@
   .evidence-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .evidence-chart-legend > span { display: inline-flex; align-items: center; gap: 6px; }
   .evidence-chart-legend i { display: inline-block; width: 14px; flex: none; }
+  .evidence-chart-zoom { @apply rounded border border-industrial-700 text-xs text-zinc-400 hover:text-zinc-200; padding: 1px 8px; }
+  .evidence-table thead th[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
   .evidence-chart-legend .swatch-line { height: 2px; background: rgb(var(--c-cyan-400)); }
   .evidence-chart-legend .swatch-band { height: 10px; background: rgb(var(--c-zinc-400) / 0.24); }
   .evidence-chart-legend .swatch-threshold { height: 0; border-top: 1px dashed rgb(var(--c-amber-400)); }
@@ -248,7 +253,7 @@
     .review-metrics > div:nth-child(3) { border-left: 0; }
     .review-metrics > div:nth-child(n+3) { @apply border-t border-industrial-800; }
   }
-  @media (prefers-reduced-motion: reduce) { .analyze-workspace * { animation: none !important; transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 }
 
 @layer base {

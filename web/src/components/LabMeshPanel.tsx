@@ -100,12 +100,12 @@ export const LabMeshPanel: React.FC = () => {
         experiment CR cleanup.
       </p>
       {activeRun ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-active-run">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-active-run">
           Active experiment run — End lab blocked until run finishes / claim released
         </div>
       ) : null}
       {bindingUnavailable ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-binding">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-binding">
           End lab unavailable: {(status?.binding?.reasons || []).join('; ') || 'binding incomplete'}
         </div>
       ) : null}
@@ -115,22 +115,22 @@ export const LabMeshPanel: React.FC = () => {
         </div>
       ) : null}
       {status?.error ? (
-        <div className="text-[11px] text-amber-400/90" data-testid="lab-mesh-error">
+        <div className="text-[11px] text-recovered" data-testid="lab-mesh-error">
           {status.error}
         </div>
       ) : null}
       {error ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-load-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-load-error">
           Failed to load lab mesh status
         </div>
       ) : null}
       {prepareErr ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-prepare-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-prepare-error">
           {prepareErr}
         </div>
       ) : null}
       {teardownErr ? (
-        <div className="text-[11px] text-rose-400" data-testid="lab-mesh-teardown-error">
+        <div className="text-[11px] text-collapsed" data-testid="lab-mesh-teardown-error">
           {teardownErr}
         </div>
       ) : null}
@@ -140,7 +140,7 @@ export const LabMeshPanel: React.FC = () => {
           data-testid="lab-mesh-prepare"
           disabled={!canPrepare}
           onClick={() => prepareMut.mutate()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded bg-cyan-800/80 hover:bg-cyan-700 disabled:opacity-40 text-cyan-50"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded bg-cyan-800/80 hover:bg-cyan-700 disabled:opacity-60 text-cyan-50"
         >
           <Wrench className="w-3 h-3" />
           Prepare Environment
@@ -150,7 +150,7 @@ export const LabMeshPanel: React.FC = () => {
           data-testid="lab-mesh-teardown"
           disabled={!canTeardown}
           onClick={() => teardownMut.mutate()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 border border-zinc-700"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 text-zinc-200 border border-zinc-700"
         >
           <Power className="w-3 h-3" />
           End Lab

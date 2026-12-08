@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EvaluationPage } from './EvaluationPage';
 
-vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn(), getRunVerdict: vi.fn(), listHostFaults: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { getLastVerdict: vi.fn(), getRunVerdict: vi.fn(), getHistory: vi.fn() } }));
 import { api } from '../lib/api';
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -32,7 +32,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('FAILED — IMPROVE');
-    expect(status.className).toContain('text-rose-300');
+    expect(status).toHaveAttribute('data-role', 'collapsed');
     expect(screen.getByText('Checkout recovers after latency')).toBeInTheDocument();
     expect(screen.getByText('Required health check failed')).toBeInTheDocument();
     expect(screen.getByText('health endpoint failed')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('INCONCLUSIVE');
-    expect(status.className).toContain('text-amber-300');
+    expect(status).toHaveAttribute('data-role', 'neutral'); // no answer, not a caution
     expect(screen.getByText('Cleanup: fail')).toBeInTheDocument();
   });
 
@@ -64,7 +64,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     const status = await screen.findByTestId('verdict-status');
     expect(status).toHaveTextContent('UNVERIFIED');
-    expect(status.className).toContain('text-amber-300');
+    expect(status).toHaveAttribute('data-role', 'neutral');
     expect(screen.getAllByText(/No verification checks were recorded/).length).toBeGreaterThan(0);
   });
 
@@ -92,14 +92,11 @@ describe('EvaluationPage Bare Metal verdicts', () => {
   const hostVerdict = { ...failure, verdict: 'fail', experiment_name: 'Bare Metal stop on backend-jvm for 10s',
     presentation: { ...failure.presentation, status_label: 'FAILED — IMPROVE' },
     metadata: { run_id: 'fb4756e57e6b4f44', resilience: 'recovered', run_outcome: 'FAIL' } };
-  const row = { plan: { run_id: 'fb4756e57e6b4f44', fault: 'stop', unit: 'backend-jvm' }, state: 'done', outcome: 'success',
-    finished_at: 1796017517 };
   beforeEach(() => { vi.resetAllMocks(); window.history.replaceState(null, '', '/evaluation'); });
 
   it('opens a run from ?run= and shows its resilience class', async () => {
     window.history.replaceState(null, '', '/evaluation?run=fb4756e57e6b4f44');
     vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
     renderPage();
     expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
     expect(api.getRunVerdict).toHaveBeenCalledWith('fb4756e57e6b4f44');
@@ -110,29 +107,79 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     window.history.replaceState(null, '', '/evaluation?run=fb4756e57e6b4f44');
     vi.mocked(api.getRunVerdict).mockResolvedValue({ ...hostVerdict, metadata: { ...hostVerdict.metadata, effect: {
       status: 'observed', detail: '1 user-impact window(s)', window: { observation_start: 1796054700, observation_minutes: 5, baseline_end: 1796054700 },
-      impact_windows: [{ service: 'frontend-nginx', signal: 'latency_p95', first_minute_end: 1796055000, last_minute_end: 1796055180, peak: 0.098 }],
+      impact_windows: [{ service: 'frontend-nginx', signal: 'latency_p95', first_minute_end: 1796055000, last_minute_end: 1796055180, peak: 0.098,
+        baseline_p95: 0.02, material_limit: 0.04 }],
       eligible: [{ unit: 'backend-jvm', rank: 1, signals: ['restarts'] }],
       network_paths: [{ caller: 'frontend-nginx', callee: 'backend-api', status: 'callee_unknown' }] } } });
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row], running: [] } as never);
     renderPage();
     const block = await screen.findByTestId('verdict-run-window');
     expect(block).toHaveTextContent('16:05 UTC for 5 min');
-    expect(block).toHaveTextContent('User impact: frontend-nginx latency p95 16:10 UTC–16:13 UTC, peak 98 ms');
+    expect(block).toHaveTextContent('User impact: frontend-nginx latency p95 16:09 UTC–16:13 UTC, peak 98 ms (normal 20 ms, counted as impact above 40 ms)');  // from the start of the first minute, like the timeline
+    expect(screen.getByTestId('run-timeline')).toHaveAccessibleName(/16:05–16:10 UTC: 0 fault\(s\), 1 user-impact window/);
     expect(block).toHaveTextContent('Flagged #1: backend-jvm (restarts)');
     expect(block).toHaveTextContent('Path frontend-nginx → backend-api: callee unknown');
     expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Observed fault effect: observed. 1 user-impact window(s)');
   });
 
-  it('switches from the last experiment to a finished Bare Metal run', async () => {
+  const runs = [
+    { run_id: 'fb4756e57e6b4f44', name: 'stop backend-jvm', infra_id: 'connect-host:p12', status: 'COMPLETED', outcome: 'pass', started_at: '2026-11-30T05:00:00Z' },
+    { run_id: 'live-run', name: 'still going', infra_id: 'connect-host:p12', status: 'RUNNING', started_at: '2026-11-30T06:00:00Z' },
+    { run_id: 'k8s-run-1', name: 'checkout-latency', infra_id: 'connect-kubernetes:boutique', status: 'COMPLETED', outcome: 'fail', started_at: '2026-11-29T05:00:00Z' },
+  ];
+
+  it('lists finished runs of every environment in one source list and switches to one', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue(failure);
     vi.mocked(api.getRunVerdict).mockResolvedValue(hostVerdict);
-    vi.mocked(api.listHostFaults).mockResolvedValue({ items: [row, { ...row, plan: { ...row.plan, run_id: 'aaaaaaaaaaaaaaaa' },
-      state: 'queued' }], running: [] } as never);
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
     renderPage();
     const source = await screen.findByLabelText('Verdict source');
-    expect(source.querySelectorAll('option')).toHaveLength(2); // the latest run + the one finished Bare Metal run
+    await waitFor(() => expect(source.querySelectorAll('option')).toHaveLength(3)); // latest saved + 2 finished runs
+    expect(source).toHaveTextContent('stop backend-jvm · Bare Metal');
+    expect(source).toHaveTextContent('checkout-latency · Kubernetes');
     fireEvent.change(source, { target: { value: 'fb4756e57e6b4f44' } });
     expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
     expect(window.location.search).toBe('?run=fb4756e57e6b4f44');
+  });
+
+  it('keeps the resilience and run-window slots on a run that cannot fill them, with the reason', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, metadata: { run_id: 'k8s-run-1' } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    const badge = await screen.findByTestId('verdict-resilience');
+    expect(badge).toHaveTextContent('RESILIENCE NOT RATED');
+    await waitFor(() => expect(badge.getAttribute('title')).toMatch(/Not available for Kubernetes runs yet/));
+    expect(screen.getByTestId('verdict-run-window-unavailable')).toHaveTextContent('not available for Kubernetes runs yet');
+  });
+
+  it('rates a Chaos Mesh run from run_window and keeps its injection effect apart', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass',
+      presentation: { status_label: 'PASSED', headline: 'Every check passed, but users were affected: the system recovered, it did not survive', improvement_notes: [] }, metadata: {
+      run_id: 'k8s-run-1', resilience: 'recovered',
+      resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
+      effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },
+      run_window: { status: 'observed', window: { observation_start: 1796396100, observation_minutes: 8, baseline_end: 1796388900 },
+        baseline: { status: 'moved', detail: 'Baseline moved back to the 2 h before 12:55 UTC: the 2 h before 14:55 UTC had user impact (frontend latency p95).' },
+        impact_windows: [{ service: 'frontend', signal: 'error_rate', first_minute_end: 1796396220, last_minute_end: 1796396280, peak: 0.667 }] } } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RECOVERED');
+    expect(screen.getByTestId('verdict-resilience-reason')).toHaveTextContent('frontend error_rate; 2 impact minute(s)');
+    expect(screen.getByTestId('verdict-run-window')).toHaveTextContent('14:55 UTC for 8 min, baseline the 2 h before 12:55 UTC');
+    expect(screen.getByTestId('verdict-run-window-baseline')).toHaveTextContent('had user impact (frontend latency p95)');
+    expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Chaos Mesh killed default/productcatalogservice-x');
+    expect(screen.getByRole('heading', { name: /Every check passed, but users were affected/ })).toBeInTheDocument();
+    expect(screen.queryByText('System met the resilience claim')).not.toBeInTheDocument();
+  });
+
+  it('says a Chaos Mesh run is pending until its window settles', async () => {
+    window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
+    vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, metadata: { run_id: 'k8s-run-1',
+      resilience_pending: 'The run-window evidence is not available yet, so resilience is not judged. Analyze runs from 15:07 UTC.' } });
+    vi.mocked(api.getHistory).mockResolvedValue({ runs } as never);
+    renderPage();
+    expect(await screen.findByTestId('verdict-resilience')).toHaveTextContent('RESILIENCE PENDING');
+    expect(screen.getByTestId('verdict-run-window-unavailable')).toHaveTextContent('Analyze runs from 15:07 UTC');
   });
 });

@@ -209,10 +209,16 @@ def test_recovery_needs_traffic_and_records_every_poll(audit):
 
 def test_recovery_that_never_sees_traffic_is_not_recovered(audit):
     silent = {"error_share": {"web": None}, "down_units": []}
-    receipt, _ = run(audit, FakeHost(), Samples(*[HEALTHY] * 5, then=silent))
+    receipt, _ = run(audit, FakeHost(), Samples(*[HEALTHY] * 2, then=silent))  # preflight, then one poll with traffic
     assert receipt["outcome"] == "success"  # the fault itself ran and reverted cleanly
     assert not receipt["recovery"]["recovered"] and receipt["recovery"]["seconds"] == 300
     assert len(receipt["recovery"]["polls"]) == 20
+    # the client went quiet mid-fault: the receipt says when it was last heard, for the verdict's user-impact line
+    assert 0 < receipt["traffic_last_seen_s"] < PLAN["seconds"]
+    from chaosgen.evaluation.host_fault_verdict import verdict_from_receipt
+    report = verdict_from_receipt(receipt)
+    assert report.metadata["resilience"] == "untested" and report.metadata["client_stopped"] is True
+    assert f"last request was seen {receipt['traffic_last_seen_s']}s into the 60s fault" in report.checks[1].message
 
 
 def test_ssh_argv_pins_host_keys_and_quotes_the_remote_command():
@@ -324,3 +330,61 @@ def test_preflight_trusts_recent_traffic_when_the_last_minute_reads_empty(audit)
     quiet_probe.then = quiet
     blocked, _ = run(audit, FakeHost(), quiet_probe)
     assert blocked["outcome"] == "blocked" and "no traffic" in " ".join(blocked["preflight"]["problems"])
+
+
+def test_recent_traffic_window_comes_from_the_entry_points_own_rate():
+    # a fixed 5 m let a later stage arm ~100 s after a 2 rpm client had stopped (scenarios df107f49, 4d2ea781)
+    import math
+
+    from chaosgen.ingestion import system_profiles
+    from tests.test_host_evidence import plan12_host
+
+    profile, _ = system_profiles.from_connect_profile("host", plan12_host())
+    floor = 4 * profile.scrape_interval_seconds
+
+    class Prom:
+        def __init__(self, usual, recent):
+            self.usual, self.recent, self.asked = usual, recent, []
+
+        def vector(self, query):
+            self.asked.append(query)
+            value = self.usual if f"[{profile.baseline_hours}h]" in query else self.recent
+            return [{"value": [0, str(value)]}] if value is not None else []
+
+    def window(usual):
+        return hx.PrometheusProbe(Prom(usual, 1), profile, "backend-jvm").traffic_window(profile.entry_points[0])
+    two_rpm = 2 / 60
+    assert window(two_rpm) == max(floor, math.ceil(hx.RECENT_TRAFFIC_REQUESTS / two_rpm))
+    assert window(100.0) == floor                                  # busy: never shorter than four scrapes
+    assert window(1e-4) == hx.RECENT_TRAFFIC_MAX_SECONDS           # nearly idle: never looser than before
+    assert window(0) is None and window(None) is None
+
+    probe = hx.PrometheusProbe(Prom(two_rpm, 0), profile, "backend-jvm")
+    assert probe.recent_traffic() is False                         # usual traffic, but none in its recent window
+    seconds = probe.traffic_windows[profile.entry_points[0].name]
+    assert any(f"[{seconds}s]" in q for q in probe.prom.asked)
+    assert hx.PrometheusProbe(Prom(two_rpm, 0.05), profile, "backend-jvm").recent_traffic() is True
+
+
+class LoadHost(FakeHost):
+    """A load fault's transport: answers like the wrapper and reports its own requests' error share per poll."""
+
+    def __init__(self, shares):
+        super().__init__()
+        self.shares = list(shares)
+
+    def live_error_share(self, run_id):
+        assert run_id == RUN
+        return self.shares.pop(0) if self.shares else 0.0
+
+
+def test_load_failures_the_server_never_saw_abort_on_the_error_budget(audit):
+    # S2 at 100 rps (run 9a4051ee): 3915 requests got no answer while nginx's own error share stayed under the limit
+    receipt, _ = run(audit, LoadHost([0.0, 0.4, 0.4, 0.4]), Samples())
+    assert receipt["outcome"] == "aborted" and receipt["abort_reason"].startswith("error share over 5")
+    assert hx.LOAD_GENERATOR in receipt["abort_reason"] and receipt["load_error_share_peak"] == 0.4
+
+
+def test_a_quiet_or_healthy_load_generator_never_aborts(audit):
+    receipt, _ = run(audit, LoadHost([None, 0.0, 0.01, None]), Samples())
+    assert receipt["outcome"] == "success" and receipt["abort_reason"] is None

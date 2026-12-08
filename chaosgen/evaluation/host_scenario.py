@@ -12,12 +12,12 @@ from typing import Any
 
 from chaosgen.evaluation.host_fault_plan import plan_host_fault
 
-MAX_STAGES = 5
 MAX_SCENARIO_SECONDS = 1800  # stages + gaps; the recovery watch after each step comes on top
 
 
-def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3) -> dict[str, Any]:
-    """``request`` = {name, gap_seconds, stages: [{steps: [{unit, fault, dose, seconds}]}]}.
+def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3, max_stages: int = 10) -> dict[str, Any]:
+    """``request`` = {name, gap_seconds, stages: [{steps: [{unit, fault, dose, seconds}]}]}. ``max_parallel`` and
+    ``max_stages`` are Settings, Batches: the same limits as a Kubernetes batch.
     Returns checks and, when all pass, the plan: {run_id, name, gap_seconds, stages: [{steps: [step plan]}]}."""
     checks: list[dict[str, str]] = []
 
@@ -27,7 +27,7 @@ def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3)
 
     stages = request.get("stages") or []
     add("scenario", "name", bool(str(request.get("name") or "").strip()), str(request.get("name") or "") or "give it a name")
-    add("scenario", "stages", 1 <= len(stages) <= MAX_STAGES, f"{len(stages)} stage(s), at most {MAX_STAGES}")
+    add("scenario", "stages", 1 <= len(stages) <= max_stages, f"{len(stages)} stage(s), at most {max_stages} (Settings, Batches)")
     planned: list[dict[str, Any]] = []
     total = 0
     for s, stage in enumerate(stages, 1):
@@ -45,10 +45,14 @@ def check_scenario(profile: Any, request: dict[str, Any], max_parallel: int = 3)
                 plans.append(result["plan"])
             else:
                 add(f"stage {s} step {i}", "plan", False, f"{step.get('fault')} on {step.get('unit')} does not plan")
-        hosts = [p["ssh"]["host"] for p in plans]
+        # Load runs in AIO, not in the host wrapper, so it may share a stage with a fault on the host it loads.
+        hosts = [p["ssh"]["host"] for p in plans if not p.get("shares_host")]
         add(f"stage {s}", "one fault per host", len(hosts) == len(set(hosts)),
             "faults run on different hosts" if len(hosts) == len(set(hosts)) else
             "two faults in one stage share a host; the host wrapper runs one fault per host at a time. Chain them instead")
+        loads = sum(1 for p in plans if p.get("shares_host"))
+        if loads > 1:
+            add(f"stage {s}", "one load per stage", False, f"{loads} load steps together; one load step sets the whole rate")
         total += max((p["seconds"] for p in plans), default=0)
         planned.append({"steps": plans})
     gap = int(request.get("gap_seconds", 30))

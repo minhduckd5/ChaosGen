@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { crossCheckText } from './EvidenceResults';
-import { HostTelemetryForm } from './HostTelemetryForm';
+import { ProfileTelemetryForm } from './ProfileTelemetryForm';
 import type { LogCrossCheck } from '../lib/analyzeEvidence';
 
 vi.mock('../lib/api', () => ({ api: { testSystemProfile: vi.fn() } }));
@@ -27,7 +27,7 @@ describe('access-log cross-check', () => {
   it('adds an access log row paired with the first entry point', async () => {
     const onChange = vi.fn();
     render(<QueryClientProvider client={new QueryClient()}>
-      <HostTelemetryForm profileId="p1" driver="kubernetes" onChange={onChange}
+      <ProfileTelemetryForm profileId="p1" driver="kubernetes" onChange={onChange}
         value={{ enabled: true, entry_points: [{ name: 'petclinic-http', job: 'app', instance: '', namespace: 'lab-monolith', exclude_uri: '' }] }} />
     </QueryClientProvider>);
     await userEvent.click(screen.getByTestId('host-access-log-add-p1'));

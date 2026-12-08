@@ -49,6 +49,16 @@ def test_a_valid_scenario_plans_every_step_and_hashes_without_run_ids():
     assert len(set(step_ids(plan))) == 3
 
 
+def test_the_stage_limit_is_the_settings_batch_limit(monkeypatch):
+    six = {"name": "six", "gap_seconds": 0, "stages": [{"steps": [step("backend-jvm", "cpu", 20, 20)]}] * 6}
+    assert check_scenario(two_hosts(), six)["valid"]                       # over the old fixed 5
+    assert ("scenario", "stages") in failed(check_scenario(two_hosts(), six, max_stages=5))
+    settings = ChaosGenSettings()
+    settings.batch.max_stages, settings.batch.max_parallel_faults = 4, 2
+    monkeypatch.setattr("chaosgen.config.settings.load_settings", lambda *a, **k: settings)
+    assert host_faults._limits() == {"max_parallel": 2, "max_stages": 4}
+
+
 def test_parallel_faults_must_be_on_different_hosts_and_each_step_keeps_its_own_checks():
     same_host = {**SCENARIO, "stages": [{"steps": [step("backend-jvm", "cpu", 20), step("backend-jvm", "kill")]}]}
     assert ("stage 1", "one fault per host") in failed(check_scenario(two_hosts(), same_host))
@@ -57,7 +67,7 @@ def test_parallel_faults_must_be_on_different_hosts_and_each_step_keeps_its_own_
     too_wide = {**SCENARIO, "stages": [{"steps": [step("frontend-host", "cpu", 10), step("backend-jvm", "cpu", 10)]}]}
     assert ("stage 1", "parallel") in failed(check_scenario(two_hosts(), too_wide, max_parallel=1))
     too_long = {**SCENARIO, "gap_seconds": 300, "stages": [{"steps": [step("backend-jvm", "cpu", 10, 120)]}] * 6}
-    assert {("scenario", "stages"), ("scenario", "length")} <= failed(check_scenario(two_hosts(), too_long))
+    assert {("scenario", "stages"), ("scenario", "length")} <= failed(check_scenario(two_hosts(), too_long, max_stages=5))
 
 
 @pytest.fixture
@@ -107,6 +117,9 @@ def _fake(outcomes, calls, release=None):
         if release is not None:
             release.wait(2)
         reason = halted() if outcome == "halted" else None
+        if outcome == "unrecovered":  # ran and reverted cleanly, but never looked healthy again
+            return {"run_id": plan["run_id"], "outcome": "success", "abort_reason": None,
+                    "recovery": {"recovered": False, "seconds": 300}}, f"/receipts/{plan['run_id']}"
         return {"run_id": plan["run_id"], "outcome": "aborted" if reason else outcome, "abort_reason": reason or
                 ("error share over 5.0% for 30s: web" if outcome == "aborted" else None)}, f"/receipts/{plan['run_id']}"
     return execute_step
@@ -134,6 +147,19 @@ def test_the_first_failed_step_skips_the_remaining_stages(settings, monkeypatch)
     done = q.load()[0]
     assert done["outcome"] == "aborted" and len(calls) == 2
     assert [s["outcome"] for s in done["steps"]][-1] == "skipped"
+
+
+def test_a_step_that_never_recovered_skips_the_remaining_stages(settings, monkeypatch):  # noqa: F811
+    # run 1734a24c: stage 1 ran and reverted (outcome success) but was never seen healthy again; stage 2 was stopped
+    # only by its own no-traffic preflight. The runner itself must not put the next fault on an unconfirmed system.
+    row = _queued(settings)
+    monkeypatch.setattr(host_faults, "_ACTIVE", {row["plan"]["run_id"]: threading.Event()})
+    calls = []
+    host_faults._run_scenario(row, two_hosts(), "synthetic-owner", host_faults._ACTIVE[row["plan"]["run_id"]],
+                              execute_step=_fake({("backend-jvm", "cpu"): "unrecovered"}, calls), sleep=lambda s: None)
+    done = q.load()[0]
+    assert len(calls) == 2 and [s["outcome"] for s in done["steps"]][-1] == "skipped"
+    assert {s["unit"]: s.get("recovered") for s in done["steps"] if s["stage"] == 1} == {"backend-jvm": False, "frontend-host": None}
 
 
 def test_emergency_halt_reaches_a_running_scenario(settings, monkeypatch):  # noqa: F811
@@ -204,3 +230,54 @@ def test_history_shows_the_scenario_once_with_its_verdict(tmp_path, monkeypatch)
                            "outcome": "NOT_JUDGED"}
     runs = experiments._judge_host_runs([host(plan["run_id"])] + [host(s["run_id"]) for s in steps])
     assert [(r["run_id"], r["outcome"]) for r in runs] == [(plan["run_id"], "PASS")]
+
+
+def test_history_times_a_scenario_from_arm_to_finish(tmp_path, monkeypatch):
+    from chaosgen.api.routes import experiments
+    from chaosgen.config import paths
+
+    plan = check_scenario(two_hosts(), SCENARIO)["plan"]
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    row = {"kind": "scenario", "plan": plan, "state": "done", "outcome": "success", "steps": [], "profile_id": PROFILE_ID,
+           "queued_at": 1_000, "armed_at": 1_090, "finished_at": 1_214}
+    monkeypatch.setattr(q, "load", lambda path=None: [row])
+    run = lambda: {"run_id": plan["run_id"], "infra_id": f"connect-host:{PROFILE_ID}", "status": "COMPLETED",  # noqa: E731
+                   "outcome": "NOT_JUDGED", "started_at": "queued", "finished_at": None, "duration_seconds": None}
+    [judged] = experiments._judge_host_runs([run()])
+    assert judged["duration_seconds"] == 124.0
+    assert judged["started_at"].startswith("1970-01-01T00:18:10") and judged["finished_at"].startswith("1970-01-01T00:20:14")
+
+    row.update(state="running", finished_at=None)
+    [running] = experiments._judge_host_runs([run()])
+    assert running["duration_seconds"] is None and running["started_at"] == "queued"
+
+
+def test_a_partly_measured_scenario_keeps_its_run_window_evidence(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from chaosgen.api.routes import verdict as route
+    from chaosgen.config import paths
+
+    plan = check_scenario(two_hosts(), SCENARIO)["plan"]
+    lat, cpu, kill = [s for stage in plan["stages"] for s in stage["steps"]]
+    folder = tmp_path / "host_fault_receipts"
+    folder.mkdir()
+    blocked = _receipt(kill, outcome="blocked", recovery=None, fault_window=None,
+                       preflight={"problems": ["an entry point has no traffic, so impact cannot be watched"]})
+    for step, body in ((lat, _receipt(lat)), (cpu, _receipt(cpu)), (kill, blocked)):
+        (folder / f"host-fault-{step['run_id']}.json").write_text(json.dumps(body), encoding="utf-8")
+    monkeypatch.setattr(paths, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(route, "_scenario_row", lambda run_id: {"kind": "scenario", "plan": plan, "state": "done",
+                                                                 "outcome": "blocked", "steps": [{"run_id": s["run_id"]} for s in (lat, cpu, kill)]})
+
+    async def effect(span, folder):
+        return {"status": "none", "detail": "Analyze saw no user impact"}
+    monkeypatch.setattr(route, "_run_effect", effect)
+    app = FastAPI()
+    app.include_router(route.router)
+    body = TestClient(app).get(f"/v1/verdict/run/{plan['run_id']}").json()
+    assert body["metadata"]["run_outcome"] == "INCONCLUSIVE" and body["metadata"]["measured_steps"] == ["s1a resilient", "s1b resilient"]
+    assert body["metadata"]["effect"]["status"] == "none"
+    # the measured steps are evidence of their own: never "no effect observed"
+    assert body["presentation"]["status_label"] == "INCONCLUSIVE"

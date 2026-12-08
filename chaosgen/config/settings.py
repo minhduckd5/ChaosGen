@@ -594,15 +594,17 @@ class HostConnectSettings(BaseModel):
         return _jump_hosts(value)
 
 
-HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop"]
+HostFault = Literal["cpu", "memory", "kill", "stop", "latency", "loss", "partition", "db_block", "db_pause", "db_stop",
+                    "heap", "load", "load_ramp", "vm_stop"]
 
 
 class HostTelemetryUnit(BaseModel):
     name: str = ""
-    resources: Literal["node_exporter", "jvm_actuator"] = "node_exporter"
+    resources: Literal["node_exporter", "jvm_actuator", "container"] = "node_exporter"
     job: str = ""
     instance: str = ""
     namespace: str = ""  # Kubernetes profiles: the app's namespace label
+    workload: str = ""   # container units: the Deployment or StatefulSet whose pods they read
     # Bare Metal fault target (docs/adr-bare-metal-fault-executor.md). A unit is protected, with no faults, until set.
     ssh_host: str = ""
     service: str = ""    # the systemd unit a fault targets, e.g. petclinic.service
@@ -634,6 +636,50 @@ class HostTelemetryAccessLog(BaseModel):
     entry_point: str = ""  # metric entry point it fronts, for the cross-check
 
 
+class HostLoadSettings(BaseModel):
+    """Load faults (load, load_ramp): AIO itself sends GET requests to a unit's host through an SSH local forward to
+    127.0.0.1:<remote_port> there. Fail-stop: the generator lives in the AIO process and ends at the planned time."""
+
+    remote_port: int = Field(default=8080, ge=1, le=65535)
+    paths: list[str] = Field(default_factory=lambda: ["/"], min_length=1, max_length=8)
+    # Hard ceiling on the dose; raise it only after a step test showed the system holds the lower rate.
+    max_rps: int = Field(default=5, ge=1, le=200)
+    timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Many-client surge: requests rotate over this many synthetic client ids, sent in client_header. The entry point
+    # must key its per-client limits on that header (Plan12: nginx 127.0.0.1:8081), or every request is one client.
+    clients: int = Field(default=1, ge=1, le=1000)
+    client_header: str = Field(default="", pattern=r"^(X-[A-Za-z0-9-]{1,40})?$")
+
+    @field_validator("paths")
+    @classmethod
+    def _paths(cls, value: list[str]) -> list[str]:
+        for path in value:
+            if not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,200}", path):
+                raise ValueError(f"load path {path!r} must start with / and hold only URL path characters")
+        return value
+
+
+class HostProxmoxSettings(BaseModel):
+    """VM power faults (vm_stop): AIO calls the Proxmox API with a token that should hold only VM.PowerMgmt and
+    VM.Audit on the target VMs. The token secret is saved write-only (PUT .../proxmox-token), never here."""
+
+    api_url: str = ""          # e.g. https://pve.example:8006
+    node: str = ""             # Proxmox node name
+    token_id: str = ""         # user@realm!tokenname
+    verify_tls: bool = True
+    vmids: dict[str, int] = Field(default_factory=dict, max_length=16)  # unit ssh_host -> VM id
+
+    @field_validator("vmids")
+    @classmethod
+    def _vmids(cls, value: dict[str, int]) -> dict[str, int]:
+        for host, vmid in value.items():
+            if not 100 <= vmid <= 999_999_999:
+                raise ValueError(f"VM id {vmid} for {host} is outside Proxmox's range 100-999999999")
+        if len(set(value.values())) != len(value):
+            raise ValueError("two hosts map to the same VM id")
+        return value
+
+
 class HostTelemetrySettings(BaseModel):
     """Analysis setup of a Bare Metal or Kubernetes Connect profile (see system_profiles.from_connect_profile).
 
@@ -653,6 +699,8 @@ class HostTelemetrySettings(BaseModel):
     max_fault_seconds: int = Field(default=120, ge=10, le=600)
     # The run reverts early when any entry point's server-error share stays above this for two minutes.
     abort_error_percent: float = Field(default=5.0, gt=0, le=100)
+    load: HostLoadSettings = Field(default_factory=HostLoadSettings)
+    proxmox: HostProxmoxSettings = Field(default_factory=HostProxmoxSettings)
 
 
 class HostTunnelSettings(BaseModel):

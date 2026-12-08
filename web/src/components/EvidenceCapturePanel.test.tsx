@@ -99,7 +99,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   expect(screen.getAllByText('Eligible to draft')).toHaveLength(2);
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();
-  expect(screen.getByText(/frontend error rate: 2 min above range from 01:08 UTC, peak 0.6/)).toBeVisible();
+  expect(screen.getByText(/frontend error rate: 2 min above its limit from 01:07 UTC, peak 0.6/)).toBeVisible();
 });
 
 it('requires the observation entry-point file before an earlier entry-point file is used', () => {
@@ -235,7 +235,7 @@ it('drafts an eligible service into the Run builder without checking or queueing
   const check = vi.spyOn(api, 'checkBatch');
   const { unmount } = render(<EvidenceResults result={row('pod')} onDrafted={onDrafted} />);
   expect(screen.getByText(/Adds CPU stress on productcatalogservice for 120s/)).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Draft in Run builder' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Draft fault' }));
   expect(onDrafted).toHaveBeenCalledOnce();
   expect(check).not.toHaveBeenCalled();
   const draft = JSON.parse(sessionStorage.getItem('chaosgen.run-draft')!);
@@ -261,7 +261,7 @@ it('drafts an eligible host unit into the Bare Metal fault panel, never checking
       unavailable_inputs: [], services: [{ namespace: 'p12', service, signals: {}, triage: triage(signal) }] } });
   const onDrafted = vi.fn();
   const { unmount } = render(<EvidenceResults result={result('backend-jvm', 'jvm_cpu')} onDrafted={onDrafted} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Draft Bare Metal fault' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft fault' }));
   expect(onDrafted).toHaveBeenCalledOnce();
   expect(plan).not.toHaveBeenCalled();
   expect(JSON.parse(sessionStorage.getItem('chaosgen.host-fault-draft')!)).toEqual(
@@ -269,5 +269,5 @@ it('drafts an eligible host unit into the Bare Metal fault panel, never checking
   unmount();
   render(<EvidenceResults result={result('backend-host', 'host_cpu_busy')} onDrafted={onDrafted} />);
   expect(await screen.findByText(/No allowed Bare Metal fault on backend-host/)).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Draft Bare Metal fault' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Draft fault' })).toBeNull();
 });

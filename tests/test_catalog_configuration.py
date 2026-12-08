@@ -1,58 +1,12 @@
-"""Library configuration: inventory, overrides and what the approver sees. No cluster is contacted."""
+"""Connect inventory for the Run builder: blocked namespaces, roles and saved profiles. No cluster is contacted."""
 
 import threading
 
 import pytest
 from fastapi import HTTPException
-from pydantic import ValidationError
 
-from chaosgen.advisor.scenario_catalog import ScenarioCatalog
-from chaosgen.api.routes import catalog, connect
-from chaosgen.api.routes.pending import _fault_details
+from chaosgen.api.routes import connect
 from chaosgen.config.settings import ChaosGenSettings, KubernetesConnectProfile
-from chaosgen.schemas.faults import TargetType
-
-
-def _build(name):
-    return next(e for e in ScenarioCatalog().iter_all() if e.name == name).build()
-
-
-def test_override_configures_script_and_retypes_pod_template():
-    exp = _build("Packet loss on a service's traffic")
-    exp.steady_state_check = {"http_health": "http://old-target/health"}
-    catalog._apply_override(exp, catalog.QueueTargetOverride(
-        target="cartservice", name="cart-loss", duration="2m", params={"loss_percentage": 25}), "active")
-    assert (exp.target.type, exp.target.name, exp.name) == (TargetType.SERVICE, "cartservice", "cart-loss")
-    assert (exp.faults[0].duration, exp.faults[0].loss_percentage) == ("2m", 25)
-    assert exp.steady_state_check is None
-    assert "loss_percentage=25.0" in _fault_details(exp)[0]
-
-
-@pytest.mark.parametrize("change", [
-    {"duration": "3m"}, {"profile": "other"}, {"params": {"cpu_percent": 50}},
-])
-def test_override_rejects_what_would_not_run_as_shown(change):
-    exp = _build("Packet loss on a service's traffic")
-    with pytest.raises(HTTPException) as caught:
-        catalog._apply_override(exp, catalog.QueueTargetOverride(**change), "active")
-    assert caught.value.status_code == 422
-
-
-@pytest.mark.parametrize("change", [
-    {"namespace": "default\n  evil: true"}, {"target": 'cart"'}, {"name": "Bad Name"},
-    {"params": {"latency": "fast"}}, {"params": {"signal": "SIGTERM"}},
-])
-def test_override_rejects_values_unsafe_for_yaml(change):
-    with pytest.raises(ValidationError):
-        catalog.QueueTargetOverride(**change)
-
-
-def test_every_default_is_accepted_back():
-    for entry in ScenarioCatalog().iter_all():
-        if entry.source != "builtin" or entry.unavailable_reason:
-            continue
-        defaults = catalog._form_defaults(entry)
-        catalog._apply_override(entry.build(), catalog.QueueTargetOverride(**defaults), None)
 
 
 def _orch():

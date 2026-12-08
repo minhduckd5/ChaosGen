@@ -1,0 +1,50 @@
+{
+  "schema": "chaosgen-batch-templates/1",
+  "name": "s6-bad-config-push-crash-loop",
+  "description": "S6 Bad configuration push, crash loop (Cloudflare 18-11-2025: a permissions change produced an oversized config file every 5 min, so the proxy crashed repeatedly): kill petclinic 3 times in about 3 min.",
+  "saved_by": "Duke",
+  "saved_at": "2026-12-06T17:35:06Z",
+  "checked_content_id": "d492a4447077862a26dbdd25d98c11a97e1980952a46c1b2dc7bab7d9bedfd9d",
+  "architecture": "client_server",
+  "tags": [],
+  "hypothesis": null,
+  "environment": "host",
+  "source_profile": "0a3597336475",
+  "batch": {
+    "name": "s6-bad-config-push-crash-loop",
+    "gap_seconds": 30,
+    "stages": [
+      {
+        "steps": [
+          {
+            "unit": "backend-jvm",
+            "fault": "kill",
+            "dose": 0,
+            "seconds": 30
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "unit": "backend-jvm",
+            "fault": "kill",
+            "dose": 0,
+            "seconds": 30
+          }
+        ]
+      },
+      {
+        "steps": [
+          {
+            "unit": "backend-jvm",
+            "fault": "kill",
+            "dose": 0,
+            "seconds": 30
+          }
+        ]
+      }
+    ],
+    "description": "S6 Bad configuration push, crash loop (Cloudflare 18-11-2025: a permissions change produced an oversized config file every 5 min, so the proxy crashed repeatedly): kill petclinic 3 times in about 3 min."
+  }
+}

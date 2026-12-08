@@ -1,3 +1,5 @@
+import UI from '../generated/ui-constants.json';
+
 /** The Run builder's draft, kept for this browser tab so the Catalog can add to it. */
 
 export type Fault = 'process_kill' | 'pod_failure' | 'network_latency' | 'packet_loss' | 'packet_corrupt'
@@ -21,14 +23,22 @@ export interface Step {
   containers?: string;
   /** pod or container kill: kill again every N seconds of the window ('' = once, at the start) */
   repeat?: string;
+  /** from a template: the target slot this step shares with others, filled once in the builder */
+  slot?: string;
 }
 export interface Stage { id: number; steps: Step[] }
 /** How a draft is filed when it is saved to the Catalog. None of it changes what the batch injects. */
 export interface Filing { architecture: string; tags: string[]; hypothesis: string }
 export const noFiling = (): Filing => ({ architecture: 'unknown', tags: [], hypothesis: '' });
+/** Tags as the server accepts them: lowercase words joined by dashes, no duplicates. */
+export function tagList(text: string): string[] {
+  const tags = text.split(',').map(t => t.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')).filter(Boolean);
+  return [...new Set(tags)].slice(0, 12);
+}
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
   filing?: Filing }
-export const ARCHITECTURES = ['microservices', 'modular_monolith', 'monolith', 'event_driven', 'client_server', 'serverless', 'unknown'];
+/** From ArchitectureType in chaosgen/schemas/discovery.py, through the generated file. */
+export const ARCHITECTURES: string[] = UI.architectures;
 
 const KEY = 'chaosgen.run-draft';
 let nextId = 1;
@@ -101,6 +111,34 @@ export function draftFromBatch(batch: BatchBody, filing?: Partial<Filing> | null
 
 export const replaceDraft = (draft: Draft) => saveDraft(draft);
 
+/** Rename the incoming steps' template slots to letters the existing steps do not use, so two loaded templates never
+ *  share a target by accident. Steps of one incoming entry keep sharing among themselves. */
+export function freshSlots<S extends { slot?: string }>(existing: { steps: { slot?: string }[] }[],
+  incoming: { steps: S[] }[]): { steps: S[] }[] {
+  const taken = new Set(existing.flatMap(stage => stage.steps.map(step => step.slot)).filter(Boolean));
+  const renamed = new Map<string, string>();
+  const rename = (slot: string) => {
+    if (!renamed.has(slot)) {
+      const free = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(letter => !taken.has(letter)) ?? `${slot}${taken.size}`;
+      taken.add(free); renamed.set(slot, free);
+    }
+    return renamed.get(slot)!;
+  };
+  return incoming.map(stage => ({ ...stage, steps: stage.steps.map(step => step.slot ? { ...step, slot: rename(step.slot) } : step) }));
+}
+
+/** Stages already in the draft; an untouched draft counts as empty. */
+export const draftStageCount = () => { const draft = loadDraft(); return isBlank(draft) ? 0 : draft.stages.length; };
+
+/** Add a Catalog entry's stages after the draft's. An untouched draft takes the entry whole (name, description, gap,
+ *  filing); otherwise those stay and only the stages are added. Returns the new stages' numbers. */
+export function appendDraft(incoming: Draft): { first: number; last: number } {
+  const draft = loadDraft();
+  if (isBlank(draft)) { saveDraft({ ...incoming, profile: draft.profile, pristine: false }); return { first: 1, last: incoming.stages.length }; }
+  saveDraft({ ...draft, pristine: false, stages: [...draft.stages, ...freshSlots(draft.stages, incoming.stages)] as Stage[] });
+  return { first: draft.stages.length + 1, last: draft.stages.length + incoming.stages.length };
+}
+
 export const DRAFT_SCHEMA = 'chaosgen-batch-draft/1';
 
 /** The file Export writes: the batch as Check sees it (no profile pin) and its Catalog filing. */
@@ -113,7 +151,7 @@ export function exportFile(batch: BatchBody & Record<string, unknown>, filing: F
   return JSON.stringify({ schema: DRAFT_SCHEMA, ...filing, batch: { ...rest, stages } }, null, 2);
 }
 
-/** Read an exported draft, a Catalog template record, or a bare batch, into a Run draft. */
+/** Read an exported draft, a Catalog batch record, or a bare batch, into a Run draft. */
 export function parseImport(text: string): Draft {
   let body: unknown;
   try { body = JSON.parse(text); } catch { throw new Error('The file is not JSON.'); }
