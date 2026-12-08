@@ -13,11 +13,15 @@ RESTART_AT = START + 420
 
 
 HEAP_PRESSURE: dict = {}   # empty: this JVM exports no heap-pressure series (older Micrometer)
+CONNTRACK: dict = {}       # empty: node_exporter without the conntrack collector
 
 
 def _value(query: str, t: int) -> float | None:
     wobble = 1 + 0.02 * math.sin(t / 600)
     small = HEAP_PRESSURE and STEP_FROM < t <= STEP_TO   # -Xmx36m: the heap stays full after every collection
+    if "node_nf_conntrack_entries" in query:   # S2: a surge fills the frontend's table; the backend stays low
+        full = CONNTRACK and "10.50.1.230" in query and STEP_FROM < t <= STEP_TO
+        return (1.0 if full else 0.004 * wobble) if CONNTRACK else None
     if "jvm_memory_usage_after_gc" in query:
         return (1.0 if small else 0.075 * wobble) if HEAP_PRESSURE else None
     if "jvm_gc_pause_seconds_count" in query:
@@ -142,6 +146,18 @@ def test_end_to_end_triage_on_host_units():
     assert {"jvm_cpu", "restarts"} <= jvm
     assert services["backend-jvm"]["pod_lifecycle"]["event_count"] == 1
     assert not services["frontend-host"]["triage"]["deviations"]
+
+
+def test_conntrack_fill_is_an_optional_host_signal_with_an_absolute_floor(monkeypatch):
+    """S2 c50ed606: the frontend's conntrack table filled while rx/tx only rose; the fill share names the cause."""
+    monkeypatch.setitem(CONNTRACK, "on", True)
+    report, _, prom = _report()
+    assert any("node_nf_conntrack_entries_limit" in q for q in prom.queries)
+    services = {row["service"]: row for row in report["services"]}
+    assert "host_conntrack_fill" in services["frontend-host"]["signals"]
+    assert "host_conntrack_fill" in {d["signal"] for d in services["frontend-host"]["triage"]["deviations"]}
+    assert "host_conntrack_fill" not in {d["signal"] for d in services["backend-host"]["triage"]["deviations"]}
+    assert host_evidence.UNITS["host_conntrack_fill"] == "share"
 
 
 def test_heap_pressure_is_a_jvm_signal_with_absolute_floors(monkeypatch):

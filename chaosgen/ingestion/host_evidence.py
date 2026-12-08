@@ -41,10 +41,11 @@ MAX_WINDOW = 24 * 3600
 MAX_PODS_PER_UNIT = 64
 # Heap pressure (Track A: -Xmx36m kept the heap full after every GC). Older Micrometer versions lack some of these,
 # so a capture without them leaves the signal out instead of making the unit incomplete.
-OPTIONAL = frozenset({"jvm_heap_after_gc", "jvm_gc_per_minute", "jvm_heap_max"})
+# A node_exporter without the conntrack collector (or a host without nf_conntrack loaded) likewise leaves it out.
+OPTIONAL = frozenset({"jvm_heap_after_gc", "jvm_gc_per_minute", "jvm_heap_max", "host_conntrack_fill"})
 UNITS = {
     "host_cpu_busy": "cores", "host_memory_used": "bytes",
-    "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second",
+    "host_rx_bytes": "bytes/second", "host_tx_bytes": "bytes/second", "host_conntrack_fill": "share",
     "jvm_cpu": "cores", "jvm_heap_used": "bytes", "jvm_nonheap_used": "bytes", "jvm_threads": "threads",
     "jvm_heap_after_gc": "share", "jvm_gc_per_minute": "runs/minute", "jvm_heap_max": "bytes",
     "container_cpu": "cores", "container_memory": "bytes", "container_throttled": "periods/second",
@@ -189,6 +190,8 @@ def resource_queries(unit: Unit, window: str) -> dict[str, str]:
             "host_memory_used": f"sum(node_memory_MemTotal_bytes{_sel(s)} - node_memory_MemAvailable_bytes{_sel(s)})",
             "host_rx_bytes": f"sum(rate(node_network_receive_bytes_total{_sel(s, nic)}[{window}]))",
             "host_tx_bytes": f"sum(rate(node_network_transmit_bytes_total{_sel(s, nic)}[{window}]))",
+            # S2 c50ed606: VM230's 8192-entry table filled and the kernel dropped new connections; rx/tx only rose
+            "host_conntrack_fill": f"max(node_nf_conntrack_entries{_sel(s)} / node_nf_conntrack_entries_limit{_sel(s)})",
         }
     return {
         "jvm_cpu": f"max(process_cpu_usage{_sel(s)}) * max(system_cpu_count{_sel(s)})",

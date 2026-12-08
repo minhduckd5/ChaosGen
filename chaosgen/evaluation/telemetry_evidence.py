@@ -33,7 +33,9 @@ MATERIAL_FLOOR = 0.20
 # Absolute floors for signals whose healthy range is flat: a small wobble must not count as a rise. Calibrated on
 # plan12 petclinic, 7 days without incidents: heap after GC at most 0.081, GC at most 1.14 runs per minute;
 # Track A (-Xmx36m) held 1.0 and 3.4.
-SIGNAL_FLOORS = {"jvm_heap_after_gc": 0.5, "jvm_gc_per_minute": 2.0}
+# Conntrack fill: the kernel drops new connections at 1.0; half the table is the provisional floor (not calibrated
+# over clean days; S2 c50ed606 reached 1.0 on VM230 at 50 requests per second).
+SIGNAL_FLOORS = {"jvm_heap_after_gc": 0.5, "jvm_gc_per_minute": 2.0, "host_conntrack_fill": 0.5}
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
 MAX_EPISODE_SPANS = 200      # persistent episodes kept per signal for impact overlap and ranking
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
