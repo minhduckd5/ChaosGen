@@ -25,6 +25,15 @@ def _read_range(url: str, query: str, start: float, end: float, *, session=None)
     return [(float(t), float(v)) for t, v in series[0]["values"] if math.isfinite(float(v))] if series else []
 
 
+def _app_signals(pods: str) -> dict[str, str]:
+    """What the target's own scrape shows, for observers without kube-state-metrics, cAdvisor or client spans.
+
+    Server errors are Micrometer's http_server_requests; without a request in the window they read 0
+    while the target is scraped, and nothing when it is not."""
+    return {"errors": (f'sum(rate(http_server_requests_seconds_count{{{pods},status=~"5.."}}[1m])) or '
+                       f"0 * sum(up{{{pods}}})")}
+
+
 def queries(namespace: str, name: str) -> dict[str, str]:
     ns = f'namespace="{namespace}"'
     pods = f'{ns},pod=~"{name}-[a-z0-9]+-[a-z0-9]{{5}}|{name}-[0-9]+"'
@@ -36,6 +45,11 @@ def queries(namespace: str, name: str) -> dict[str, str]:
         "replaced": f"max(kube_pod_created{{{pods}}})",
         "cpu": f"max(rate(container_cpu_usage_seconds_total{{{cgroup}}}[1m]))",
         "memory": f"max(container_memory_working_set_bytes{{{cgroup}}})",
+        # Pods that answer the scrape; 0 rather than nothing while the observer is up and sees none of them.
+        "scrape": f"sum(up{{{pods}}}) or 0 * count(up)",
+        # Micrometer's CPU of the system the app runs in; a cgroup-aware JVM reports its container.
+        "app_cpu": f"max(system_cpu_usage{{{pods}}})",
+        **_app_signals(pods),
     }
 
 
@@ -45,7 +59,9 @@ def network_queries(namespace: str, name: str, fault_types: list[str] | None = N
                for direction in ("receive", "transmit")}
     if "network_latency" in (fault_types or []):
         signals["caller_latency"] = caller_latency_query(name)
-    return signals
+    # The observer is itself a client of the pod: delayed or lost packets slow its scrape.
+    signals["scrape_latency"] = f"max(scrape_duration_seconds{{{pods}}})"
+    return {**signals, **_app_signals(pods)}
 
 
 def caller_latency_query(name: str) -> str:
@@ -113,11 +129,27 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
             found.append(f"container restarts rose from {low:.0f} to {high:.0f}")
         elif signal == "replaced" and high > low and high >= since - 1:
             found.append("the pod was replaced")
-        elif signal == "caller_latency":
+        elif signal == "scrape":
+            if low <= 0:
+                measured.remove(signal)  # the observer does not scrape this target's pods
+            elif min(after) < low:
+                found.append(f"pods answering the metrics scrape fell from {low:.0f} to {min(after):.0f}")
+        elif signal in ("caller_latency", "scrape_latency"):
             p05, center, p95 = _band(before)
             limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
             if _longest(after, lambda value: value > limit) >= MIN_POINTS:
-                found.append(f"callers' latency to {name} rose from {center * 1000:.0f} to {high * 1000:.0f} ms")
+                who = f"callers' latency to {name}" if signal == "caller_latency" else f"the observer's scrape of {name}"
+                found.append(f"{who} rose from {center * 1000:.0f} to {high * 1000:.0f} ms")
+        elif signal == "errors":
+            p05, center, p95 = _band(before)
+            limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
+            if _longest(after, lambda value: value > limit) >= MIN_POINTS:
+                found.append(f"server errors rose from {center:.2f} to {high:.2f} per second")
+        elif signal == "app_cpu":
+            p05, center, p95 = _band(before)
+            limit = max(p95 + MATERIAL_MARGIN * (p95 - p05), center * (1 + MATERIAL_FLOOR))
+            if _longest(after, lambda value: value > limit) >= MIN_POINTS:
+                found.append(f"CPU the app reports rose from {center:.1%} to {high:.1%}")
         elif signal in ("receive", "transmit"):
             p05, center, p95 = _band(before)
             if center <= 0:
@@ -147,8 +179,10 @@ def measure_effect(url: str, namespace: str, name: str, fault_types: list[str], 
     parts = [f"{', '.join(traffic)} traffic"] if traffic else []
     if "caller_latency" in measured:
         parts.append(f"callers' latency to {name}")
+    if "scrape_latency" in measured:
+        parts.append(f"the observer's scrape time of {name}")
     detail = f"no change in {' or '.join(parts) or ', '.join(measured)}"
-    if "network_latency" in fault_types and "caller_latency" not in measured:
+    if "network_latency" in fault_types and not {"caller_latency", "scrape_latency"} & set(measured):
         detail += " (no caller latency metric for this service, and added latency may not reduce traffic)"
     return {"status": "none", "detail": detail, "measured": measured}
 
