@@ -180,7 +180,9 @@ def test_enough_calls_pass_and_a_quiet_or_unreadable_target_only_warns():
     _, [busy] = _latency_check(2.7)
     assert busy["status"] == "pass" and busy["detail"].startswith("about 81 calls to email in 30s")
     _, [silent] = _latency_check(None)
-    assert silent["status"] == "warn" and "no caller records calls to email" in silent["detail"]
+    assert silent["status"] == "warn" and silent["detail"] == (
+        "no caller records calls to email, so the delay shows only in the observer's own scrape time of email, "
+        "which needs the observer to scrape email's pods")
     _, [rare] = _latency_check(0.01)
     assert rare["status"] == "warn" and rare["detail"].endswith("even 120s is too short, pick a busier target")
     report, [down] = _latency_check(ConnectionError("prometheus down"))

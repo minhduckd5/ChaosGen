@@ -200,7 +200,8 @@ def _check_call_traffic(name: str, fault: Any, seconds: int, where: str,
             f"{effect} may not be measurable", warn=True)
         return
     if rate is None:
-        reason = ("so only its traffic volume can show the delay, which a small latency rarely moves"
+        reason = (f"so the delay shows only in the observer's own scrape time of {name}, "
+                  f"which needs the observer to scrape {name}'s pods"
                   if kind == FaultType.NETWORK_LATENCY else
                   f"so this check cannot tell whether its traffic is enough to show {effect}")
         add(where, "call_traffic", True, f"no caller records calls to {name}, {reason}", warn=True)
