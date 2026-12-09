@@ -88,3 +88,53 @@ def lookup(environment: str, anomalies: list[dict[str, Any]], profiles: Iterable
         known.sort(key=lambda r: str(r.get("finished_at") or ""), reverse=True)
         out.update(state="known", match=known[0], others=known[1:])
     return out
+
+
+MAX_HINTS = 5   # at most; fewer when fewer entries relate or fewer proposals were rejected
+_ORDER = {"covers_part": 0, None: 1, "has_extra_faults": 2, "targets_on_another_profile": 3, "other_environment": 4,
+          "shares_signals": 5}   # None: a DESCRIBED entry saved from a proposal with these exact signals
+
+
+def _steps(stages: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Faults, doses and durations of each stage, without targets: what the model may learn from."""
+    out = []
+    for stage in stages or []:
+        row = []
+        for step in stage.get("steps") or []:
+            if step.get("fault"):   # Bare Metal
+                row.append({"fault": step["fault"], "dose": step.get("dose"), "seconds": step.get("seconds")})
+            for fault in step.get("faults") or []:   # Kubernetes
+                row.append({k: v for k, v in fault.items() if k not in ("selector", "target", "namespace")})
+        out.append(row)
+    return out
+
+
+def _stages_of(kind: str, row: dict[str, Any]) -> list[dict[str, Any]]:
+    return (row.get("batch") or {}).get("stages") or [] if kind == "batch" else row.get("stages") or []
+
+
+def hints(found: dict[str, Any], profile_id: str, catalog: Optional[dict[str, Any]] = None,
+          limit: int = MAX_HINTS) -> dict[str, Any]:
+    """What the Catalog already knows about a new incident, for the model only: related entries (closest first) with
+    both verdict axes and the residual risk, and the latest proposals an operator rejected on this profile, with the
+    reason when one was written. Hints never bypass validation or Check, and the rule fallback gets none."""
+    from chaosgen.storage import host_proposals
+
+    catalog = catalog or index()
+    rows = {row["name"]: (kind, row) for kind, row in catalog["entries"]}
+    refs = sorted(found.get("related", []) + found.get("described", []), key=lambda r: _ORDER.get(r.get("relation"), 9))
+    entries = []
+    for ref in refs[:limit]:
+        kind, row = rows.get(ref["name"], (ref["kind"], {}))
+        result = (row.get("knowledge") or {}).get("run_result") or {}
+        entries.append({"name": ref["name"], "state": "KNOWN" if row.get("knowledge") else "DESCRIBED",
+                        "relation": ref.get("relation") or "same_signals_not_yet_run",
+                        "signals": ((row.get("knowledge") or {}).get("signature") or {}).get("signals"),
+                        "stages": _steps(_stages_of(kind, row)),
+                        "expectation_verdict": result.get("expectation_verdict"), "resilience": result.get("resilience"),
+                        "residual_risk": result.get("residual_risk")})
+    rejected = sorted((p for p in host_proposals.load() if p.get("state") == "rejected" and p.get("profile_id") == profile_id),
+                      key=lambda p: p.get("closed_at") or 0, reverse=True)[:limit]
+    rejections = [{"name": p["scenario"]["name"], "stages": _steps(((p.get("scenario") or {}).get("request") or {}).get("stages")),
+                   "reason": p.get("reject_reason")} for p in rejected]
+    return {"catalog_hints": entries, "recent_rejections": rejections}

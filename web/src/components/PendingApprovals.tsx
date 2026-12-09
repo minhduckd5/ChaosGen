@@ -64,11 +64,13 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
   const kube = proposal.kind === 'kubernetes';
   const steps = s.request.stages.flatMap((stage, i) => stage.steps.map((st, j) =>
     ({ key: `${i}-${j}`, label: `${i + 1}${stage.steps.length > 1 ? String.fromCharCode(97 + j) : ''}`, st })));
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
   const act = useMutation({
     mutationFn: async (action: 'approve' | 'reject' | 'batch' | 'template') => {
       onError(null);
       if (action === 'approve') { await api.approveHostProposal(proposal.id); return `${s.name} moved to the pending queue after a fresh Check. Nothing was injected.`; }
-      if (action === 'reject') { await api.rejectHostProposal(proposal.id); return `${s.name} was rejected.`; }
+      if (action === 'reject') { await api.rejectHostProposal(proposal.id, reason.trim() || undefined); return `${s.name} was rejected.`; }
       if (action === 'template') {
         const saved = await api.templateFromProposal(proposal.id);
         return `${saved.name} was saved to the Catalog as a template, without its units.`;
@@ -105,6 +107,10 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-800 text-cyan-300 text-[10px]">
         <Sparkles className="w-3 h-3 shrink-0" />{proposal.trigger === 'auto' ? 'Auto' : 'Generate'} · {proposal.source === 'model' ? proposal.model ?? 'model' : 'rules'}</span>
       <div className="text-[10px] text-zinc-500 mt-1">{when(proposal.created_at)}</div>
+      {proposal.hints && <div className="text-[10px] text-zinc-400 mt-1" data-testid={`proposal-hints-${proposal.id}`}
+        title={proposal.hints.entries.length ? `Catalog entries given: ${proposal.hints.entries.join(', ')}` : undefined}>
+        Model given {proposal.hints.entries.length} Catalog entr{proposal.hints.entries.length === 1 ? 'y' : 'ies'} and{' '}
+        {proposal.hints.rejections} rejection{proposal.hints.rejections === 1 ? '' : 's'} as hints</div>}
     </td>
     <td className="py-3.5 px-4 align-top">
       {/* stacked, so four actions never squeeze the scenario column */}
@@ -119,9 +125,18 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
         className={`${button} border border-industrial-700 text-zinc-300`}><BookmarkPlus className="w-3 h-3" /><span>Save as template</span></button></>}
       <button type="button" disabled={act.isPending} onClick={onEdit} title={kube ? 'Open it in the Run builder to change it; Check, Send to queue and Save to Catalog there' : 'Open it in the Run builder to change it; Check and Send to queue there'}
         className={`${button} border border-industrial-700 text-zinc-300`}><Pencil className="w-3 h-3" /><span>Edit</span></button>
-      <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')} title="Reject this proposal"
+      {!rejecting && <button type="button" disabled={act.isPending} onClick={() => setRejecting(true)} title="Reject this proposal"
         className={`${button} border border-industrial-700 text-zinc-400 hover:text-collapsed hover:border-collapsed-border`}>
-        <Trash2 className="w-3 h-3" /><span>Reject</span></button>
+        <Trash2 className="w-3 h-3" /><span>Reject</span></button>}
+      {rejecting && <div className="flex flex-col gap-1" data-testid={`reject-form-${proposal.id}`}>
+        <label className="text-[10px] text-zinc-500">Why (optional): the generator is told next time
+          <textarea aria-label="Reject reason" value={reason} maxLength={300} rows={4} onChange={e => setReason(e.target.value)}
+            className="mt-0.5 w-full rounded border border-industrial-800 bg-industrial-950 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500" /></label>
+        <button type="button" disabled={act.isPending} onClick={() => act.mutate('reject')}
+          className={`${button} border border-collapsed-border text-collapsed focus-visible:ring-2 focus-visible:ring-cyan-500`}><Trash2 className="w-3 h-3" /><span>Reject</span></button>
+        <button type="button" onClick={() => { setRejecting(false); setReason(''); }}
+          className={`${button} border border-industrial-700 text-zinc-400 focus-visible:ring-2 focus-visible:ring-cyan-500`}>Cancel</button>
+      </div>}
       </div>
     </td>
   </tr>;

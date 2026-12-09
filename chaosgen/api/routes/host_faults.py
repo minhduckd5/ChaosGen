@@ -378,8 +378,9 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
     if found["state"] == "known" and not body.generate_anyway:
         return {"status": "known", "catalog": found, "anomalies": anomalies(result["report"]), "groups": [],
                 "mode": body.mode, "scenarios": [], "rejected": [], "live_window": result.get("live_window"), "filed": []}
+    hints = _hints(found, system) if body.use_model else None
     generated = await run_in_threadpool(generate, result["report"], saved, mode=body.mode, max_parallel=_max_parallel(),
-                                        provider_factory=_provider_factory if body.use_model else None)
+                                        provider_factory=_provider_factory if body.use_model else None, hints=hints)
     if body.use_model:
         generated["model"] = _model_name()
     from chaosgen.storage import host_proposals
@@ -387,6 +388,12 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
     filed = host_proposals.file(system, generated, _window(result.get("live_window") or {}), created_by=operator,
                                 trigger="manual")
     return {**generated, "catalog": found, "live_window": result.get("live_window"), "filed": [p["id"] for p in filed]}
+
+
+def _hints(found: dict[str, Any], system: str) -> dict[str, Any]:
+    from chaosgen.evaluation import catalog_lookup
+
+    return catalog_lookup.hints(found, system)
 
 
 def _profiles_of(system: str) -> set[str]:
@@ -499,7 +506,7 @@ def auto_generate(system: str, result: dict[str, Any], operator: str, orch=None)
 
     def work() -> None:
         generated = generate(result["report"], saved, mode="mix", max_parallel=_max_parallel(),
-                             provider_factory=_provider_factory)
+                             provider_factory=_provider_factory, hints=_hints(known, system))
         generated["model"] = _model_name() if generated.get("source") == "model" else None
         filed = len(host_proposals.file(system, generated, _window(result.get("live_window") or {}),
                                         created_by=operator, trigger="auto"))
@@ -579,14 +586,23 @@ def approve_host_proposal(proposal_id: str, request: Request, lock: MutatingLock
     return {"approved": True, "run_id": queued["plan"]["run_id"]}
 
 
+class RejectRequest(BaseModel):
+    """Why the operator rejected a proposal (optional): the next generation on this system is told, so the model does
+    not propose it again."""
+    model_config = {"extra": "forbid"}
+    reason: Optional[str] = Field(None, max_length=300)
+
+
 @router.post("/host-proposals/{proposal_id}/reject", summary="Reject a proposal (it leaves Pending approvals)")
-def reject_host_proposal(proposal_id: str, lock: MutatingLockDep = None, operator: OperatorDep = None,
-                         _: GatewaySecretDep = None) -> dict[str, Any]:
+def reject_host_proposal(proposal_id: str, body: Optional[RejectRequest] = None, lock: MutatingLockDep = None,
+                         operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
     from chaosgen.storage import host_proposals
 
     row = _open_proposal(proposal_id)
-    host_proposals.close(proposal_id, "rejected", rejected_by=operator)
-    _audit("rejected", operator, proposal_id, row["profile_id"], f"rejected proposal {row['scenario']['name']}")
+    reason = ((body.reason if body else None) or "").strip() or None
+    host_proposals.close(proposal_id, "rejected", rejected_by=operator, reject_reason=reason)
+    _audit("rejected", operator, proposal_id, row["profile_id"],
+           f"rejected proposal {row['scenario']['name']}" + (f": {reason}" if reason else ""))
     return {"rejected": True}
 
 

@@ -99,6 +99,10 @@ export interface HostProposal {
   window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
   scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
   catalog?: CatalogLookup;
+  hints?: GenerationHints | null;   // what the model was given; null for a rule draft
+}
+/** Catalog entries (at most 5, closest first) and recent rejections (at most 5) the model was given as hints. */
+export interface GenerationHints { entries: string[]; rejections: number
 }
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {

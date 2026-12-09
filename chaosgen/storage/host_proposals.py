@@ -66,6 +66,7 @@ def file(profile_id: str, generated: dict[str, Any], window: dict[str, Any], *, 
                           "kind": generated.get("kind", "host"),
                           "created_at": int(time.time()), "created_by": created_by, "trigger": trigger,
                           "source": generated.get("source"), "model": generated.get("model"), "window": window,
+                          "hints": generated.get("hints"),
                           "scenario": scenario, "anomalies": [labels[e] for e in scenario["explains"] if e in labels]})
             open_content.add((profile_id, scenario["content_id"]))
         rows += added

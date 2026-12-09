@@ -142,8 +142,9 @@ export const api = {
   listHostProposals: () => request<{ items: import('./hostFaults').HostProposal[] }>('/v1/host-proposals'),
   approveHostProposal: (id: string) => request<{ approved: boolean; run_id?: string; queue_id?: string }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
-  rejectHostProposal: (id: string) => request<{ rejected: boolean }>(
-    `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
+  // reason (optional): the next model generation on this system is told why, so it does not propose it again
+  rejectHostProposal: (id: string, reason?: string) => request<{ rejected: boolean }>(
+    `/v1/host-proposals/${encodeURIComponent(id)}/reject`, { method: 'POST', ...(reason ? { body: JSON.stringify({ reason }) } : {}) }),
   batchFromProposal: (id: string) => request<{ saved: boolean; name: string }>(
     `/v1/host-proposals/${encodeURIComponent(id)}/batch`, { method: 'POST' }),
   // Catalog: a checked Bare Metal batch, saved beside the Kubernetes batches (listed and deleted with them).

@@ -134,3 +134,67 @@ def test_automatic_generation_reuses_a_known_entry_without_calling_the_model(cli
     last = client.get(f"/v1/telemetry/systems/{SYSTEM}/auto-generation").json()
     assert last["status"] == "known" and last["catalog"]["state"] == "known"
     assert catalog_lookups.load()[-1]["model_call_skipped"] is True
+
+
+# --- item 4: what the Catalog knows goes to the model as hints (at most 5 of each), never to the rule fallback ---
+
+def entry_with_stages(name, found, relation_signals):
+    kind, row = known(name, relation_signals)
+    row["stages"] = [{"steps": [{"slot": "A", "fault": "cpu", "dose": 30, "seconds": 60}]}]
+    row["knowledge"]["run_result"]["residual_risk"] = f"{name}: accepted"
+    return kind, row
+
+
+def test_hints_are_closest_first_at_most_five_and_fewer_when_fewer_relate():
+    both = LATENCY + ERRORS
+    entries = [entry_with_stages(f"part-{i}", both, LATENCY) for i in range(6)] + \
+              [entry_with_stages("wide", both, both + CPU), entry_with_stages("shares", both, LATENCY + CPU)]
+    catalog = index(*entries)
+    found = catalog_lookup.lookup("host", both, [SYSTEM], catalog)
+    given = catalog_lookup.hints(found, SYSTEM, catalog)
+    assert len(given["catalog_hints"]) == 5 and {h["relation"] for h in given["catalog_hints"]} == {"covers_part"}
+    assert given["catalog_hints"][0]["stages"] == [[{"fault": "cpu", "dose": 30, "seconds": 60}]]   # no slot, no unit
+    assert given["catalog_hints"][0]["residual_risk"].endswith("accepted")
+    few = index(entry_with_stages("shares", both, LATENCY + CPU), entry_with_stages("wide", both, both + CPU))
+    names = [h["name"] for h in catalog_lookup.hints(catalog_lookup.lookup("host", both, [SYSTEM], few), SYSTEM, few)["catalog_hints"]]
+    assert names == ["wide", "shares"]                                   # 2 relate, 2 are given; extra fault before shared
+    assert catalog_lookup.hints(look(both), SYSTEM, index()) == {"catalog_hints": [], "recent_rejections": []}
+
+
+def test_hints_reach_the_model_only_and_the_result_says_which_were_given():
+    from tests.test_host_scenario_generator import REAL, FakeProvider
+    from tests.test_host_scenario import two_hosts
+    from chaosgen.evaluation import host_scenario_generator as gen
+
+    given = {"catalog_hints": [{"name": "part-0", "stages": []}], "recent_rejections": [{"name": "x", "reason": "too wide"}]}
+    provider = FakeProvider({"scenarios": [REAL]})
+    out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: provider, hints=given)
+    sent = provider.calls[0][1]
+    assert '"catalog_hints"' in sent and '"too wide"' in sent and "recent_rejections" in provider.calls[0][0]
+    assert out["hints"] == {"entries": ["part-0"], "rejections": 1}
+    rules = gen.generate(REPORT, two_hosts(), hints=given)               # no model: the rule draft gets no hints
+    assert rules["source"] == "fallback" and rules["hints"] is None
+    assert gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [REAL]}))["hints"] is None
+
+
+def test_a_reject_reason_is_kept_and_the_next_model_generation_is_told(client, monkeypatch):
+    from chaosgen.api.routes import host_faults
+    from tests.test_host_scenario_generator import CPU, FakeProvider, scenario
+
+    generate(client)
+    first, second = client.get("/v1/host-proposals").json()["items"]
+    assert client.post(f"/v1/host-proposals/{first['id']}/reject", headers=H,
+                       json={"reason": "  crash on the database host is too wide  "}).json() == {"rejected": True}
+    assert client.post(f"/v1/host-proposals/{second['id']}/reject", headers=H).json() == {"rejected": True}  # no body
+    assert host_proposals.get(first["id"])["reject_reason"] == "crash on the database host is too wide"
+    assert host_proposals.get(second["id"])["reject_reason"] is None
+    provider = FakeProvider({"scenarios": [scenario("cpu-spike", "per_anomaly", [CPU],
+                                                    [[{"unit": "frontend-host", "fault": "cpu", "dose": 10, "seconds": 60}]])]})
+    monkeypatch.setattr(host_faults, "_provider_factory", lambda: provider)
+    monkeypatch.setattr(host_faults, "_model_name", lambda: "synthetic-model")
+    out = client.post(f"/v1/telemetry/systems/{SYSTEM}/generate-scenarios", headers=H, json={
+        "observation_start": 600, "observation_minutes": 10, "baseline_end": 600, "use_model": True}).json()
+    assert "crash on the database host is too wide" in provider.calls[0][1]
+    assert out["hints"]["rejections"] == 2
+    filed = [p for p in host_proposals.load() if p["id"] in out["filed"]]
+    assert filed and all(p["hints"] == out["hints"] for p in filed)

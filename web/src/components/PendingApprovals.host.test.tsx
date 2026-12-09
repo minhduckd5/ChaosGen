@@ -117,6 +117,24 @@ describe('generated proposals in Pending approvals', () => {
     expect(notice.textContent!.match(/Nothing was injected/g)).toHaveLength(1);  // was said twice
   });
 
+  it('says which hints the model was given, and nothing for a rule draft', async () => {
+    mount([], 'approval', [{ ...proposalOf(), hints: { entries: ['heap-then-crash', 'heap-only'], rejections: 1 } },
+      { ...proposalOf('0e0e0e0e0e0e0e0e'), source: 'fallback', hints: null }]);
+    expect(await screen.findByTestId('proposal-hints-a1b2c3d4e5f60718'))
+      .toHaveTextContent('Model given 2 Catalog entries and 1 rejection as hints');
+    expect(screen.getByTestId('proposal-hints-a1b2c3d4e5f60718')).toHaveAttribute('title', 'Catalog entries given: heap-then-crash, heap-only');
+    expect(screen.queryByTestId('proposal-hints-0e0e0e0e0e0e0e0e')).toBeNull();
+  });
+
+  it('cancels a reject without calling the API', async () => {
+    mount([], 'approval', [proposalOf()]);
+    const reject = vi.spyOn(api, 'rejectHostProposal').mockResolvedValue({ rejected: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('reject-form-a1b2c3d4e5f60718')).toBeNull();
+    expect(reject).not.toHaveBeenCalled();
+  });
+
   it('shows why an approval was refused and keeps the proposal', async () => {
     mount([], 'approval', [proposalOf()]);
     vi.spyOn(api, 'approveHostProposal').mockRejectedValue(new Error('The scenario changed since it was checked. Check it again.'));
@@ -135,7 +153,10 @@ describe('generated proposals in Pending approvals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save as template' }));
     await waitFor(() => expect(template).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718'));
+    expect(screen.getByTestId('reject-form-a1b2c3d4e5f60718')).toBeInTheDocument();   // a note is offered, not required
+    fireEvent.change(screen.getByLabelText('Reject reason'), { target: { value: '  too wide for a first run ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718', 'too wide for a first run'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
     expect(takeOpenRequest()).toBe('p12');

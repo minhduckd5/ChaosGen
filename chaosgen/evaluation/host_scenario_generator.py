@@ -171,6 +171,11 @@ Rules:
   fault db_block / db_pause / db_stop on the database unit). Anomalies with reproducible=false (user-impact windows,
   deviations on protected units) are effects and need no fault of their own, but a scenario must also explain at
   least one reproducible cause.
+- catalog_hints (when present) are judged or saved experiments related to this incident, closest first, with what users
+  felt and the residual risk an operator accepted. Learn from them: reuse a dose that gave an answer, do not repeat one
+  that collapsed without reason. They are not this incident: still explain only these anomalies.
+- recent_rejections (when present) are proposals an operator rejected on this system, with the reason when given. Do not
+  propose them again.
 - At most 6 scenarios. No prose outside the JSON."""
 
 
@@ -389,8 +394,10 @@ def _cause(exc: BaseException) -> str:
 
 
 def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_parallel: int = 3,
-             provider_factory: Optional[Callable[[], Any]] = None) -> dict[str, Any]:
-    """``provider_factory`` builds the configured LLM provider; None (or a failure) uses the rule-based fallback."""
+             provider_factory: Optional[Callable[[], Any]] = None,
+             hints: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """``provider_factory`` builds the configured LLM provider; None (or a failure) uses the rule-based fallback.
+    ``hints`` (catalog_lookup.hints) go to the model only; the result records which ones it was given."""
     found = anomalies(report)
     candidate_groups = groups(report, found)
     base = {"anomalies": found, "groups": candidate_groups, "mode": mode}
@@ -399,12 +406,13 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
     for a in found:
         a["reproducible"] = reproducible(a, profile)
     view = {"topology": topology(profile), "anomalies": found, "candidate_groups": candidate_groups}
+    given = {k: v for k, v in (hints or {}).items() if v}
     source, note = "fallback", None
     reply, provider = None, None
     if provider_factory is not None:
         try:
             provider = provider_factory()
-            reply = ask_model(provider, view, mode)
+            reply = ask_model(provider, {**view, **given}, mode)
             source = "model"
         except Exception as exc:  # noqa: BLE001 - a missing key, timeout or malformed reply falls back, and says so
             note = f"model unavailable ({_cause(exc)}); used the rule-based draft"
@@ -416,7 +424,7 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
     if source == "model" and rejected:
         # one retry, never more: the model sees what the validator refused and why
         try:
-            again, still = validate(ask_model(provider, view, mode, rejected), found, candidate_groups, profile, mode,
+            again, still = validate(ask_model(provider, {**view, **given}, mode, rejected), found, candidate_groups, profile, mode,
                                     max_parallel, heap)
             retried = True
             ids = {a["content_id"] for a in accepted}
@@ -426,4 +434,6 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
             note = f"retry unavailable ({_cause(exc)}); kept the first answer"
     return {**base, "kind": getattr(profile, "kind", "host"), "status": "generated" if accepted else "none_valid",
             "source": source, "note": note,
-            "retried": retried, "scenarios": accepted, "rejected": rejected}
+            "retried": retried, "scenarios": accepted, "rejected": rejected,
+            "hints": {"entries": [h["name"] for h in given.get("catalog_hints", [])],
+                      "rejections": len(given.get("recent_rejections", []))} if source == "model" and given else None}
