@@ -1,5 +1,10 @@
 """Batches saved to the Catalog from the Run builder after a passing Check: multi-stage faults with the form filled in.
 
+A batch saved before any run is DESCRIBED; it becomes KNOWN when an operator confirms a finished run of it that gave an
+answer (chaosgen/api/routes/catalog_runs.py). Saving it again under the same name replaces it, and the new
+configuration is DESCRIBED again: the knowledge belonged to the one it replaced. ``source_template`` names the Catalog
+template the batch was filled from, which the same confirmation also makes KNOWN.
+
 A Kubernetes batch holds targets and fault specs; a Bare Metal (host) batch holds units, faults, doses and seconds, with
 environment "host" and the profile it was checked on.
 
@@ -70,7 +75,8 @@ def _write(path: Path, templates: list[dict[str, Any]]) -> None:
 
 def save(batch: dict[str, Any], *, saved_by: str, content_id: str, architecture: str = "unknown",
          tags: list[str] | None = None, hypothesis: str | None = None, environment: str = "kubernetes",
-         source_profile: str | None = None, path: Path | None = None) -> dict[str, Any]:
+         source_profile: str | None = None, source_template: str | None = None,
+         path: Path | None = None) -> dict[str, Any]:
     """Insert or replace the template with this batch name. Architecture and tags file it in the Catalog
     next to the built-in templates; the hypothesis says what a run of it should show."""
     path = path or default_path()
@@ -78,10 +84,25 @@ def save(batch: dict[str, Any], *, saved_by: str, content_id: str, architecture:
               "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checked_content_id": content_id,
               "architecture": architecture, "tags": sorted(set(tags or [])), "hypothesis": hypothesis,
               "environment": environment, "source_profile": source_profile, "batch": as_template(batch)}
+    if source_template:
+        record["source_template"] = source_template
     with _LOCK:
         templates = [t for t in load(path) if t["name"] != record["name"]]
         _write(path, templates + [record])
     return record
+
+
+def set_knowledge(name: str, knowledge: dict[str, Any], path: Path | None = None) -> dict[str, Any] | None:
+    """Make the batch with this name KNOWN. None when there is none."""
+    path = path or default_path()
+    with _LOCK:
+        templates = load(path)
+        row = next((t for t in templates if t["name"] == name), None)
+        if row is None:
+            return None
+        row["knowledge"] = knowledge
+        _write(path, templates)
+    return row
 
 
 def delete(name: str, path: Path | None = None) -> bool:

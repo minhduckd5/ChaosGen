@@ -4,6 +4,7 @@ import { Layers, Play, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
+import { AddRunToCatalog } from './AddRunToCatalog';
 import { StatusIndicator } from './StatusIndicator';
 import { outcomeTextStatus, resilienceStatus } from '../lib/status';
 
@@ -93,6 +94,9 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
             <span className="text-zinc-500"> ({s.results.map(r => `stage ${r.stage} ${r.outcome}`).join(', ')})</span></li>)}
         </ul>
       </div>
+      {/* a verdict saved before runs were kept one per send has no queue_id: it cannot name the run it came from */}
+      {verdict.queue_id && <AddRunToCatalog key={verdict.queue_id} environment="kubernetes" runId={verdict.queue_id}
+        outcome={verdict.outcome} defaultName={verdict.batch} sourceEntry={verdict.source_template} />}
     </div>
   );
 }

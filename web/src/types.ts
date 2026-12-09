@@ -199,10 +199,33 @@ export interface BatchVerdict {
   services: { target: string; outcome: string; results: { stage: number; name: string; outcome: string }[] }[];
   finished_at?: string;
   armed_by?: string | null;
+  /** which send of the batch this run was; absent on verdicts saved before runs were kept one per send */
+  queue_id?: string | null;
+  infra_id?: string | null;
+  /** the Catalog entry the Run builder was filled from */
+  source_template?: string | null;
   save_error?: string;
   /** Survive / recover / collapse from the steps' recovery and Analyze over the batch window (batch_verdict.resilience). */
   resilience?: { class: 'resilient' | 'recovered' | 'collapsed' | 'untested' | 'not_judged'; reason: string;
                  effect?: { status: string; detail?: string } | null };
+}
+
+/** What makes a Catalog entry KNOWN: an answered run the operator confirmed (chaosgen/evaluation/catalog_knowledge.py). */
+export interface CatalogKnowledge {
+  state: 'KNOWN';
+  signature: { environment: string; architecture: string; signals: string[]; anomaly_ids: string[]; units: string[]; recorded: boolean };
+  run_result: { run_id: string; content_id?: string | null; environment: string; profile: string | null; finished_at: string | null;
+    expectation_verdict: string; resilience: string | null; resilience_reason: string | null; residual_risk: string | null };
+  origin: { kind: 'model' | 'rules' | 'operator'; model?: string | null; approved_by: string | null; added_by: string;
+    source_template: string | null; proposal_id: string | null;
+    source_incident: { profile_id: string; window: Record<string, unknown> } | null };
+}
+
+/** One run filled from a Catalog entry, rebuilt from its verdict on read. Listed, never scored. */
+export interface CatalogRun {
+  run_id: string; environment: 'kubernetes' | 'host'; profile: string | null; finished_at: string | null;
+  outcome: string; answered: boolean; resilience: string; resilience_reason: string | null;
+  link: { kind: 'batch'; queue_id: string } | { kind: 'host'; run_id: string };
 }
 
 /** A Kubernetes batch saved to the Catalog (chaosgen/storage/batch_templates.py). */
@@ -216,6 +239,9 @@ export interface BatchTemplate {
   architecture?: string;
   tags?: string[];
   hypothesis?: string | null;
+  /** the template the batch was filled from; marking a run of the batch KNOWN marks it too */
+  source_template?: string | null;
+  knowledge?: CatalogKnowledge;
   batch: { name: string; description?: string | null; gap_seconds?: number;
     stages: { steps: { name: string; target: { name: string; namespace?: string | null }; faults: Record<string, unknown>[] }[] }[] };
 }
@@ -225,6 +251,7 @@ export interface HostBatch {
   environment: 'host';
   name: string; description?: string | null; saved_by: string; saved_at: string; checked_content_id: string;
   architecture?: string; tags?: string[]; hypothesis?: string | null; source_profile?: string | null;
+  source_template?: string | null; knowledge?: CatalogKnowledge;
   batch: import('./lib/hostFaults').HostScenarioRequest & { description?: string | null };
 }
 
@@ -238,8 +265,10 @@ export interface TemplateStep {
 /** A Catalog template (chaosgen/storage/fault_templates.py): the whole fault configuration, no targets. */
 export interface CatalogTemplate {
   name: string; description?: string | null; hypothesis?: string | null; architecture: string; tags: string[];
-  source: 'builtin' | 'saved' | 'promoted'; environment: 'kubernetes' | 'host'; unavailable_reason?: string | null;
+  /** known: added from a finished run; saved: filed before a run (KNOWN once a run is confirmed, see knowledge) */
+  source: 'builtin' | 'known' | 'saved' | 'promoted'; environment: 'kubernetes' | 'host'; unavailable_reason?: string | null;
   gap_seconds: number; stages: { steps: TemplateStep[] }[]; saved_by?: string | null; saved_at?: string | null;
+  knowledge?: CatalogKnowledge;
 }
 
 /** Every saved batch in the Catalog, whichever environment it runs on. */

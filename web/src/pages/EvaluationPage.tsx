@@ -11,6 +11,7 @@ import { StatusIndicator } from '../components/StatusIndicator';
 import { outcomeLabel, runOutcome } from '../lib/runOutcome';
 import { envOfInfraId } from '../lib/environments';
 import { RunTimeline, type RunWindow } from '../components/RunTimeline';
+import { AddRunToCatalog } from '../components/AddRunToCatalog';
 
 // Resilience class (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
 const RESILIENCE_TEXT: Record<string, string> = {
@@ -271,6 +272,14 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             <div>Cleanup: {detail(report.metadata?.cleanup_status)}</div>
             <div>Recovery: {detail(report.metadata?.recovery_status)}</div>
           </div>
+          {/* an answered Bare Metal scenario run marks its Catalog entry KNOWN or is added as a new one; a Kubernetes batch
+              does it from its batch verdict */}
+          {report.metadata?.source === 'host_scenario' && typeof report.metadata?.run_id === 'string' && (
+            <AddRunToCatalog key={report.metadata.run_id} environment="host" runId={report.metadata.run_id}
+              outcome={typeof report.metadata?.run_outcome === 'string' ? report.metadata.run_outcome : null}
+              defaultName={report.experiment_name ?? ''}
+              sourceEntry={typeof report.metadata?.source_template === 'string' ? report.metadata.source_template : null} />
+          )}
           {report.metadata?.journal_path != null && (
             <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
           )}

@@ -425,3 +425,21 @@ def test_the_run_log_covers_every_stage_of_the_batch_in_order(orch, client):
     assert "batch" in body["sources"]
     stage_one = body["lines"][body["lines"].index(after[0]) + 1:body["lines"].index(after[1])]
     assert "target: service ns/cart" in stage_one and any("[approved]" in line for line in stage_one)
+
+
+def test_each_run_keeps_its_own_verdict_and_names_the_catalog_entry_it_was_filled_from(orch, client):
+    from chaosgen.advisor import report_store
+
+    content_id = client.post("/v1/batch/check", json=THREE).json()["content_id"]
+    sent = [client.post("/v1/batch/queue", json={"batch": THREE, "expected_content_id": content_id,
+                                                 "source_template": source}).json()["queue_id"]
+            for source in ("cart-latency", None)]
+    orch.outcomes["a"] = "FAIL"
+    first = client.post("/v1/batch/arm", params={"queue_id": sent[0]}).json()["verdict"]
+    orch.outcomes.pop("a")
+    second = client.post("/v1/batch/arm", params={"queue_id": sent[1]}).json()["verdict"]
+    assert (first["queue_id"], first["source_template"], first["outcome"]) == (sent[0], "cart-latency", "FAIL")
+    assert (second["queue_id"], second["source_template"], second["outcome"]) == (sent[1], None, "PASS")
+    assert {v["queue_id"]: v["outcome"] for v in report_store.batch_run_verdicts()} == {sent[0]: "FAIL", sent[1]: "PASS"}
+    assert report_store.load_batch_run(sent[0], "batch") == THREE              # what the operator approved
+    assert client.get(f"/v1/batch/runs/{sent[0]}/verdict").json()["outcome"] == "FAIL"

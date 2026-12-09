@@ -86,7 +86,7 @@ it('saves a checked batch to the Catalog only while it is unchanged since Check'
   await userEvent.click(screen.getByRole('button', { name: 'Save batch' }));
   expect(await screen.findByText(/Saved my-batch to the Catalog/)).toBeInTheDocument();
   expect(api.saveBatchTemplate).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[0][0], CHECKED_EARLY.content_id,
-    { architecture: 'microservices', tags: ['cpu', 'auto-scaling'], hypothesis: 'cart keeps answering' });
+    { architecture: 'microservices', tags: ['cpu', 'auto-scaling'], hypothesis: 'cart keeps answering' }, undefined);
   expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
   expect(api.queueBatch).not.toHaveBeenCalled();
 });
@@ -204,7 +204,7 @@ it('builds chained and parallel stages, reorders them and sends only what passed
   await waitFor(() => expect(send).toBeEnabled());
   await userEvent.click(send);
   expect(await screen.findByText(/Nothing was injected/)).toBeInTheDocument();
-  expect(api.queueBatch).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[1][0], CHECKED.content_id);
+  expect(api.queueBatch).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[1][0], CHECKED.content_id, undefined);
 });
 
 it('shows every failed check and keeps Send disabled', async () => {

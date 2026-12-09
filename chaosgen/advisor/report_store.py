@@ -88,7 +88,47 @@ def save_batch_verdict(verdict: dict) -> Path:
     text = json.dumps(verdict, indent=2)
     target.write_text(text, encoding="utf-8")
     batch_verdict_path().write_text(text, encoding="utf-8")
+    if verdict.get("queue_id"):  # one file per run: a second run of the same content must not erase the first
+        run = batch_run_path(verdict["queue_id"], "verdict")
+        run.parent.mkdir(parents=True, exist_ok=True)
+        run.write_text(text, encoding="utf-8")
     return target
+
+
+_QUEUE_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def batch_run_path(queue_id: str, part: str) -> Path:
+    """One run of a batch, by its queue_id: ``batch`` is what the operator approved, ``verdict`` how it ended."""
+    if not _QUEUE_ID.fullmatch(queue_id) or part not in ("batch", "verdict"):
+        raise ValueError("queue_id must be 12 lowercase hex characters")
+    return LAST_VERDICT_FILE.parent / "batch_runs" / f"{queue_id}.{part}.json"
+
+
+def save_batch_run_request(queue_id: str, batch: dict) -> Path:
+    target = batch_run_path(queue_id, "batch")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(batch, indent=2), encoding="utf-8")
+    return target
+
+
+def load_batch_run(queue_id: str, part: str) -> dict:
+    target = batch_run_path(queue_id, part)
+    if not target.exists():
+        raise FileNotFoundError(f"No batch run {part} saved for queue_id {queue_id}")
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
+def batch_run_verdicts() -> list[dict]:
+    """Every saved per-run batch verdict; unreadable files are skipped, never guessed."""
+    folder = LAST_VERDICT_FILE.parent / "batch_runs"
+    out = []
+    for path in sorted(folder.glob("*.verdict.json")) if folder.is_dir() else []:
+        try:
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
 
 
 def load_batch_verdict(content_id: Optional[str] = None) -> dict:

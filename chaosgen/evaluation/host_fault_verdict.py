@@ -457,7 +457,7 @@ def scenario_verdict(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -
 def _scenario_metadata(row: dict[str, Any], resilience: str, run_outcome: str) -> dict[str, Any]:
     return {"run_id": row["plan"]["run_id"], "source": "host_scenario", "resilience": resilience, "run_outcome": run_outcome,
             "host_outcome": row.get("outcome"), "abort_reason": row.get("abort_reason"), "approved_by": row.get("queued_by"),
-            "steps": row.get("steps") or [], "cleanup_status": "per step, see checks", "recovery_status": "per step, see checks"}
+            "steps": row.get("steps") or [], "source_template": row.get("source_template"), "cleanup_status": "per step, see checks", "recovery_status": "per step, see checks"}
 
 
 def scenario_history_outcome(row: dict[str, Any], receipts: dict[str, dict[str, Any]]) -> tuple[str, str]:

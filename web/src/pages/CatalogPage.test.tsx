@@ -83,6 +83,27 @@ describe('CatalogPage: templates and batches as one kind of card', () => {
     expect(screen.getAllByTestId(/-card-/)).toHaveLength(1);
   });
 
+  it('marks a KNOWN entry as available in the knowledge base and every other one DESCRIBED, and filters by state', async () => {
+    const knowledge = { state: 'KNOWN', signature: { environment: 'kubernetes', architecture: 'microservices', signals: [],
+      anomaly_ids: [], units: [], recorded: false }, run_result: { run_id: 'a'.repeat(12), environment: 'kubernetes',
+      profile: 'aaaa', finished_at: 't', expectation_verdict: 'FAIL', resilience: 'collapsed', resilience_reason: null,
+      residual_risk: null }, origin: { kind: 'operator', approved_by: 'op', added_by: 'op', source_template: null,
+      proposal_id: null, source_incident: null } } as const;
+    vi.mocked(api.listBatchTemplates).mockResolvedValue({ count: 1, templates: [{ ...kubeBatch, knowledge }] as never });
+    renderPage();
+    const known = await screen.findByTestId('batch-card-chain');
+    expect(within(known).getByTestId('known-badge')).toBeInTheDocument();
+    expect(within(known).getByTestId('in-knowledge-base')).toHaveTextContent('Available in knowledge base');
+    expect(within(known).getByTestId('knowledge-summary')).toHaveTextContent('Known from run');
+    const described = screen.getByTestId('template-card-cpu-then-kill');
+    expect(within(described).getByTestId('described-badge')).toBeInTheDocument();
+    expect(within(described).queryByTestId('in-knowledge-base')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Filter state'), 'known');
+    expect(screen.getAllByTestId(/-card-/).map(c => c.dataset.testid)).toEqual(['batch-card-chain']);
+    await userEvent.selectOptions(screen.getByLabelText('Filter state'), 'described');
+    expect(screen.queryByTestId('batch-card-chain')).toBeNull();
+  });
+
   it('keeps an unavailable template visible with its reason', async () => {
     renderPage();
     const card = await screen.findByTestId('template-card-DNS failure');
@@ -100,7 +121,7 @@ describe('Loading into the Kubernetes Run builder', () => {
     expect(onOpenRun).not.toHaveBeenCalled();
     await click(screen.getByRole('button', { name: 'Open the Run builder' }));
     expect(onOpenRun).toHaveBeenCalledOnce();
-    expect([draft.name, draft.gap]).toEqual(['cpu-then-kill', 20]);
+    expect([draft.name, draft.gap, draft.source]).toEqual(['cpu-then-kill', 20, 'cpu-then-kill']);   // its runs are listed there
     expect(draft.stages.map(s => s.steps.map(st => [st.fault, st.target, st.slot, st.cpu]))).toEqual([
       [['resource_exhaustion', '', 'A', '50'], ['resource_exhaustion', '', 'B', '50']], [['process_kill', '', 'A', '20']]]);
   });
@@ -146,6 +167,7 @@ describe('Loading into the Bare Metal Run builder', () => {
     expect(saved.stages.map((s: { steps: { unit: string; slot: string; fault: string; dose: number }[] }) =>
       s.steps.map(st => [st.unit, st.slot, st.fault, st.dose]))).toEqual([[['', 'A', 'cpu', 50], ['', 'B', 'cpu', 50]], [['', 'A', 'kill', 0]]]);
     expect(sessionStorage.getItem('chaosgen.host-open')).toBe('p12');
+    expect(saved.source).toBe('cpu-then-kill');
     expect(screen.getByTestId('added-notice')).toHaveTextContent('Added cpu-then-kill to the Run builder of plan12 as stages 1–2.');
   });
 

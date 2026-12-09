@@ -63,6 +63,8 @@ export function BatchBuilder() {
   const [stages, setStages] = useState<Stage[]>(initial.stages);
   const [filing, setFiling] = useState<Filing>(initial.filing || noFiling());
   const [filingOpen, setFilingOpen] = useState(false);
+  // the Catalog entry this draft was filled from; its run history lists the runs sent from here
+  const [source, setSource] = useState<string | undefined>(initial.source);
   const [imported, setImported] = useState<Draft | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<BatchCheckReport | null>(null);
@@ -104,9 +106,9 @@ export function BatchBuilder() {
   const targets = useMemo(() => Object.entries(inventory.data?.namespaces || {})
     .flatMap(([namespace, rows]) => rows.filter(row => !row.blocked).map(row => ({ namespace, ...row }))), [inventory.data]);
 
-  useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages, filing,
+  useEffect(() => saveDraft({ name, description, gap, profile: chosenProfile, stages, filing, source,
     pristine: !!initial.pristine && stages === initial.stages && name === initial.name && description === initial.description,
-  }), [initial, name, description, gap, chosenProfile, stages, filing]);
+  }), [initial, name, description, gap, chosenProfile, stages, filing, source]);
   const batch = buildBatch(name, description, gap, stages, profile);
   const json = JSON.stringify(batch);
   const current = report?.valid && checked === json;
@@ -122,7 +124,7 @@ export function BatchBuilder() {
     onError: (err: Error) => setError(err.message),
   });
   const send = useMutation({
-    mutationFn: () => api.queueBatch(batch, report!.content_id!),
+    mutationFn: () => api.queueBatch(batch, report!.content_id!, source),
     onSuccess: result => {
       setMessage(`Queued ${result.names.length} step(s). Nothing was injected. Arm the batch from the Pending queue tab.`);
       queryClient.invalidateQueries({ queryKey: ['pending'] });
@@ -131,10 +133,10 @@ export function BatchBuilder() {
   });
   const saveTemplate = useMutation({
     mutationFn: () => api.saveBatchTemplate(batch, report!.content_id!, {
-      architecture: filing.architecture, tags: filing.tags, hypothesis: filing.hypothesis.trim() || undefined }),
+      architecture: filing.architecture, tags: filing.tags, hypothesis: filing.hypothesis.trim() || undefined }, source),
     onSuccess: result => {
       setFilingOpen(false);
-      setMessage(`Saved ${result.name} to the Catalog. It is checked again whenever it is used.`);
+      setMessage(`Saved ${result.name} to the Catalog as a batch, DESCRIBED until a run of it gives an answer and you mark it KNOWN. It is checked again whenever it is used.`);
       queryClient.invalidateQueries({ queryKey: ['batch-templates'] });
     },
     onError: (err: Error) => setError(err.message),
@@ -145,7 +147,7 @@ export function BatchBuilder() {
       tags: filing.tags, hypothesis: filing.hypothesis.trim() || undefined }),
     onSuccess: result => {
       setFilingOpen(false);
-      setMessage(`Saved ${result.name} to the Catalog as a template, without its targets. Nothing was queued.`);
+      setMessage(`Saved ${result.name} to the Catalog as a template, without its targets, DESCRIBED until a run of it gives an answer. Nothing was queued.`);
       queryClient.invalidateQueries({ queryKey: ['templates'] });
     },
     onError: (err: Error) => setError(err.message),
@@ -162,14 +164,14 @@ export function BatchBuilder() {
   /** Replace the whole draft, as loading a Catalog batch does; a new Check is needed after it. */
   function applyDraft(draft: Draft) {
     setName(draft.name); setDescription(draft.description); setGap(draft.gap); setChosenProfile(draft.profile || '');
-    setStages(draft.stages); setFiling(draft.filing || noFiling());
+    setStages(draft.stages); setFiling(draft.filing || noFiling()); setSource(undefined);
     setReport(null); setChecked(null); setError(null);
     setMessage(`Imported ${draft.name}: ${draft.stages.length} stage(s). Check it before sending.`);
   }
   const [clearing, setClearing] = useState(false);
   function clearDraft() {
     const fresh = emptyDraft();
-    setInitial(fresh); setName(fresh.name); setDescription(fresh.description); setStages(fresh.stages); setFiling(noFiling());
+    setInitial(fresh); setName(fresh.name); setDescription(fresh.description); setStages(fresh.stages); setFiling(noFiling()); setSource(undefined);
     if (typeof defaultGap === 'number') setGap(defaultGap); else setGap(fresh.gap);
     setReport(null); setChecked(null); setError(null); setFilingOpen(false); setClearing(false);
     setMessage('Cleared the draft. Nothing was queued.');

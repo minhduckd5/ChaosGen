@@ -2830,7 +2830,7 @@ class ChaosOrchestrator:
         return names
 
     def queue_batch(self, *, name: str, content_id: str, steps: List[Dict[str, Any]],
-                    gap_seconds: int = 30) -> Dict[str, Any]:
+                    gap_seconds: int = 30, source_template: Optional[str] = None) -> Dict[str, Any]:
         """Append a checked batch as approved steps. Never injects.
 
         ``steps`` holds each gated copy with its stage, position and mode. Every send is its own copy with
@@ -2866,7 +2866,8 @@ class ChaosOrchestrator:
                     "batch": {"name": name, "content_id": content_id, "queue_id": queue_id, "stage": row["stage"],
                               "step": row["step"], "mode": row["mode"], "steps_total": len(steps),
                               "stages_total": len({r["stage"] for r in steps}),
-                              "gap_seconds": gap_seconds},
+                              "gap_seconds": gap_seconds, "source_template": source_template,
+                              "infra_id": exp.pinned_infra_id},
                     "approved_id": scenario_content_id(exp),
                 }
                 items.append(exp)
@@ -3121,6 +3122,9 @@ class ChaosOrchestrator:
                                 rows=results, not_run=not_run)
         verdict["finished_at"] = datetime.now(timezone.utc).isoformat()
         verdict["armed_by"] = self._resolve_audit_actor()
+        # which send this was, the system it ran on and the Catalog entry it was filled from: the entry's run history
+        verdict.update(queue_id=info.get("queue_id"), infra_id=info.get("infra_id"),
+                       source_template=info.get("source_template"))
         try:
             save_batch_verdict(verdict)
         except Exception as exc:  # the run already happened; losing the summary file must not hide its result

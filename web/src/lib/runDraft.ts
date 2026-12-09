@@ -36,7 +36,9 @@ export function tagList(text: string): string[] {
   return [...new Set(tags)].slice(0, 12);
 }
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
-  filing?: Filing }
+  filing?: Filing;
+  /** the one Catalog entry this draft was filled from; a run sent from it is listed in that entry's run history */
+  source?: string }
 /** From ArchitectureType in chaosgen/schemas/discovery.py, through the generated file. */
 export const ARCHITECTURES: string[] = UI.architectures;
 
@@ -131,11 +133,13 @@ export function freshSlots<S extends { slot?: string }>(existing: { steps: { slo
 export const draftStageCount = () => { const draft = loadDraft(); return isBlank(draft) ? 0 : draft.stages.length; };
 
 /** Add a Catalog entry's stages after the draft's. An untouched draft takes the entry whole (name, description, gap,
- *  filing); otherwise those stay and only the stages are added. Returns the new stages' numbers. */
+ *  filing, source); otherwise those stay and only the stages are added, and the draft no longer comes from one entry.
+ *  Returns the new stages' numbers. */
 export function appendDraft(incoming: Draft): { first: number; last: number } {
   const draft = loadDraft();
   if (isBlank(draft)) { saveDraft({ ...incoming, profile: draft.profile, pristine: false }); return { first: 1, last: incoming.stages.length }; }
-  saveDraft({ ...draft, pristine: false, stages: [...draft.stages, ...freshSlots(draft.stages, incoming.stages)] as Stage[] });
+  saveDraft({ ...draft, pristine: false, source: undefined,
+    stages: [...draft.stages, ...freshSlots(draft.stages, incoming.stages)] as Stage[] });
   return { first: draft.stages.length + 1, last: draft.stages.length + incoming.stages.length };
 }
 

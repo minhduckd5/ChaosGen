@@ -23,7 +23,9 @@ type HostProfile = { profile_id: string; name: string; architecture?: string | n
 /** description and filing are optional: drafts saved before they existed still load. */
 type Draft = { name: string; gap: number; stages: Stage[]; description?: string; filing?: Filing;
   /** only the builder's own blank stage: a Catalog load replaces it instead of adding after it */
-  pristine?: boolean };
+  pristine?: boolean;
+  /** the one Catalog entry this draft was filled from; a run sent from it is listed in that entry's run history */
+  source?: string };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -54,8 +56,9 @@ export function openInBuilder(profile: string): void {
 /** Put a scenario (generated, or a Catalog batch with its description and filing) into this profile's builder draft
  *  and ask the Run builder to open on the profile. */
 export function loadIntoBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
-  meta: { description?: string | null; filing?: Filing } = {}): void {
+  meta: { description?: string | null; filing?: Filing; source?: string } = {}): void {
   const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
+    source: meta.source,
     stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
 }
@@ -73,7 +76,7 @@ export const hostStageCount = (profile: string) => { const draft = load(profile)
 /** Add a Catalog entry's stages after this profile's draft (an untouched draft takes the entry whole), and ask the Run
  *  builder to open on the profile. Returns the new stages' numbers. */
 export function appendToBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
-  meta: { description?: string | null; filing?: Filing } = {}): { first: number; last: number } {
+  meta: { description?: string | null; filing?: Filing; source?: string } = {}): { first: number; last: number } {
   const existing = load(profile);
   if (!existing || existing.pristine || !existing.stages.length) {
     loadIntoBuilder(profile, request, meta);
@@ -81,7 +84,7 @@ export function appendToBuilder(profile: string, request: HostScenarioRequest & 
   }
   const added = freshSlots(existing.stages, request.stages as { steps: (HostFaultRequest & { slot?: string })[] }[]).map(stage =>
     ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) }));
-  const next: Draft = { ...existing, pristine: false, stages: [...existing.stages, ...added] };
+  const next: Draft = { ...existing, pristine: false, source: undefined, stages: [...existing.stages, ...added] };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
   openInBuilder(profile);
   return { first: existing.stages.length + 1, last: existing.stages.length + request.stages.length };
@@ -125,7 +128,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
     const incoming = peekHostDraft();
     if (!incoming || incoming.profile_id !== profileId) return;
     clearHostDraft();
-    setDraft(d => ({ ...d, pristine: false, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
+    setDraft(d => ({ ...d, pristine: false, source: undefined, stages: [...d.stages, { id: newId(), steps: [{ id: newId(), ...incoming.request }] }] }));
     setDrafted(incoming.reason);
   }, [profileId]);
   // never overwrite a stage that arrived in the same render (the Analyze draft above)
@@ -141,7 +144,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
   const current = report?.json === json && report.result.valid ? report.result : null;
   const check = useMutation({ mutationFn: () => api.checkHostScenario(profileId, body),
     onMutate: () => setMessage(null), onSuccess: result => setReport({ json, result }) });
-  const send = useMutation({ mutationFn: () => api.queueHostScenario(profileId, body, current!.content_id!),
+  const send = useMutation({ mutationFn: () => api.queueHostScenario(profileId, body, current!.content_id!, draft.source),
     onSuccess: row => {
       setMessage(`Queued ${row.plan.name}. Nothing was injected. Arm it from the Pending queue tab.`);
       client.invalidateQueries({ queryKey: ['host-faults'] });
@@ -151,10 +154,10 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
   const filing = draft.filing || { ...noFiling(), architecture: profile?.architecture || 'unknown' };
   const saveTemplate = useMutation({ mutationFn: () => api.saveHostBatch(profileId, body, current!.content_id!, {
       description: draft.description?.trim() || undefined, architecture: filing.architecture, tags: filing.tags,
-      hypothesis: filing.hypothesis.trim() || undefined }),
+      hypothesis: filing.hypothesis.trim() || undefined, source_template: draft.source }),
     onSuccess: saved => {
       setFilingOpen(false);
-      setMessage(`Saved ${saved.name} to the Catalog as a batch. Nothing was queued.`);
+      setMessage(`Saved ${saved.name} to the Catalog as a batch, DESCRIBED until a run of it gives an answer. Nothing was queued.`);
       client.invalidateQueries({ queryKey: ['batch-templates'] });
     } });
 
@@ -163,7 +166,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       hypothesis: filing.hypothesis.trim() || undefined }),
     onSuccess: saved => {
       setFilingOpen(false);
-      setMessage(`Saved ${saved.name} to the Catalog as a template, without its units. Nothing was queued.`);
+      setMessage(`Saved ${saved.name} to the Catalog as a template, without its units, DESCRIBED until a run of it gives an answer. Nothing was queued.`);
       client.invalidateQueries({ queryKey: ['templates'] });
     } });
   const sharing = (slot?: string) => slot ? draft.stages.flatMap(stage => stage.steps).filter(step => step.slot === slot).length : 1;

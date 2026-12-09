@@ -104,6 +104,8 @@ class BatchQueueRequest(BaseModel):
     model_config = {"extra": "forbid"}
     batch: dict[str, Any]
     expected_content_id: str = Field(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")
+    # the Catalog entry the Run builder was filled from; it lists this run in its history. Never changes what runs.
+    source_template: Optional[str] = Field(None, min_length=1, max_length=60)
 
 
 class BatchTemplateRequest(BatchQueueRequest):
@@ -140,8 +142,14 @@ def queue(
             name=body.batch["name"], content_id=report["content_id"],
             steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
                    for exp, (stage, step, mode) in zip(gated, positions)],
-            gap_seconds=int(body.batch.get("gap_seconds", 30)),
+            gap_seconds=int(body.batch.get("gap_seconds", 30)), source_template=body.source_template,
         )
+        from chaosgen.advisor.report_store import save_batch_run_request
+
+        try:  # what was approved, so a finished run can be added to the Catalog as exactly that experiment
+            save_batch_run_request(queued["queue_id"], body.batch)
+        except OSError:
+            pass  # the run is queued either way; Add to Catalog then says the approved batch is missing
     return {"queued": True, "injected": False, "content_id": report["content_id"],
             "queue_id": queued["queue_id"], "names": queued["names"]}
 
@@ -209,14 +217,29 @@ async def verdict_by_content(content_id: str = Path(..., min_length=64, max_leng
     return await _verdict(content_id)
 
 
+@router.get("/batch/runs/{queue_id}/verdict", summary="The verdict of one run of a batch, by its queue_id")
+async def verdict_by_run(queue_id: str = Path(..., min_length=12, max_length=12, pattern="^[a-f0-9]+$")) -> dict[str, Any]:
+    from chaosgen.advisor.report_store import load_batch_run
+
+    try:
+        return await _rated(load_batch_run(queue_id, "verdict"))
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 async def _verdict(content_id: str | None) -> dict[str, Any]:
     from chaosgen.advisor.report_store import load_batch_verdict
-    from chaosgen.evaluation import batch_verdict as bv
 
     try:
         verdict = load_batch_verdict(content_id)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+    return await _rated(verdict)
+
+
+async def _rated(verdict: dict[str, Any]) -> dict[str, Any]:
+    from chaosgen.evaluation import batch_verdict as bv
+
     effect = await _run_effect(verdict) if bv.resilience(verdict, None)["class"] == "not_judged" else None
     verdict["resilience"] = {**bv.resilience(verdict, effect), "effect": effect}
     return verdict
@@ -233,20 +256,16 @@ async def _run_effect(verdict: dict[str, Any]) -> dict[str, Any] | None:
     return {**effect, "faults": faults} if effect is not None and faults else effect
 
 
-async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None:
-    """Analyze of the batch's system (Boutique lab or one Kubernetes profile) over the batch's own window, once:
-    cached beside the verdict. Pending until the
-    window has settled. Never changes the stored verdict or its outcome."""
+def _effect_cache(verdict: dict[str, Any]) -> dict[str, Any] | tuple[dict[str, int], str | None, Any]:
+    """The batch's run window, the profile Analyze reads it from and the cache file beside the verdict; or why
+    the window cannot be measured. Reads the audit log and Settings only."""
     import hashlib
     import json
-    import time
 
     from chaosgen.advisor.report_store import batch_verdict_path
     from chaosgen.api.routes import telemetry
     from chaosgen.config.infra_id import parse_infra_id
     from chaosgen.evaluation import batch_verdict as bv
-    from chaosgen.evaluation import run_baseline
-    from chaosgen.evaluation.host_fault_verdict import summarize_effect
 
     span = bv.run_span(verdict, telemetry._audited_experiments())
     if span is None:
@@ -264,7 +283,40 @@ async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None
     runs = sorted(s["run_id"] for stage in verdict["stages"] for s in stage["steps"] if s.get("run_id"))
     parts = [verdict["content_id"], runs, "clean-baseline"] + ([profile_id] if profile_id else [])
     key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
-    cached = batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
+    return window, profile_id, batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
+
+
+def cached_resilience(verdict: dict[str, Any]) -> dict[str, Any]:
+    """The resilience class from the verdict and the run-window evidence already cached; never runs Analyze, so a
+    run whose window was not read yet stays not_judged until its verdict is opened."""
+    import json
+
+    from chaosgen.evaluation import batch_verdict as bv
+
+    effect = None
+    if bv.resilience(verdict, None)["class"] == "not_judged":
+        where = _effect_cache(verdict)
+        if isinstance(where, tuple) and where[2].exists():
+            effect = json.loads(where[2].read_text(encoding="utf-8"))
+    return bv.resilience(verdict, effect)
+
+
+async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None:
+    """Analyze of the batch's system (Boutique lab or one Kubernetes profile) over the batch's own window, once:
+    cached beside the verdict. Pending until the
+    window has settled. Never changes the stored verdict or its outcome."""
+    import json
+    import time
+
+    from chaosgen.api.routes import telemetry
+    from chaosgen.evaluation import batch_verdict as bv
+    from chaosgen.evaluation import run_baseline
+    from chaosgen.evaluation.host_fault_verdict import summarize_effect
+
+    where = _effect_cache(verdict)
+    if not isinstance(where, tuple):
+        return where
+    window, profile_id, cached = where
     async with telemetry.effect_lock(str(cached)):
         if cached.exists():
             return json.loads(cached.read_text(encoding="utf-8"))
@@ -312,11 +364,15 @@ def save_template(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    from chaosgen.api.routes.catalog_runs import refuse_other_kind
+
     with lock:
+        refuse_other_kind(str(body.batch.get("name") or ""), "batch")
         report = _checked_again(body, orch)
         record = batch_templates.save(body.batch, saved_by=operator, content_id=report["content_id"],
                                       architecture=body.architecture.value, tags=body.tags,
-                                      hypothesis=(body.hypothesis or "").strip() or None)
+                                      hypothesis=(body.hypothesis or "").strip() or None,
+                                      source_template=body.source_template)
     return {"saved": True, "name": record["name"]}
 
 

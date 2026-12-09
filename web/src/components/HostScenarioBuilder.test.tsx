@@ -56,7 +56,7 @@ it('checks a parallel and chained scenario on the server and queues exactly what
     [['backend-jvm:cpu', 'frontend-host:cpu'], ['backend-jvm:kill']]);
   expect(await screen.findByRole('table', { name: 'Plan' })).toHaveTextContent('after stage 1 recovers, +30s');
   await userEvent.click(screen.getByRole('button', { name: /Send to queue/ }));
-  await waitFor(() => expect(queue).toHaveBeenCalledWith('p12', sent, 'c'.repeat(64)));
+  await waitFor(() => expect(queue).toHaveBeenCalledWith('p12', sent, 'c'.repeat(64), undefined));
   expect(await screen.findByText(/Arm it from the Pending queue tab/)).toBeInTheDocument();
 });
 
@@ -78,7 +78,7 @@ it('saves a checked batch with its description and filing, architecture from the
   await userEvent.click(screen.getByRole('button', { name: 'Save batch' }));
   await waitFor(() => expect(save).toHaveBeenCalledWith('p12', expect.objectContaining({ name: 'my-scenario' }), 'd'.repeat(64),
     { description: 'kill under load', architecture: 'client_server', tags: ['kill', 'load'], hypothesis: 'recovers within 60s' }));
-  expect(await screen.findByText(/as a batch. Nothing was queued/)).toBeInTheDocument();
+  expect(await screen.findByText(/as a batch, DESCRIBED until a run of it gives an answer. Nothing was queued/)).toBeInTheDocument();
   expect(screen.queryByTestId('catalog-filing')).not.toBeInTheDocument();
 });
 

@@ -15,6 +15,7 @@ from chaosgen.api.routes import (
     ai,
     audit,
     batch,
+    catalog_runs,
     chat,
     connect,
     control,
@@ -113,6 +114,7 @@ def create_app(
     app.include_router(modules.router)
     app.include_router(templates.router)
     app.include_router(batch.router)
+    app.include_router(catalog_runs.router)
     app.include_router(tools.router)
     app.include_router(experiments.router)
     app.include_router(runs.router)

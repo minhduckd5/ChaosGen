@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Cpu as CpuIcon, X as XIcon, Filter, Layers, Network as NetworkIcon, RotateCcw, Skull, Tag, Timer } from 'lucide-react';
+import { BookCheck, CheckCircle2, Cpu as CpuIcon, X as XIcon, Filter, Layers, Network as NetworkIcon, RotateCcw, Skull, Tag, Timer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import type { CatalogBatch, CatalogTemplate } from '../types';
+import type { CatalogBatch, CatalogKnowledge, CatalogTemplate } from '../types';
 import { appendDraft, draftFromBatch, draftStageCount, type Draft } from '../lib/runDraft';
 import { listPrimaryConnectOptions, resolvePrimaryInfraId, type SettingsDoc } from '../lib/primaryConnect';
 import { summarizeFault, summarizeHostFault, type FaultFamily, type FaultSummary } from '../lib/faultSummary';
@@ -13,11 +13,16 @@ import { envOfInfraId } from '../lib/environments';
 import { appendToBuilder, hostStageCount } from '../components/HostScenarioBuilder';
 import type { HostTelemetry } from '../components/ProfileTelemetryForm';
 import { hostRequestFromCatalogTemplate, kubernetesDraftFromTemplate } from '../lib/templates';
+import { StatusIndicator } from '../components/StatusIndicator';
+import { outcomeTextStatus, resilienceStatus } from '../lib/status';
 
-/** The Catalog has two kinds: a template keeps the whole fault configuration without its targets, a batch is the same
- *  with every target filled for one profile. Both are filtered, sorted and shown alike. */
+/** The Catalog is a knowledge base of experiments with two kinds: a template keeps the whole fault configuration
+ *  without its targets, a batch is the same with every target filled for one profile. Both are filtered, sorted and
+ *  shown alike. Either is DESCRIBED until an operator confirms a run of it that gave an answer; then it is KNOWN. */
 type Item = { kind: 'template'; t: CatalogTemplate } | { kind: 'batch'; t: CatalogBatch };
 type Kind = 'all' | Item['kind'];
+type State = 'all' | 'known' | 'described';
+const stateOf = (item: Item): Exclude<State, 'all'> => item.t.knowledge ? 'known' : 'described';
 
 const itemFaults = (item: Item): string[] => [...new Set(item.kind === 'template'
   ? item.t.stages.flatMap(stage => stage.steps.flatMap(step => step.faults ? step.faults.map(f => String(f.fault_type ?? '')) : [String(step.fault ?? '')]))
@@ -38,6 +43,7 @@ export const CatalogRoute: React.FC = () => {
 export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun }) => {
   const queryClient = useQueryClient();
   const [selectedKind, setSelectedKind] = useState<Kind>('all');
+  const [selectedState, setSelectedState] = useState<State>('all');
   const [selectedArch, setSelectedArch] = useState('all');
   const [selectedFault, setSelectedFault] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
@@ -107,19 +113,20 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
   const loader = (item: Item): { load: () => void } | { reason: string } => {
     if (item.kind === 'batch') {
       const b = item.t;
-      if (b.environment === 'host') return hostId ? { load: addHost(b.name, b.batch, { description: b.description,
+      if (b.environment === 'host') return hostId ? { load: addHost(b.name, b.batch, { description: b.description, source: b.name,
         filing: { architecture: b.architecture || 'unknown', tags: b.tags || [], hypothesis: b.hypothesis || '' } }) }
         : { reason: `Not available for ${env.name} yet: this batch holds Bare Metal faults. Choose a Bare Metal profile.` };
       return hostId ? { reason: `Not available for ${env.name} yet: this batch holds Kubernetes faults.` }
-        : { load: addKubernetes(b.name, draftFromBatch(b.batch, { architecture: b.architecture, tags: b.tags, hypothesis: b.hypothesis ?? undefined })) };
+        : { load: addKubernetes(b.name, { ...draftFromBatch(b.batch, { architecture: b.architecture, tags: b.tags,
+          hypothesis: b.hypothesis ?? undefined }), source: b.name }) };
     }
     if (!profile) return { reason: 'Add a Connect profile in Settings first.' };
     if (hostId) {
       const host = hostRequestFromCatalogTemplate(item.t, hostTelemetry?.max_fault_seconds);
-      return 'reason' in host ? host : { load: addHost(item.t.name, host.request, host) };
+      return 'reason' in host ? host : { load: addHost(item.t.name, host.request, { ...host, source: item.t.name }) };
     }
     const kube = kubernetesDraftFromTemplate(item.t);
-    return 'reason' in kube ? kube : { load: addKubernetes(item.t.name, kube.draft) };
+    return 'reason' in kube ? kube : { load: addKubernetes(item.t.name, { ...kube.draft, source: item.t.name }) };
   };
 
   const items: Item[] = [...(templatesQuery.data?.templates || []).map((t): Item => ({ kind: 'template', t })),
@@ -130,6 +137,7 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
   const sortKey = (item: Item) => (sortBy === 'name' ? item.t.name : sortBy === 'architecture' ? itemArch(item) : itemFaults(item)[0] || '');
   const filtered = items
     .filter((item) => (selectedKind === 'all' || item.kind === selectedKind)
+      && (selectedState === 'all' || stateOf(item) === selectedState)
       && (selectedArch === 'all' || itemArch(item) === selectedArch)
       && (selectedFault === 'all' || itemFaults(item).includes(selectedFault))
       && (!query || itemText(item).includes(query) || (item.t.tags || []).some((t) => t.toLowerCase().includes(query))))
@@ -144,9 +152,10 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
             <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Scenario catalog</h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            Templates keep a fault configuration (faults, doses, durations, stages) without targets; batches are the same
-            with every target filled for one profile. Neither is proof of resilience: the Run builder fills the targets,
-            checks and queues.
+            A knowledge base of experiments. Templates keep a fault configuration (faults, doses, durations, stages)
+            without targets; batches are the same with every target filled for one profile. An entry is DESCRIBED until a
+            run of it gives an answer and you mark it KNOWN on the verdict. Known describes the experiment, not the system:
+            its run history shows how each later run went. The Run builder fills the targets, checks and queues.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3" data-testid="catalog-filters">
@@ -158,6 +167,11 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
               <option value="all">ALL</option>
               <option value="template">TEMPLATES</option>
               <option value="batch">BATCHES</option>
+            </select>
+            <select aria-label="Filter state" value={selectedState} onChange={(e) => setSelectedState(e.target.value as State)} className={SELECT}>
+              <option value="all">ALL STATES</option>
+              <option value="known">KNOWN</option>
+              <option value="described">DESCRIBED</option>
             </select>
             <select aria-label="Filter architecture" value={selectedArch} onChange={(e) => setSelectedArch(e.target.value)} className={SELECT}>
               {architectures.map((arch) => <option key={arch} value={arch}>{arch === 'all' ? 'ALL ARCH' : arch.replace(/_/g, ' ').toUpperCase()}</option>)}
@@ -206,7 +220,9 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
         armLabel={`I want to delete ${deleting?.t.name ?? ''}.`}
         description={deleting?.kind === 'template' && deleting.t.source === 'builtin'
           ? 'The built-in template is removed from the Catalog. Restore built-in templates brings it back.'
-          : 'It is removed from the Catalog. Queued runs are not changed.'}
+          : deleting?.t.knowledge
+            ? 'The KNOWN entry and its knowledge record are removed. Its runs and their verdicts stay saved.'
+            : 'It is removed from the Catalog. Queued runs are not changed.'}
         confirmDisabled={remove.isPending} onCancel={() => setDeleting(null)} onConfirm={() => deleting && remove.mutate(deleting)} />
 
       <QueryFeedback label="Templates" query={templatesQuery} />
@@ -281,16 +297,18 @@ const StageTimeline: React.FC<{ stages: TimelineStage[]; gap?: number }> = ({ st
 );
 
 const BADGE = 'text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border';
-const SOURCE: Record<CatalogTemplate['source'], string> = { builtin: 'built-in', saved: 'saved', promoted: 'promoted from a run' };
+const SOURCE: Record<CatalogTemplate['source'], string> = { builtin: 'built-in starter', known: 'added from a run',
+  saved: 'saved', promoted: 'promoted from the command line' };
 
-/** A template or a batch in the Catalog grid: its stages, filing and where it came from. Read-only: targets are chosen
- *  in the Run builder after Load into run. */
+/** A template or a batch in the Catalog grid: its state, stages, filing, knowledge and where it came from. Read-only:
+ *  targets are chosen in the Run builder after Load into run. */
 const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => void; onDelete: () => void }> = ({ item, unavailable, onLoad, onDelete }) => {
   const t = item.t;
   const stages = timelineOf(item);
   const count = item.kind === 'template' ? item.t.stages.length : item.t.batch.stages.length;
   const gap = item.kind === 'template' ? item.t.gap_seconds : item.t.batch.gap_seconds;
   const environment = t.environment === 'host' ? 'bare metal' : 'kubernetes';
+  const knowledge = t.knowledge;
   const origin = item.kind === 'template'
     ? `${SOURCE[item.t.source]}${item.t.saved_by ? ` · saved by ${item.t.saved_by}` : ''}`
     : `saved by ${item.t.saved_by}${item.t.environment === 'host' && item.t.source_profile ? ` · from ${item.t.source_profile}` : ''}`;
@@ -300,11 +318,18 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
       <div>
         <h3 className="text-sm font-semibold text-zinc-100 break-words">{t.name}</h3>
         <div className="mt-1.5 flex flex-wrap gap-1">
-          <span className={`${BADGE} ${item.kind === 'template' ? 'bg-industrial-850 text-zinc-300 border-industrial-700' : 'bg-cyan-950 text-cyan-300 border-cyan-800'}`}>
+          <span className={`${BADGE} bg-industrial-850 text-zinc-300 border-industrial-700`}>
             {item.kind}{count ? ` · ${count} stage${count === 1 ? '' : 's'}` : ''}</span>
           <span className={`${BADGE} bg-industrial-950 text-zinc-300 border-industrial-700`}>{environment}</span>
           <span className={`${BADGE} border-industrial-700 text-zinc-400`}>{(t.architecture || 'unknown').replace(/_/g, ' ')}</span>
+          {knowledge
+            ? <span className={`${BADGE} bg-industrial-950 text-zinc-200 border-industrial-600`} data-testid="known-badge"
+              title="A run of it gave an answer and an operator confirmed it. Known describes the experiment, not the system.">known</span>
+            : <span className={`${BADGE} border-dashed border-industrial-700 text-zinc-500`} data-testid="described-badge"
+              title="Saved before any answered run. Mark it KNOWN on the verdict of a run that gave an answer.">described</span>}
         </div>
+        {knowledge && <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-zinc-300" data-testid="in-knowledge-base">
+          <BookCheck className="w-3.5 h-3.5" aria-hidden />Available in knowledge base</p>}
         {t.description && <p className="text-xs text-zinc-400 mt-2 leading-relaxed">{t.description}</p>}
         {t.hypothesis && <p className="text-xs text-zinc-300 mt-2"><span className="text-zinc-500">Expect: </span>{t.hypothesis}</p>}
         {stages.length > 0 && <StageTimeline stages={stages} gap={gap} />}
@@ -314,7 +339,9 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
               <Tag className="w-2.5 h-2.5" />{tag}</span>)}
           </div>
         )}
+        {knowledge && <KnowledgeSummary knowledge={knowledge} />}
         <p className="mt-2 text-[10px] text-zinc-600">{origin}{t.saved_at ? ` · ${t.saved_at}` : ''}</p>
+        <RunHistory name={t.name} />
       </div>
       <div className="pt-3 border-t border-industrial-800 space-y-2 text-xs">
         {unavailable && <p className="text-zinc-500">{unavailable}</p>}
@@ -326,4 +353,47 @@ const CatalogCard: React.FC<{ item: Item; unavailable?: string; onLoad: () => vo
       </div>
     </div>
   );
+};
+
+/** The knowledge record of a KNOWN entry: what it answers, the run that made it KNOWN (both axes) and its origin. */
+const KnowledgeSummary: React.FC<{ knowledge: CatalogKnowledge }> = ({ knowledge }) => {
+  const { signature, run_result: run, origin } = knowledge;
+  return <div className="mt-2 rounded border border-industrial-800 bg-industrial-950 p-2 text-[11px] text-zinc-400 space-y-1"
+    data-testid="knowledge-summary">
+    <p><span className="text-zinc-500">Answers: </span>{signature.recorded && signature.signals.length
+      ? signature.signals.join(', ') : 'no anomalies recorded (built by hand in the Run builder)'}</p>
+    <p className="flex flex-wrap items-center gap-1.5"><span className="text-zinc-500">Known from run</span>
+      <span className="font-mono">{run.run_id}</span>
+      <StatusIndicator variant="compact" status={resilienceStatus(run.resilience)} />
+      <StatusIndicator variant="compact" status={outcomeTextStatus(run.expectation_verdict)} /></p>
+    {run.residual_risk && <p><span className="text-zinc-500">Residual risk: </span>{run.residual_risk}</p>}
+    <p><span className="text-zinc-500">Origin: </span>{origin.kind === 'operator' ? 'built by an operator'
+      : `${origin.kind === 'model' ? `model${origin.model ? ` ${origin.model}` : ''}` : 'rules'}`}
+      {origin.approved_by ? ` · approved by ${origin.approved_by}` : ''} · added by {origin.added_by}</p>
+  </div>;
+};
+
+/** Every run filled from this entry, rebuilt from the saved verdicts when opened. Listed, never scored. */
+const RunHistory: React.FC<{ name: string }> = ({ name }) => {
+  const [open, setOpen] = useState(false);
+  const runs = useQuery({ queryKey: ['catalog-runs', name], queryFn: () => api.listEntryRuns(name), enabled: open, retry: false });
+  return <details className="mt-2 text-[11px] text-zinc-400" onToggle={e => setOpen((e.target as HTMLDetailsElement).open)}
+    data-testid={`run-history-${name}`}>
+    <summary className="cursor-pointer text-zinc-500 focus-visible:ring-2 focus-visible:ring-cyan-500 rounded">Run history</summary>
+    {runs.isLoading && <p className="mt-1">Reading the saved verdicts...</p>}
+    {runs.isError && <p className="mt-1">The run history could not be read: {(runs.error as Error).message}</p>}
+    {runs.data && (runs.data.runs.length === 0
+      ? <p className="mt-1">No run has been filled from this entry yet.</p>
+      : <ul className="mt-1 space-y-1.5">
+        {/* one run per item: when and where on the first line, both verdict axes together on the second */}
+        {runs.data.runs.map(run => <li key={run.run_id}>
+          <p><span className="tabular-nums">{run.finished_at ? new Date(run.finished_at).toLocaleString() : 'time not recorded'}</span>
+            {' '}· {run.profile || 'unknown profile'} · {run.environment === 'host' ? 'bare metal' : 'kubernetes'}</p>
+          <p className="flex flex-wrap items-center gap-1.5">
+            <StatusIndicator variant="compact" status={resilienceStatus(run.resilience)} />
+            <StatusIndicator variant="compact" status={outcomeTextStatus(run.outcome)} />
+          </p>
+        </li>)}
+      </ul>)}
+  </details>;
 };

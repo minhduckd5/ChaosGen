@@ -1,0 +1,52 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AddRunToCatalog } from './AddRunToCatalog';
+import { api } from '../lib/api';
+
+vi.mock('../lib/api', () => ({ api: { addRunToCatalog: vi.fn(), markRunKnown: vi.fn() } }));
+
+const renderIt = (outcome: string) => render(<QueryClientProvider client={new QueryClient()}>
+  <AddRunToCatalog environment="kubernetes" runId="0123456789ab" outcome={outcome} defaultName="cart-latency" /></QueryClientProvider>);
+
+beforeEach(() => vi.mocked(api.addRunToCatalog).mockReset());
+
+it.each(['INCONCLUSIVE', 'ABORTED', 'ERROR', 'HALTED'])('a run that ended %s gets the reason, never the button', outcome => {
+  renderIt(outcome);
+  expect(screen.queryByRole('button', { name: /Add to Catalog/ })).toBeNull();
+  expect(screen.getByTestId('add-run-to-catalog-refused').textContent).toContain('gave no answer');
+});
+
+it.each(['PASS', 'FAIL', 'PARTIAL'])('a run that ended %s can be added with a name and residual risk', async outcome => {
+  vi.mocked(api.addRunToCatalog).mockResolvedValue({ saved: true, name: 'cart-known', knowledge: {} as never });
+  renderIt(outcome);
+  await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
+  await userEvent.clear(screen.getByLabelText('Catalog name'));
+  await userEvent.type(screen.getByLabelText('Catalog name'), 'cart-known');
+  await userEvent.type(screen.getByLabelText('Residual risk'), 'checkout retries hide the latency');
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect(await screen.findByTestId('add-run-to-catalog-done')).toBeTruthy();
+  expect(api.addRunToCatalog).toHaveBeenCalledWith({ environment: 'kubernetes', run_id: '0123456789ab', name: 'cart-known',
+    residual_risk: 'checkout retries hide the latency' });
+});
+
+it('marks the entry an answered run was filled from KNOWN, or adds it as a new entry instead', async () => {
+  vi.mocked(api.markRunKnown).mockResolvedValue({ marked: ['cart-batch', 'cart-template'], knowledge: {} as never });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <AddRunToCatalog environment="host" runId="0123456789abcdef" outcome="FAIL" defaultName="cart" sourceEntry="cart-batch" />
+  </QueryClientProvider>);
+  expect(screen.getByRole('button', { name: /Add to Catalog/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /Mark cart-batch KNOWN/ }));
+  await userEvent.type(screen.getByLabelText('Residual risk'), 'petclinic is not restarted');
+  await userEvent.click(screen.getByRole('button', { name: 'Mark KNOWN' }));
+  expect((await screen.findByTestId('mark-known-done')).textContent).toContain('cart-batch and cart-template are KNOWN now');
+  expect(api.markRunKnown).toHaveBeenCalledWith({ environment: 'host', run_id: '0123456789abcdef',
+    residual_risk: 'petclinic is not restarted' });
+  expect(api.addRunToCatalog).not.toHaveBeenCalled();
+});
+
+it('offers no Mark KNOWN for a run not filled from a Catalog entry', () => {
+  renderIt('PASS');
+  expect(screen.queryByRole('button', { name: /KNOWN/ })).toBeNull();
+});

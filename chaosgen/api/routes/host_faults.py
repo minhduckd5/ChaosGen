@@ -31,6 +31,8 @@ class HostScenarioRequest(BaseModel):
 class HostScenarioQueue(BaseModel):
     scenario: HostScenarioRequest
     content_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # the Catalog entry the Run builder was filled from; it lists this run in its history. Never changes what runs.
+    source_template: Optional[str] = Field(None, min_length=1, max_length=60)
 
 router = APIRouter(prefix="/v1", tags=["host-faults"])
 _ACTIVE: dict[str, threading.Event] = {}   # run_id -> halt flag of the one running fault
@@ -100,11 +102,12 @@ def check_host_scenario(system: str, body: HostScenarioRequest, _: GatewaySecret
              summary="Send a checked Bare Metal scenario to the queue (approves it; never runs it)")
 def queue_host_scenario(system: str, body: HostScenarioQueue, lock: MutatingLockDep = None,
                         operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
-    return _queue_checked(system, body.scenario.model_dump(), body.content_id, operator)
+    return _queue_checked(system, body.scenario.model_dump(), body.content_id, operator,
+                          source_template=body.source_template)
 
 
 def _queue_checked(system: str, request: dict[str, Any], content_id: str, operator: str,
-                   origin: dict[str, Any] | None = None) -> dict[str, Any]:
+                   origin: dict[str, Any] | None = None, source_template: str | None = None) -> dict[str, Any]:
     """Check the scenario again on the saved profile and queue exactly that plan, bound to the content id seen.
     origin names a generated proposal it came from; without it the row came from the Run builder."""
     from chaosgen.evaluation.host_scenario import check_scenario
@@ -120,6 +123,8 @@ def _queue_checked(system: str, request: dict[str, Any], content_id: str, operat
            "approved_hash": result["content_id"], "queued_by": operator, "queued_at": int(time.time()), "state": "queued"}
     if origin is not None:
         row["origin"] = origin
+    if source_template is not None:
+        row["source_template"] = source_template
     with q.LOCK:
         rows = q.load()
         rows.append(row)
@@ -582,11 +587,13 @@ class HostBatchRequest(BaseModel):
     architecture: Optional[str] = Field(None, max_length=40)   # None: the profile's architecture
     tags: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")]] = Field(default_factory=list, max_length=12)
     hypothesis: Optional[str] = Field(None, max_length=300)
+    # the template the Run builder was filled from; confirming a run of the batch makes it KNOWN too
+    source_template: Optional[str] = Field(None, min_length=1, max_length=60)
 
 
 def _save_batch(system: str, request: dict[str, Any], content_id: str, operator: str, description: Optional[str],
                 architecture: Optional[str] = None, tags: Optional[list[str]] = None,
-                hypothesis: Optional[str] = None) -> dict[str, Any]:
+                hypothesis: Optional[str] = None, source_template: Optional[str] = None) -> dict[str, Any]:
     from chaosgen.evaluation.host_scenario import check_scenario
     from chaosgen.storage import batch_templates
 
@@ -601,9 +608,13 @@ def _save_batch(system: str, request: dict[str, Any], content_id: str, operator:
     if architecture is not None and architecture not in {a.value for a in ArchitectureType}:
         raise HTTPException(422, f"Unknown architecture {architecture!r}.")
     filed = architecture or getattr(profile.architecture, "value", profile.architecture) or "unknown"
+    from chaosgen.api.routes.catalog_runs import refuse_other_kind
+
+    refuse_other_kind(request["name"], "batch")
     return batch_templates.save({**request, "description": (description or "").strip() or None}, saved_by=operator,
                                 content_id=content_id, architecture=filed, tags=tags,
-                                hypothesis=(hypothesis or "").strip() or None, environment="host", source_profile=system)
+                                hypothesis=(hypothesis or "").strip() or None, environment="host", source_profile=system,
+                                source_template=source_template)
 
 
 def _save_host_template(system: str, request: dict[str, Any], content_id: str, operator: str,
@@ -622,6 +633,9 @@ def _save_host_template(system: str, request: dict[str, Any], content_id: str, o
         raise HTTPException(409, "The scenario changed since it was checked. Check it again.")
     if architecture is not None and architecture not in {a.value for a in ArchitectureType}:
         raise HTTPException(422, f"Unknown architecture {architecture!r}.")
+    from chaosgen.api.routes.catalog_runs import refuse_other_kind
+
+    refuse_other_kind(request["name"], "template")
     try:
         return fault_templates.save(request["name"], fault_templates.from_host_scenario(request), environment="host",
                                     saved_by=operator, gap_seconds=request.get("gap_seconds", 30),
@@ -647,5 +661,5 @@ def save_host_template(system: str, body: HostBatchRequest, lock: MutatingLockDe
 def save_host_batch(system: str, body: HostBatchRequest, lock: MutatingLockDep = None,
                     operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
     record = _save_batch(system, body.scenario.model_dump(), body.content_id, operator, body.description,
-                         body.architecture, body.tags, body.hypothesis)
+                         body.architecture, body.tags, body.hypothesis, body.source_template)
     return {"saved": True, "name": record["name"]}

@@ -50,7 +50,10 @@ def save_kubernetes_template(body: KubernetesTemplateRequest, lock: MutatingLock
     gap = body.batch.get("gap_seconds", 30)
     if not isinstance(gap, int) or not 0 <= gap <= 300:
         raise HTTPException(422, "The gap between stages must be 0-300 s.")
+    from chaosgen.api.routes.catalog_runs import refuse_other_kind
+
     with lock:
+        refuse_other_kind(name, "template")
         try:
             stages = fault_templates.from_kubernetes_batch(body.batch)
             record = fault_templates.save(name, stages, environment="kubernetes", saved_by=operator, gap_seconds=gap,

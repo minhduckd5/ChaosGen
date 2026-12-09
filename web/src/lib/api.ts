@@ -127,9 +127,10 @@ export const api = {
   checkHostScenario: (id: string, body: import('./hostFaults').HostScenarioRequest) =>
     request<import('./hostFaults').HostScenarioCheck>(
       `/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-check`, { method: 'POST', body: JSON.stringify(body) }),
-  queueHostScenario: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string) =>
+  // sourceTemplate: the Catalog entry the builder was filled from; it lists the run in its history
+  queueHostScenario: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string, sourceTemplate?: string) =>
     request<import('./hostFaults').HostFaultRow>(`/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-queue`,
-      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId }) }),
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }) }),
   generateHostScenarios: (id: string, body: import('./hostFaults').GenerateRequest) =>
     request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
       { method: 'POST', body: JSON.stringify(body) }),
@@ -160,7 +161,7 @@ export const api = {
     `/v1/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   restoreBuiltinTemplates: () => request<{ restored: string[] }>('/v1/templates/restore-builtins', { method: 'POST' }),
   saveHostBatch: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string,
-    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string } = {}) =>
+    filing: { description?: string; architecture?: string; tags?: string[]; hypothesis?: string; source_template?: string } = {}) =>
     request<{ saved: boolean; name: string }>(`/v1/telemetry/systems/${encodeURIComponent(id)}/batch-template`,
       { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...filing }) }),
   armHostFault: (runId: string) => request<{ run_id: string; state: string }>(
@@ -278,19 +279,35 @@ export const api = {
   checkBatch: (batch: unknown) =>
     request<BatchCheckReport>('/v1/batch/check', { method: 'POST', body: JSON.stringify(batch) }),
   // Sending is the operator's script approval; it needs the content_id from a passing Check. Never injects.
-  queueBatch: (batch: unknown, expectedContentId: string) =>
+  queueBatch: (batch: unknown, expectedContentId: string, sourceTemplate?: string) =>
     request<{ queued: boolean; injected: false; content_id: string; names: string[] }>('/v1/batch/queue', {
-      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId }),
+      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId,
+        ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }),
     }),
+  // Catalog as a knowledge base. An entry saved before a run is DESCRIBED; only an answered run (PASS, FAIL or
+  // PARTIAL), confirmed by the operator, makes one KNOWN. Neither call queues or injects.
+  // Add to Catalog: the run becomes a new KNOWN template (targets as slots); empty filing comes from its source entry.
+  addRunToCatalog: (body: { environment: 'kubernetes' | 'host'; run_id: string; name?: string; hypothesis?: string;
+    residual_risk?: string }) =>
+    request<{ saved: boolean; name: string; knowledge: import('../types').CatalogKnowledge }>('/v1/catalog/from-run',
+      { method: 'POST', body: JSON.stringify(body) }),
+  // Mark KNOWN: the entry the run was filled from (and a batch's source template) becomes KNOWN
+  markRunKnown: (body: { environment: 'kubernetes' | 'host'; run_id: string; residual_risk?: string }) =>
+    request<{ marked: string[]; knowledge: import('../types').CatalogKnowledge }>('/v1/catalog/mark-known',
+      { method: 'POST', body: JSON.stringify(body) }),
+  // every run filled from one Catalog entry, rebuilt from the verdicts on read; listed, never scored
+  listEntryRuns: (name: string) => request<{ name: string; known: boolean; count: number; runs: import('../types').CatalogRun[] }>(
+    `/v1/catalog/runs?name=${encodeURIComponent(name)}`),
 
   // read-only: lists CRDs and probes the Chaos Mesh controller on the execution profile
   detectTools: () => request<ToolsDetect>('/v1/tools/detect', { method: 'POST' }),
   listBatchTemplates: () => request<{ count: number; templates: CatalogBatch[] }>('/v1/batch/templates'),
   // Requires the content_id of a passing Check. Never queues or injects.
   saveBatchTemplate: (batch: unknown, expectedContentId: string,
-    filing?: { architecture: string; tags: string[]; hypothesis?: string }) =>
+    filing?: { architecture: string; tags: string[]; hypothesis?: string }, sourceTemplate?: string) =>
     request<{ saved: boolean; name: string }>('/v1/batch/templates', {
-      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId, ...filing }),
+      method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId, ...filing,
+        ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }),
     }),
   deleteBatchTemplate: (name: string) =>
     request<{ deleted: boolean; name: string }>(`/v1/batch/templates/${encodeURIComponent(name)}`, { method: 'DELETE' }),

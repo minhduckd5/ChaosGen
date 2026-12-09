@@ -2,8 +2,13 @@
 
 A template keeps the fault kind, its parameters or dose, the duration, the stage order and the gap, and leaves only the
 target (a Kubernetes workload or a Bare Metal unit) empty. Steps that share a target share a slot letter (A, B, ...),
-so the Run builder asks for each target once. The same configuration with every target filled is a batch
-(chaosgen/storage/batch_templates.py).
+so the Run builder asks for each target once.
+
+The Catalog is a knowledge base of experiments with two kinds: these templates and the batches in
+chaosgen/storage/batch_templates.py (the same configuration with its targets filled). An entry saved before any run is
+DESCRIBED. It becomes KNOWN when an operator confirms a finished run of it that gave an answer, or adds such a run as a
+new entry (chaosgen/api/routes/catalog_runs.py); its ``knowledge`` then holds the signature it answers, the run result
+and its origin (chaosgen/evaluation/catalog_knowledge.py).
 
 The built-in templates are written in chaosgen/advisor/scenario_catalog.py; this file is seeded from them the first time
 it is read, after which they are ordinary records that can be deleted (and restored). Templates promoted from a finished
@@ -54,8 +59,9 @@ def _record(name: str, *, environment: str, stages: list[dict[str, Any]], gap_se
             description: str | None = None, hypothesis: str | None = None, architecture: str = "unknown",
             tags: Iterable[str] = (), source: str = "saved", unavailable_reason: str | None = None,
             acceptance_criteria: dict[str, Any] | None = None, saved_by: str | None = None,
-            saved_at: str | None = None) -> dict[str, Any]:
-    return {"name": name, "description": description or None, "hypothesis": hypothesis or None,
+            saved_at: str | None = None, knowledge: dict[str, Any] | None = None) -> dict[str, Any]:
+    extra = {"knowledge": knowledge} if knowledge is not None else {}
+    return {**extra, "name": name, "description": description or None, "hypothesis": hypothesis or None,
             "architecture": architecture or "unknown", "tags": sorted(set(tags)), "source": source,
             "environment": environment, "unavailable_reason": unavailable_reason,
             "acceptance_criteria": acceptance_criteria, "gap_seconds": gap_seconds, "stages": stages,
@@ -208,14 +214,16 @@ def load_all(path: Path | None = None) -> list[dict[str, Any]]:
 
 def save(name: str, stages: list[dict[str, Any]], *, environment: str, saved_by: str, gap_seconds: int = 30,
          description: str | None = None, hypothesis: str | None = None, architecture: str = "unknown",
-         tags: Iterable[str] = (), path: Path | None = None) -> dict[str, Any]:
-    """Insert or replace the saved template with this name. A promoted template's name is not taken over."""
+         tags: Iterable[str] = (), knowledge: dict[str, Any] | None = None, path: Path | None = None) -> dict[str, Any]:
+    """Insert or replace the template with this name. A promoted template's name is not taken over. ``knowledge``
+    (Add to Catalog from a finished run) makes it KNOWN; its source is then "known"."""
     path = path or default_path()
     if any(row["name"] == name for row in _promoted_records()):
         raise TemplateError(f"A template promoted from a run is already named {name!r}. Choose another name.")
     record = _record(name, environment=environment, stages=stages, gap_seconds=gap_seconds, description=description,
                      hypothesis=hypothesis, architecture=architecture, tags=tags, saved_by=saved_by,
-                     saved_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                     saved_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), knowledge=knowledge,
+                     source="known" if knowledge is not None else "saved")
     with _LOCK:
         rows = [row for row in load_saved(path) if row["name"] != name]
         _write(path, rows + [record])
@@ -234,6 +242,19 @@ def delete(name: str, path: Path | None = None) -> bool:
     from chaosgen.advisor import promoted_store
 
     return promoted_store.get_default_store().delete_by_name(name)
+
+
+def set_knowledge(name: str, knowledge: dict[str, Any], path: Path | None = None) -> dict[str, Any] | None:
+    """Make the stored template with this name KNOWN. None when there is none (a promoted one lives elsewhere)."""
+    path = path or default_path()
+    with _LOCK:
+        rows = load_saved(path)
+        row = next((r for r in rows if r["name"] == name), None)
+        if row is None:
+            return None
+        row["knowledge"] = knowledge
+        _write(path, rows)
+    return row
 
 
 def restore_builtins(path: Path | None = None) -> list[str]:
