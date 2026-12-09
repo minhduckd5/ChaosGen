@@ -1,4 +1,5 @@
 """Synthetic approval identity checks; no adapters, probes or fault execution."""
+from contextlib import nullcontext
 from types import SimpleNamespace
 from chaosgen.schemas.faults import ChaosExperiment, NetworkFaultSpec, TargetSpec, TargetType, FaultType, scenario_content_id
 from chaosgen.orchestrator import ChaosOrchestrator
@@ -27,7 +28,9 @@ def test_identity_binds_parameters_and_survives_readiness_annotations():
 
 
 def test_changed_scenario_refuses_before_readiness_or_execution():
-    orch = SimpleNamespace(pending_experiments=[example("2ms")], state="pending_approval")
+    orch = SimpleNamespace(pending_experiments=[example("2ms")], state="pending_approval",
+                           run_target=lambda pin, **kwargs: nullcontext())
+    orch._approve_and_run = lambda *args, **kwargs: ChaosOrchestrator._approve_and_run(orch, *args, **kwargs)
     result = ChaosOrchestrator.approve_and_run(orch, 0, expected_scenario_id=scenario_content_id(example()))
     assert result["ran"] is False
     assert "identity mismatch" in result["reason"]

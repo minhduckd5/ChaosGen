@@ -1,4 +1,5 @@
-from typing import Dict, Any, List, Optional, Sequence
+from contextlib import ExitStack, contextmanager
+from typing import Dict, Any, Iterator, List, Optional, Sequence
 import json
 import os
 import threading
@@ -112,6 +113,11 @@ class ChaosOrchestrator:
         self.config_loader = ConfigLoader(config_path) if config_path else ConfigLoader()
         self.modules: Dict[str, BaseChaosModule] = {}
         self._cg_settings = None
+        # Set only while a run is bound to a non-active profile (run_target): the operator's own settings.
+        self._cg_settings_base = None
+        self._run_mesh_session = None
+        # Held by every run and batch Check/queue: a target switch never overlaps another run or Check.
+        self._target_lock = threading.RLock()
         # MODIFIED: remember settings path so SS/reload do not silently use APPDATA
         self._settings_path = config_path
         self._run_id: Optional[str] = None
@@ -945,7 +951,19 @@ class ChaosOrchestrator:
     # --- State Machine Callbacks ---
 
     def run_experiment(self, experiment: ChaosExperiment) -> Dict[str, Any]:
-        """Entry point to run a full chaos experiment."""
+        """Entry point to run a full chaos experiment, on the system it is pinned to (see run_target)."""
+        from chaosgen.config.run_target import RunTargetError
+
+        pin = getattr(experiment, "pinned_infra_id", None)
+        if getattr(self, "_suite_mode", False) or not pin:
+            return self._run_experiment(experiment)
+        try:
+            with self.run_target(pin):
+                return self._run_experiment(experiment)
+        except RunTargetError as exc:
+            return self._blocked_target(pin, exc, experiment.name)
+
+    def _run_experiment(self, experiment: ChaosExperiment) -> Dict[str, Any]:
         self.current_experiment = experiment
         if not self._suite_mode:
             self.active_manifests = []
@@ -996,7 +1014,7 @@ class ChaosOrchestrator:
             self.start_experiment()
         finally:
             if claimed:
-                self._mesh_lab_session.release_run_claim()
+                self._mesh_gate().release_run_claim()
         return {
             "ran": True,
             "outcome": self.last_outcome,
@@ -1008,6 +1026,7 @@ class ChaosOrchestrator:
         from chaosgen.config.infra_id import resolve_infra_id_from_settings
         from chaosgen.evaluation.target_contract import target_verification_problem
         from chaosgen.ucal.capability import annotate_experiments_readiness
+        from chaosgen.ucal.workload_selector import is_workload_selector
 
         settings = self._cg_settings
         inject = getattr(settings, "inject", None)
@@ -1016,8 +1035,10 @@ class ChaosOrchestrator:
         target.namespace = target.namespace or getattr(inject, "default_namespace", None) or "default"
 
         label_key = getattr(inject, "label_key", None) or "app"
-        if target.selector and target.selector != {label_key: target.name}:
-            return f"selector must be empty or exactly {label_key}={target.name}"
+        if (target.selector and target.selector != {label_key: target.name}
+                and not is_workload_selector(settings, target)):
+            return (f"selector must be empty, exactly {label_key}={target.name}, "
+                    f"or the live selector of workload {target.name!r}")
 
         if experiment.pinned_infra_id:
             active = resolve_infra_id_from_settings(settings)
@@ -1037,9 +1058,94 @@ class ChaosOrchestrator:
             return f"success check cannot verify the target: {problem}"
         return None
 
+    def _mesh_gate(self) -> Any:
+        """Lab Mesh session a run claims: the run target's cluster while one is bound, else the active lab's."""
+        return getattr(self, "_run_mesh_session", None) or getattr(self, "_mesh_lab_session", None)
+
+    @contextmanager
+    def run_target(self, infra_id: Optional[str], *, wait_s: float = 5.0) -> Iterator[None]:
+        """Run on the pinned system's cluster when it is not the active Connect profile.
+
+        For the length of the block: settings view with that profile active (gate, probes, translator, inject
+        module, steady state), its tunnel held open and its Kubernetes API routed through it, and its cluster's
+        Lab Mesh session as the run claim. Restored afterwards, also on error. A pin equal to the active
+        profile changes nothing. Raises RunTargetError when the target cannot be bound.
+        """
+        from chaosgen.config.run_target import RunTargetError
+
+        lock = self.__dict__.setdefault("_target_lock", threading.RLock())  # objects built without __init__
+        if not lock.acquire(timeout=wait_s):
+            raise RunTargetError("another run or Check is using the run target; try again when it ends")
+        try:
+            with self._bound_target(infra_id):
+                yield
+        finally:
+            lock.release()
+
+    @contextmanager
+    def _bound_target(self, infra_id: Optional[str]) -> Iterator[None]:
+        from chaosgen.config.connect_routing import apply_connect_profile_to_orchestrator
+        from chaosgen.config.infra_id import resolve_infra_id_from_settings
+        from chaosgen.config.run_target import RunTargetError, settings_for_target, target_profile
+
+        settings = getattr(self, "_cg_settings", None)
+        if getattr(self, "_cg_settings_base", None) is not None:
+            if resolve_infra_id_from_settings(settings) != infra_id:
+                raise RunTargetError("another run target is bound; one run at a time")
+            yield
+            return
+        if not infra_id or settings is None or resolve_infra_id_from_settings(settings) == infra_id:
+            yield
+            return
+        if getattr(self, "_suite_mode", False):
+            raise RunTargetError("a suite runs on the active Connect profile only")
+        if self.state not in ("idle", "pending_approval"):
+            raise RunTargetError(f"cannot switch the run target while the orchestrator is {self.state!r}")
+        view = settings_for_target(settings, infra_id)
+        profile = target_profile(view, infra_id)
+
+        from chaosgen.lab.live_bind import profile_mesh_session
+
+        session, assessment = profile_mesh_session(self, profile.profile_id)
+        if session is None:
+            raise RunTargetError("Lab Mesh of the target cluster is unavailable: "
+                                 + "; ".join(assessment.reasons or ["binding incomplete"]))
+        with ExitStack() as stack:
+            route = None
+            if profile.tunnel.enabled:
+                from chaosgen.modules.profile_tunnel import TUNNELS, config_from_profile, kubeconfig_tls_name
+
+                config = config_from_profile(profile.model_dump(mode="json"))
+                stack.enter_context(TUNNELS.lease(config))  # no idle close in the middle of a run
+                route = (config, TUNNELS.api_route(config, kubeconfig_tls_name(config.kubeconfig, config.context)))
+            self._cg_settings_base = settings
+            self._cg_settings = view
+            self._run_mesh_session = session
+            try:
+                apply_connect_profile_to_orchestrator(self)
+                if route is not None:
+                    from chaosgen.modules.k8s_native import set_api_route
+
+                    set_api_route(route[0].kubeconfig, route[0].context, route[1])  # this profile's tunnel, not a twin's
+                self.logger.info("run target bound: %s", infra_id)
+                yield
+            finally:
+                self._cg_settings = settings
+                self._cg_settings_base = None
+                self._run_mesh_session = None
+                apply_connect_profile_to_orchestrator(self)
+                self.logger.info("run target released: %s", infra_id)
+
+    def _blocked_target(self, infra_id: Optional[str], exc: Exception, name: Optional[str]) -> Dict[str, Any]:
+        reason = f"Run target {infra_id!r} unavailable: {exc}"
+        self.logger.warning(reason)
+        self._audit_emit("inject_finished", path_used=self._audit_path_override or "ai_hitl", outcome="blocked",
+                         experiment_name=name, notes=reason)
+        return {"ran": False, "outcome": "BLOCKED", "reason": reason}
+
     def _claim_mesh_run(self) -> tuple[bool, Optional[str]]:
         """Run claim against Prepare/End-lab, shared by approval and direct run: (claimed, block reason)."""
-        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        mesh_gate = self._mesh_gate()
         try:
             from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
 
@@ -1207,6 +1313,25 @@ class ChaosOrchestrator:
             }
         }
 
+    def _run_prometheus(self) -> tuple:
+        """(URL, session or None) of the Prometheus that judges this run: the run profile's, with its login and CA."""
+        from chaosgen.ingestion.profile_session import execution_prometheus
+
+        return execution_prometheus(self._cg_settings)
+
+    def _abort_read(self) -> Dict[str, Any]:
+        """AbortGuard reader through the run profile's login and CA; none (the default reader) when it needs none.
+
+        A login that is not saved reads no data, which the guard counts as breached.
+        """
+        from chaosgen.evaluation.expectation_verdict import ExpectationVerdictEngine
+
+        try:
+            _, session = self._run_prometheus()
+        except ValueError:
+            return {"read": lambda url, query: None}
+        return {"read": ExpectationVerdictEngine(session=session)._query_prometheus_scalar} if session else {}
+
     def _abort_steady_state(self) -> None:
         """FAIL before inject: release anti-reapprove token so HITL re-review works."""
         # --- START MODIFICATION ---
@@ -1329,7 +1454,7 @@ class ChaosOrchestrator:
         if errors:
             self.logger.error("Invalid abort_if, nothing injected: %s", "; ".join(errors))
             return False
-        guard = AbortGuard(spec)
+        guard = AbortGuard(spec, **self._abort_read())
         if guard.breached():
             self.logger.error("Abort condition already met, nothing injected: %s", guard.reason)
             return False
@@ -1345,11 +1470,12 @@ class ChaosOrchestrator:
 
     def _baseline_expectations_hold(self, check: Dict[str, Any]) -> bool:
         from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
-        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
-
-        report = evaluate_acceptance_detailed(
-            check, poll=False, prometheus_url=resolve_prometheus_url(self._cg_settings)
-        )
+        try:
+            url, session = self._run_prometheus()
+        except ValueError as exc:
+            self.logger.error("Baseline cannot be measured, nothing injected: %s", exc)
+            return False
+        report = evaluate_acceptance_detailed(check, poll=False, prometheus_url=url, session=session)
         if report.verdict.value == "fail":
             self.logger.error("Baseline does not hold, nothing injected: %s", report.rationale)
             return False
@@ -1374,7 +1500,7 @@ class ChaosOrchestrator:
 
         watched = [(None, check)] + [(peer.name, peer.steady_state_check or {}) for peer in self._parallel_peers]
         stage = [step.target.name for step in [self.current_experiment, *self._parallel_peers]]
-        guards = [(name, spec, AbortGuard(excluding_stage_targets(spec["abort_if"], stage))
+        guards = [(name, spec, AbortGuard(excluding_stage_targets(spec["abort_if"], stage), **self._abort_read())
                    if spec.get("abort_if") is not None else None)
                   for name, spec in watched]
         reason = ["safety check failed"]
@@ -1829,12 +1955,11 @@ class ChaosOrchestrator:
 
         if meaningful_criteria:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
-            from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
-
             try:
-                prom_url = resolve_prometheus_url()
-            except Exception:
-                prom_url = None
+                prom_url, prom_session = self._run_prometheus()
+            except Exception as exc:
+                self.logger.error("Run Prometheus unavailable for verification: %s", exc)
+                prom_url, prom_session = None, None
 
             try:
                 report = evaluate_acceptance_detailed(
@@ -1842,6 +1967,7 @@ class ChaosOrchestrator:
                     experiment_name=self.current_experiment.name,
                     poll=True,
                     prometheus_url=prom_url,
+                    session=prom_session,
                     **timing,
                 )
                 if self._run_aborted():
@@ -1903,6 +2029,7 @@ class ChaosOrchestrator:
                         experiment_name=self.current_experiment.name,
                         poll=True,
                         prometheus_url=prom_url,
+                        session=prom_session,
                         **timing,
                     )
                     self.last_recovery_status = recovery.verdict.value
@@ -2049,14 +2176,14 @@ class ChaosOrchestrator:
     def _judge_peer(self, peer: ChaosExperiment, timing: Dict[str, Any]) -> Dict[str, Any]:
         """Measure one parallel step's success check while its fault is still applied."""
         from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
-        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
         criteria = peer.steady_state_check or {}
         row = {"name": peer.name, "target": f"{peer.target.namespace or 'default'}/{peer.target.name}",
                "criteria": criteria, "hypothesis": "INCONCLUSIVE", "outcome": "INCONCLUSIVE"}
         try:
+            url, session = self._run_prometheus()
             report = evaluate_acceptance_detailed(criteria, experiment_name=peer.name, poll=True,
-                                                  prometheus_url=resolve_prometheus_url(), **timing)
+                                                  prometheus_url=url, session=session, **timing)
             row["hypothesis"] = report.verdict.value.upper()
             if report.verdict.value == "partial" and any(
                     getattr(c, "inconclusive", False) and c.required for c in report.checks or []):
@@ -2070,15 +2197,15 @@ class ChaosOrchestrator:
     def _finish_peer(self, row: Dict[str, Any], injected_at: float, timing: Dict[str, Any], cleanup: str) -> None:
         """After the shared cleanup: the step's own recovery and observed effect."""
         from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
-        from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
         peer = next(p for p in self._parallel_peers if p.name == row["name"])
         if cleanup != "pass":
             row["recovery"], row["outcome"] = "inconclusive", "INCONCLUSIVE"
         else:
             try:
+                url, session = self._run_prometheus()
                 recovery = evaluate_acceptance_detailed(row["criteria"], experiment_name=peer.name, poll=True,
-                                                        prometheus_url=resolve_prometheus_url(), **timing)
+                                                        prometheus_url=url, session=session, **timing)
                 row["recovery"] = recovery.verdict.value
                 if recovery.verdict.value != "pass":
                     row["outcome"] = "FAIL" if recovery.verdict.value == "fail" else "INCONCLUSIVE"
@@ -2095,21 +2222,24 @@ class ChaosOrchestrator:
         if inject is not None and inject.dry_run:
             return {"status": "not_measured", "detail": "dry run, nothing was injected"}
         try:
-            from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
-            from chaosgen.evaluation.observed_effect import measure_effect, measure_peer_failures, partition_confirmed
+            from functools import partial
+
+            from chaosgen.evaluation.observed_effect import (_read_range, measure_effect, measure_peer_failures,
+                                                             partition_confirmed)
 
             exp = exp or self.current_experiment
             namespace, faults = exp.target.namespace or "default", [fault.fault_type.value for fault in exp.faults]
-            url, until = resolve_prometheus_url(settings), time.time()
-            effect = measure_effect(url, namespace, exp.target.name, faults, since, until)
+            url, session = self._run_prometheus()
+            until, read = time.time(), partial(_read_range, session=session)
+            effect = measure_effect(url, namespace, exp.target.name, faults, since, until, read=read)
             far = [f.partition_target for f in exp.faults if getattr(f, "partition_target", None)]
             if far and effect.get("status") != "observed":
                 # a partition cuts both sides: the far side's traffic can show it when the target's does not
-                other = measure_effect(url, namespace, far[0], faults, since, until)
+                other = measure_effect(url, namespace, far[0], faults, since, until, read=read)
                 if other.get("status") == "observed":
                     return {**other, "detail": f"{far[0]}: {other['detail']}"}
                 # neither total moved: the link itself may be a sliver of both pods' traffic
-                peer = measure_peer_failures(url, exp.target.name, far[0], since, until)
+                peer = measure_peer_failures(url, exp.target.name, far[0], since, until, read=read)
                 if peer:
                     return peer
                 confirmed = partition_confirmed(namespace, exp.target.name, far[0],
@@ -2522,10 +2652,13 @@ class ChaosOrchestrator:
                 try:
                     from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
 
+                    url, session = self._run_prometheus()
                     report = evaluate_acceptance_detailed(
                         criteria,
                         experiment_name=self.current_experiment.name,
                         poll=True,
+                        prometheus_url=url,
+                        session=session,
                     )
                     self.last_recovery_status = report.verdict.value
                     if report.verdict.value == "fail":
@@ -2845,8 +2978,17 @@ class ChaosOrchestrator:
         self._batch_log = {"name": info["name"], "queue_id": queue_id, "running": True,
                            "stages_total": info.get("stages_total") or len({queue_info(e)["batch"]["stage"] for e in steps}),
                            "stages": []}
+        from chaosgen.config.run_target import RunTargetError
+
+        pins = {exp.pinned_infra_id for exp in steps}
+        pin = next(iter(pins)) if len(pins) == 1 else None
         try:
-            return self._run_batch(steps, info, content_id)
+            if len(pins) > 1:
+                raise RunTargetError("the steps of one batch are pinned to different systems")
+            with self.run_target(pin):
+                return self._run_batch(steps, info, content_id)
+        except RunTargetError as exc:
+            return self._blocked_target(pin, exc, info.get("name"))
         finally:
             self._running_batch = None
             self._running_batch_names = set()
@@ -3091,6 +3233,21 @@ class ChaosOrchestrator:
 
     def approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None,
                         batch_runner: bool = False) -> Dict[str, Any]:
+        """Approve and run one pending experiment on the system it was pinned to (see run_target)."""
+        from chaosgen.config.run_target import RunTargetError
+
+        candidate = (self.pending_experiments[experiment_index]
+                     if 0 <= experiment_index < len(self.pending_experiments) else None)
+        pin = getattr(candidate, "pinned_infra_id", None)
+        try:
+            with self.run_target(pin):
+                return self._approve_and_run(experiment_index, expected_scenario_id=expected_scenario_id,
+                                             batch_runner=batch_runner)
+        except RunTargetError as exc:
+            return self._blocked_target(pin, exc, getattr(candidate, "name", None))
+
+    def _approve_and_run(self, experiment_index: int = 0, *, expected_scenario_id: str | None = None,
+                         batch_runner: bool = False) -> Dict[str, Any]:
         """Approve a specific pending experiment and execute it.
 
         Returns a small outcome dict for GUI toast honesty (ran/outcome/reason). A batch step runs
@@ -3193,7 +3350,7 @@ class ChaosOrchestrator:
             self.logger.warning(reason)
             return {"ran": False, "outcome": None, "reason": reason}
         # Lab Mesh PR3: atomic run-claim vs tearing_down (shared session mutex).
-        mesh_gate = getattr(self, "_mesh_lab_session", None)
+        mesh_gate = self._mesh_gate()
         claimed, mesh_block = self._claim_mesh_run()
         if mesh_block:
             reason = f"Arm blocked: {mesh_block}"

@@ -20,12 +20,13 @@ PROFILE = "connect-kubernetes:aaaaaaaaaaaa"
 def setup(monkeypatch):
     settings = ChaosGenSettings()
     settings.connect.kubernetes_profiles = [
-        KubernetesConnectProfile(profile_id="aaaaaaaaaaaa", profile_name="synthetic", kubeconfig="unused", context="fake")]
+        KubernetesConnectProfile(profile_id="aaaaaaaaaaaa", name="synthetic", kubeconfig="unused", context="fake"),
+        KubernetesConnectProfile(profile_id="bbbbbbbbbbbb", name="second", kubeconfig="unused2", context="fake2")]
     settings.connect.active_kubernetes_profile_id = "aaaaaaaaaaaa"
     saved = []
     monkeypatch.setattr(routes, "load_settings", lambda: settings)
     monkeypatch.setattr(routes, "save_settings", saved.append)
-    monkeypatch.setattr(routes, "resolve_prometheus_url", lambda s: "http://prometheus.invalid")
+    monkeypatch.setattr(routes, "resolve_prometheus_url", lambda s: f"http://{s.connect.active_kubernetes_profile_id}.invalid")
     orch = SimpleNamespace(state="pending_approval", reload_cg_settings=lambda: None, set_audit_context=lambda **k: None)
 
     def call(**body):
@@ -44,6 +45,26 @@ def test_setup_writes_a_scoped_role_and_a_check_that_passes_the_gate(setup):
     assert check["expectations"][0]["threshold"] == 2
     ChaosGenSettings.model_validate(settings.model_dump(mode="json"))
     assert saved == [settings]
+
+
+def test_setup_on_a_non_active_profile_reads_that_profiles_observer(setup):
+    call, settings, saved, _ = setup
+    assert call(role="application", profile="connect-kubernetes:bbbbbbbbbbbb")["has_check"] is True
+    check = settings.evaluation.criteria_for(namespace="default", name="cart")
+    assert {check["expectations"][0]["url"], check["abort_if"]["url"]} == {"http://bbbbbbbbbbbb.invalid"}
+    assert settings.safety.target_roles["connect-kubernetes:bbbbbbbbbbbb|default/cart"] == "application"
+    assert settings.connect.active_kubernetes_profile_id == "aaaaaaaaaaaa"
+    assert saved == [settings]
+
+
+def test_checks_fall_back_to_scrape_health_without_kube_state_metrics(setup):
+    call, settings, _, _ = setup
+    call(role="application")
+    check = settings.evaluation.criteria_for(namespace="default", name="cart")
+    ready, others = check["expectations"][0]["query"], check["abort_if"]["query"]
+    assert ready.startswith("max(kube_deployment_status_replicas_ready")
+    assert ready.endswith('count(up{namespace="default",pod=~"cart-([a-z0-9]+-[a-z0-9]{5}|[0-9]+)"} == 1)')
+    assert 'pod!~"cart-' in others and others.endswith('0 * count(up{namespace="default"})')
 
 
 def test_protective_role_gets_no_check(setup):

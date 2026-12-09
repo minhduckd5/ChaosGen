@@ -1,4 +1,8 @@
-"""MS-Q0: pin infra_id at stage; block approve when Active mismatches (G2=A)."""
+"""MS-Q0: pin infra_id at stage. A run goes to its pin, never to whichever profile is Active (run_target).
+
+A pin that differs from Active used to be refused ("switch Active back"). It now binds that profile's cluster;
+these synthetic profiles have no real kubeconfig, so binding fails and the run is refused before anything starts.
+"""
 
 from __future__ import annotations
 
@@ -125,9 +129,8 @@ class TestApproveMismatchBlock:
 
         result = orch.approve_and_run(0)
         assert result["ran"] is False
-        assert "infra_id" in (result.get("reason") or "").lower() or "pin" in (
-            result.get("reason") or ""
-        ).lower() or "mismatch" in (result.get("reason") or "").lower()
+        # bound to its pin (boutique), not to the hotel Active; the synthetic kubeconfig refuses the bind
+        assert "run target 'connect-kubernetes:boutiqueaaaa'" in (result.get("reason") or "").lower()
         assert orch.state == "pending_approval"
         assert orch.current_experiment is None or orch.current_experiment.name != "ai-pin-0" or not result["ran"]
 
@@ -150,7 +153,7 @@ class TestApproveMismatchBlock:
             assert resp.status_code == 409
             detail = resp.json().get("detail") or resp.json()
             text = detail if isinstance(detail, str) else str(detail)
-            assert "mismatch" in text.lower() or "infra_id" in text.lower() or "pin" in text.lower()
+            assert "run target 'connect-kubernetes:boutiqueaaaa'" in text.lower()
 
     def test_approve_succeeds_when_active_matches_pin(self) -> None:
         orch = ChaosOrchestrator()
@@ -224,7 +227,7 @@ class TestRefinePreservesPin:
         assert out.pinned_infra_id == boutique
         assert orch.pending_experiments[0].pinned_infra_id == boutique
 
-        # Approve still blocked against hotel Active
+        # Approve goes to the boutique pin, not the hotel Active (refused here: synthetic kubeconfig)
         result = orch.approve_and_run(0)
         assert result["ran"] is False
-        assert "mismatch" in (result.get("reason") or "").lower()
+        assert "run target 'connect-kubernetes:boutiqueaaaa'" in (result.get("reason") or "").lower()

@@ -91,6 +91,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const labMeshQuery = (system?: string) => (system ? `?system=${encodeURIComponent(system)}` : '');
+
 export const api = {
   generateFrozenReviewScenarios: (id: string) => request<{ queued: number; review: import('./analyzeReview').AnalyzeReview }>(
     `/v1/telemetry/frozen-review/${encodeURIComponent(id)}/generate`, { method: 'POST' }),
@@ -492,11 +494,12 @@ export const api = {
 
   // --- START MODIFICATION ---
   // Lab Mesh PR3: Prepare / End-lab session
-  getLabMeshStatus: () => request<LabMeshStatus>('/v1/lab/mesh'),
-  prepareLabMesh: () =>
-    request<LabMeshPrepareResponse>('/v1/lab/mesh/prepare', { method: 'POST', body: '{}' }),
-  teardownLabMesh: () =>
-    request<LabMeshTeardownResponse>('/v1/lab/mesh/teardown', { method: 'POST', body: '{}' }),
+  // system: a Kubernetes Connect profile id; omitted, the active profile (the Boutique lab).
+  getLabMeshStatus: (system?: string) => request<LabMeshStatus>(`/v1/lab/mesh${labMeshQuery(system)}`),
+  prepareLabMesh: (system?: string) =>
+    request<LabMeshPrepareResponse>(`/v1/lab/mesh/prepare${labMeshQuery(system)}`, { method: 'POST', body: '{}' }),
+  teardownLabMesh: (system?: string) =>
+    request<LabMeshTeardownResponse>(`/v1/lab/mesh/teardown${labMeshQuery(system)}`, { method: 'POST', body: '{}' }),
   // --- END MODIFICATION ---
 };
 

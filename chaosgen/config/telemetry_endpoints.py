@@ -29,8 +29,8 @@ _DRIVER_ORDER = {
 _DEFAULT_ORDER = ("kubernetes", "docker", "broker", "toxiproxy", "host")
 
 
-def execution_profile_url(settings: ChaosGenSettings | None, field: str) -> str | None:
-    """`prometheus_url` or `loki_url` of the execution profile, when that profile sets one."""
+def execution_profile(settings: ChaosGenSettings | None):
+    """The Connect profile runs execute on: the active one of the first driver that has profiles."""
     if settings is None:
         return None
     environment = getattr(settings.hints.environment, "value", settings.hints.environment)
@@ -39,9 +39,16 @@ def execution_profile_url(settings: ChaosGenSettings | None, field: str) -> str 
         if not profiles:
             continue
         active_id = getattr(settings.connect, f"active_{driver}_profile_id", None)
-        active = next((p for p in profiles if p.profile_id == active_id), profiles[0])
-        return (getattr(active, field, None) or "").strip().rstrip("/") or None
+        return next((p for p in profiles if p.profile_id == active_id), profiles[0])
     return None
+
+
+def execution_profile_url(settings: ChaosGenSettings | None, field: str) -> str | None:
+    """`prometheus_url` or `loki_url` of the execution profile, when that profile sets one."""
+    profile = execution_profile(settings)
+    if profile is None:
+        return None
+    return (getattr(profile, field, None) or "").strip().rstrip("/") or None
 
 
 def resolve_prometheus_url(settings: ChaosGenSettings | None = None) -> str:

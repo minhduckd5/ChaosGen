@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Path, Query
@@ -30,22 +31,50 @@ def check(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
-    return check_batch(payload, gate=orch._direct_run_block_reason,
-                       blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
-                       containers=_containers(orch), translate=orch.translator.translate,
-                       call_rate=_call_rate(orch))
+    with _on_target(orch, payload):
+        return check_batch(payload, gate=orch._direct_run_block_reason,
+                           blast=orch.blast_radius_controller.validate_experiment, limits=_limits(orch),
+                           containers=_containers(orch), translate=orch.translator.translate,
+                           call_rate=_call_rate(orch))
+
+
+def _batch_pin(payload: Any) -> Optional[str]:
+    """The system every step of the batch is pinned to (the builder's execution profile), or None."""
+    if not isinstance(payload, dict):
+        return None
+    pins = {step.get("pinned_infra_id") for stage in payload.get("stages") or [] if isinstance(stage, dict)
+            for step in stage.get("steps") or [] if isinstance(step, dict)}
+    if len(pins) > 1:
+        raise HTTPException(422, "Every step of a batch must be pinned to the same system.")
+    return next(iter(pins), None)
+
+
+@contextmanager
+def _on_target(orch, payload: Any):
+    """Check and queue on the system the batch is pinned to; it can differ from the active profile.
+
+    The pin is part of the checked content, so Arm runs the steps exactly there. Busy while another run or Check
+    is bound to a target.
+    """
+    from chaosgen.config.run_target import RunTargetError
+
+    try:
+        with orch.run_target(_batch_pin(payload), wait_s=0):
+            yield
+    except RunTargetError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 def _call_rate(orch):
     """Read-only: how often callers reach a target, so Check can warn when a latency fault is too short to see."""
-    from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
     from chaosgen.evaluation.observed_effect import caller_call_rate
+    from chaosgen.ingestion.profile_session import execution_prometheus
 
     try:
-        url = resolve_prometheus_url(getattr(orch, "_cg_settings", None))
+        url, session = execution_prometheus(getattr(orch, "_cg_settings", None))
     except Exception:
         return None
-    return (lambda name: caller_call_rate(url, name)) if url else None
+    return (lambda name: caller_call_rate(url, name, session=session)) if url else None
 
 
 def _limits(orch):
@@ -101,7 +130,7 @@ def queue(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
-    with lock:
+    with lock, _on_target(orch, body.batch):
         orch.set_audit_context(actor=operator, path_used="api_hitl")
         gated: list = []
         report = _checked_again(body, orch, gated)
@@ -205,7 +234,8 @@ async def _run_effect(verdict: dict[str, Any]) -> dict[str, Any] | None:
 
 
 async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None:
-    """Analyze of the Boutique lab over the batch's own window, once: cached beside the verdict. Pending until the
+    """Analyze of the batch's system (Boutique lab or one Kubernetes profile) over the batch's own window, once:
+    cached beside the verdict. Pending until the
     window has settled. Never changes the stored verdict or its outcome."""
     import hashlib
     import json
@@ -223,10 +253,17 @@ async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None
         return {"status": "not_measured", "detail": "The audit log has no fault window for this batch's runs."}
     window = bv.effect_window(span)
     linked = {p.profile_id for p in telemetry._boutique_linked_profiles()}
-    if any(parse_infra_id(i)[1] not in linked for i in span["infra_ids"]):
-        return {"status": "not_applicable", "detail": "Run-window Analyze is wired for the Boutique lab only.", "window": window}
+    systems = {parse_infra_id(i)[1] for i in span["infra_ids"]}
+    # The Boutique lab reads its pinned collector; one other Kubernetes profile reads its own Prometheus (tunnel, login).
+    profile_id = None
+    if not systems <= linked:
+        if len(systems) != 1 or None in systems:
+            return {"status": "not_applicable", "window": window,
+                    "detail": "Run-window Analyze needs the batch's runs on one system; they span several."}
+        profile_id = next(iter(systems))
     runs = sorted(s["run_id"] for stage in verdict["stages"] for s in stage["steps"] if s.get("run_id"))
-    key = hashlib.sha256(json.dumps([verdict["content_id"], runs, "clean-baseline"]).encode()).hexdigest()[:16]
+    parts = [verdict["content_id"], runs, "clean-baseline"] + ([profile_id] if profile_id else [])
+    key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
     cached = batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
     async with telemetry.effect_lock(str(cached)):
         if cached.exists():
@@ -238,6 +275,8 @@ async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None
         hours = telemetry.LIVE_BASELINE_HOURS
 
         async def analyze(minutes: int, start: int, baseline_end: int) -> dict[str, Any]:
+            if profile_id is not None:
+                return (await telemetry._analyze_system_live(profile_id, minutes, hours, start, False, baseline_end))["report"]
             return (await telemetry._analyze_boutique_live(minutes, hours, start, False, baseline_end))["report"]
         baseline = await run_baseline.choose(analyze, window["baseline_end"], hours)
         window = {**window, "baseline_end": baseline["end"]}

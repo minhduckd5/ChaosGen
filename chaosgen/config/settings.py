@@ -518,6 +518,32 @@ class ProfileTunnelSettings(BaseModel):
         return value
 
 
+class MeshScopeSettings(BaseModel):
+    """Where Prepare lets Chaos Mesh act on this profile's cluster. Empty = the chart defaults (whole cluster).
+
+    namespaces: the controller handles chaos only in these (Chaos Mesh namespace filter; Prepare annotates them).
+    daemon_nodes: chaos-daemon runs only on these nodes (hostname affinity).
+    """
+
+    namespaces: list[str] = Field(default_factory=list, max_length=16)
+    daemon_nodes: list[str] = Field(default_factory=list, max_length=16)
+
+    @field_validator("namespaces", "daemon_nodes", mode="before")
+    @classmethod
+    def _names(cls, value: Any) -> list[str]:
+        items = value.split(",") if isinstance(value, str) else list(value or [])
+        out: list[str] = []
+        for item in items:
+            name = str(item).strip()
+            if not name:
+                continue
+            if not re.fullmatch(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?", name):
+                raise ValueError(f"{name!r} is not a Kubernetes namespace or node name")
+            if name not in out:
+                out.append(name)
+        return out
+
+
 class KubernetesConnectSettings(BaseModel):
     kubeconfig: str | None = None
     context: str | None = None
@@ -535,6 +561,7 @@ class KubernetesConnectProfile(KubernetesConnectSettings, ProfileTelemetryEndpoi
     architecture: ArchitectureType | None = None
     telemetry: HostTelemetrySettings = Field(default_factory=lambda: HostTelemetrySettings())
     tunnel: ProfileTunnelSettings = Field(default_factory=ProfileTunnelSettings)
+    mesh: MeshScopeSettings = Field(default_factory=MeshScopeSettings)
 
     @model_validator(mode="after")
     def _name_ok(self) -> KubernetesConnectProfile:

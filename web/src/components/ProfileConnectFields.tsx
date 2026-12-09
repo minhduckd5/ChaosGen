@@ -223,6 +223,36 @@ export const HostTunnelFields: React.FC<{ profileId: string; tunnel?: Record<str
     );
   };
 
+const splitNames = (text: string) => text.split(',').map(s => s.trim()).filter(Boolean);
+
+// Where Analyze → Environment preparation lets Chaos Mesh act on this cluster. Empty keeps the chart defaults.
+export const MeshScopeFields: React.FC<{ profileId: string; mesh?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =
+  ({ profileId, mesh, onChange }) => {
+    const m = { namespaces: [] as string[], daemon_nodes: [] as string[], ...(mesh || {}) };
+    const [nsText, setNsText] = React.useState((m.namespaces || []).join(', '));
+    const [nodeText, setNodeText] = React.useState((m.daemon_nodes || []).join(', '));
+    return (
+      <div className="space-y-2 rounded border border-industrial-800 p-2" data-testid={`mesh-scope-${profileId}`}>
+        <p className="text-zinc-300">Chaos Mesh scope (used by Prepare Environment)</p>
+        <p className="text-[11px] text-zinc-500">
+          Namespaces: the controller acts only there (Prepare marks them). Daemon nodes: chaos-daemon runs only there.
+          Empty means the whole cluster. Profiles on the same cluster share one Chaos Mesh, set up by whichever prepares
+          first: list every namespace it should cover.
+        </p>
+        <div className="grid gap-2 md:grid-cols-2">
+          <label className="block text-zinc-400">Namespaces (comma separated)
+            <input aria-label={`Mesh namespaces ${profileId}`} value={nsText} placeholder="lab-monolith"
+              onChange={e => { setNsText(e.target.value); onChange({ ...m, namespaces: splitNames(e.target.value) }); }}
+              className={input} /></label>
+          <label className="block text-zinc-400">Daemon nodes (comma separated)
+            <input aria-label={`Mesh daemon nodes ${profileId}`} value={nodeText} placeholder="node4"
+              onChange={e => { setNodeText(e.target.value); onChange({ ...m, daemon_nodes: splitNames(e.target.value) }); }}
+              className={input} /></label>
+        </div>
+      </div>
+    );
+  };
+
 // On-demand SSH tunnel to the profile's in-cluster Prometheus. Passwords stay in the login file on this PC;
 // the form only holds its path.
 export const ProfileTunnelFields: React.FC<{ profileId: string; tunnel?: Record<string, any>; onChange: (next: Record<string, any>) => void }> =

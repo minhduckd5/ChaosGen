@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from jinja2 import Environment, FileSystemLoader, TemplateNotFound
 
+from chaosgen.ucal.workload_selector import label_selector
 from chaosgen.schemas.faults import (
     ChaosExperiment,
     FaultSpec,
@@ -20,6 +21,9 @@ from chaosgen.schemas.faults import (
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
+# Kubernetes label grammar: an optional DNS-subdomain prefix, a name, and a value of at most 63 characters.
+_LABEL_KEY = re.compile(r"([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?")
+_LABEL_VALUE = re.compile(r"([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?")
 # The templates paste values as text, so these characters could add or replace YAML keys such as selector.
 _YAML_BREAKOUT = re.compile(r'["\\\x00-\x1f\x7f\x85\u2028\u2029]')
 
@@ -196,6 +200,10 @@ class ManifestWriter:
         target_name = experiment.target.name
         if experiment.target.selector and label_key in experiment.target.selector:
             target_name = experiment.target.selector[label_key]
+        label_selectors = label_selector(experiment.target.selector, label_key, target_name)
+        for key, value in label_selectors.items():
+            if not (_LABEL_KEY.fullmatch(str(key)) and _LABEL_VALUE.fullmatch(str(value))):
+                raise ValueError(f"Selector label {key!r} is not a Kubernetes label")
 
         ctx: Dict[str, Any] = {
             "experiment_name": experiment.name,
@@ -204,6 +212,7 @@ class ManifestWriter:
             "duration": fault.duration,
             "duration_seconds": _parse_duration_seconds(fault.duration),
             "label_key": label_key,
+            "label_selectors": label_selectors,
             "managed_by": managed_by,
             "ephemeral": ephemeral,
             "run_id": run_id,

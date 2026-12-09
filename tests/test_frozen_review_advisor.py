@@ -1,4 +1,5 @@
 """In-memory Advisor and queue tests. No model service, inventory or execution."""
+from contextlib import nullcontext
 from functools import partial
 from threading import Lock, RLock
 from types import SimpleNamespace
@@ -131,6 +132,8 @@ def test_generate_uses_real_advisor_and_stages_blocked_draft(review_client, monk
     assert queued["readiness_state"] == "requires_setup"
     assert draft.steady_state_check is None
     assert draft.target_snapshot is None
+    orch.run_target = lambda pin, **kwargs: nullcontext()
+    orch._approve_and_run = lambda *a, **k: ChaosOrchestrator._approve_and_run(orch, *a, **k)
     assert not ChaosOrchestrator.approve_and_run(orch, expected_scenario_id=scenario_content_id(draft))["ran"]
     assert generate(client, review_id).status_code == 404  # one review generates once
     assert len(orch.pending_experiments) == 1

@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ThemePicker } from '../components/ThemePicker';
 import { ProfileTelemetryForm } from '../components/ProfileTelemetryForm';
-import { HostTunnelFields, JumpHostsField, ProfileTelemetryFields, ProfileTunnelFields,SshBastionFields } from '../components/ProfileConnectFields';
+import { HostTunnelFields, JumpHostsField, MeshScopeFields, ProfileTelemetryFields, ProfileTunnelFields, SshBastionFields } from '../components/ProfileConnectFields';
 import {
   applyPrimaryConnect,
   architectureFromPrimary,
@@ -1196,6 +1196,13 @@ export const SettingsPage: React.FC = () => {
                           tunnel={p.tunnel}
                           onChange={(tunnel) =>
                             setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { tunnel }))
+                          }
+                        />
+                        <MeshScopeFields
+                          profileId={String(p.profile_id)}
+                          mesh={p.mesh}
+                          onChange={(mesh) =>
+                            setFormSettings(patchDriverProfile(formSettings, 'kubernetes', p.profile_id, { mesh }))
                           }
                         />
                         <SshBastionFields

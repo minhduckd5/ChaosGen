@@ -218,9 +218,11 @@ export function BatchBuilder() {
         </label>
       </div>
       {notActive && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-amber-800 bg-amber-950/40 p-2 text-amber-200">
-          This is not the active profile. Check and Arm refuse a batch pinned to another profile.
-          <button type="button" className="ml-auto px-2 py-1 rounded border border-amber-700" disabled={makeActive.isPending}
+        <div className="flex flex-wrap items-center gap-2 rounded border border-industrial-700 p-2 text-zinc-300"
+          data-testid="not-active-note">
+          This is not the active profile. This batch is pinned to it: Check, Arm and HALT use its cluster, its tunnel
+          and its Lab Mesh, and the active profile stays as it is.
+          <button type="button" className="ml-auto px-2 py-1 rounded border border-industrial-700" disabled={makeActive.isPending}
             onClick={() => setConfirmActive(true)}>Make active</button>
         </div>
       )}
@@ -232,8 +234,8 @@ export function BatchBuilder() {
       </>}
       {!hostProfile && <>
       <ConfirmDialog open={confirmActive} title="Change the active execution profile"
-        description={`Every run, Check and HALT will use ${profile} after this. Runs already queued for another profile will be refused until you switch back.`}
-        confirmLabel="Make active" requireArm armLabel="I understand this changes the execution profile for every run."
+        description={`New generated scenarios and the Tools page will use ${profile} after this. Batches already queued keep the profile they were pinned to.`}
+        confirmLabel="Make active" requireArm armLabel="I understand this changes the active profile."
         confirmDisabled={makeActive.isPending} onCancel={() => setConfirmActive(false)} onConfirm={() => makeActive.mutate()} />
 
       <div className="grid md:grid-cols-3 gap-3">

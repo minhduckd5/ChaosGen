@@ -573,6 +573,12 @@ class Tunnel:
     def touch(self) -> None:
         self.last_used, self._used_mono = time.time(), self._clock()
 
+    @property
+    def api_port(self) -> int:
+        """Loopback port of the forwarded Kubernetes API while the tunnel is up; 0 when it is down or has none."""
+        parts = self._parts
+        return int(getattr(parts, "api_port", 0) or 0) if parts is not None else 0
+
     def close(self, state: str = "idle") -> None:
         with self._lock:
             if self._parts is not None:
@@ -644,6 +650,18 @@ class TunnelManager:
             with tunnel._lock:
                 tunnel.leases -= 1
                 tunnel.touch()
+
+    def api_route(self, config: TunnelConfig, tls_name: Optional[str]) -> Callable[[], tuple[str, Optional[str]]]:
+        """Provider of the profile's Kubernetes API through its tunnel: opens or reopens it, answers the live port."""
+        def provider() -> tuple[str, Optional[str]]:
+            tunnel = self._get(config)
+            tunnel.ensure()
+            port = tunnel.api_port
+            if not port:
+                raise TunnelError("The tunnel has no Kubernetes API forward.")
+            return f"https://127.0.0.1:{port}", tls_name
+
+        return provider
 
     def open(self, config: TunnelConfig) -> dict[str, Any]:
         tunnel = self._get(config)

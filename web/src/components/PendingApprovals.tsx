@@ -382,16 +382,15 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
         {/* MODIFIED: MS-Q1 — pin≠Active inject banner (Settings Active, not Dashboard filter) */}
         {mismatched.length > 0 && (
           <div
-            className="px-4 py-3 bg-recovered-muted border-b border-recovered-border text-xs text-zinc-200"
+            className="px-4 py-3 border-b border-industrial-800 text-xs text-zinc-300"
             data-testid="queue-pin-mismatch-banner"
           >
-            <span className="font-semibold text-recovered">{mismatched.length}</span> queued
-            item(s) pinned to a different execution profile than the saved selection (
+            <span className="font-semibold text-zinc-200">{mismatched.length}</span> queued
+            item(s) are pinned to another profile than the active one (
             <span className="text-zinc-200">
               {labelForInfraId(connectedTargets, activeInfraId)}
             </span>
-            ). Arm will return 409 until you restore the matching execution profile in Settings — no silent
-            retarget (MS-Q0/Q1).
+            ). Arm runs each item on the profile it is pinned to, never on the active one.
           </div>
         )}
 
@@ -462,11 +461,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                     {/* MODIFIED: MS-Q1 — pinned infra_id / profile */}
                     <td className="py-3.5 px-4 align-top whitespace-nowrap">
                       <div
-                        className={`text-[11px] ${
-                          exp.infra_id && activeInfraId && exp.infra_id !== activeInfraId
-                            ? 'text-recovered'
-                            : 'text-zinc-300'
-                        }`}
+                        className="text-[11px] text-zinc-300"
                         data-testid={`queue-pin-${idx}`}
                       >
                         {labelForInfraId(connectedTargets, exp.infra_id)}<EnvBadge infraId={exp.infra_id} />
@@ -716,9 +711,9 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 </div>
               </div>
               {armView.pinWarning && (
-                  <div className="text-recovered text-[11px]">
-                    Saved execution profile is {labelForInfraId(connectedTargets, activeInfraId)} —
-                    Arm will be blocked (409) until the execution profile matches the pin.
+                  <div className="text-zinc-200 text-[11px]" data-testid="arm-pin-target">
+                    This runs on {labelForInfraId(connectedTargets, armView.infraId)}, not on the active
+                    profile ({labelForInfraId(connectedTargets, activeInfraId)}): its cluster, tunnel and Lab Mesh.
                   </div>
                 )}
               {armView.hypothesis && (

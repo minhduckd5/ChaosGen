@@ -3,6 +3,7 @@
 import pytest
 
 import chaosgen.ucal.capability as cap
+import chaosgen.ucal.workload_selector as workload_selector
 from chaosgen.advisor.manifest_writer import ManifestWriter
 from chaosgen.config.settings import ChaosGenSettings
 from chaosgen.orchestrator import ChaosOrchestrator
@@ -27,6 +28,9 @@ def gate(monkeypatch):
         lambda: ["podchaos.chaos-mesh.org", "networkchaos.chaos-mesh.org", "stresschaos.chaos-mesh.org"]))
     monkeypatch.setattr(cap, "default_controller_probe_from_settings", lambda s: (lambda: probes["controller"]))
     monkeypatch.setattr(cap, "default_run_rbac_probe_from_settings", lambda s, **k: (lambda: True))
+    workloads = {"cart": {"app.kubernetes.io/component": "cart"}}  # each workload's live matchLabels
+    monkeypatch.setattr(workload_selector, "is_workload_selector",
+                        lambda s, t: dict(t.selector or {}) == workloads.get(t.name))
     settings = ChaosGenSettings()
     settings.inject.enabled = True
     settings.inject.default_namespace = "default"
@@ -57,11 +61,17 @@ def test_exact_label_selector_is_accepted(gate):
     assert orch.run_experiment(_experiment(selector={"app": "cart"}))["ran"] is True
 
 
+def test_the_workloads_own_selector_is_accepted(gate):
+    orch, _, started = gate
+    assert orch.run_experiment(_experiment(selector={"app.kubernetes.io/component": "cart"}))["ran"] is True
+
+
 @pytest.mark.parametrize("target, reason", [
     ({"name": "unclassified"}, "no verified workload role"),
     ({"name": "loadgen"}, "traffic_source"),
     ({"selector": {"app": "database-master"}}, "selector must be"),
     ({"selector": {"tier": "backend"}}, "selector must be"),
+    ({"selector": {"app.kubernetes.io/component": "cart", "tier": "backend"}}, "selector must be"),
     ({"selector": {"app": "cart", "pinned_pod": "loadgen-abc"}}, "selector must be"),
 ])
 def test_target_gates(gate, target, reason):
@@ -141,7 +151,8 @@ def test_profile_pin_mismatch_is_blocked(gate):
     orch, _, started = gate
     experiment = _experiment()
     experiment.pinned_infra_id = "connect-kubernetes:other"
-    _assert_blocked(orch, started, experiment, "pin mismatch")
+    # A pin to a profile that is not in the settings cannot become the run target.
+    _assert_blocked(orch, started, experiment, "no Kubernetes Connect profile 'other'")
 
 
 def test_mesh_claim_refusal_is_blocked(gate):

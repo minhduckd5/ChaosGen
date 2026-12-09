@@ -309,7 +309,7 @@ it('picks the batch profile from connected profiles and switches the active one 
   expect(screen.getByText(/not the active profile/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Make active' }));
   expect(api.updateSettings).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByLabelText(/changes the execution profile/));
+  await userEvent.click(screen.getByLabelText(/changes the active profile/));
   await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Make active' }));
   await waitFor(() => expect(api.updateSettings).toHaveBeenCalledOnce());
 });

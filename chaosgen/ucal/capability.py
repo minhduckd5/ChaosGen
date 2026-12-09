@@ -772,13 +772,29 @@ def default_target_probe_from_settings(
         def _check() -> bool:
             from kubernetes import client
 
-            v1 = client.CoreV1Api(backend._client())
+            api = backend._client()
+            v1 = client.CoreV1Api(api)
             items = (
                 v1.list_namespaced_pod(
                     ns, label_selector=sel, _request_timeout=10
                 ).items
                 or []
             )
+            if not items and not getattr(target, "selector", None):
+                # No pod carries <label_key>=<name>: the workload of that name may label its pods its own way.
+                from chaosgen.ucal.workload_selector import workload_match_labels
+
+                labels = workload_match_labels(api, ns, tname)
+                if labels and labels != {label_key: tname}:
+                    own = ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
+                    items = v1.list_namespaced_pod(ns, label_selector=own, _request_timeout=10).items or []
+                    if _any_ready(items):
+                        target.selector = labels  # what Check, the translator and the manifest then select
+                        return True
+                    return False
+            return _any_ready(items)
+
+        def _any_ready(items: list) -> bool:
             # MODIFIED: a Pending, terminating, or unready pod is not an
             # executable target even when its labels match the selector.
             for pod in items:

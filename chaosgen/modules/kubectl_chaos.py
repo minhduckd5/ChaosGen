@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from .base import BaseChaosModule
-from .k8s_native import NativeK8sBackend, NativeUnavailable, peek_cluster_server
+from .k8s_native import NativeK8sBackend, NativeUnavailable, peek_cluster_server, routed_server
 from .ssh_bastion import SshBastionTunnel
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,12 @@ class KubectlChaosModule(BaseChaosModule):
                 cmd.append("--insecure-skip-tls-verify")
             elif self._tls_server_name:
                 cmd.extend(["--tls-server-name", self._tls_server_name])
+        else:
+            route = routed_server(self.kubeconfig, self.context)
+            if route:
+                cmd.extend(["--server", route[0]])
+                if route[1]:
+                    cmd.extend(["--tls-server-name", route[1]])
         return cmd
 
     def _run(
@@ -140,7 +146,10 @@ class KubectlChaosModule(BaseChaosModule):
         timeout: Optional[int] = None,
         check_dry: bool = True,
     ) -> Dict[str, Any]:
-        cmd = self._base_cmd() + args
+        try:
+            cmd = self._base_cmd() + args
+        except Exception as exc:
+            return {"success": False, "module": "kubectl-chaos", "error": f"profile tunnel: {exc}", "cmd": args}
         t = timeout if timeout is not None else self.timeout_s
         if check_dry and self.dry_run and args and args[0] in ("apply", "delete", "create"):
             logger.info("DRY-RUN kubectl: %s", " ".join(cmd))

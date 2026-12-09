@@ -18,6 +18,7 @@ from chaosgen.config.connect_routing import (
     UNSUPPORTED_EXECUTION_ENVIRONMENT,
 )
 from chaosgen.config.infra_id import resolve_infra_id_from_settings
+from chaosgen.config.run_target import RunTargetError, settings_for_target
 from chaosgen.config.settings import ChaosGenSettings, load_settings, save_settings
 from chaosgen.config.telemetry_endpoints import resolve_prometheus_url
 
@@ -96,12 +97,32 @@ def _restore_masked_placeholders(incoming: Any, current: Any) -> Any:
     return incoming
 
 
+def _pods(name: str) -> str:
+    """Pods of a Deployment (name-<hash>-<id>) or a StatefulSet (name-<n>) with that name."""
+    return f"{name}-([a-z0-9]+-[a-z0-9]{{5}}|[0-9]+)"
+
+
+def _ready_query(namespace: str, target: str) -> str:
+    """Ready replicas from kube-state-metrics; where the observer has none, the target's pods that answer a scrape."""
+    labels = f'namespace="{namespace}"'
+    return (f'max(kube_deployment_status_replicas_ready{{{labels},deployment="{target}"}} or '
+            f'kube_statefulset_status_replicas_ready{{{labels},statefulset="{target}"}}) or '
+            f'count(up{{{labels},pod=~"{_pods(target)}"}} == 1)')
+
+
 def _others_unready_query(namespace: str, target: str) -> str:
-    """Missing replicas in the namespace, leaving out the target, which is expected to dip."""
+    """Missing replicas in the namespace, leaving out the target, which is expected to dip.
+
+    Without kube-state-metrics it counts the other pods whose scrape fails. The last term
+    reads 0 while the observer still sees the namespace, so an empty namespace is not a
+    breach, but a lost observer stays no data, which the abort guard treats as one.
+    """
     labels = f'{{namespace="{namespace}",deployment!="{target}"}}'
     by = "max by(namespace,deployment)"
     return (f"sum(clamp_min({by}(kube_deployment_spec_replicas{labels}) - on(namespace,deployment) "
-            f"{by}(kube_deployment_status_replicas_ready{labels}),0))")
+            f"{by}(kube_deployment_status_replicas_ready{labels}),0)) or "
+            f'count(up{{namespace="{namespace}",pod!~"{_pods(target)}"}} == 0) or '
+            f'0 * count(up{{namespace="{namespace}"}})')
 
 
 class TargetSetup(BaseModel):
@@ -126,8 +147,11 @@ def set_up_target(
         if orch.state in ACTIVE_EXPERIMENT_STATES:
             raise HTTPException(409, f"Cannot change a target while the orchestrator is '{orch.state}'.")
         settings = load_settings()
-        if body.profile != resolve_infra_id_from_settings(settings):
-            raise HTTPException(422, "The selected profile is not the execution profile.")
+        try:
+            view = (settings if body.profile == resolve_infra_id_from_settings(settings)
+                    else settings_for_target(settings, body.profile))
+        except RunTargetError as exc:
+            raise HTTPException(422, str(exc)) from exc
         safety = settings.safety
         if (body.namespace in safety.blocked_namespaces or body.name in safety.blocked_services
                 or is_non_injectable_service(body.name)):
@@ -144,22 +168,21 @@ def set_up_target(
         safety.target_roles[f"{body.profile}|{key}"] = role
         has_check = role in ("application", "experiment_subject")
         if has_check:
-            labels = f'namespace="{body.namespace}"'
+            prometheus = resolve_prometheus_url(view)
             settings.evaluation.target_criteria[key] = {
                 "claim": f"{body.name} has at least {body.min_ready} ready replica(s) within {body.within_seconds}s",
                 "expectations": [{
                     "id": f"{body.name}_ready",
                     "type": "prometheus_threshold",
-                    "url": resolve_prometheus_url(settings),
-                    "query": (f'max(kube_deployment_status_replicas_ready{{{labels},deployment="{body.name}"}} or '
-                              f'kube_statefulset_status_replicas_ready{{{labels},statefulset="{body.name}"}})'),
+                    "url": prometheus,
+                    "query": _ready_query(body.namespace, body.name),
                     "op": ">=",
                     "threshold": body.min_ready,
                     "window_seconds": body.within_seconds,
                     "sample_interval_seconds": 5,
                 }],
                 "abort_if": {
-                    "url": resolve_prometheus_url(settings),
+                    "url": prometheus,
                     "query": _others_unready_query(body.namespace, body.name),
                     "op": ">",
                     "threshold": 0,

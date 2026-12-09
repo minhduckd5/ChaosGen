@@ -590,11 +590,10 @@ export const TelemetryAdvisorPage: React.FC = () => {
             <h2 id="env-prep-title" className="flex items-center gap-2 font-semibold">Environment preparation
               <span className="rounded border border-industrial-700 px-1.5 text-[10px] uppercase tracking-wider text-zinc-300"
                 data-testid="environment-badge">{env.name}</span></h2>
-            {selectedProfile
-              ? <p className="text-zinc-400" data-testid="environment-preparation-note">{env.kind === 'host'
-                ? `Nothing to prepare for ${selectedProfile.name || selectedProfile.id}: ${env.name} faults run through the aio-fault script installed on each host.`
-                : `Not available for ${selectedProfile.name || selectedProfile.id} yet: Lab Mesh prepares the Boutique lab only.`}</p>
-              : <LabMeshPanel />}
+            {selectedProfile && env.kind === 'host'
+              ? <p className="text-zinc-400" data-testid="environment-preparation-note">
+                {`Nothing to prepare for ${selectedProfile.name || selectedProfile.id}: ${env.name} faults run through the aio-fault script installed on each host.`}</p>
+              : <LabMeshPanel key={selectedProfile?.id ?? 'boutique'} system={selectedProfile?.id} />}
           </section>
           {ui.phase === 'error' && <div role="alert" data-testid="advisor-analysis-error" className="rounded border border-collapsed-border bg-collapsed-muted p-3 text-collapsed">{ui.error}</div>}
           {ui.phase === 'success' && <div data-testid="advisor-analysis-outcome" className="review-outcome">{ui.outcome}</div>}

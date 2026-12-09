@@ -14,11 +14,11 @@ vi.mock('../lib/api', () => ({
 
 import { api } from '../lib/api';
 
-function renderPanel() {
+function renderPanel(system?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <LabMeshPanel />
+      <LabMeshPanel system={system} />
     </QueryClientProvider>
   );
 }
@@ -48,6 +48,15 @@ describe('LabMeshPanel', () => {
       crds_retained: true,
       session: { state: 'absent' },
     });
+  });
+
+  it('reads and prepares the chosen Kubernetes profile', async () => {
+    const user = userEvent.setup();
+    renderPanel('e4160290662c');
+    await user.click(await screen.findByTestId('lab-mesh-prepare'));
+    await screen.findByTestId('lab-mesh-prepare-result');
+    expect(api.getLabMeshStatus).toHaveBeenCalledWith('e4160290662c');
+    expect(api.prepareLabMesh).toHaveBeenCalledWith('e4160290662c');
   });
 
   it('renders Prepare and End Lab controls', async () => {

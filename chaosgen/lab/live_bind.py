@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import json
 import logging
 import os
@@ -563,6 +564,89 @@ def active_kubernetes_profile(settings: Any) -> Any:
     return _active_profile(connect, "kubernetes")
 
 
+def kubernetes_profile_by_id(settings: Any, profile_id: str) -> Any:
+    connect = getattr(settings, "connect", None)
+    for p in getattr(connect, "kubernetes_profiles", None) or []:
+        if getattr(p, "profile_id", None) == profile_id:
+            return p
+    return None
+
+
+def cluster_ledger_path(fingerprint_key: str) -> Path:
+    """Ledger of a chosen profile, one per cluster: profiles on the same cluster share one Chaos Mesh install.
+
+    The cluster the default ledger already records (the Boutique lab) keeps that ledger, so it is never
+    prepared twice under two session records.
+    """
+    from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
+
+    base = default_ledger_path()
+    held = MeshSessionStore(base).load()
+    if held is not None and held.fingerprint_key == fingerprint_key:
+        return base
+    digest = hashlib.sha256(fingerprint_key.encode("utf-8")).hexdigest()[:16]
+    return base.with_name(f"{base.stem}.{digest}{base.suffix}")
+
+
+def tunnel_command_runner(inner: CommandRunner, profile: Any) -> CommandRunner:
+    """Run kubectl/helm against the profile's tunnelled API server (127.0.0.1:<forward>).
+
+    ``kubectl config`` calls are left alone so the fingerprint keeps the kubeconfig's own server name.
+    The tunnel is leased per command, so it stays open for the whole of a long helm --wait.
+    """
+    from chaosgen.modules.profile_tunnel import TUNNELS, config_from_profile, kubeconfig_tls_name
+
+    config = config_from_profile(profile.model_dump(mode="json"))
+    if config is None:
+        return inner
+    tls_name = kubeconfig_tls_name(config.kubeconfig, config.context)
+
+    def run(argv: Sequence[str], timeout: float) -> CommandResult:
+        cmd = list(argv)
+        tool = Path(cmd[0]).name.lower() if cmd else ""
+        with TUNNELS.lease(config) as tunnel:
+            port = tunnel.api_port
+            if not port:
+                return CommandResult(1, "", "the profile tunnel has no Kubernetes API forward")
+            server = f"https://127.0.0.1:{port}"
+            if tool.startswith("kubectl") and "config" not in cmd[1:]:
+                cmd[1:1] = ["--server", server] + (["--tls-server-name", tls_name] if tls_name else [])
+            elif tool.startswith("helm"):
+                cmd += ["--kube-apiserver", server] + (["--kube-tls-server-name", tls_name] if tls_name else [])
+            return inner(cmd, timeout)
+
+    return run
+
+
+def mesh_scope_install_args(scope: Any) -> list[str]:
+    """Helm values that keep Chaos Mesh to the profile's namespaces and daemon nodes. Empty scope: none."""
+    namespaces = list(getattr(scope, "namespaces", None) or [])
+    nodes = list(getattr(scope, "daemon_nodes", None) or [])
+    args: list[str] = []
+    if namespaces:
+        args += ["--set", "controllerManager.enableFilterNamespace=true"]
+    if nodes:
+        affinity = {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
+            {"matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": nodes}]}]}}}
+        args += ["--set-json", "chaosDaemon.affinity=" + json.dumps(affinity, separators=(",", ":"))]
+    return args
+
+
+def annotate_mesh_namespaces(
+    runner: CommandRunner, *, kubeconfig: str, context: str, namespaces: Sequence[str], enable: bool
+) -> Optional[str]:
+    """Mark (or unmark) the namespaces the filtered controller may act in. Returns an error, or None."""
+    value = "chaos-mesh.org/inject=enabled" if enable else "chaos-mesh.org/inject-"
+    for ns in namespaces:
+        result = runner(["kubectl", "--kubeconfig", kubeconfig, "--context", context,
+                         "annotate", "namespace", ns, value, "--overwrite"], 30)
+        if result.returncode != 0:
+            text = (result.stderr or result.stdout or f"exit {result.returncode}").strip()
+            if enable or "not found" not in text:
+                return f"namespace {ns}: {text}"
+    return None
+
+
 def probe_fingerprint(
     command_runner: CommandRunner,
     *,
@@ -595,7 +679,8 @@ def probe_fingerprint(
 # --- START MODIFICATION ---
 # Prepare must use the CRI of every node eligible for the daemon DaemonSet.
 def probe_chaos_daemon_runtime(
-    command_runner: CommandRunner, *, kubeconfig: str, context: str
+    command_runner: CommandRunner, *, kubeconfig: str, context: str,
+    only_nodes: Sequence[str] = (),
 ) -> tuple[str, str]:
     result = command_runner(
         ["kubectl", "--kubeconfig", kubeconfig, "--context", context,
@@ -605,6 +690,11 @@ def probe_chaos_daemon_runtime(
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or "node probe failed").strip())
     nodes = (json.loads(result.stdout or "{}").get("items") or [])
+    if only_nodes:
+        wanted = set(only_nodes)
+        nodes = [n for n in nodes if ((n.get("metadata") or {}).get("labels") or {}).get("kubernetes.io/hostname") in wanted]
+        if len(nodes) != len(wanted):
+            raise RuntimeError("a daemon node of the profile's Mesh scope is not in the cluster")
     runtimes: set[tuple[str, str]] = set()
     for node in nodes:
         info = (node.get("status") or {}).get("nodeInfo") or {}
@@ -754,17 +844,28 @@ def bind_from_orchestrator(
     cli_worker_probe: Optional[Callable[[], list[dict[str, Any]]]] = None,
     orphan_rows: Optional[Sequence[dict[str, Any]]] = None,
     list_chaos_crs: Optional[Callable[[], list[dict[str, Any]]]] = None,
+    profile_id: Optional[str] = None,
 ) -> BoundLab:
     """Build a live session, or an unavailable assessment with no session.
 
     Defaults call kubectl/helm. Tests pass ``command_runner`` and never spawn
     the real binaries. This function does not uninstall.
+
+    ``profile_id`` binds that Kubernetes profile with its own ledger; omitted, the active profile and the
+    default ledger (the Boutique lab's path, unchanged).
     """
     from chaosgen.lab.mesh_session import MeshSessionStore, default_ledger_path
     from chaosgen.storage.orphan_store import read_orphans
 
-    settings = getattr(orch, "_cg_settings", None)
-    profile = active_kubernetes_profile(settings) if settings is not None else None
+    # During a run aimed at another profile _cg_settings is that run's view; the base keeps the operator's active one.
+    settings = getattr(orch, "_cg_settings_base", None) or getattr(orch, "_cg_settings", None)
+    if profile_id:
+        profile = kubernetes_profile_by_id(settings, profile_id) if settings is not None else None
+        if profile is None:
+            return BoundLab(session=None, assessment=BindingAssessment(
+                available=False, reasons=["no kubernetes connect profile with that id"], profile_id=profile_id))
+    else:
+        profile = active_kubernetes_profile(settings) if settings is not None else None
     profile_id = getattr(profile, "profile_id", None) if profile is not None else None
     kubeconfig = getattr(profile, "kubeconfig", None) if profile is not None else None
     context = getattr(profile, "context", None) if profile is not None else None
@@ -786,10 +887,16 @@ def bind_from_orchestrator(
         return BoundLab(session=None, assessment=assessment)
 
     runner = command_runner or subprocess_command
-    path = ledger_path or default_ledger_path()
-    store = MeshSessionStore(path)
-    record = store.load()
-
+    if getattr(getattr(profile, "tunnel", None), "enabled", False) is True:
+        try:
+            runner = tunnel_command_runner(runner, profile)
+        except Exception as exc:
+            assessment.available = False
+            assessment.reasons.append(f"profile tunnel: {exc}")
+            return BoundLab(session=None, assessment=assessment)
+    scope = getattr(profile, "mesh", None)
+    scope_namespaces = list(getattr(scope, "namespaces", None) or [])
+    scope_nodes = list(getattr(scope, "daemon_nodes", None) or [])
     try:
         fp = probe_fingerprint(
             runner,
@@ -801,6 +908,10 @@ def bind_from_orchestrator(
         assessment.reasons.append(f"fingerprint unavailable: {exc}")
         return BoundLab(session=None, assessment=assessment)
     assessment.fingerprint_key = fp.key()
+
+    path = ledger_path or (cluster_ledger_path(fp.key()) if profile_id else default_ledger_path())
+    store = MeshSessionStore(path)
+    record = store.load()
 
     pin = _pin_for_record(record, verified_chart)
     evidence_box: dict[str, Any] = {}
@@ -816,7 +927,19 @@ def bind_from_orchestrator(
 
     def _helm_runner(argv: Sequence[str]) -> dict[str, Any]:
         cmd = [str(assessment.helm_path), *list(argv)[1:]]
+        verb = cmd[1] if len(cmd) > 1 else ""
+        if verb == "upgrade" and (scope_namespaces or scope_nodes):
+            err = annotate_mesh_namespaces(runner, kubeconfig=str(assessment.kubeconfig),
+                                           context=str(assessment.context), namespaces=scope_namespaces, enable=True)
+            if err:
+                return {"success": False, "error": f"Mesh scope: {err}", "argv": cmd, "crds_retained": True}
+            cmd += mesh_scope_install_args(scope)
         result = runner(cmd, 600)
+        if verb == "uninstall" and result.returncode == 0 and scope_namespaces:
+            err = annotate_mesh_namespaces(runner, kubeconfig=str(assessment.kubeconfig),
+                                           context=str(assessment.context), namespaces=scope_namespaces, enable=False)
+            if err:
+                logger.warning("Mesh scope annotation not removed: %s", err)
         return {
             "success": result.returncode == 0,
             "error": None
@@ -842,6 +965,7 @@ def bind_from_orchestrator(
                     runner,
                     kubeconfig=str(assessment.kubeconfig),
                     context=str(assessment.context),
+                    only_nodes=scope_nodes,
                 )
                 compatible, reason = probe_chaos_daemon_config(
                     runner,
@@ -936,6 +1060,7 @@ def bind_from_orchestrator(
             runner,
             kubeconfig=str(assessment.kubeconfig),
             context=str(assessment.context),
+            only_nodes=scope_nodes,
         ),
         release_preflight=lambda: read_only_release_scan(
             runner,
@@ -950,6 +1075,31 @@ def bind_from_orchestrator(
     session.last_active_run_evidence = evidence_box  # type: ignore[attr-defined]
     session.binding_assessment = assessment  # type: ignore[attr-defined]
     return BoundLab(session=session, assessment=assessment)
+
+
+def profile_mesh_session(
+    orch: Any, profile_id: str, *, bind: Optional[Callable[..., BoundLab]] = None
+) -> tuple[Optional[MeshLabSession], BindingAssessment]:
+    """The Lab Mesh session of a chosen Kubernetes profile, cached on the orchestrator.
+
+    The Analyze panel and a run aimed at that profile share this one object, so a run's claim and Prepare/End
+    lab see each other. A saved change to the profile (scope, tunnel, kubeconfig) binds afresh.
+    """
+    cache = getattr(orch, "_mesh_lab_sessions", None)
+    if cache is None:
+        cache = orch._mesh_lab_sessions = {}
+    settings = getattr(orch, "_cg_settings_base", None) or getattr(orch, "_cg_settings", None)
+    profile = kubernetes_profile_by_id(settings, profile_id) if settings is not None else None
+    key = profile.model_dump_json() if profile is not None else ""
+    held = cache.get(profile_id)
+    if held is not None and held[0] == key:
+        return held[1], held[1].binding_assessment
+    bound = (bind or bind_from_orchestrator)(orch, profile_id=profile_id)
+    if bound.session is not None:
+        cache[profile_id] = (key, bound.session)
+    else:
+        cache.pop(profile_id, None)
+    return bound.session, bound.assessment
 
 
 def _pin_for_record(record: Optional[MeshSessionRecord], chart_path: Path) -> HelmPin:
@@ -1264,17 +1414,27 @@ def _kubectl_chaos_crs(
     context: str,
 ) -> list[dict[str, Any]]:
     base = _kubectl_base(kubeconfig, context)
-    data = _kubectl_json(
-        runner,
-        [
-            *base,
-            "get",
-            "stresschaos,networkchaos,podchaos,schedules.chaos-mesh.org,workflows.chaos-mesh.org",
-            "-A",
-            "-o",
-            "json",
-        ],
-    )
+    try:
+        data = _kubectl_json(
+            runner,
+            [
+                *base,
+                "get",
+                "stresschaos,networkchaos,podchaos,schedules.chaos-mesh.org,workflows.chaos-mesh.org",
+                "-A",
+                "-o",
+                "json",
+            ],
+        )
+    except RuntimeError as exc:
+        # A cluster that never had Chaos Mesh has no chaos types, so no experiment can run there. Only when no
+        # chaos-mesh.org CRD exists at all; a partial set still fails closed.
+        if "doesn't have a resource type" not in str(exc):
+            raise
+        crds = runner([*base, "get", "crd", "-o", "name"], 60)
+        if crds.returncode != 0 or "chaos-mesh.org" in (crds.stdout or ""):
+            raise
+        return []
     return [item for item in (data.get("items") or []) if isinstance(item, dict)]
 
 

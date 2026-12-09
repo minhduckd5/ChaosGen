@@ -18,7 +18,9 @@ spec:
     namespaces:
       - {{ namespace | default("default") }}
     labelSelectors:
-      "{{ label_key | default("app") }}": "{{ target_name }}"
+{% for key, value in label_selectors | dictsort %}
+      "{{ key }}": "{{ value }}"
+{% endfor %}
 {% if container_names %}
   containerNames:
 {% for container in container_names %}

@@ -203,10 +203,11 @@ def _orch_with_effects(monkeypatch, effects, confirmed, peer=None):
     orch = ChaosOrchestrator()
     orch.current_experiment = _exp(PARTITION)
     orch._confirmed_pods = {"wave": confirmed}
-    monkeypatch.setattr("chaosgen.config.telemetry_endpoints.resolve_prometheus_url", lambda settings: "http://p.invalid")
+    orch._run_prometheus = lambda: ("http://p.invalid", None)
     monkeypatch.setattr(observed_effect, "measure_effect",
-                        lambda url, ns, name, faults, since, until: effects[name])
-    monkeypatch.setattr(observed_effect, "measure_peer_failures", lambda url, target, other, since, until: peer)
+                        lambda url, ns, name, faults, since, until, read=None: effects[name])
+    monkeypatch.setattr(observed_effect, "measure_peer_failures",
+                        lambda url, target, other, since, until, read=None: peer)
     return orch
 
 

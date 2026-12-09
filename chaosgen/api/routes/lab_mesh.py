@@ -2,26 +2,36 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from chaosgen.api.deps import GatewaySecretDep, MutatingLockDep, OperatorDep, OrchestratorDep
 from chaosgen.advisor.setup_recompile import recompile_after_setup
 from chaosgen.config.settings import load_settings
 from chaosgen.lab.chart_source import ChartConfigError
-from chaosgen.lab.live_bind import BindingAssessment, bind_from_orchestrator
+from chaosgen.lab.live_bind import BindingAssessment, bind_from_orchestrator, profile_mesh_session
 from chaosgen.lab.mesh_session import MeshSessionConflict
 
 router = APIRouter(prefix="/v1/lab/mesh", tags=["lab-mesh"])
 
 
-def _resolve_binding(request: Request, orch: Any):
+SystemQuery = Query(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$",
+                    description="Kubernetes Connect profile id; omitted, the active profile (the Boutique lab).")
+
+
+def _resolve_binding(request: Request, orch: Any, system: Optional[str] = None):
     """Injected sessions win. Otherwise bind from the Connect profile.
+
+    With ``system`` the named profile is bound with its own ledger and cached per profile; the active
+    profile's session (the one runs claim) is left untouched.
 
     An unavailable binding is not cached as a mock session and does not write
     the ledger.
     """
+    if system:
+        return profile_mesh_session(orch, system, bind=bind_from_orchestrator)
+
     sess = getattr(request.app.state, "mesh_lab_session", None)
     if sess is None:
         sess = getattr(orch, "_mesh_lab_session", None)
@@ -66,8 +76,11 @@ def _record_payload(rec) -> dict[str, Any]:
 
 
 def _recompile_ready_session(
-    rec: Any, orch: Any, *, event_kind: str
+    rec: Any, orch: Any, *, event_kind: str, system: Optional[str] = None
 ) -> dict[str, Any]:
+    if system:
+        # Setup recompile serves the advisor's Boutique report; another profile's Prepare does not feed it.
+        return {"triggered": False, "reason": "not_active_profile", "ready": 0}
     settings = getattr(orch, "_cg_settings", None) or load_settings()
     outcome = recompile_after_setup(
         record=rec, settings=settings, event_kind=event_kind
@@ -85,8 +98,9 @@ def _recompile_ready_session(
 def lab_mesh_status(
     request: Request,
     orch: OrchestratorDep = None,
+    system: Optional[str] = SystemQuery,
 ) -> dict[str, Any]:
-    sess, assessment = _resolve_binding(request, orch)
+    sess, assessment = _resolve_binding(request, orch, system)
     if sess is None:
         return {
             "state": "unavailable",
@@ -124,16 +138,17 @@ def lab_mesh_status(
 def lab_mesh_reconcile(
     request: Request,
     orch: OrchestratorDep = None,
+    system: Optional[str] = SystemQuery,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     with lock:
-        sess, assessment = _resolve_binding(request, orch)
+        sess, assessment = _resolve_binding(request, orch, system)
         if sess is None or not assessment.available:
             raise _unavailable(assessment)
         rec = sess.reconcile()
-        recompile = _recompile_ready_session(rec, orch, event_kind="reconcile")
+        recompile = _recompile_ready_session(rec, orch, event_kind="reconcile", system=system)
         return {
             "reconciled": rec.state == "ready",
             "auto_approved": False,
@@ -152,12 +167,13 @@ def lab_mesh_reconcile(
 def lab_mesh_prepare(
     request: Request,
     orch: OrchestratorDep = None,
+    system: Optional[str] = SystemQuery,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     with lock:
-        sess, assessment = _resolve_binding(request, orch)
+        sess, assessment = _resolve_binding(request, orch, system)
         if sess is None or not assessment.available:
             raise _unavailable(assessment)
         try:
@@ -166,7 +182,7 @@ def lab_mesh_prepare(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ChartConfigError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        recompile = _recompile_ready_session(rec, orch, event_kind="prepare")
+        recompile = _recompile_ready_session(rec, orch, event_kind="prepare", system=system)
         # Explicit non-goals: prepare must not touch HITL queue / inject.
         return {
             "prepared": rec.state == "ready",
@@ -186,12 +202,13 @@ def lab_mesh_prepare(
 def lab_mesh_teardown(
     request: Request,
     orch: OrchestratorDep = None,
+    system: Optional[str] = SystemQuery,
     lock: MutatingLockDep = None,
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
     with lock:
-        sess, assessment = _resolve_binding(request, orch)
+        sess, assessment = _resolve_binding(request, orch, system)
         if sess is None or not assessment.available:
             raise _unavailable(assessment)
         try:

@@ -17,8 +17,8 @@ _NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 MIB = 2 ** 20
 
 
-def _read_range(url: str, query: str, start: float, end: float) -> list[tuple[float, float]]:
-    response = requests.get(f"{url.rstrip('/')}/api/v1/query_range", timeout=5,
+def _read_range(url: str, query: str, start: float, end: float, *, session=None) -> list[tuple[float, float]]:
+    response = (session or requests).get(f"{url.rstrip('/')}/api/v1/query_range", timeout=5,
                             params={"query": query, "start": start, "end": end, "step": 15})
     response.raise_for_status()
     series = response.json()["data"]["result"]
@@ -58,12 +58,12 @@ def caller_latency_query(name: str) -> str:
             f"sum(rate(rpc_client_call_duration_seconds_count{{{method}}}[1m]))")
 
 
-def caller_call_rate(url: str, name: str, window: str = "30m") -> float | None:
+def caller_call_rate(url: str, name: str, window: str = "30m", *, session=None) -> float | None:
     """Calls per second the target's callers made over the window, or None when no caller records it."""
     if not _NAME.fullmatch(name):
         return None
     method = f'rpc_method=~"(?i)([^/]*[.])?{name}/.*"'
-    response = requests.get(f"{url.rstrip('/')}/api/v1/query", timeout=5,
+    response = (session or requests).get(f"{url.rstrip('/')}/api/v1/query", timeout=5,
                             params={"query": f"sum(rate(rpc_client_call_duration_seconds_count{{{method}}}[{window}]))"})
     response.raise_for_status()
     result = response.json()["data"]["result"]

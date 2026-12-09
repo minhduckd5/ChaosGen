@@ -8,9 +8,11 @@ remains the fallback when this backend cannot load config.
 from __future__ import annotations
 
 import logging
+import os
+import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
 import yaml
@@ -65,6 +67,45 @@ def chaos_plural(kind: str | None) -> str | None:
     canon = normalize_chaos_kind(kind)
     return KIND_TO_PLURAL.get(canon) if canon else None
 # --- END MODIFICATION ---
+
+
+# Kubernetes API reached through a profile's SSH tunnel: (kubeconfig, context) -> provider of (server URL, TLS name).
+# One place for every client in this process (kubectl, the official client, readiness probes). A provider opens or
+# reopens its tunnel and answers with the forward's current port, so a reopened tunnel is followed.
+ApiRoute = Callable[[], "tuple[str, Optional[str]]"]
+_API_ROUTES: Dict[tuple, ApiRoute] = {}
+_ROUTES_LOCK = threading.Lock()
+
+
+def _route_key(kubeconfig: Optional[str], context: Optional[str]) -> tuple:
+    path = os.path.normcase(str(Path(os.path.expanduser(kubeconfig)).resolve())) if kubeconfig else ""
+    return (path, (context or "").strip())
+
+
+def set_api_route(kubeconfig: Optional[str], context: Optional[str], provider: Optional[ApiRoute]) -> Optional[ApiRoute]:
+    """Route (or, with None, stop routing) one kubeconfig+context through a tunnel. Returns the previous provider."""
+    key = _route_key(kubeconfig, context)
+    with _ROUTES_LOCK:
+        previous = _API_ROUTES.get(key)
+        if provider is None:
+            _API_ROUTES.pop(key, None)
+        else:
+            _API_ROUTES[key] = provider
+    return previous
+
+
+def replace_api_routes(routes: Dict[tuple, ApiRoute]) -> None:
+    """Swap the whole table (settings applied): routes of profiles whose tunnel was turned off disappear."""
+    with _ROUTES_LOCK:
+        _API_ROUTES.clear()
+        _API_ROUTES.update(routes)
+
+
+def routed_server(kubeconfig: Optional[str], context: Optional[str]) -> "Optional[tuple[str, Optional[str]]]":
+    """(server, tls name) for a tunnelled kubeconfig+context, or None. Raises when its tunnel cannot open."""
+    with _ROUTES_LOCK:
+        provider = _API_ROUTES.get(_route_key(kubeconfig, context))
+    return provider() if provider is not None else None
 
 
 def peek_cluster_server(kubeconfig: Optional[str], context: Optional[str]) -> Optional[str]:
@@ -135,8 +176,20 @@ class NativeK8sBackend:
         self.default_namespace = default_namespace
         self.delete_force_on_timeout = bool(delete_force_on_timeout)
         self._api_client = api_client
+        self._injected_client = api_client is not None
+        self._route: Any = None
 
     def _client(self) -> Any:
+        if self._injected_client and self._api_client is not None:
+            return self._api_client
+        route = None
+        if not self.server_override:
+            try:
+                route = routed_server(self.kubeconfig, self.context)
+            except Exception as exc:
+                raise NativeUnavailable(f"profile tunnel: {exc}") from exc
+            if self._api_client is not None and route != getattr(self, "_route", None):
+                self._api_client = None  # the tunnel reopened on another port
         if self._api_client is not None:
             return self._api_client
         try:
@@ -157,12 +210,14 @@ class NativeK8sBackend:
 
         configuration = client.Configuration.get_default_copy()
         configuration.retries = 0
-        if self.server_override:
-            configuration.host = self.server_override.rstrip("/")
-        if self.tls_server_name:
-            configuration.tls_server_name = self.tls_server_name
+        server, tls_name = (self.server_override, self.tls_server_name) if self.server_override else (route or (None, None))
+        if server:
+            configuration.host = server.rstrip("/")
+        if tls_name or self.tls_server_name:
+            configuration.tls_server_name = tls_name or self.tls_server_name
         if self.skip_tls_verify:
             configuration.verify_ssl = False
+        self._route = route
         self._api_client = client.ApiClient(configuration)
         return self._api_client
 

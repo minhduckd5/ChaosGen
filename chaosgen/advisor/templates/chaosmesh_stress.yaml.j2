@@ -34,7 +34,9 @@ spec:
         - {{ pinned_pod_name }}
 {% else %}
     labelSelectors:
-      "{{ label_key | default("app") }}": "{{ target_name }}"
+{% for key, value in label_selectors | dictsort %}
+      "{{ key }}": "{{ value }}"
+{% endfor %}
 {% endif %}
   stressors:
 {% if stress_cpu_workers is defined and stress_cpu_workers %}

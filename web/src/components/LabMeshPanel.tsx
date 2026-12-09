@@ -8,16 +8,16 @@ import { api, type LabMeshStatus } from '../lib/api';
  * Prepare never auto-approves or injects; End-lab retains CRDs by policy.
  * Experiment cleanup ≠ environment teardown (End lab).
  */
-export const LabMeshPanel: React.FC = () => {
+export const LabMeshPanel: React.FC<{ system?: string }> = ({ system }) => {
   const qc = useQueryClient();
   const { data, isLoading, error, isFetching } = useQuery({
-    queryKey: ['lab-mesh'],
-    queryFn: api.getLabMeshStatus,
+    queryKey: ['lab-mesh', system ?? null],
+    queryFn: () => api.getLabMeshStatus(system),
     refetchInterval: 5000,
   });
 
   const prepareMut = useMutation({
-    mutationFn: api.prepareLabMesh,
+    mutationFn: () => api.prepareLabMesh(system),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['lab-mesh'] });
       qc.invalidateQueries({ queryKey: ['pending'] });
@@ -25,7 +25,7 @@ export const LabMeshPanel: React.FC = () => {
   });
 
   const teardownMut = useMutation({
-    mutationFn: api.teardownLabMesh,
+    mutationFn: () => api.teardownLabMesh(system),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['lab-mesh'] });
     },

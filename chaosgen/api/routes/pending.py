@@ -178,7 +178,7 @@ def arm_pending(
         if (
             isinstance(result, dict)
             and result.get("ran") is False
-            and "mismatch" in reason.lower()
+            and ("mismatch" in reason.lower() or reason.startswith("Run target "))
         ):
             raise HTTPException(status_code=409, detail=reason)
         return result

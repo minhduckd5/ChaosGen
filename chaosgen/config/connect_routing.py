@@ -112,6 +112,31 @@ def architecture_from_settings(settings: ChaosGenSettings) -> ArchitectureType:
     return settings.hints.architecture or ArchitectureType.MICROSERVICES
 
 
+def tunnel_api_routes(settings: ChaosGenSettings) -> dict[tuple, Any]:
+    """API routes of the Kubernetes profiles whose SSH tunnel is on. A half set-up tunnel is skipped and logged."""
+    from chaosgen.modules.k8s_native import _route_key
+    from chaosgen.modules.profile_tunnel import TUNNELS, TunnelError, config_from_profile, kubeconfig_tls_name
+
+    routes: dict[tuple, Any] = {}
+    for profile in settings.connect.kubernetes_profiles:
+        if not profile.tunnel.enabled:
+            continue
+        try:
+            config = config_from_profile(profile.model_dump(mode="json"))
+            if config is None:
+                continue
+            if not config.kubeconfig:
+                logger.warning("profile %s: tunnel needs an explicit kubeconfig to route its Kubernetes API",
+                               profile.profile_id)
+                continue
+            tls_name = kubeconfig_tls_name(config.kubeconfig, config.context)
+        except TunnelError as exc:
+            logger.warning("profile %s: tunnel not used for its Kubernetes API: %s", profile.profile_id, exc)
+            continue
+        routes[_route_key(config.kubeconfig, config.context)] = TUNNELS.api_route(config, tls_name)
+    return routes
+
+
 def apply_connect_profile_to_orchestrator(orchestrator: Any) -> None:
     """
     Apply connect + hints to an orchestrator instance (translator + module configs).
@@ -123,6 +148,9 @@ def apply_connect_profile_to_orchestrator(orchestrator: Any) -> None:
         return
 
     sync_inject_from_connect(settings)
+    from chaosgen.modules.k8s_native import replace_api_routes
+
+    replace_api_routes(tunnel_api_routes(settings))
     exec_env = execution_environment_from_settings(settings)
     if exec_env is not None:
         orchestrator.translator.set_environment(exec_env)
