@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { api } from '../lib/api';
 import type { LiveWindow } from '../lib/analyzeEvidence';
-import { anomalyLabel, type AutoGeneration, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
+import { CatalogMatch } from './CatalogMatch';
+import { anomalyLabel, type AutoGeneration, type CatalogLookup, type GeneratedAnomaly, type GeneratedScenario, type GenerateResult } from '../lib/hostFaults';
 import { loadGenerated } from './HostScenarioBuilder';
 
 const button = 'inline-flex items-center gap-1 rounded border px-3 py-1.5 text-xs disabled:opacity-60';
@@ -48,15 +49,16 @@ export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
  *  fills the Run builder, where Check, Send to queue and Arm stay with the operator. */
 export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto }: {
   profileId: string; window: LiveWindow; model?: string; onLoaded: () => void;
-  auto?: { status: string; reason?: string; anomalies?: number; started_at?: number };
+  auto?: { status: string; reason?: string; anomalies?: number; started_at?: number; catalog?: CatalogLookup };
 }) {
   const client = useQueryClient();
   const [mode, setMode] = useState<'mix' | 'per_anomaly'>('mix');
   const [useModel, setUseModel] = useState(false);
-  const generate = useMutation({ mutationFn: () => api.generateHostScenarios(profileId, {
+  // anyway: the operator asks for a new experiment although a KNOWN entry answered this incident
+  const generate = useMutation({ mutationFn: (anyway: boolean = false) => api.generateHostScenarios(profileId, {
     observation_start: w.observation_start, observation_minutes: Math.round((w.observation_end - w.observation_start) / 60),
     baseline_end: w.baseline_end, baseline_hours: Math.max(1, Math.round((w.baseline_end - w.baseline_start) / 3600)),
-    mode, use_model: useModel }),
+    mode, use_model: useModel, ...(anyway ? { generate_anyway: true } : {}) }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['host-proposals'] }) });
   const result: GenerateResult | undefined = generate.data;
   // a started automatic generation: poll until it ends, so 0 filed (and why) is shown instead of "started" forever
@@ -89,9 +91,13 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
         Use the configured model{model ? ` (${model})` : ''}. Sends the anomaly summary and unit names, no secrets. Off: a rule-based draft.
       </label>
       <button type="button" className={`${button} border-industrial-700 text-zinc-300`} disabled={generate.isPending}
-        onClick={() => generate.mutate()}>{generate.isPending ? 'Generating…' : 'Generate'}</button>
+        onClick={() => generate.mutate(false)}>{generate.isPending ? 'Generating…' : 'Generate'}</button>
     </div>
-    {auto && <p data-testid="auto-generate" className={auto.status === 'started' ? 'text-cyan-300' : 'text-zinc-500'}>
+    {auto?.status === 'known' && <div data-testid="auto-generate-known" className="space-y-1">
+      <CatalogMatch lookup={auto.catalog} />
+      <p className="text-zinc-400">Automatic generation skipped: the Catalog already holds a judged experiment for this incident, so no model
+        was called. Use Generate below for a new one anyway.</p></div>}
+    {auto && auto.status !== 'known' && <p data-testid="auto-generate" className={auto.status === 'started' ? 'text-cyan-300' : 'text-zinc-500'}>
       {auto.status === 'started'
         ? <>Automatic generation started for {auto.anomalies} anomal{auto.anomalies === 1 ? 'y' : 'ies'}: the configured model proposes inside the
           generator's rules (rule draft if the model fails). Proposals appear in <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>.</>
@@ -106,12 +112,17 @@ export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto 
             {' '}Use Generate to try again.</>}</p>}
     {generate.error && <p role="alert" className="text-collapsed">{(generate.error as Error).message}</p>}
     {result && <div className="space-y-2" data-testid="generator-result">
+      <CatalogMatch lookup={result.catalog} />
+      {result.status === 'known' && <p className="text-zinc-400" data-testid="generator-known">Nothing was generated
+        {useModel ? ' and no model was called' : ''}: reuse the KNOWN entry, or{' '}
+        <button type="button" className={`${button} border-industrial-700 text-zinc-300`} disabled={generate.isPending}
+          onClick={() => generate.mutate(true)}>Generate a new experiment anyway</button></p>}
       {!!result.filed?.length && <p className="text-cyan-300" data-testid="generator-filed">Filed {result.filed.length} proposal(s) in{' '}
         <Link className="underline" to="/telemetry#approvals">Pending approvals</Link>, where you approve, reject or save them.</p>}
-      <p className="text-zinc-400">
+      {result.status !== 'known' && <p className="text-zinc-400">
         {result.anomalies.length} anomal{result.anomalies.length === 1 ? 'y' : 'ies'}, {result.groups.length} evidence group(s).{' '}
         {result.source === 'model' ? `Proposed by ${result.model ?? 'the model'}${result.retried ? ', after one retry with the rejection reasons' : ''}.` : 'Rule-based draft.'}
-        {result.note ? ` ${result.note}.` : ''}</p>
+        {result.note ? ` ${result.note}.` : ''}</p>}
       {result.groups.map(g => <p key={g.id} className="text-zinc-400">{g.id}: {g.anomalies.map((id, i) => <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, result.anomalies)}</span>)} (linked by {g.evidence.join(', ')})</p>)}
       {result.status === 'no_anomalies' && <p className="text-zinc-400">This window has no anomalies to generate from.</p>}
       {result.status === 'none_valid' && <p className="text-recovered">No proposal passed validation. See the rejected ones below.</p>}

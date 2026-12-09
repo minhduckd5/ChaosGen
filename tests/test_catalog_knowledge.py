@@ -236,3 +236,15 @@ def test_a_bare_metal_run_from_a_catalog_entry_is_listed_and_can_be_added(client
     assert record["knowledge"]["signature"]["units"] == ["backend-jvm", "frontend-host"]
     history = client.get("/v1/catalog/runs", params={"name": "surge-known"}).json()
     assert history["known"] and [r["run_id"] for r in history["runs"]] == [run_id]   # its own run
+
+
+def test_a_catalog_filled_run_takes_its_signals_from_the_proposal_the_entry_was_saved_from(client):
+    impact = {"id": "impact:frontend:latency_p95:1", "kind": "user_impact", "service": "frontend", "signal": "latency_p95"}
+    [proposal] = host_proposals.file("lab-a", {"kind": "kubernetes", "anomalies": [impact], "scenarios": [
+        {"name": "cart-latency", "content_id": CONTENT, "explains": [impact["id"]]}]}, {}, created_by="o", trigger="auto")
+    host_proposals.close(proposal["id"], "templated", template="tpl")
+    tpl()
+    ran("0123456789ab", source="tpl")
+    assert mark(client, run_id="0123456789ab").status_code == 200
+    signature = known()[0]["knowledge"]["signature"]
+    assert signature["recorded"] is True and signature["signals"] == ["user_impact:latency_p95"]

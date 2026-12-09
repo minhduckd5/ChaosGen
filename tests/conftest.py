@@ -75,6 +75,7 @@ def _isolate_audit_log(tmp_path, monkeypatch, request):
     from chaosgen.advisor import promoted_store
     monkeypatch.setattr(promoted_store, "_default_store", promoted_store.PromotedStore(tmp_path / "promoted_scenarios.json"))
     monkeypatch.setenv("CHAOSGEN_HOST_PROPOSALS_FILE", str(tmp_path / "host_proposals.json"))
+    monkeypatch.setenv("CHAOSGEN_CATALOG_LOOKUPS_FILE", str(tmp_path / "catalog_lookups.jsonl"))
     # MODIFIED: verdict persistence must not overwrite the operator's last run.
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     if getattr(sys, "_repository_synthetic_guard", False):

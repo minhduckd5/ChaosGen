@@ -1,5 +1,5 @@
 """
-ChaosGen CLI — AI-Driven Chaos Scenario Generator
+ChaosGen CLI — AI-Assisted Chaos Scenario Generator
 
 Command groups:
     chaosgen discover           [scoped off] Scan environment, architecture, observability
@@ -32,7 +32,7 @@ import click
 @click.group()
 @click.version_option(version="0.3.0", prog_name="ChaosGen")
 def main() -> None:
-    """ChaosGen — AI-Driven Chaos Scenario Generator."""
+    """ChaosGen — AI-Assisted Chaos Scenario Generator."""
 
 
 # ---------------------------------------------------------------------------

@@ -46,6 +46,17 @@ def _proposal(**match: Any) -> Optional[dict[str, Any]]:
     return next((r for r in host_proposals.load() if all(r.get(k) == v for k, v in match.items())), None)
 
 
+def _incident_of(proposal: Optional[dict[str, Any]], source: Optional[str]) -> Optional[dict[str, Any]]:
+    """The proposal whose anomalies the run answers: its own, or, for a run filled from a Catalog entry, the proposal
+    that entry was saved from. None for an experiment built by hand (its signature then records no signals)."""
+    if proposal is not None or not source:
+        return proposal
+    from chaosgen.storage import host_proposals
+
+    return next((r for r in host_proposals.load() if r.get("state") in ("templated", "batched")
+                 and source in (r.get("template"), r.get("batch"))), None)
+
+
 def _profile_of(infra_id: Optional[str]) -> Optional[str]:
     from chaosgen.config.infra_id import parse_infra_id
 
@@ -175,7 +186,8 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
                                      "Use Add to Catalog to keep it as a new entry.")
         architecture = entry.get("architecture") or "unknown"
         knowledge = ck.record(
-            ck.signature(body.environment, architecture, (proposal or {}).get("anomalies") or [], units),
+            ck.signature(body.environment, architecture, (_incident_of(proposal, source) or {}).get("anomalies") or [],
+                         units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
             ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))
@@ -224,7 +236,8 @@ def add_from_run(body: FromRunRequest, lock: MutatingLockDep = None, operator: O
         if architecture not in {a.value for a in ArchitectureType}:
             raise HTTPException(422, f"Unknown architecture {architecture!r}.")
         knowledge = ck.record(
-            ck.signature(body.environment, architecture, (proposal or {}).get("anomalies") or [], units),
+            ck.signature(body.environment, architecture, (_incident_of(proposal, source) or {}).get("anomalies") or [],
+                         units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
             ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))

@@ -10,6 +10,7 @@ import { BatchQueue } from './BatchQueue';
 import { QueryFeedback } from './QueryFeedback';
 import { useInfraContext } from '../context/InfraContext';
 import { labelForInfraId } from '../lib/connectedEnvironments';
+import { CatalogMatch } from './CatalogMatch';
 import { resolvePrimaryInfraId } from '../lib/primaryConnect';
 import { hostInfraId, useQueueState } from '../lib/queue';
 import { ENVIRONMENTS, envOfInfraId, type EnvKind } from '../lib/environments';
@@ -85,6 +86,7 @@ function ProposalRow({ proposal, profileLabel, onEdit, onDone, onError }: {
       {s.why && <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{s.why}</div>}
       <div className="text-[10px] text-zinc-500 mt-1">Explains: {s.explains.map((id, i) =>
         <span key={id} title={id}>{i ? '; ' : ''}{anomalyLabel(id, proposal.anomalies)}</span>)}</div>
+      {proposal.catalog && <div className="mt-1.5"><CatalogMatch lookup={proposal.catalog} compact /></div>}
     </td>
     <td className="py-3.5 px-4 align-top max-w-[12rem]">
       <div className="text-[11px] text-cyan-300">{profileLabel}</div><EnvBadge infraId={infraId} />

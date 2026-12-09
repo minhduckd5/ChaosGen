@@ -47,7 +47,8 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
   const [selectedArch, setSelectedArch] = useState('all');
   const [selectedFault, setSelectedFault] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'architecture' | 'fault_type'>('name');
-  const [searchQuery, setSearchQuery] = useState('');
+  // ?q= opens the Catalog on one entry (a Known incident links here from the generator and Pending approvals)
+  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates });

@@ -58,3 +58,36 @@ it('ignores an automatic generation result from an older Analyze', async () => {
   await waitFor(() => expect(api.getAutoGeneration).toHaveBeenCalled());
   expect(screen.queryByTestId('auto-generate-result')).toBeNull();
 });
+
+const lookup = (state: 'known' | 'new') => ({ state, signals: ['user_impact:latency_p95'],
+  match: state === 'known' ? { name: 'latency-known', kind: 'template' as const, expectation_verdict: 'PASS', resilience: 'resilient' } : null,
+  others: [], described: state === 'new' ? [{ name: 'saved-once', kind: 'template' as const }] : [],
+  related: state === 'new' ? [{ name: 'wide', kind: 'template' as const, relation: 'has_extra_faults' as const }] : [] });
+
+it('reuses a KNOWN entry instead of generating, and generates anyway only when the operator asks', async () => {
+  const generate = vi.spyOn(api, 'generateHostScenarios')
+    .mockResolvedValueOnce({ ...result, status: 'known', scenarios: [], rejected: [], groups: [], catalog: lookup('known') })
+    .mockResolvedValueOnce({ ...result, catalog: lookup('new') });
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
+    <ScenarioGenerator profileId="p12" window={window} onLoaded={vi.fn()} /></QueryClientProvider></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+  const match = await screen.findByTestId('catalog-match');
+  expect(match).toHaveAttribute('data-state', 'known');
+  expect(match).toHaveTextContent('Available in knowledge base: latency-known template');
+  expect(screen.getByRole('link', { name: 'latency-known' })).toHaveAttribute('href', '/catalog?q=latency-known');
+  expect(screen.getByTestId('generator-known')).toHaveTextContent('Nothing was generated');
+  fireEvent.click(screen.getByRole('button', { name: 'Generate a new experiment anyway' }));
+  await waitFor(() => expect(generate).toHaveBeenLastCalledWith('p12', expect.objectContaining({ generate_anyway: true })));
+  expect(await screen.findByTestId('generated-crash-under-load')).toBeInTheDocument();
+  expect(screen.getByTestId('catalog-match')).toHaveAttribute('data-state', 'new');
+  expect(screen.getByTestId('catalog-described')).toHaveTextContent('saved-once');
+  expect(screen.getByTestId('catalog-related')).toHaveTextContent('wide adds a fault this incident did not have');
+});
+
+it('says when automatic generation was skipped because the incident is KNOWN', () => {
+  render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>
+    <ScenarioGenerator profileId="p12" window={window} onLoaded={vi.fn()} auto={{ status: 'known', anomalies: 1, catalog: lookup('known') }} />
+  </QueryClientProvider></MemoryRouter>);
+  expect(screen.getByTestId('auto-generate-known')).toHaveTextContent('no model was called');
+  expect(screen.queryByTestId('auto-generate')).toBeNull();
+});

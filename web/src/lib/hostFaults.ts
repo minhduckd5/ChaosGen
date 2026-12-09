@@ -80,12 +80,25 @@ export function anomalyLabel(id: string, anomalies: GeneratedAnomaly[] = []): st
   return id;
 }
 
+/** One Catalog entry the lookup found (chaosgen/evaluation/catalog_lookup.py); the result is of the run that made it KNOWN. */
+export interface CatalogRef {
+  name: string; kind: 'template' | 'batch'; finished_at?: string | null; profile?: string | null;
+  expectation_verdict?: string | null; resilience?: string | null; source_template?: string | null;
+  relation?: 'covers_part' | 'has_extra_faults' | 'shares_signals' | 'other_environment' | 'targets_on_another_profile';
+}
+/** Known (a judged experiment exists for exactly these signals) or new; rebuilt on every read, never stored. */
+export interface CatalogLookup {
+  state: 'known' | 'new'; signals: string[]; match: CatalogRef | null; others: CatalogRef[];
+  related: CatalogRef[]; described: CatalogRef[];
+}
+
 /** A generated scenario waiting in Pending approvals (chaosgen/storage/host_proposals.py). */
 export interface HostProposal {
   id: string; profile_id: string; kind?: 'host' | 'kubernetes'; state: 'proposed'; created_at: number; created_by: string; trigger: 'auto' | 'manual';
   source?: 'model' | 'fallback'; model?: string | null;
   window: { observation_start?: number; observation_end?: number; baseline_start?: number; baseline_end?: number };
   scenario: GeneratedScenario; anomalies: GeneratedAnomaly[];
+  catalog?: CatalogLookup;
 }
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {
@@ -94,7 +107,7 @@ export interface GeneratedScenario {
   batch?: BatchBody;   // Kubernetes: the Chaos Mesh batch that was checked; Approve queues exactly this
 }
 export interface GenerateResult {
-  status: 'generated' | 'none_valid' | 'no_anomalies'; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
+  status: 'generated' | 'none_valid' | 'no_anomalies' | 'known'; catalog?: CatalogLookup; source?: 'model' | 'fallback'; note?: string | null; model?: string; mode: string;
   retried?: boolean;
   anomalies: GeneratedAnomaly[]; groups: { id: string; anomalies: string[]; evidence: string[] }[];
   kind?: 'host' | 'kubernetes';
@@ -103,12 +116,12 @@ export interface GenerateResult {
 }
 export interface GenerateRequest {
   observation_start: number; observation_minutes: number; baseline_end: number; baseline_hours: number;
-  mode: 'mix' | 'per_anomaly'; use_model: boolean;
+  mode: 'mix' | 'per_anomaly'; use_model: boolean; generate_anyway?: boolean;
 }
 
 /** The latest automatic generation for one system, kept in API memory. */
 export type AutoGeneration = {
-  status: 'none' | 'running' | 'generated' | 'none_valid' | 'no_anomalies' | 'failed';
+  status: 'none' | 'running' | 'generated' | 'none_valid' | 'no_anomalies' | 'failed' | 'known'; catalog?: CatalogLookup;
   started_at?: number; finished_at?: number; source?: 'model' | 'fallback'; note?: string | null;
   filed?: number; rejected?: string[];
 };

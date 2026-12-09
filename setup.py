@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Setup script for ChaosGen — AI-Driven Chaos Scenario Generator.
+Setup script for ChaosGen — AI-Assisted Chaos Scenario Generator.
 """
 
 from setuptools import setup, find_packages
@@ -12,7 +12,7 @@ long_description = readme_file.read_text(encoding="utf-8") if readme_file.exists
 setup(
     name="chaosgen",
     version="0.2.0",
-    description="ChaosGen — AI-Driven Chaos Scenario Generator",
+    description="ChaosGen — AI-Assisted Chaos Scenario Generator",
     long_description=long_description,
     long_description_content_type="text/markdown",
     author="ChaosGen Team",

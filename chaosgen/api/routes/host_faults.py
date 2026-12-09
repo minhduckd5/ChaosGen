@@ -344,6 +344,8 @@ class GenerateRequest(BaseModel):
     baseline_hours: int = Field(2, ge=1, le=24)
     mode: Literal["mix", "per_anomaly"] = "mix"
     use_model: bool = False
+    # the operator asks for a new experiment although the Catalog holds a KNOWN one for this incident
+    generate_anyway: bool = False
 
 
 def _provider_factory():
@@ -362,7 +364,7 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
     from fastapi.concurrency import run_in_threadpool
 
     from chaosgen.api.routes import telemetry
-    from chaosgen.evaluation.host_scenario_generator import generate
+    from chaosgen.evaluation.host_scenario_generator import anomalies, generate
 
     if _is_boutique(system):
         saved = _kubernetes_target(system, _orchestrator(request))
@@ -372,6 +374,10 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
         saved = _host_profile(system)
         result = await telemetry._analyze_system_live(system, body.observation_minutes, body.baseline_hours,
                                                        body.observation_start, False, body.baseline_end)
+    found = _catalog_lookup(system, result["report"], "manual", body.use_model, body.generate_anyway)
+    if found["state"] == "known" and not body.generate_anyway:
+        return {"status": "known", "catalog": found, "anomalies": anomalies(result["report"]), "groups": [],
+                "mode": body.mode, "scenarios": [], "rejected": [], "live_window": result.get("live_window"), "filed": []}
     generated = await run_in_threadpool(generate, result["report"], saved, mode=body.mode, max_parallel=_max_parallel(),
                                         provider_factory=_provider_factory if body.use_model else None)
     if body.use_model:
@@ -380,7 +386,32 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
 
     filed = host_proposals.file(system, generated, _window(result.get("live_window") or {}), created_by=operator,
                                 trigger="manual")
-    return {**generated, "live_window": result.get("live_window"), "filed": [p["id"] for p in filed]}
+    return {**generated, "catalog": found, "live_window": result.get("live_window"), "filed": [p["id"] for p in filed]}
+
+
+def _profiles_of(system: str) -> set[str]:
+    """The profiles a KNOWN batch may have run on to match this system: itself, and for the Boutique lab its linked
+    Kubernetes profiles."""
+    if not _is_boutique(system):
+        return {system}
+    from chaosgen.api.routes.telemetry import _boutique_linked_profiles
+
+    return {system} | {p.profile_id for p in _boutique_linked_profiles()}
+
+
+def _catalog_lookup(system: str, report: dict[str, Any], trigger: str, model_requested: bool,
+                    forced: bool = False) -> dict[str, Any]:
+    """Look the incident up in the Catalog before generating, and record the answer (the Known/new evidence)."""
+    from chaosgen.evaluation import catalog_lookup
+    from chaosgen.evaluation.host_scenario_generator import anomalies
+    from chaosgen.storage import catalog_lookups
+
+    environment = "kubernetes" if _is_boutique(system) else "host"
+    found = catalog_lookup.lookup(environment, anomalies(report), _profiles_of(system))
+    if found["signals"]:
+        catalog_lookups.append(system=system, environment=environment, trigger=trigger, lookup=found,
+                               model_requested=model_requested, forced=forced)
+    return found
 
 
 def _is_boutique(system: str) -> bool:
@@ -457,6 +488,11 @@ def auto_generate(system: str, result: dict[str, Any], operator: str, orch=None)
     found = anomalies(result["report"])
     if not found:
         return {"status": "skipped", "reason": "No real anomaly in this window."}
+    known = _catalog_lookup(system, result["report"], "auto", model_requested=True)
+    if known["state"] == "known":
+        _LAST_AUTO[system] = {"status": "known", "started_at": time.time(), "finished_at": time.time(),
+                              "catalog": known, "filed": 0, "rejected": []}
+        return {"status": "known", "catalog": known, "anomalies": len(found)}
 
     started_at = time.time()
     _LAST_AUTO[system] = {"status": "running", "started_at": started_at}
@@ -500,7 +536,14 @@ def last_auto_generation(system: str) -> dict[str, Any]:
 def list_host_proposals() -> dict[str, Any]:
     from chaosgen.storage import host_proposals
 
-    return {"items": [r for r in host_proposals.load() if r["state"] == "proposed"]}
+    from chaosgen.evaluation import catalog_lookup
+
+    catalog = catalog_lookup.index()
+    # Known or new is rebuilt on every read: an entry added, deleted or re-saved since generation changes the label
+    return {"items": [{**r, "catalog": catalog_lookup.lookup(
+        "kubernetes" if r.get("kind") == "kubernetes" else "host", r.get("anomalies") or [],
+        _profiles_of(r["profile_id"]) if r.get("kind") == "kubernetes" else {r["profile_id"]},
+        catalog)} for r in host_proposals.load() if r["state"] == "proposed"]}
 
 
 def _open_proposal(proposal_id: str) -> dict[str, Any]:
