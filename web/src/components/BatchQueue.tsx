@@ -96,7 +96,8 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
       </div>
       {/* a verdict saved before runs were kept one per send has no queue_id: it cannot name the run it came from */}
       {verdict.queue_id && <AddRunToCatalog key={verdict.queue_id} environment="kubernetes" runId={verdict.queue_id}
-        outcome={verdict.outcome} defaultName={verdict.batch} sourceEntry={verdict.source_template} />}
+        outcome={verdict.outcome} defaultName={verdict.batch} sourceEntry={verdict.source_template}
+        resilience={verdict.resilience?.class} />}
     </div>
   );
 }

@@ -50,3 +50,28 @@ it('offers no Mark KNOWN for a run not filled from a Catalog entry', () => {
   renderIt('PASS');
   expect(screen.queryByRole('button', { name: /KNOWN/ })).toBeNull();
 });
+
+it.each([['PARTIAL', 'resilient', 'some checks failed'], ['PASS', 'recovered', 'users were affected (recovered)'],
+  ['PASS', 'collapsed', 'users were affected (collapsed)']])('a %s run with users %s needs a written residual risk', async (outcome, resilience, why) => {
+  vi.mocked(api.addRunToCatalog).mockResolvedValue({ saved: true, name: 'cart-known', knowledge: {} as never });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <AddRunToCatalog environment="kubernetes" runId="0123456789ab" outcome={outcome} resilience={resilience} defaultName="cart-latency" />
+  </QueryClientProvider>);
+  await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
+  expect(screen.getByText(/Residual risk \(required/).textContent).toContain(why);
+  expect(screen.getByLabelText('Residual risk')).toHaveAttribute('aria-required', 'true');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText('Residual risk'), '   ');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText('Residual risk'), 'accepted: it recovered by itself');
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+});
+
+it.each([['PASS', 'resilient'], ['FAIL', 'collapsed']])('a %s run with users %s may leave the residual risk empty', async (outcome, resilience) => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <AddRunToCatalog environment="kubernetes" runId="0123456789ab" outcome={outcome} resilience={resilience} defaultName="cart-latency" />
+  </QueryClientProvider>);
+  await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
+  expect(screen.getByText(/Residual risk \(optional\)/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+});

@@ -278,7 +278,8 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             <AddRunToCatalog key={report.metadata.run_id} environment="host" runId={report.metadata.run_id}
               outcome={typeof report.metadata?.run_outcome === 'string' ? report.metadata.run_outcome : null}
               defaultName={report.experiment_name ?? ''}
-              sourceEntry={typeof report.metadata?.source_template === 'string' ? report.metadata.source_template : null} />
+              sourceEntry={typeof report.metadata?.source_template === 'string' ? report.metadata.source_template : null}
+              resilience={resilience} />
           )}
           {report.metadata?.journal_path != null && (
             <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>

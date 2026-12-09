@@ -34,6 +34,17 @@ class FromRunRequest(BaseModel):
     residual_risk: Optional[str] = Field(None, max_length=500)
 
 
+def require_reason(outcome: str, resilience: dict[str, Any], residual_risk: Optional[str]) -> None:
+    """422 when the checks and what users felt disagree and no residual risk was written."""
+    from chaosgen.evaluation import catalog_knowledge as ck
+
+    if ck.needs_reason(outcome, resilience.get("class")) and not (residual_risk or "").strip():
+        why = ("some checks failed" if outcome.upper() == "PARTIAL"
+               else f"every check passed but users were affected ({resilience.get('class')})")
+        raise HTTPException(422, f"This run ended {outcome.upper()}: {why}. Write the residual risk you accept before "
+                                 "it becomes KNOWN.")
+
+
 def _host_folder():
     from chaosgen.config.paths import CONFIG_DIR
 
@@ -173,6 +184,7 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
         if not ck.answered(outcome):
             raise HTTPException(409, f"This run ended {outcome}: it gave no answer, so it cannot make an entry KNOWN. "
                                      "Repeat it first.")
+        require_reason(outcome, resilience, body.residual_risk)
         if not source:
             raise HTTPException(409, "This run was not filled from a Catalog entry. Use Add to Catalog instead.")
         found = _found(source)
@@ -225,6 +237,7 @@ def add_from_run(body: FromRunRequest, lock: MutatingLockDep = None, operator: O
         if not ck.answered(outcome):
             raise HTTPException(409, f"This run ended {outcome}: it gave no answer, so it cannot make a KNOWN entry. "
                                      "Repeat it first.")
+        require_reason(outcome, resilience, body.residual_risk)
         filed = _entry(source) or {}   # the entry the run was filled from lends its filing
         architecture = body.architecture or (filed.get("architecture") if filed.get("architecture") != "unknown" else None) \
             or (_host_architecture(profile) if body.environment == "host" else "unknown")

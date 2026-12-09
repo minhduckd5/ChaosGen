@@ -7,6 +7,14 @@ import { api } from '../lib/api';
 export const ANSWERED = ['PASS', 'FAIL', 'PARTIAL'];
 export const isAnswered = (outcome: string | null | undefined) => ANSWERED.includes(String(outcome ?? '').toUpperCase());
 
+/** Where the checks and users disagree, the residual risk must be written (catalog_knowledge.needs_reason). */
+export function reasonNeeded(outcome: string | null | undefined, resilience: string | null | undefined): string | null {
+  const o = String(outcome ?? '').toUpperCase();
+  if (o === 'PARTIAL') return 'some checks failed';
+  if (o === 'PASS' && (resilience === 'recovered' || resilience === 'collapsed')) return `every check passed, but users were affected (${resilience})`;
+  return null;
+}
+
 const FIELD = 'w-full bg-industrial-950 border border-industrial-800 px-2 py-1 rounded text-zinc-200 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 mt-0.5';
 const BUTTON = 'flex items-center gap-1.5 px-3 py-1.5 border border-industrial-700 rounded text-zinc-300 focus-visible:ring-2 focus-visible:ring-cyan-500';
 
@@ -14,9 +22,9 @@ const BUTTON = 'flex items-center gap-1.5 px-3 py-1.5 border border-industrial-7
  *  - Mark KNOWN: the entry the run was filled from (sourceEntry), and a batch's source template, become KNOWN.
  *  - Add to Catalog: the experiment as approved becomes a new KNOWN template.
  *  Both keep the signature, both verdict axes and the origin. A run with no answer gets the reason instead. */
-export function AddRunToCatalog({ environment, runId, outcome, defaultName, sourceEntry }:
+export function AddRunToCatalog({ environment, runId, outcome, defaultName, sourceEntry, resilience }:
   { environment: 'kubernetes' | 'host'; runId: string; outcome: string | null | undefined; defaultName: string;
-    sourceEntry?: string | null }) {
+    sourceEntry?: string | null; resilience?: string | null }) {
   const client = useQueryClient();
   const [mode, setMode] = useState<'mark' | 'add' | null>(null);
   const [name, setName] = useState(defaultName);
@@ -46,6 +54,8 @@ export function AddRunToCatalog({ environment, runId, outcome, defaultName, sour
       Added {add.data.name} to the Catalog as KNOWN, with this run's result. Later runs filled from it are listed there.</p>;
   }
   const busy = add.isPending || mark.isPending;
+  const required = reasonNeeded(outcome, resilience);
+  const missing = !!required && !risk.trim();
   const failed = (mode === 'mark' ? mark.error : add.error) as Error | null;
   return <div className="text-xs space-y-2" data-testid="add-run-to-catalog">
     {!mode && <div className="flex flex-wrap gap-2">
@@ -62,12 +72,15 @@ export function AddRunToCatalog({ environment, runId, outcome, defaultName, sour
           records this run's result on that entry; a batch's source template becomes KNOWN with it.</p>
         : <label className="block text-zinc-500">Name in the Catalog
           <input aria-label="Catalog name" value={name} maxLength={60} onChange={e => setName(e.target.value)} className={FIELD} /></label>}
-      <label className="block text-zinc-500">Residual risk (optional): what this run leaves open
-        <textarea aria-label="Residual risk" value={risk} maxLength={500} rows={2} onChange={e => setRisk(e.target.value)} className={FIELD} /></label>
+      <label className="block text-zinc-500">{required
+          ? <>Residual risk (required): {required}. Write what you accept, and why.</>
+          : <>Residual risk (optional): what this run leaves open</>}
+        <textarea aria-label="Residual risk" aria-required={!!required} value={risk} maxLength={500} rows={2}
+          onChange={e => setRisk(e.target.value)} className={FIELD} /></label>
       <p className="text-zinc-500">Known describes the experiment, not the system: a later run that collapses stays listed in its history.</p>
       {failed && <p role="alert" className="text-collapsed">{failed.message}</p>}
       <div className="flex gap-2">
-        <button type="button" disabled={busy} onClick={() => (mode === 'mark' ? mark : add).mutate()}
+        <button type="button" disabled={busy || missing} title={missing ? 'Write the residual risk first' : undefined} onClick={() => (mode === 'mark' ? mark : add).mutate()}
           className="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white disabled:opacity-60 focus-visible:ring-2 focus-visible:ring-cyan-500">
           {mode === 'mark' ? 'Mark KNOWN' : 'Add'}</button>
         <button type="button" onClick={() => setMode(null)}

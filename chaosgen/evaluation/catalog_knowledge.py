@@ -18,6 +18,13 @@ def answered(outcome: Optional[str]) -> bool:
     return (outcome or "").upper() in ANSWERED
 
 
+def needs_reason(outcome: Optional[str], resilience_class: Optional[str]) -> bool:
+    """A written residual risk is required where the two axes disagree: PARTIAL (some checks failed and are accepted),
+    or PASS while users were affected (recovered or collapsed). Optional otherwise; FAIL is plain from its result."""
+    outcome = (outcome or "").upper()
+    return outcome == "PARTIAL" or (outcome == "PASS" and resilience_class in ("recovered", "collapsed"))
+
+
 def signature(environment: str, architecture: str, anomalies: list[dict[str, Any]],
               units: list[str]) -> dict[str, Any]:
     """What the experiment answers: kind and signal of each explained anomaly. ``units`` are the targets it ran on;
