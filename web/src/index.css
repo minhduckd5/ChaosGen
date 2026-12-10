@@ -96,7 +96,8 @@
     min-height: 30px;
     padding: 4px 8px;
   }
-  .live-analysis-fields input { width: 8ch; }
+  .live-analysis-fields input[type="number"] { width: 10ch; }
+  .live-analysis-fields input[type="datetime-local"] { width: 26ch; }
   .review-panel { font-size: 12px; }
   .review-header, .review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .review-header { justify-content: space-between; }
