@@ -39,7 +39,7 @@ def test_throttled_service_with_user_impact_is_eligible_and_ranked(captures):
                           http_baseline=[evidence(BASE_START, 60)],
                           throttling=throttling({"adservice": _incident(), "checkoutservice": flat(0.0)}))
     row = triage(report, "adservice")
-    assert (row["verdict"], row["reason"]) == ("eligible", "deviation_with_user_impact")
+    assert (row["verdict"], row["reason"]) == ("real", "deviation_with_user_impact")
     assert [d["signal"] for d in row["deviations"]] == ["cpu_throttled"]
     signal = next(s for s in report["services"] if s["service"] == "adservice")["signals"]["cpu_throttled"]
     assert signal["unit"] == "share" and signal["baseline_comparison"]["reference_high"] == cpu_throttling.FLOOR

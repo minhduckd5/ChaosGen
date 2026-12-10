@@ -124,7 +124,7 @@ def test_generate_uses_real_advisor_and_stages_blocked_draft(review_client, monk
     result = response.json()
     assert result["queued"] == 1
     assert [model.__name__ for model in calls] == ["UnknownScenarioDescription", "EvidenceAdvice"]
-    assert result["review"]["gatekeeper"][0]["verdict"] == "ELIGIBLE"
+    assert result["review"]["gatekeeper"][0]["verdict"] in ("REAL", "CHRONIC")
     assert result["review"]["descriptions"][0]["knowledge_state"] == "described"
     draft, = orch.pending_experiments
     queued, = client.get("/v1/pending").json()["pending"]

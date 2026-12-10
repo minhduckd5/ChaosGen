@@ -55,7 +55,10 @@ const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}
 
 // term is the triage verdict as stored in the evidence JSON, shown so the page and the file use one word.
 const verdicts: Record<Verdict | 'none', { label: string; term?: string; tone: string; rank: number; count: (n: number) => string }> = {
-  eligible: { label: 'Eligible to draft', tone: 'attention', rank: 0, count: n => `${n} eligible to draft an experiment` },
+  chronic: { label: 'Chronic, eligible to draft', tone: 'attention', rank: 0, count: n => `${n} chronic (recurring), eligible to draft` },
+  real: { label: 'Real, eligible to draft', tone: 'attention', rank: 0, count: n => `${n} real, eligible to draft` },
+  eligible: { label: 'Real, eligible to draft', term: 'eligible, saved before 2026-12-10', tone: 'attention', rank: 0,
+    count: n => `${n} eligible to draft (saved earlier)` },
   transient: { label: 'Needs review', term: 'transient', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
   unknown: { label: 'Incomplete', term: 'unknown', tone: 'neutral', rank: 2, count: n => `${n} incomplete` },
   noise: { label: 'Within range', term: 'noise', tone: 'quiet', rank: 3, count: n => `${n} within range` },
@@ -78,6 +81,7 @@ const triageReason = {
   deviation_needs_corroboration: 'A deviation needs review. Service impact is unverified.',
   incomplete_comparison: 'The comparison needs more evidence or a matching pod reference.',
   deviation_with_user_impact: 'A deviation overlaps a user-facing error or latency rise. Eligible to draft an experiment for review.',
+  deviation_with_recurring_user_impact: 'A deviation overlaps user-facing error or latency rises that recurred in separate incidents. Eligible to draft an experiment for review.',
   deviation_without_user_impact: 'A deviation needs review. No user-facing error or latency rise overlapped it.',
   isolated_excursions_only: 'Only single-minute excursions were seen. They are listed below and not treated as a deviation.',
 };

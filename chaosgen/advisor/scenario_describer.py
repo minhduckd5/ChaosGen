@@ -1,7 +1,7 @@
 """
 Scenario Describer (P2 — Unknown Describe Loop).
 
-Forces each gatekeeper-confirmed incident (state ELIGIBLE) through a
+Forces each gatekeeper-confirmed anomaly (REAL or CHRONIC) through a
 structured describe step before any chaos experiment is generated. Output is a
 Pydantic-validated `UnknownScenarioDescription`.
 
@@ -38,7 +38,7 @@ DEFAULT_MAX_RETRIES = 2
 
 _SYSTEM_PROMPT = """\
 You are a Site Reliability Engineering incident analyst.
-A gatekeeper has marked the anomaly ELIGIBLE for hypothesis compilation.
+A gatekeeper has marked the anomaly REAL or CHRONIC, so it may be compiled into a hypothesis.
 Produce a STRUCTURED description of this still-unknown incident so engineers can
 reproduce and reason about it BEFORE any chaos experiment is designed.
 
@@ -64,7 +64,7 @@ Rules:
 
 _USER_PROMPT_TEMPLATE = """\
 {context_block}
-=== ELIGIBLE ANOMALY (gatekeeper state: {verdict}) ===
+=== ANOMALY (gatekeeper verdict: {verdict}) ===
 Incident id: {incident_id}
 Affected service: {service_target}
 Gatekeeper rationale: {rationale}
@@ -111,7 +111,7 @@ class ScenarioDescriber:
         context: Optional[ScenarioContext] = None,
     ) -> List[UnknownScenarioDescription]:
         """
-        Describe each ELIGIBLE candidate. A single LLM failure yields a
+        Describe each REAL or CHRONIC candidate. A single LLM failure yields a
         fallback description rather than aborting the batch.
         """
         summary_by_cluster = {s.source_cluster_id: s for s in summaries}
@@ -136,7 +136,7 @@ class ScenarioDescriber:
         if not candidate.passes_downstream:
             raise ValueError(
                 f"Describer rejects state {candidate.verdict.value}: "
-                "only ELIGIBLE anomalies are describable"
+                "only REAL or CHRONIC anomalies are describable"
             )
 
         system_prompt = _SYSTEM_PROMPT.format(

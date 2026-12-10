@@ -83,7 +83,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
       user_impact: { status: 'evaluated', evaluated_signals: ['frontend:error_rate'], unobserved_signals: [],
         windows: [window], workload: { status: 'comparable' } },
       services: [{ namespace: 'default', service: 'adservice', triage: {
-        verdict: 'eligible', reason: 'deviation_with_user_impact', baseline_pod_binding: 'same_pod',
+        verdict: 'real', reason: 'deviation_with_user_impact', baseline_pod_binding: 'same_pod',
         workload_match: 'comparable', impact: 'observed', experiment_eligible: true,
         attribution: 'temporal_overlap_only', corroborating_impact: [window],
         deviations: [{ signal: 'memory_working_set', outside_minutes: 2, episodes: 1,
@@ -96,7 +96,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
   await screen.findByText(/Entry-point server errors \(5xx\), client errors \(4xx\) and latency were compared with the reference\. Workload: comparable\./);
-  expect(screen.getAllByText('Eligible to draft')).toHaveLength(2);
+  expect(screen.getAllByText('Real, eligible to draft')).toHaveLength(2);
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();
   expect(screen.getByText(/frontend error rate: 2 min above its limit from 01:07 UTC, peak 0.6/)).toBeVisible();

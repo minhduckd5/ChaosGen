@@ -118,7 +118,7 @@ def test_system_identity_is_observable_but_never_targetable() -> None:
     assert identity.targetable is False
 
 
-def test_gatekeeper_emits_eligible_with_provisional_chronicity() -> None:
+def test_gatekeeper_emits_chronic_for_a_recurring_anomaly() -> None:
     cluster = AnomalyCluster(
         cluster_id=7,
         severity=AnomalySeverity.CRITICAL,
@@ -127,8 +127,7 @@ def test_gatekeeper_emits_eligible_with_provisional_chronicity() -> None:
         sample_count=50,
     )
     candidates, _ = IncidentGatekeeper().filter([cluster], 10.0)
-    assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
-    assert candidates[0].metadata["provisional_chronic"] is True
+    assert candidates[0].verdict == IncidentVerdict.CHRONIC
 
 
 def test_describe_contract_rejects_concrete_runtime_fields() -> None:

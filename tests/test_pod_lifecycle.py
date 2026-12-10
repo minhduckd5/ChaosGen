@@ -35,7 +35,7 @@ def test_restart_during_impact_makes_the_restarting_service_eligible(captures):
                           http_baseline=[evidence(BASE_START, 60)],
                           lifecycle=lifecycle({"adservice": restarting, "checkoutservice": steady("checkoutservice")}))
     row = triage(report, "adservice")
-    assert (row["verdict"], row["reason"]) == ("eligible", "deviation_with_user_impact")
+    assert (row["verdict"], row["reason"]) == ("real", "deviation_with_user_impact")
     assert [d["signal"] for d in row["deviations"]] == ["pod_lifecycle"]
     assert triage(report, "checkoutservice")["verdict"] == "noise"
     life = next(s for s in report["services"] if s["service"] == "adservice")["pod_lifecycle"]

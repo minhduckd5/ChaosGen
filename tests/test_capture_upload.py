@@ -131,7 +131,7 @@ def test_evidence_upload_uses_http_evidence_and_rejects_a_mismatched_file(client
     assert response.status_code == 200, response.text
     report = response.json()["report"]
     triage = report["services"][0]["triage"]
-    assert (triage["verdict"], triage["impact"]) == ("eligible", "observed")
+    assert (triage["verdict"], triage["impact"]) == ("real", "observed")
     assert report["user_impact"]["status"] == "evaluated"
     assert client.app.state.orchestrator.pending_experiments == []
 

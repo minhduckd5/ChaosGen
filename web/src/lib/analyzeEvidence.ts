@@ -35,9 +35,10 @@ type PodLifecycle = { status: 'evaluated' | 'not_collected'; pods_seen?: number;
 export type EvidenceStrength = { days: number; incidents: number; impact_overshoot: number; lifecycle_events: number;
   resource_overshoot: number | null };
 type EvidenceTriage = {
-  verdict: 'noise' | 'transient' | 'eligible' | 'unknown';
+  // The gatekeeper: real and chronic may lead to an experiment. 'eligible' is how results saved before 2026-12-10 say real.
+  verdict: 'noise' | 'transient' | 'real' | 'chronic' | 'eligible' | 'unknown';
   reason: 'comparable_samples_within_range' | 'deviation_needs_corroboration' | 'incomplete_comparison'
-    | 'deviation_with_user_impact' | 'deviation_without_user_impact' | 'isolated_excursions_only';
+    | 'deviation_with_user_impact' | 'deviation_with_recurring_user_impact' | 'deviation_without_user_impact' | 'isolated_excursions_only';
   baseline_pod_binding: 'same_pod' | 'different_or_unverified';
   workload_match: 'unverified' | 'comparable' | 'different' | 'unknown';
   impact: 'unknown' | 'observed' | 'none_observed';
@@ -47,7 +48,7 @@ type EvidenceTriage = {
   deviations: { signal: string; outside_minutes: number; episodes: number; longest_episode_minutes: number;
     below_p05_by: number; above_p95_by: number; unit: string }[];
   common_cause_suspected?: boolean;
-  evidence_strength?: EvidenceStrength;   // eligible rows only; absent in results saved before ranking
+  evidence_strength?: EvidenceStrength;   // real and chronic rows only; absent in results saved before ranking
   isolated_excursions?: { signal: string; outside_minutes: number; longest_episode_minutes: number; unit: string }[];
 };
 type Assessment = 'expected' | 'unusual' | 'insufficient_evidence';

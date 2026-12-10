@@ -111,7 +111,7 @@ def test_pod_replacement_is_tracked_per_minute_and_reported():
     assert [e["kind"] for e in row["pod_lifecycle"]["events"]] == ["replacement"]
     signals = {d["signal"] for d in row["triage"]["deviations"]}
     assert {"jvm_cpu", "pod_lifecycle"} <= signals                           # kept as pods: they are pods
-    assert row["triage"]["verdict"] == "eligible"
+    assert row["triage"]["verdict"] == "real"
     assert "latency_p95" not in report["unavailable_inputs"]                 # school apps have the histogram
 
 

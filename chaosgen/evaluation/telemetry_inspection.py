@@ -217,7 +217,7 @@ async def inspect_prepared_captures(windows, report: dict, transport: Inspection
     services = report["services"]
     max_call_cost = MAX_INPUT_TOKENS + MAX_OUTPUT_TOKENS
     # Spend the call budget on flagged services first. Results keep the report order.
-    priority = {"eligible": 0, "transient": 1, "unknown": 2, "noise": 3}
+    priority = {"chronic": 0, "real": 0, "eligible": 0, "transient": 1, "unknown": 2, "noise": 3}   # eligible: saved before 2026-12-10
     order = sorted(range(len(services)), key=lambda i: (priority.get(services[i].get("triage", {}).get("verdict"), 2), i))
     results: list = [None] * len(services)
     for position, index in enumerate(order):

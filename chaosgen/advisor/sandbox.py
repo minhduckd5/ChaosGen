@@ -287,7 +287,7 @@ def run_fixture(
         raise SandboxAbort("Fixture did not pass ordinary gate")
     candidate = candidates[0]
     if (
-        candidate.verdict.value != "eligible"
+        candidate.verdict.value != "real"
         or candidate.frequency != 2
         or candidate.severity != 0.75
         or not candidate.passes_downstream
@@ -306,7 +306,7 @@ def run_fixture(
             frequency=2,
             severity=0.75,
             service_target="frontend",
-            verdict=IncidentVerdict.ELIGIBLE,
+            verdict=IncidentVerdict.REAL,
             rationale="Owner-approved synthetic demo A bypass",
             metadata={"skip_gatekeeper": True},
         )

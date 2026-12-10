@@ -225,7 +225,7 @@ def _bypass_candidates(
     summaries: List[AnomalySummary],
     window_hours: float,
 ) -> List[IncidentCandidate]:
-    """Synthetic ELIGIBLE candidates when --skip-gatekeeper is enabled (debug only)."""
+    """Synthetic REAL candidates when --skip-gatekeeper is enabled (debug only)."""
     summary_by_cluster = {s.source_cluster_id: s for s in summaries}
     candidates: List[IncidentCandidate] = []
     for cluster in clusters:
@@ -244,7 +244,7 @@ def _bypass_candidates(
                 log_correlated=False,
                 service_target=service,
                 metadata={"skip_gatekeeper": True},
-                verdict=IncidentVerdict.ELIGIBLE,
+                verdict=IncidentVerdict.REAL,
                 rationale="skip-gatekeeper debug bypass",
             )
         )
@@ -441,7 +441,7 @@ def run_advisor_pipeline(
         )
         if not experiments and chaos_descriptions:
             logger.warning(
-                "Interpret/compile yielded no runnable experiment; candidates remain ELIGIBLE"
+                "Interpret/compile yielded no runnable experiment; the REAL/CHRONIC candidates have no scenario"
             )
 
         if write_manifests and experiments:
@@ -462,7 +462,7 @@ def run_advisor_pipeline(
                 sci_scores.append(sci)
     elif generate_chaos and passed and not chaos_summaries:
         logger.warning(
-            "No trusted DESCRIBED hypotheses; candidates remain ELIGIBLE and no scenario is staged"
+            "No trusted DESCRIBED hypotheses; the REAL/CHRONIC candidates have no scenario staged"
         )
 
     # Compiler outcomes also cover candidates stopped before hypothesis creation.
@@ -470,7 +470,7 @@ def run_advisor_pipeline(
     for candidate in candidates:
         if candidate.cluster_id in compiled_candidate_ids:
             continue
-        if candidate.verdict != IncidentVerdict.ELIGIBLE:
+        if candidate.verdict not in (IncidentVerdict.REAL, IncidentVerdict.CHRONIC):
             continue
         blocked_reason = str((candidate.metadata or {}).get("chaos_blocked_reason") or "")
         if blocked_reason:
@@ -492,30 +492,6 @@ def run_advisor_pipeline(
                 )
             )
 
-    # REAL/CHRONIC is a post-compile verdict. Candidates with no generated
-    # experiment remain ELIGIBLE and are never presented as proven incidents.
-    compiled_targets = {
-        (experiment.target.name or "").strip().lower() for experiment in experiments
-    }
-    compiled_cluster_ids = {
-        hypothesis.source_cluster_id
-        for hypothesis in hypotheses
-        if (hypothesis.target_hint or "").strip().lower() in compiled_targets
-    }
-    candidates = [
-        candidate.model_copy(
-            update={
-                "verdict": (
-                    IncidentVerdict.CHRONIC
-                    if (candidate.metadata or {}).get("provisional_chronic")
-                    else IncidentVerdict.REAL
-                )
-            }
-        )
-        if candidate.cluster_id in compiled_cluster_ids and experiments
-        else candidate
-        for candidate in candidates
-    ]
     # --- END MODIFICATION ---
 
     report = AdvisorReport(

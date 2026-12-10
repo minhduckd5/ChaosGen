@@ -76,7 +76,7 @@ def _eligible_candidate(cluster_id=0, service="payments"):
         sample_count=30,
     )
     candidates, _ = gk.filter([cluster], 10.0)
-    assert candidates and candidates[0].verdict == IncidentVerdict.ELIGIBLE
+    assert candidates and candidates[0].verdict == IncidentVerdict.REAL
     return candidates[0]
 
 

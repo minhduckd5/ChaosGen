@@ -10,7 +10,6 @@ from chaosgen.advisor.compiler import RunnableScenarioCompiler
 from chaosgen.advisor.report_store import load_report, save_report
 from chaosgen.advisor.scenario_generator import ScenarioGenerator
 from chaosgen.config.paths import CONFIG_DIR, ensure_config_dir
-from chaosgen.schemas.incidents import IncidentVerdict
 from chaosgen.schemas.scenarios import CompileStatus
 
 COMPLETION_STORE = CONFIG_DIR / "setup_compile_completions.json"
@@ -148,21 +147,6 @@ def recompile_after_setup(
     ]
     report.generated_experiments.extend(new_experiments)
     report.hypotheses.extend(new_hypotheses)
-    ready_ids = {hypothesis.source_cluster_id for hypothesis in new_hypotheses}
-    report.incident_candidates = [
-        candidate.model_copy(
-            update={
-                "verdict": (
-                    IncidentVerdict.CHRONIC
-                    if (candidate.metadata or {}).get("provisional_chronic")
-                    else IncidentVerdict.REAL
-                )
-            }
-        )
-        if candidate.cluster_id in ready_ids
-        else candidate
-        for candidate in report.incident_candidates
-    ]
     for experiment in new_experiments:
         sci = ScenarioGenerator.compute_sci(experiment)
         sci.compute()

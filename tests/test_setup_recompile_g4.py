@@ -44,7 +44,7 @@ def _setup_pending_report() -> AdvisorReport:
                 frequency=3.0,
                 severity=0.75,
                 service_target="cartservice",
-                verdict=IncidentVerdict.ELIGIBLE,
+                verdict=IncidentVerdict.REAL,
                 rationale="eligible",
             )
         ],

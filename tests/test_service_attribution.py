@@ -55,7 +55,7 @@ def test_gatekeeper_service_error_boost():
     assert dropped == 0
     assert len(candidates) == 1
     # MODIFIED: Gatekeeper emits eligibility; compiler owns REAL/CHRONIC.
-    assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
+    assert candidates[0].verdict == IncidentVerdict.REAL
     assert candidates[0].service_target == "frontend"
 
 

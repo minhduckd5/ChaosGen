@@ -38,6 +38,7 @@ MATERIAL_FLOOR = 0.20
 SIGNAL_FLOORS = {"jvm_heap_after_gc": 0.5, "jvm_gc_per_minute": 2.0, "host_conntrack_fill": 0.5}
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
 MAX_EPISODE_SPANS = 200      # persistent episodes kept per signal for impact overlap and ranking
+CHRONIC_MIN_INCIDENTS = 2     # separate user-impact incidents that make a real anomaly chronic (it recurs)
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
 UNITS = {
     "cpu_usage_system": "cores", "cpu_usage_total": "cores", "cpu_usage_user": "cores",
@@ -278,7 +279,10 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
         if impact is not None and impact["status"] == "evaluated":
             corroborating = _overlapping_impact(deviations, impact)
             if corroborating:
-                verdict, reason, observed_impact = "eligible", "deviation_with_user_impact", "observed"
+                # The gatekeeper: REAL, or CHRONIC when the impact recurred; both may lead to an experiment.
+                recurring = len(_incidents(corroborating)) >= CHRONIC_MIN_INCIDENTS
+                verdict, observed_impact = ("chronic" if recurring else "real"), "observed"
+                reason = "deviation_with_recurring_user_impact" if recurring else "deviation_with_user_impact"
             else:
                 reason, observed_impact = "deviation_without_user_impact", "none_observed"
     elif not comparable or pod_binding != "same_pod" or any(
@@ -297,7 +301,7 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
         "workload_match": impact["workload"]["status"] if impact is not None else "unverified",
         "impact": observed_impact,
         # Eligibility only admits experiment drafting. Execution still needs operator approval.
-        "experiment_eligible": verdict == "eligible",
+        "experiment_eligible": verdict in ("real", "chronic"),
         "attribution": "temporal_overlap_only" if corroborating else "not_established",
         "corroborating_impact": corroborating,
         "deviations": deviations,

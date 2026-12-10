@@ -47,7 +47,7 @@ def test_live_route_collects_then_analyzes_without_staging(client, monkeypatch, 
     assert body["analysis_mode"] == "evidence" and body["inspection_status"] == "not_requested"
     assert body["live_window"] == {"observation_start": OBS_START}
     triage = {row["service"]: row["triage"] for row in body["report"]["services"]}
-    assert triage["adservice"]["verdict"] == "eligible" and triage["checkoutservice"]["verdict"] == "noise"
+    assert triage["adservice"]["verdict"] == "real" and triage["checkoutservice"]["verdict"] == "noise"
     assert client.app.state.orchestrator.pending_experiments == []
 
 

@@ -162,7 +162,7 @@ class TestRunAdvisorPipeline:
             llm_advisor=LLMAdvisor(provider=FakeProvider([wrong_target])),
         )
         assert report.generated_experiments == []
-        assert report.incident_candidates[1].verdict == IncidentVerdict.ELIGIBLE
+        assert report.incident_candidates[1].verdict == IncidentVerdict.REAL
         assert report.dropped_hypotheses == 1
 
     def test_source_target_validation_rejects_cross_cluster_swap(self):
@@ -225,7 +225,7 @@ class TestRunAdvisorPipeline:
         assert report.descriptions[0].metadata.get("describe_fallback")
         assert report.generated_experiments == []
         assert report.hypotheses == []
-        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert report.incident_candidates[0].verdict == IncidentVerdict.REAL
         assert interpret_provider.calls == 0
 
     def test_full_path_without_runtime_target_stays_unresolved(self):
@@ -244,7 +244,7 @@ class TestRunAdvisorPipeline:
         )
         assert report.descriptions[0].knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert report.generated_experiments == []
-        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert report.incident_candidates[0].verdict == IncidentVerdict.REAL
         assert report.compile_results[0].status.value == "unresolved_target"
 
     def test_interpret_skip_stages_from_described(self):
@@ -267,7 +267,7 @@ class TestRunAdvisorPipeline:
         assert not report.descriptions[0].metadata.get("describe_fallback")
         assert report.generated_experiments == []
         assert report.hypotheses == []
-        assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert report.incident_candidates[0].verdict == IncidentVerdict.REAL
 
     def test_skip_gatekeeper_bypasses_noise_drop(self):
         clusters = [_noise_cluster()]

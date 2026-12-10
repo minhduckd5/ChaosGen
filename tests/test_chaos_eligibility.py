@@ -125,7 +125,7 @@ def test_pipeline_skips_describe_and_scenarios_for_coredns() -> None:
     )
     assert any(c.service_target == "coredns" for c in report.incident_candidates)
     blocked = next(c for c in report.incident_candidates if c.service_target == "coredns")
-    assert blocked.verdict == IncidentVerdict.ELIGIBLE
+    assert blocked.verdict == IncidentVerdict.REAL
     assert blocked.passes_downstream is False
     assert report.descriptions == []
     assert report.generated_experiments == []
@@ -228,7 +228,7 @@ def test_live_pipeline_keeps_unclassified_loadgenerator_in_triage() -> None:
         clusters, summaries, settings=settings, lookback_hours=24,
         skip_gatekeeper=True, generate_chaos=True,
     )
-    assert report.incident_candidates[0].verdict == IncidentVerdict.ELIGIBLE
+    assert report.incident_candidates[0].verdict == IncidentVerdict.REAL
     assert report.incident_candidates[0].passes_downstream is False
     assert report.descriptions == []
     assert report.generated_experiments == []

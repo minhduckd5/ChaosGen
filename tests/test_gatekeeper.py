@@ -60,18 +60,16 @@ class TestVerdictMatrix:
 
     def test_real_high_freq_high_severity(self):
         gk = IncidentGatekeeper()
-        # Gatekeeper establishes eligibility; compiler owns the final REAL verdict.
+        # The gatekeeper gives the final verdict; whether a scenario compiles is recorded on the compile result.
         candidates, dropped = gk.filter([_cluster(sample_count=30, severity=AnomalySeverity.HIGH)], 10.0)
         assert dropped == 0
-        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
-        assert candidates[0].metadata["provisional_chronic"] is False
+        assert candidates[0].verdict == IncidentVerdict.REAL and candidates[0].passes_downstream
 
     def test_chronic_very_high_freq_high_severity(self):
         gk = IncidentGatekeeper()
-        # Chronicity remains provisional until a runnable scenario compiles.
+        # Recurring at over twice the high-frequency threshold: chronic, and still eligible for chaos.
         candidates, dropped = gk.filter([_cluster(sample_count=50, severity=AnomalySeverity.CRITICAL)], 10.0)
-        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
-        assert candidates[0].metadata["provisional_chronic"] is True
+        assert candidates[0].verdict == IncidentVerdict.CHRONIC and candidates[0].passes_downstream
 
 
 class TestStrictLogBoost:
@@ -87,7 +85,7 @@ class TestStrictLogBoost:
         gk = IncidentGatekeeper()
         summaries = [_summary(error_pattern="error: elevated http_error_rate (z=3.50)")]
         candidates, _ = gk.filter([self._high_freq_low_sev_cluster()], 10.0, summaries=summaries)
-        assert candidates[0].verdict == IncidentVerdict.ELIGIBLE
+        assert candidates[0].verdict == IncidentVerdict.REAL
         assert candidates[0].log_correlated is True
 
     def test_no_boost_for_warning_only_logs(self):
@@ -243,3 +241,13 @@ class TestLookbackState:
         gk = IncidentGatekeeper()
         gk.filter([latency, logs], 1.0, state_store=store)
         assert len(store._data) == 2
+
+
+@pytest.mark.parametrize("chronic, expected", [(False, IncidentVerdict.REAL), (True, IncidentVerdict.CHRONIC)])
+def test_a_record_saved_with_the_retired_eligible_state_reads_as_today(chronic, expected):
+    from chaosgen.schemas.incidents import IncidentCandidate
+
+    saved = {"cluster_id": 1, "frequency": 3.0, "severity": 0.8, "verdict": "eligible", "rationale": "saved earlier",
+             "metadata": {"provisional_chronic": chronic}}
+    candidate = IncidentCandidate.model_validate(saved)
+    assert candidate.verdict == expected and candidate.passes_downstream

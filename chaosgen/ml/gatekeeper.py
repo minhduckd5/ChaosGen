@@ -79,7 +79,7 @@ class InMemoryLookbackStateStore:
 
 
 class IncidentGatekeeper:
-    """Routes anomaly clusters into NOISE / TRANSIENT / ELIGIBLE states."""
+    """Routes anomaly clusters into NOISE / TRANSIENT / REAL / CHRONIC; REAL and CHRONIC may generate chaos."""
 
     def __init__(self, settings: Optional[GatekeeperSettings] = None):
         self.settings = settings or GatekeeperSettings()
@@ -149,7 +149,6 @@ class IncidentGatekeeper:
                     "sample_count": cluster.sample_count,
                     "window_hours": window_hours,
                     "error_pattern": summary.error_pattern if summary else None,
-                    "provisional_chronic": self._is_chronic(frequency, severity),
                 },
                 verdict=verdict,
                 rationale=rationale,
@@ -180,9 +179,9 @@ class IncidentGatekeeper:
             and self._has_service_attribution(cluster, summary)
         ):
             service = self._resolve_service_target(cluster, summary) or "unknown"
-            return IncidentVerdict.ELIGIBLE, (
+            return self._real(freq, sev), (
                 f"Service-specific error signal on {service} "
-                f"(freq={freq:.2f}/h, sev={sev:.2f}) -> eligible for compile."
+                f"(freq={freq:.2f}/h, sev={sev:.2f}) -> {self._real(freq, sev).value}."
             )
 
         if freq_low and sev_low:
@@ -197,26 +196,29 @@ class IncidentGatekeeper:
             )
 
         if freq_high and sev_high:
-            if freq > s.frequency_high_threshold * 2:
-                return IncidentVerdict.ELIGIBLE, (
+            if self._is_chronic(freq, sev):
+                return IncidentVerdict.CHRONIC, (
                     f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}); "
-                    f"recurring -> eligible with chronicity evidence."
+                    f"recurring at over twice the high-frequency threshold -> chronic."
                 )
-            return IncidentVerdict.ELIGIBLE, (
-                f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}) -> eligible."
+            return IncidentVerdict.REAL, (
+                f"High frequency ({freq:.2f}/h) and high severity ({sev:.2f}) -> real."
             )
 
         # Gray / partial-high zone defaults to TRANSIENT.
         boost_enabled = s.log_correlation_boost and s.strict_log_boost
         if freq_high and log_correlated and boost_enabled:
-            return IncidentVerdict.ELIGIBLE, (
-                f"Transient (freq={freq:.2f}/h, sev={sev:.2f}) promoted to ELIGIBLE: "
+            return self._real(freq, sev), (
+                f"Transient (freq={freq:.2f}/h, sev={sev:.2f}) raised to {self._real(freq, sev).name}: "
                 f"metric error signal + severe log correlation."
             )
 
         return IncidentVerdict.TRANSIENT, (
             f"Transient behavior (freq={freq:.2f}/h, sev={sev:.2f}); monitor only."
         )
+
+    def _real(self, freq: float, severity: float) -> IncidentVerdict:
+        return IncidentVerdict.CHRONIC if self._is_chronic(freq, severity) else IncidentVerdict.REAL
 
     def _is_chronic(self, freq: float, severity: float) -> bool:
         return (

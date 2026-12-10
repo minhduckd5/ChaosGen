@@ -10,15 +10,19 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class IncidentVerdict(str, Enum):
+    """The gatekeeper's verdict on an anomaly. REAL and CHRONIC are eligible for chaos generation; whether a runnable
+    experiment came of it is recorded on the compile result, not here."""
     NOISE = "noise"           # low freq + low severity -> discard
     TRANSIENT = "transient"   # monitor only, no auto chaos
-    ELIGIBLE = "eligible"     # may enter describe/compile; not a final verdict
-    REAL = "real"             # finalized only after a runnable scenario exists
-    CHRONIC = "chronic"       # finalized after compile with recurrence evidence
+    REAL = "real"             # frequent and severe enough to experiment on
+    CHRONIC = "chronic"       # real, and it recurs: the frequency is well above the high threshold
+
+
+LEGACY_ELIGIBLE = "eligible"   # the former pre-compile state, in records saved before 2026-12-10
 
 
 class IncidentCandidate(BaseModel):
@@ -41,13 +45,18 @@ class IncidentCandidate(BaseModel):
     verdict: IncidentVerdict
     rationale: str = Field(description="Human-readable explanation for the verdict")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_eligible(cls, data: Any) -> Any:
+        """A record saved with the retired ELIGIBLE state reads as the verdict the gatekeeper gives now."""
+        if isinstance(data, dict) and str(data.get("verdict", "")).lower() == LEGACY_ELIGIBLE:
+            chronic = (data.get("metadata") or {}).get("provisional_chronic")
+            data = {**data, "verdict": IncidentVerdict.CHRONIC if chronic else IncidentVerdict.REAL}
+        return data
+
     @property
     def passes_downstream(self) -> bool:
-        """Only compiler-eligible candidates proceed to declarative describe."""
+        """Only REAL and CHRONIC anomalies proceed to declarative describe."""
         if (self.metadata or {}).get("chaos_blocked"):
             return False
-        return self.verdict in (
-            IncidentVerdict.ELIGIBLE,
-            IncidentVerdict.REAL,
-            IncidentVerdict.CHRONIC,
-        )
+        return self.verdict in (IncidentVerdict.REAL, IncidentVerdict.CHRONIC)

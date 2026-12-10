@@ -36,7 +36,7 @@ def test_resource_deviation_with_overlapping_errors_is_eligible_for_review(captu
     http = evidence(OBS_START, 5, errors={4080: 0.4, 4140: 0.6})
     report = build_report([obs], [base], http=http, http_baseline=[evidence(BASE_START, 60)])
     row = triage(report, "adservice")
-    assert (row["verdict"], row["reason"], row["impact"]) == ("eligible", "deviation_with_user_impact", "observed")
+    assert (row["verdict"], row["reason"], row["impact"]) == ("real", "deviation_with_user_impact", "observed")
     assert row["experiment_eligible"] is True and row["attribution"] == "temporal_overlap_only"
     assert row["corroborating_impact"][0]["signal"] == "error_rate"
     assert triage(report, "checkoutservice")["verdict"] == "noise"
@@ -209,7 +209,7 @@ def test_a_burst_of_4xx_is_user_impact_on_its_own(captures):
     http = _with_client_errors(evidence(OBS_START, 5), {4080: 2.0, 4140: 2.5})
     report = build_report([obs], [base], http=http, http_baseline=[_with_client_errors(evidence(BASE_START, 60), {})])
     row = triage(report, "adservice")
-    assert (row["verdict"], row["reason"]) == ("eligible", "deviation_with_user_impact")
+    assert (row["verdict"], row["reason"]) == ("real", "deviation_with_user_impact")
     window = row["corroborating_impact"][0]
     assert window["signal"] == "client_error_rate" and window["minutes"] == 2
     assert "frontend:client_error_rate" in report["user_impact"]["evaluated_signals"]
@@ -285,3 +285,16 @@ def test_ranking_puts_recurrence_before_a_bigger_single_spike():
     ])
     assert [r["service"] for r in ranking] == ["cartservice", "redis-cart", "emailservice", "paymentservice"]
     assert ranking[0]["days"] == 2 and ranking[0]["rank"] == 1
+
+
+def test_a_deviation_whose_user_impact_recurs_is_chronic(tmp_path):
+    """Two separate impact incidents, each over a deviation episode: the gatekeeper says chronic, still eligible."""
+    peaks = [4080, 4140, 4380, 4440]
+    obs = write_capture(tmp_path / "obs.json", OBS_START, 10, peak_ticks=peaks)
+    base = write_capture(tmp_path / "base.json", BASE_START, 60)
+    http = evidence(OBS_START, 10, errors={t: 0.5 for t in peaks})
+    report = build_report([obs], [base], http=http, http_baseline=[evidence(BASE_START, 60)])
+    row = triage(report, "adservice")
+    assert (row["verdict"], row["reason"]) == ("chronic", "deviation_with_recurring_user_impact")
+    assert row["experiment_eligible"] is True
+    assert report["eligible_ranking"][0]["incidents"] == 2

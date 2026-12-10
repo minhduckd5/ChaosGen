@@ -19,7 +19,6 @@ from chaosgen.schemas.scenarios import (
 )
 
 _VERDICT_DOWNSTREAM = {
-    IncidentVerdict.ELIGIBLE: "→ describe/compile",
     IncidentVerdict.REAL: "→ chaos",
     IncidentVerdict.CHRONIC: "→ chaos",
     IncidentVerdict.TRANSIENT: "monitor only",
