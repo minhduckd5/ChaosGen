@@ -5,12 +5,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AddRunToCatalog } from './AddRunToCatalog';
 import { api } from '../lib/api';
 
-vi.mock('../lib/api', () => ({ api: { addRunToCatalog: vi.fn(), markRunKnown: vi.fn() } }));
+vi.mock('../lib/api', () => ({ api: { addRunToCatalog: vi.fn(), markRunKnown: vi.fn(), catalogTwins: vi.fn() } }));
 
 const renderIt = (outcome: string) => render(<QueryClientProvider client={new QueryClient()}>
   <AddRunToCatalog environment="kubernetes" runId="0123456789ab" outcome={outcome} defaultName="cart-latency" /></QueryClientProvider>);
 
-beforeEach(() => vi.mocked(api.addRunToCatalog).mockReset());
+beforeEach(() => {
+  vi.mocked(api.addRunToCatalog).mockReset();
+  vi.mocked(api.markRunKnown).mockReset();
+  vi.mocked(api.catalogTwins).mockResolvedValue({ run_id: 'x', source: null, twins: [] });
+});
 
 it.each(['INCONCLUSIVE', 'ABORTED', 'ERROR', 'HALTED'])('a run that ended %s gets the reason, never the button', outcome => {
   renderIt(outcome);
@@ -74,4 +78,26 @@ it.each([['PASS', 'resilient'], ['FAIL', 'collapsed']])('a %s run with users %s 
   await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
   expect(screen.getByText(/Residual risk \(optional\)/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+});
+
+it('a run whose experiment the Catalog already holds offers to mark that entry, and a duplicate needs a tick', async () => {
+  vi.mocked(api.catalogTwins).mockResolvedValue({ run_id: '0123456789ab', source: null,
+    twins: [{ name: 'cart-twin', kind: 'template', state: 'DESCRIBED' }] });
+  vi.mocked(api.markRunKnown).mockResolvedValue({ marked: ['cart-twin'], knowledge: {} as never });
+  vi.mocked(api.addRunToCatalog).mockResolvedValue({ saved: true, name: 'cart-latency', knowledge: {} as never });
+  renderIt('PASS');
+  expect((await screen.findByTestId('catalog-twins')).textContent).toContain('already holds this experiment as cart-twin (DESCRIBED)');
+
+  await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+  await userEvent.click(screen.getByLabelText(/Save it as a separate entry anyway/));
+  expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  await userEvent.click(screen.getByRole('button', { name: /Mark cart-twin KNOWN/ }));
+  expect(screen.getByText(/holds the same experiment as/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Mark KNOWN' }));
+  expect(await screen.findByTestId('mark-known-done')).toBeTruthy();
+  expect(api.markRunKnown).toHaveBeenCalledWith({ environment: 'kubernetes', run_id: '0123456789ab', name: 'cart-twin' });
+  expect(api.addRunToCatalog).not.toHaveBeenCalled();
 });

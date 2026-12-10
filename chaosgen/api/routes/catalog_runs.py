@@ -32,6 +32,7 @@ class FromRunRequest(BaseModel):
     tags: list[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")]] = Field(default_factory=list, max_length=12)
     hypothesis: Optional[str] = Field(None, max_length=300)
     residual_risk: Optional[str] = Field(None, max_length=500)
+    separate: bool = False   # the operator saw the Catalog's twin of this experiment and keeps this as its own entry
 
 
 def require_reason(outcome: str, resilience: dict[str, Any], residual_risk: Optional[str]) -> None:
@@ -144,6 +145,8 @@ class MarkKnownRequest(BaseModel):
     environment: Literal["kubernetes", "host"]
     run_id: str = Field(pattern=r"^[0-9a-f]{12}$|^[0-9a-f]{16}$")
     residual_risk: Optional[str] = Field(None, max_length=500)
+    # None: the entry the run was filled from. Another entry only when it holds exactly the run's experiment (a twin).
+    name: Optional[str] = Field(None, min_length=1, max_length=60)
 
 
 def _slots(environment: str, experiment: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
@@ -152,6 +155,26 @@ def _slots(environment: str, experiment: dict[str, Any]) -> tuple[list[dict[str,
     stages = (fault_templates.from_kubernetes_batch(experiment) if environment == "kubernetes"
               else fault_templates.from_host_scenario(experiment))
     return stages, int(experiment.get("gap_seconds", 30))
+
+
+def _twins(environment: str, experiment: dict[str, Any]) -> list[dict[str, Any]]:
+    """Catalog entries that hold exactly the run's experiment (faults, doses, stages, gap; targets may differ)."""
+    from chaosgen.storage import batch_templates, fault_templates
+
+    return [{"name": row["name"], "kind": kind, "state": "KNOWN" if row.get("knowledge") else "DESCRIBED"}
+            for kind, rows in (("template", fault_templates.load_all()), ("batch", batch_templates.load()))
+            for row in rows if _same_experiment(environment, experiment, kind, row)]
+
+
+def _run(environment: str, run_id: str):
+    return _kubernetes_run(run_id) if environment == "kubernetes" else _host_run(run_id)
+
+
+@router.get("/catalog/twins", summary="Catalog entries that already hold a finished run's experiment (read-only)")
+def run_twins(environment: Literal["kubernetes", "host"],
+              run_id: str = Query(..., pattern=r"^[0-9a-f]{12}$|^[0-9a-f]{16}$")) -> dict[str, Any]:
+    experiment, *_, source = _run(environment, run_id)
+    return {"run_id": run_id, "source": source, "twins": [t for t in _twins(environment, experiment) if t["name"] != source]}
 
 
 def _same_experiment(environment: str, experiment: dict[str, Any], kind: str, entry: dict[str, Any]) -> bool:
@@ -179,21 +202,24 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
     from chaosgen.storage import batch_templates, fault_templates
 
     with lock:
-        run = _kubernetes_run(body.run_id) if body.environment == "kubernetes" else _host_run(body.run_id)
-        experiment, content_id, outcome, resilience, profile, finished, queued_by, proposal, units, source = run
+        experiment, content_id, outcome, resilience, profile, finished, queued_by, proposal, units, source = \
+            _run(body.environment, body.run_id)
         if not ck.answered(outcome):
             raise HTTPException(409, f"This run ended {outcome}: it gave no answer, so it cannot make an entry KNOWN. "
                                      "Repeat it first.")
         require_reason(outcome, resilience, body.residual_risk)
-        if not source:
+        target = body.name or source
+        if not target:
             raise HTTPException(409, "This run was not filled from a Catalog entry. Use Add to Catalog instead.")
-        found = _found(source)
+        found = _found(target)
         if found is None:
-            raise HTTPException(404, f"The Catalog entry {source} was deleted. Use Add to Catalog instead.")
+            raise HTTPException(404, f"The Catalog entry {target} was deleted. Use Add to Catalog instead.")
         kind, entry = found
         if entry.get("knowledge"):
-            raise HTTPException(409, f"{source} is KNOWN already; this run is listed in its history.")
+            raise HTTPException(409, f"{target} is KNOWN already; this run is listed in its history.")
         if not _same_experiment(body.environment, experiment, kind, entry):
+            if target != source:
+                raise HTTPException(409, f"{target} does not hold this run's experiment, so this run cannot make it KNOWN.")
             raise HTTPException(409, f"This run changed the faults, doses or stages of {source} in the Run builder. "
                                      "Use Add to Catalog to keep it as a new entry.")
         architecture = entry.get("architecture") or "unknown"
@@ -203,16 +229,16 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
             ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))
-        marked = [source]
+        marked = [target]
         if kind == "batch":
-            batch_templates.set_knowledge(source, knowledge)
+            batch_templates.set_knowledge(target, knowledge)
             parent = _found(entry.get("source_template"))
             if parent and parent[0] == "template" and not parent[1].get("knowledge") \
                     and _same_experiment(body.environment, experiment, "template", parent[1]) \
                     and fault_templates.set_knowledge(parent[1]["name"], knowledge) is not None:
                 marked.append(parent[1]["name"])
-        elif fault_templates.set_knowledge(source, knowledge) is None:
-            raise HTTPException(409, f"{source} was promoted from the command line and cannot be marked here.")
+        elif fault_templates.set_knowledge(target, knowledge) is None:
+            raise HTTPException(409, f"{target} was promoted from the command line and cannot be marked here.")
     return {"marked": marked, "knowledge": knowledge}
 
 
@@ -228,16 +254,16 @@ def add_from_run(body: FromRunRequest, lock: MutatingLockDep = None, operator: O
     from chaosgen.storage import fault_templates
 
     with lock:
-        if body.environment == "kubernetes":
-            experiment, content_id, outcome, resilience, profile, finished, queued_by, proposal, units, source = \
-                _kubernetes_run(body.run_id)
-        else:
-            experiment, content_id, outcome, resilience, profile, finished, queued_by, proposal, units, source = \
-                _host_run(body.run_id)
+        experiment, content_id, outcome, resilience, profile, finished, queued_by, proposal, units, source = \
+            _run(body.environment, body.run_id)
         if not ck.answered(outcome):
             raise HTTPException(409, f"This run ended {outcome}: it gave no answer, so it cannot make a KNOWN entry. "
                                      "Repeat it first.")
         require_reason(outcome, resilience, body.residual_risk)
+        twins = [t["name"] for t in _twins(body.environment, experiment)]
+        if twins and not body.separate:
+            raise HTTPException(409, f"The Catalog already holds this experiment as {', '.join(twins)}. Mark it KNOWN "
+                                     "with this run instead, or save this one as a separate entry.")
         filed = _entry(source) or {}   # the entry the run was filled from lends its filing
         architecture = body.architecture or (filed.get("architecture") if filed.get("architecture") != "unknown" else None) \
             or (_host_architecture(profile) if body.environment == "host" else "unknown")

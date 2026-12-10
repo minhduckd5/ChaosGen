@@ -288,14 +288,20 @@ export const api = {
   // Catalog as a knowledge base. An entry saved before a run is DESCRIBED; only an answered run (PASS, FAIL or
   // PARTIAL), confirmed by the operator, makes one KNOWN. Neither call queues or injects.
   // Add to Catalog: the run becomes a new KNOWN template (targets as slots); empty filing comes from its source entry.
+  // separate: the operator saw the Catalog's twin of this experiment and keeps the run as its own entry anyway
   addRunToCatalog: (body: { environment: 'kubernetes' | 'host'; run_id: string; name?: string; hypothesis?: string;
-    residual_risk?: string }) =>
+    residual_risk?: string; separate?: boolean }) =>
     request<{ saved: boolean; name: string; knowledge: import('../types').CatalogKnowledge }>('/v1/catalog/from-run',
       { method: 'POST', body: JSON.stringify(body) }),
   // Mark KNOWN: the entry the run was filled from (and a batch's source template) becomes KNOWN
-  markRunKnown: (body: { environment: 'kubernetes' | 'host'; run_id: string; residual_risk?: string }) =>
+  // name: another entry that holds exactly this run's experiment (a twin); omitted, the entry the run was filled from
+  markRunKnown: (body: { environment: 'kubernetes' | 'host'; run_id: string; residual_risk?: string; name?: string }) =>
     request<{ marked: string[]; knowledge: import('../types').CatalogKnowledge }>('/v1/catalog/mark-known',
       { method: 'POST', body: JSON.stringify(body) }),
+  // Catalog entries that already hold this finished run's experiment (targets may differ), besides its own source entry
+  catalogTwins: (environment: 'kubernetes' | 'host', runId: string) =>
+    request<{ run_id: string; source: string | null; twins: { name: string; kind: 'template' | 'batch'; state: 'KNOWN' | 'DESCRIBED' }[] }>(
+      `/v1/catalog/twins?environment=${environment}&run_id=${encodeURIComponent(runId)}`),
   // every run filled from one Catalog entry, rebuilt from the verdicts on read; listed, never scored
   listEntryRuns: (name: string) => request<{ name: string; known: boolean; count: number; runs: import('../types').CatalogRun[] }>(
     `/v1/catalog/runs?name=${encodeURIComponent(name)}`),

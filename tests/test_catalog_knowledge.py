@@ -196,11 +196,31 @@ def test_filing_left_empty_comes_from_the_entry_the_run_was_filled_from(client):
                          saved_by="synthetic-owner", architecture="microservices", tags=["cart"],
                          hypothesis="checkout p95 stays under 500 ms")
     ran("0123456789ab", source="tpl")
-    assert add(client, run_id="0123456789ab", name="tpl-known").status_code == 200
+    assert add(client, run_id="0123456789ab", name="tpl-known", separate=True).status_code == 200
     record = next(t for t in known() if t["name"] == "tpl-known")
     assert (record["architecture"], record["tags"], record["hypothesis"]) == (
         "microservices", ["cart"], "checkout p95 stays under 500 ms")
     assert record["knowledge"]["origin"]["source_template"] == "tpl"
+
+
+def test_a_run_whose_experiment_the_catalog_already_holds_marks_that_entry_instead_of_a_duplicate(client):
+    """A new incident generated an experiment the Catalog already held as a DESCRIBED entry (lookup reuses KNOWN only)."""
+    tpl("cart-twin")                                  # DESCRIBED, saved earlier from another proposal
+    tpl("cart-slow", {**BATCH, "stages": [{"mode": "chain", "steps": [{**BATCH["stages"][0]["steps"][0],
+        "faults": [{"fault_type": "network_latency", "latency": "900ms", "duration": "30s"}]}]}]})
+    ran("0123456789ab")                               # the generated batch, not filled from any entry
+    twins = client.get("/v1/catalog/twins", params={"environment": "kubernetes", "run_id": "0123456789ab"}).json()
+    assert twins["twins"] == [{"name": "cart-twin", "kind": "template", "state": "DESCRIBED"}]   # not cart-slow
+
+    refused = add(client, run_id="0123456789ab", name="cart-new")
+    assert refused.status_code == 409 and "already holds this experiment as cart-twin" in refused.json()["detail"]
+    assert mark(client, run_id="0123456789ab", name="cart-slow").status_code == 409   # not its experiment
+    marked = mark(client, run_id="0123456789ab", name="cart-twin")
+    assert marked.status_code == 200, marked.text
+    assert [t["name"] for t in known()] == ["cart-twin"]
+    assert client.get("/v1/catalog/runs", params={"name": "cart-twin"}).json()["runs"][0]["run_id"] == "0123456789ab"
+    # the operator may still keep a separate entry, on purpose
+    assert add(client, run_id="0123456789ab", name="cart-new", separate=True).status_code == 200
 
 
 def test_history_lists_every_run_filled_from_an_entry_and_writes_nothing(client, tmp_path):
