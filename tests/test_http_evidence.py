@@ -287,17 +287,29 @@ def test_ranking_puts_recurrence_before_a_bigger_single_spike():
     assert ranking[0]["days"] == 2 and ranking[0]["rank"] == 1
 
 
-def test_a_deviation_whose_user_impact_recurs_is_chronic(tmp_path):
-    """Two separate impact incidents, each over a deviation episode: the gatekeeper says chronic, still eligible."""
+def test_separate_incidents_on_one_day_stay_real(tmp_path):
+    """plan12 2026-12-10: a JVM warm-up crossed the limit three times in 30 minutes; one episode is not chronic."""
     peaks = [4080, 4140, 4380, 4440]
     obs = write_capture(tmp_path / "obs.json", OBS_START, 10, peak_ticks=peaks)
     base = write_capture(tmp_path / "base.json", BASE_START, 60)
     http = evidence(OBS_START, 10, errors={t: 0.5 for t in peaks})
     report = build_report([obs], [base], http=http, http_baseline=[evidence(BASE_START, 60)])
     row = triage(report, "adservice")
+    assert (row["verdict"], row["reason"]) == ("real", "deviation_with_user_impact")
+    assert report["eligible_ranking"][0]["incidents"] == 2 and report["eligible_ranking"][0]["days"] == 1
+
+
+def test_user_impact_on_two_days_is_chronic(tmp_path):
+    """The impact recurs over time: incidents on two UTC days (here either side of midnight) make it chronic."""
+    start, peaks = 86400 - 600, [86040, 86100, 86640, 86700]
+    obs = write_capture(tmp_path / "obs.json", start, 20, peak_ticks=peaks)
+    base = write_capture(tmp_path / "base.json", BASE_START, 60)
+    http = evidence(start, 20, errors={t: 0.5 for t in peaks})
+    report = build_report([obs], [base], http=http, http_baseline=[evidence(BASE_START, 60)])
+    row = triage(report, "adservice")
     assert (row["verdict"], row["reason"]) == ("chronic", "deviation_with_recurring_user_impact")
     assert row["experiment_eligible"] is True
-    assert report["eligible_ranking"][0]["incidents"] == 2
+    assert (report["eligible_ranking"][0]["incidents"], report["eligible_ranking"][0]["days"]) == (2, 2)
 
 
 def test_a_system_slow_all_the_time_is_impact_against_its_slo_though_its_baseline_is_as_slow():

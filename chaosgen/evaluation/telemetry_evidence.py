@@ -38,7 +38,8 @@ MATERIAL_FLOOR = 0.20
 SIGNAL_FLOORS = {"jvm_heap_after_gc": 0.5, "jvm_gc_per_minute": 2.0, "host_conntrack_fill": 0.5}
 MIN_PERSISTENCE = 2        # consecutive minutes before triage treats it as a deviation
 MAX_EPISODE_SPANS = 200      # persistent episodes kept per signal for impact overlap and ranking
-CHRONIC_MIN_INCIDENTS = 2     # separate user-impact incidents that make a real anomaly chronic (it recurs)
+CHRONIC_MIN_DAYS = 2          # UTC days with user impact that make a real anomaly chronic: it recurs over time, not
+                              # within one episode (a JVM warm-up that crosses the limit three times is one episode)
 CORRELATED_MIN_SERVICES = 4   # and at least this many services (and half of them) deviating on one signal
 UNITS = {
     "cpu_usage_system": "cores", "cpu_usage_total": "cores", "cpu_usage_user": "cores",
@@ -280,7 +281,7 @@ def _triage_service(signals: dict, pod_binding: str, impact: dict | None = None,
             corroborating = _overlapping_impact(deviations, impact)
             if corroborating:
                 # The gatekeeper: REAL, or CHRONIC when the impact recurred; both may lead to an experiment.
-                recurring = len(_incidents(corroborating)) >= CHRONIC_MIN_INCIDENTS
+                recurring = _incident_days(_incidents(corroborating)) >= CHRONIC_MIN_DAYS
                 verdict, observed_impact = ("chronic" if recurring else "real"), "observed"
                 reason = "deviation_with_recurring_user_impact" if recurring else "deviation_with_user_impact"
             else:
@@ -320,6 +321,11 @@ def _incidents(windows: list[dict]) -> list[tuple[int, int]]:
     return [tuple(span) for span in merged]
 
 
+def _incident_days(incidents: list[tuple[int, int]]) -> int:
+    """UTC days on which an incident started (minute ends, so the minute's own start decides the day)."""
+    return len({(first - MINUTE) // 86400 for first, _ in incidents})
+
+
 def _evidence_strength(row: dict) -> dict:
     """Frequency (recurrence over days, then incidents) and severity (impact, then the service's own) of an eligible row."""
     triage = row["triage"]
@@ -328,7 +334,7 @@ def _evidence_strength(row: dict) -> dict:
     ratios = [s["peak"]["value"] / s["baseline_comparison"]["reference_high"] for s in resource
               if s["peak"] and (s["baseline_comparison"].get("reference_high") or 0) > 0]
     return {
-        "days": len({(first - MINUTE) // 86400 for first, _ in incidents}),
+        "days": _incident_days(incidents),
         "incidents": len(incidents),
         "impact_overshoot": max(w["peak"] / w["material_limit"] for w in triage["corroborating_impact"]),
         "lifecycle_events": sum(d["episodes"] for d in triage["deviations"] if d["signal"] == "pod_lifecycle"),

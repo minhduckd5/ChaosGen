@@ -81,7 +81,7 @@ const triageReason = {
   deviation_needs_corroboration: 'A deviation needs review. Service impact is unverified.',
   incomplete_comparison: 'The comparison needs more evidence or a matching pod reference.',
   deviation_with_user_impact: 'A deviation overlaps a user-facing error or latency rise. Eligible to draft an experiment for review.',
-  deviation_with_recurring_user_impact: 'A deviation overlaps user-facing error or latency rises that recurred in separate incidents. Eligible to draft an experiment for review.',
+  deviation_with_recurring_user_impact: 'A deviation overlaps user-facing error or latency rises that recurred on separate days. Eligible to draft an experiment for review.',
   deviation_without_user_impact: 'A deviation needs review. No user-facing error or latency rise overlapped it.',
   isolated_excursions_only: 'Only single-minute excursions were seen. They are listed below and not treated as a deviation.',
 };
