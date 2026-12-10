@@ -105,11 +105,33 @@ it('supports keyboard tabs and distinguishes failed history from empty history',
   vi.mocked(api.getHistory).mockRejectedValue(new Error('Synthetic history failure'));
   setup('history');
   expect(await screen.findByText('Synthetic history failure')).toBeInTheDocument();
-  expect(screen.queryByText(/No experiment runs found/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No experiment runs match/)).not.toBeInTheDocument();
   screen.getByRole('tab', { name: 'History' }).focus();
   await userEvent.keyboard('{ArrowLeft}');
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tab', { name: 'Run' })).toHaveFocus();
+});
+
+it('shows what users felt apart from the checks, and filters each axis on its own', async () => {
+  const row = (run_id: string, outcome: string, resilience?: { class: string; reason?: string }) =>
+    ({ run_id, name: `run-${run_id}`, actor: 'synthetic', path_used: 'api_hitl', started_at: '2026-12-10T10:00:00Z',
+       status: 'COMPLETED', outcome, resilience });
+  vi.mocked(api.getHistory).mockResolvedValue({ count: 3, runs: [
+    row('aaaaaaaa1', 'PASS', { class: 'collapsed', reason: 'Users were still affected when the run window closed' }),
+    row('bbbbbbbb2', 'PASS', { class: 'resilient' }),
+    row('cccccccc3', 'FAIL'),
+  ] });
+  setup('history');
+  const users = await screen.findAllByTestId('history-users');
+  expect(users.map(u => u.textContent)).toEqual(['COLLAPSED', 'SURVIVED', 'RESILIENCE NOT RATED']);
+  expect(users[0]).toHaveAttribute('title', expect.stringContaining('still affected'));
+  expect(screen.getAllByTestId('history-checks').map(c => c.textContent)).toEqual(['PASS', 'PASS', 'FAIL']);
+  expect(screen.getAllByText('checks passed, users affected')).toHaveLength(1);
+
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by Users' })).getByRole('button', { name: /COLLAPSED/ }));
+  expect(screen.getAllByTestId('history-checks')).toHaveLength(1);
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by Checks' })).getByRole('button', { name: /FAIL/ }));
+  expect(screen.getByText('No experiment runs match these filters.')).toBeInTheDocument();
 });
 
 it('requires explicit confirmation before a direct authored run', async () => {

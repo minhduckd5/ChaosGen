@@ -73,21 +73,27 @@ def _has_effect_evidence(report: Any) -> bool:
                 or meta.get("client_stopped"))
 
 
+def single_run(report, run_id: str) -> dict[str, Any]:
+    """One Chaos Mesh run as a one-step batch verdict, so it is rated by the batch rule and caches its window alike."""
+    import hashlib
+
+    meta = report.metadata
+    return {"content_id": hashlib.sha256(run_id.encode()).hexdigest(), "outcome": meta.get("run_outcome"),
+            "stages": [{"steps": [{"run_id": run_id, "name": report.experiment_name, "target": None,
+                                   "outcome": meta.get("run_outcome") or "INCONCLUSIVE",
+                                   "recovery": meta.get("recovery_status")}]}]}
+
+
 async def _rate_kubernetes_run(report, run_id: str) -> None:
     """A Chaos Mesh run on the Boutique lab gets the same resilience class as a Bare Metal run, from its own
     recovery check and Analyze over its window (run_window, not effect: effect is what the injection did)."""
-    import hashlib
-
     from chaosgen.api.routes.batch import _run_effect
     from chaosgen.evaluation import batch_verdict as bv
 
     meta = report.metadata
     if meta.get("run_id") != run_id or "resilience" in meta:
         return
-    one = {"content_id": hashlib.sha256(run_id.encode()).hexdigest(), "outcome": meta.get("run_outcome"),
-           "stages": [{"steps": [{"run_id": run_id, "name": report.experiment_name, "target": None,
-                                  "outcome": meta.get("run_outcome") or "INCONCLUSIVE",
-                                  "recovery": meta.get("recovery_status")}]}]}
+    one = single_run(report, run_id)
     effect = await _run_effect(one) if bv.resilience(one, None)["class"] == "not_judged" else None
     if effect is not None and effect.get("status") == "not_applicable":
         return  # another Kubernetes system: keep the page's "not rated" instead of a class it cannot back

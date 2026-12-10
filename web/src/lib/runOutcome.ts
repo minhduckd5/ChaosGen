@@ -22,3 +22,23 @@ export function countRunOutcomes(runs: ExperimentRun[]) {
   for (const run of runs) counts[runOutcome(run)]++;
   return counts;
 }
+
+/** The users axis of a History row, apart from its checks: a running run is rated after it ends. */
+export type RunUsers = 'resilient' | 'recovered' | 'collapsed' | 'untested' | 'not_judged' | 'not_rated' | 'running';
+
+export function runUsers(run: Pick<ExperimentRun, 'outcome' | 'status' | 'halted' | 'resilience'>): RunUsers {
+  if (runOutcome(run) === 'running') return 'running';
+  const cls = run.resilience?.class;
+  return cls === 'resilient' || cls === 'recovered' || cls === 'collapsed' || cls === 'untested' || cls === 'not_judged'
+    ? cls : 'not_rated';
+}
+
+/** "Every check passed, but users were affected": the case that must never read as a plain success. */
+export const passedButHurt = (run: Pick<ExperimentRun, 'outcome' | 'status' | 'halted' | 'resilience'>) =>
+  runOutcome(run) === 'pass' && ['recovered', 'collapsed'].includes(runUsers(run));
+
+export function countRunUsers(runs: ExperimentRun[]) {
+  const counts = { all: runs.length, resilient: 0, recovered: 0, collapsed: 0, untested: 0, not_judged: 0, not_rated: 0, running: 0 };
+  for (const run of runs) counts[runUsers(run)]++;
+  return counts;
+}

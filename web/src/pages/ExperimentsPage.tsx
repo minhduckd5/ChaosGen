@@ -13,8 +13,8 @@ import { PendingApprovals } from '../components/PendingApprovals';
 import { QueryFeedback } from '../components/QueryFeedback';
 import { ExperimentRun } from '../types';
 import { hostInfraId, hostRunName, runningHost, useQueueState } from '../lib/queue';
-import { countRunOutcomes, runOutcome } from '../lib/runOutcome';
-import { runOutcomeStatus } from '../lib/status';
+import { countRunOutcomes, countRunUsers, passedButHurt, runOutcome, runUsers } from '../lib/runOutcome';
+import { resilienceStatus, runOutcomeStatus } from '../lib/status';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useInfraContext } from '../context/InfraContext';
@@ -30,6 +30,7 @@ export const ExperimentsPage: React.FC = () => {
   const [pendingDirect, setPendingDirect] = useState<{ experiment: Record<string, unknown> } | null>(null);
   const { activeTarget } = useInfraContext();
   const [filterOutcome, setFilterOutcome] = useState<string>('all');
+  const [filterUsers, setFilterUsers] = useState<string>('all');
   const [showDirectHatch, setShowDirectHatch] = useState(false);
   const [haltDialogOpen, setHaltDialogOpen] = useState(false);
   const [directHatchJson, setDirectHatchJson] = useState(`{
@@ -136,7 +137,35 @@ export const ExperimentsPage: React.FC = () => {
   const hostTotal = host?.plan.stages?.reduce((n, stage) => n + stage.steps.length, 0) ?? (host ? 1 : 0);
 
   const counts = countRunOutcomes(runs);
-  const filteredRuns = runs.filter(run => filterOutcome === 'all' || runOutcome(run) === filterOutcome);
+  const userCounts = countRunUsers(runs);
+  const filteredRuns = runs.filter(run => (filterOutcome === 'all' || runOutcome(run) === filterOutcome)
+    && (filterUsers === 'all' || runUsers(run) === filterUsers));
+  const filterTabs = (axis: string, selected: string, choose: (id: string) => void, tabs: { id: string; label: string; count: number }[]) => (
+    <div role="group" aria-label={`Filter by ${axis}`} className="flex flex-wrap items-center gap-2">
+      <span className="w-14 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{axis}</span>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          onClick={() => choose(tab.id)}
+          aria-pressed={selected === tab.id}
+          className={`px-3 py-1.5 rounded transition flex items-center gap-1.5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+            selected === tab.id
+              ? 'bg-industrial-800 text-zinc-100 border border-zinc-700'
+              : 'text-zinc-500 hover:text-zinc-300 hover:bg-industrial-900'
+          }`}
+        >
+          <span>{tab.label}</span>
+          <span
+            className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+              selected === tab.id ? 'bg-industrial-950 text-cyan-400' : 'bg-industrial-900 text-zinc-600'
+            }`}
+          >
+            {historyData ? tab.count : '—'}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
 
   if (params.get('tab') === 'library') return <Navigate to="/catalog" replace />; // old links and bookmarks
 
@@ -326,9 +355,18 @@ export const ExperimentsPage: React.FC = () => {
       <QueryFeedback label="Run history" query={historyQuery} />
       {/* Filter Tabs & History Table */}
       <div className="bg-industrial-900 border border-industrial-800 rounded-lg overflow-hidden">
-        {/* Counted Filter Tabs */}
-        <div className="p-3 border-b border-industrial-800 bg-industrial-950/80 flex flex-wrap gap-2 text-xs">
-          {[
+        {/* Counted filter tabs, one row per axis: what users felt, and whether the checks held */}
+        <div className="p-3 border-b border-industrial-800 bg-industrial-950/80 flex flex-col gap-2 text-xs">
+          {filterTabs('Users', filterUsers, setFilterUsers, [
+            { id: 'all', label: 'All', count: userCounts.all },
+            { id: 'resilient', label: 'SURVIVED', count: userCounts.resilient },
+            { id: 'recovered', label: 'RECOVERED', count: userCounts.recovered },
+            { id: 'collapsed', label: 'COLLAPSED', count: userCounts.collapsed },
+            { id: 'untested', label: 'UNTESTED', count: userCounts.untested },
+            { id: 'not_judged', label: 'PENDING', count: userCounts.not_judged },
+            { id: 'not_rated', label: 'NOT RATED', count: userCounts.not_rated },
+          ])}
+          {filterTabs('Checks', filterOutcome, setFilterOutcome, [
             { id: 'all', label: 'All', count: counts.all },
             { id: 'pass', label: 'PASS', count: counts.pass },
             { id: 'fail', label: 'FAIL', count: counts.fail },
@@ -339,26 +377,7 @@ export const ExperimentsPage: React.FC = () => {
             { id: 'error', label: 'ERROR', count: counts.error },
             { id: 'running', label: 'RUNNING', count: counts.running },
             { id: 'unknown', label: 'UNKNOWN', count: counts.unknown },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setFilterOutcome(tab.id)}
-              className={`px-3 py-1.5 rounded transition flex items-center gap-1.5 text-xs font-semibold ${
-                filterOutcome === tab.id
-                  ? 'bg-industrial-800 text-zinc-100 border border-zinc-700'
-                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-industrial-900'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                  filterOutcome === tab.id ? 'bg-industrial-950 text-cyan-400' : 'bg-industrial-900 text-zinc-600'
-                }`}
-              >
-                {historyData ? tab.count : '—'}
-              </span>
-            </button>
-          ))}
+          ])}
         </div>
 
         {/* Runs Table */}
@@ -368,7 +387,7 @@ export const ExperimentsPage: React.FC = () => {
           </div>
         ) : !historyData ? null : filteredRuns.length === 0 ? (
           <div className="p-12 text-center text-xs text-zinc-500">
-            No experiment runs found matching filter '{filterOutcome.toUpperCase()}'.
+            No experiment runs match these filters.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -378,7 +397,8 @@ export const ExperimentsPage: React.FC = () => {
                   <th className="py-3 px-4 font-medium">Run ID & Name</th>
                   <th className="py-3 px-4 font-medium">Actor & Path</th>
                   <th className="py-3 px-4 font-medium">Timing / Duration</th>
-                  <th className="py-3 px-4 font-medium">Outcome Status</th>
+                  <th className="py-3 px-4 font-medium" title="What users felt over the run window: survived, recovered or collapsed">Users</th>
+                  <th className="py-3 px-4 font-medium" title="Expectation Verdict: did the steady-state checks hold">Checks</th>
                   <th className="py-3 px-4 font-medium">Notes</th>
                 </tr>
               </thead>
@@ -427,9 +447,18 @@ export const ExperimentsPage: React.FC = () => {
                         )}
                       </td>
 
-                      {/* Outcome Badge */}
+                      {/* Users: the resilience class, from cached run-window evidence only */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        <StatusIndicator status={runOutcomeStatus(runOutcome(run))} variant="compact" className="text-[11px]" />
+                        {runUsers(run) === 'running'
+                          ? <span className="text-[11px] text-zinc-500">after the run</span>
+                          : <StatusIndicator status={resilienceStatus(run.resilience?.class)} variant="compact" className="text-[11px]"
+                              title={run.resilience?.reason ?? 'No verdict to rate users on.'} testId="history-users" />}
+                      </td>
+
+                      {/* Checks: the Expectation Verdict, or the run outcome when there was no answer */}
+                      <td className="py-3 px-4 align-top whitespace-nowrap">
+                        <StatusIndicator status={runOutcomeStatus(runOutcome(run))} variant="compact" className="text-[11px]" testId="history-checks" />
+                        {passedButHurt(run) && <div className="mt-0.5 text-[10px] text-recovered">checks passed, users affected</div>}
                       </td>
 
                       {/* Notes */}

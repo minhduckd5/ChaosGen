@@ -33,11 +33,71 @@ def get_experiment_history(
         if active and run.get("run_id") == active and run.get("outcome") in (None, "NOT_JUDGED", "UNKNOWN"):
             # the audit shows the injection ended, but verification is still deciding the outcome
             run["status"], run["outcome"] = "RUNNING", None
-    runs = _judge_host_runs(runs)
+    runs = _rate_kubernetes_runs(_judge_host_runs(runs))
     return {
         "count": len(runs),
         "runs": runs,
     }
+
+
+_NOT_READ = " Open the run's verdict to read its run window."
+
+
+def _felt(report: Any, cached: Any) -> dict[str, Any]:
+    """A Bare Metal run's resilience class from its receipts and the run-window evidence already cached; never runs
+    Analyze. Until the window is read only untested or a failed recovery are final: the window can still lower a class."""
+    import json
+
+    from chaosgen.evaluation import batch_verdict as bv
+    from chaosgen.evaluation import host_fault_verdict as hv
+
+    if cached.exists():
+        hv.with_effect(report, json.loads(cached.read_text(encoding="utf-8")))
+    elif report.metadata.get("resilience") not in ("untested", "collapsed"):
+        return {"class": "not_judged", "reason": bv.RESILIENCE_TEXT["not_judged"] + _NOT_READ}
+    return {"class": report.metadata.get("resilience") or "not_judged", "reason": report.metadata.get("resilience_reason")}
+
+
+def _rate_kubernetes_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The users axis for Kubernetes runs with a saved verdict, from the cached run-window evidence only; a run on a
+    system the window cannot be read for stays unrated, as on its verdict page."""
+    import json
+
+    from chaosgen.advisor.report_store import load_verdict_report, run_verdict_path
+    from chaosgen.api.routes import telemetry
+    from chaosgen.api.routes.batch import _effect_cache
+    from chaosgen.api.routes.verdict import single_run
+    from chaosgen.evaluation import batch_verdict as bv
+
+    audited = None
+    for run in runs:
+        run_id = str(run.get("run_id") or "")
+        if "resilience" in run or run.get("status") == "RUNNING":
+            continue
+        try:
+            report = load_verdict_report(run_verdict_path(run_id))
+        except (FileNotFoundError, ValueError):
+            continue
+        meta = report.metadata
+        if meta.get("run_id") != run_id:
+            continue
+        if "resilience" in meta:
+            run["resilience"] = {"class": meta["resilience"], "reason": meta.get("resilience_reason")}
+            continue
+        one = single_run(report, run_id)
+        rating = bv.resilience(one, None)
+        if rating["class"] == "not_judged":
+            audited = telemetry._audited_experiments() if audited is None else audited
+            where = _effect_cache(one, audited)
+            if not isinstance(where, tuple):
+                if where.get("status") == "not_applicable":
+                    continue
+            elif where[2].exists():
+                rating = bv.resilience(one, json.loads(where[2].read_text(encoding="utf-8")))
+            else:
+                rating = {**rating, "reason": rating["reason"] + _NOT_READ}
+        run["resilience"] = {"class": rating["class"], "reason": rating["reason"]}
+    return runs
 
 
 def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -64,7 +124,9 @@ def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         row = queued.get(run_id)
         if row is not None and row.get("kind") == "scenario":
             if row.get("state") == "done":
-                run["status"], run["outcome"] = hv.scenario_history_outcome(row, hv.scenario_receipts(row, folder))
+                receipts = hv.scenario_receipts(row, folder)
+                run["status"], run["outcome"] = hv.scenario_history_outcome(row, receipts)
+                run["resilience"] = _felt(hv.scenario_verdict(row, receipts), hv.effect_path(folder, run_id))
                 _scenario_timing(run, row)
             kept.append(run)
             continue
@@ -75,6 +137,8 @@ def _judge_host_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 kept.append(run)
             continue  # otherwise it was removed from the queue without being armed
         run["status"], run["outcome"] = hv.history_outcome(receipt)
+        if receipt.get("outcome") != "failure":
+            run["resilience"] = _felt(hv.verdict_from_receipt(receipt), hv.effect_path(folder, run_id))
         kept.append(run)
     return kept
 

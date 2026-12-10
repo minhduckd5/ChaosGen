@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { countRunOutcomes, runOutcome } from './runOutcome';
+import { countRunOutcomes, countRunUsers, passedButHurt, runOutcome } from './runOutcome';
 import type { ExperimentRun } from '../types';
 
 it.each([
@@ -21,4 +21,14 @@ it('partitions all runs, including unknown, exactly once', () => {
   const counts = countRunOutcomes(runs);
   expect(counts).toEqual({ all: 4, pass: 1, fail: 0, partial: 0, inconclusive: 1, halted: 1, running: 0, unjudged: 0,
     error: 0, unknown: 1 });
+});
+
+it('keeps the users axis apart from the checks, and flags a pass that hurt users', () => {
+  const run = (outcome: string, cls?: string, status = 'COMPLETED') =>
+    ({ outcome, status, resilience: cls ? { class: cls } : undefined }) as ExperimentRun;
+  const runs = [run('PASS', 'collapsed'), run('PASS', 'resilient'), run('FAIL', 'recovered'), run('PASS'),
+    run('ERROR', 'untested'), run('PASS', 'not_judged'), run('PASS', 'resilient', 'RUNNING'), run('PASS', 'weird')];
+  expect(countRunUsers(runs)).toEqual({ all: 8, resilient: 1, recovered: 1, collapsed: 1, untested: 1, not_judged: 1,
+    not_rated: 2, running: 1 });
+  expect(runs.map(passedButHurt)).toEqual([true, false, false, false, false, false, false, false]);
 });

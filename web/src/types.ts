@@ -64,6 +64,8 @@ export interface ExperimentRun {
   // MODIFIED: MS-D2 — display filter tag (G2=A unchanged)
   infra_id?: string | null;
   halted?: boolean;
+  /** What users felt, from cached run-window evidence only; absent when the run has no verdict to rate. */
+  resilience?: { class: string; reason?: string | null } | null;
 }
 
 export interface AuditEvent {

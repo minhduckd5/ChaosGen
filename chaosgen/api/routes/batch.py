@@ -256,7 +256,7 @@ async def _run_effect(verdict: dict[str, Any]) -> dict[str, Any] | None:
     return {**effect, "faults": faults} if effect is not None and faults else effect
 
 
-def _effect_cache(verdict: dict[str, Any]) -> dict[str, Any] | tuple[dict[str, int], str | None, Any]:
+def _effect_cache(verdict: dict[str, Any], audited: list[dict] | None = None) -> dict[str, Any] | tuple[dict[str, int], str | None, Any]:
     """The batch's run window, the profile Analyze reads it from and the cache file beside the verdict; or why
     the window cannot be measured. Reads the audit log and Settings only."""
     import hashlib
@@ -267,7 +267,7 @@ def _effect_cache(verdict: dict[str, Any]) -> dict[str, Any] | tuple[dict[str, i
     from chaosgen.config.infra_id import parse_infra_id
     from chaosgen.evaluation import batch_verdict as bv
 
-    span = bv.run_span(verdict, telemetry._audited_experiments())
+    span = bv.run_span(verdict, telemetry._audited_experiments() if audited is None else audited)
     if span is None:
         return {"status": "not_measured", "detail": "The audit log has no fault window for this batch's runs."}
     window = bv.effect_window(span)
