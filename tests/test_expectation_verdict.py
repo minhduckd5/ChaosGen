@@ -190,3 +190,32 @@ def test_a_pass_that_survived_or_was_not_rated_keeps_the_plain_pass_text():
         report = _passed(**metadata)
         assert report.stakeholder_headline() == "System met the resilience claim"
         assert report.improvement_notes()[0].startswith("No blocking gaps")
+
+
+def _unmeasured(engine):
+    from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult
+
+    result = ExpectationCheckResult(id="p95", check_type="prometheus_threshold", passed=False, required=True,
+                                    message="no samples in the window", inconclusive=True)
+    return patch.object(engine, "_run_check", return_value=result)
+
+
+def test_a_check_that_could_not_be_measured_is_no_answer_not_partial():
+    engine = ExpectationVerdictEngine()
+    with _unmeasured(engine):
+        report = engine.evaluate({"expectations": [{"id": "p95", "type": "prometheus_threshold"}]}, poll=False)
+    assert report.metadata["run_outcome"] == "INCONCLUSIVE"
+    assert not report.answered
+    assert report.stakeholder_status_label() == "INCONCLUSIVE"
+    assert "not tested" in report.stakeholder_headline()
+
+
+def test_an_unanswered_run_is_left_out_of_the_alignment_count(tmp_path):
+    from chaosgen.evaluation import run_catalog
+
+    engine = ExpectationVerdictEngine()
+    with _unmeasured(engine):
+        report = engine.evaluate({"expectations": [{"id": "p95", "type": "prometheus_threshold"}]}, poll=False)
+    assert run_catalog.alignment_verdict(report) is None
+    report.metadata["run_outcome"] = "PASS"
+    assert run_catalog.alignment_verdict(report) == report.verdict

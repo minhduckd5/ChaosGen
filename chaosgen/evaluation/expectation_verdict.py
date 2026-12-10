@@ -46,6 +46,10 @@ class ExpectationCheckResult(BaseModel):
     inconclusive: bool = False
 
 
+# run outcomes that are not an answer; HALT is recorded as ABORTED
+NO_ANSWER = ("INCONCLUSIVE", "ERROR", "ABORTED")
+
+
 class ExpectationVerdictReport(BaseModel):
     """Structured operational verdict for thesis demo / history."""
 
@@ -58,6 +62,12 @@ class ExpectationVerdictReport(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def answered(self) -> bool:
+        """False when the run gave no answer. The Expectation Verdict has only PASS, FAIL and PARTIAL, so "no answer"
+        lives in metadata.run_outcome, and a reader of `verdict` must check this first."""
+        return self.metadata.get("run_outcome") not in NO_ANSWER
 
     def to_prompt_block(self) -> str:
         lines = [
@@ -87,6 +97,8 @@ class ExpectationVerdictReport(BaseModel):
         """One-line outcome for business / non-tech readers."""
         if self.metadata.get("run_outcome") == "ABORTED":
             return "Run was aborted, so the claim was not tested"
+        if self.metadata.get("run_outcome") == "INCONCLUSIVE":
+            return "The checks could not be measured, so the claim was not tested"
         passed_but = self._passed_but()
         if passed_but == "recovered":
             return "Every check passed, but users were affected: the system recovered, it did not survive"
@@ -100,8 +112,8 @@ class ExpectationVerdictReport(BaseModel):
         return mapping.get(self.verdict, f"Outcome: {self.verdict.value}")
 
     def stakeholder_status_label(self) -> str:
-        if self.metadata.get("run_outcome") == "ABORTED":
-            return "ABORTED"
+        if self.metadata.get("run_outcome") in ("ABORTED", "INCONCLUSIVE"):
+            return self.metadata["run_outcome"]
         mapping = {
             ExperimentVerdict.PASS: "PASS",
             ExperimentVerdict.PARTIAL: "PARTIAL",
@@ -114,6 +126,8 @@ class ExpectationVerdictReport(BaseModel):
         notes: list[str] = []
         if self.metadata.get("run_outcome") == "ABORTED":
             return ["Find out why the run was aborted, confirm recovery, then run it again."]
+        if self.metadata.get("run_outcome") == "INCONCLUSIVE":
+            return ["Make the checks measurable (traffic reaches the target, telemetry answers), then run it again."]
         passed_but = self._passed_but()
         if passed_but:
             reason = str(self.metadata.get("resilience_reason") or "").rstrip(".")
@@ -233,6 +247,7 @@ class ExpectationVerdictEngine:
             results.append(self._run_check(spec, poll=poll))
 
         required_failed = [r for r in results if r.required and not r.passed]
+        metadata: dict[str, Any] = {}
         optional_failed = [r for r in results if not r.required and not r.passed]
 
         if not results:
@@ -242,7 +257,9 @@ class ExpectationVerdictEngine:
                 "(configure expectations for an operational verdict)."
             )
         elif required_failed and all(r.inconclusive for r in required_failed):
+            # no answer, not accepted residual risk: PARTIAL only fills the enum, run_outcome carries the meaning
             verdict = ExperimentVerdict.PARTIAL
+            metadata["run_outcome"] = "INCONCLUSIVE"
             rationale = f"{claim} — INCONCLUSIVE. {required_failed[0].message}"
         elif required_failed:
             verdict = ExperimentVerdict.FAIL
@@ -272,6 +289,7 @@ class ExpectationVerdictEngine:
             rationale=rationale,
             checks=results,
             experiment_name=experiment_name,
+            metadata=metadata,
         )
 
     def _normalize_checks(self, criteria: dict[str, Any]) -> list[dict[str, Any]]:

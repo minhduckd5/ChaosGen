@@ -31,6 +31,12 @@ class RunCatalogError(ValueError):
     """Run record cannot be built from the given inputs."""
 
 
+def alignment_verdict(report):
+    """The verdict label alignment counts: none for a run that gave no answer, so it is excluded rather than
+    counted as PARTIAL."""
+    return report.verdict if report is not None and report.answered else None
+
+
 def _parse_iso(value: str) -> datetime:
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.tzinfo is None:
@@ -175,7 +181,7 @@ def record_from_journal(
         or path.stem
     )
 
-    verdict = verdict_report.verdict if verdict_report else None
+    verdict = alignment_verdict(verdict_report)
     aborted = bool(verdict_report.metadata.get("aborted")) if verdict_report else False
     dry_run = bool(verdict_report.metadata.get("dry_run")) if verdict_report else False
 

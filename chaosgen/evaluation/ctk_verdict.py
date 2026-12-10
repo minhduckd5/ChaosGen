@@ -206,6 +206,7 @@ def build_verdict_from_ctk_run(
     journal_verdict, checks, rationale_parts = _journal_verdict(summary, module_result)
     verdict = journal_verdict
 
+    telemetry_unanswered = False
     if acceptance_criteria:
         try:
             from chaosgen.advisor.catalog_promoter import evaluate_acceptance_detailed
@@ -217,7 +218,10 @@ def build_verdict_from_ctk_run(
                 prometheus_url=prometheus_url,
             )
             checks.extend(prom_report.checks)
-            verdict = _worst(verdict, prom_report.verdict)
+            if prom_report.answered:
+                verdict = _worst(verdict, prom_report.verdict)
+            else:
+                telemetry_unanswered = True
             if prom_report.rationale:
                 rationale_parts.append(f"Telemetry: {prom_report.rationale}")
         except Exception as exc:
@@ -243,6 +247,8 @@ def build_verdict_from_ctk_run(
         "dry_run": bool(module_result.get("dry_run")),
         "experiment_path": module_result.get("experiment_file") or module_result.get("experiment_path"),
     }
+    if telemetry_unanswered and verdict != ExperimentVerdict.FAIL:
+        metadata["run_outcome"] = "INCONCLUSIVE"  # a FAIL from the journal is still an answer
 
     return ExpectationVerdictReport(
         claim=claim_text,
