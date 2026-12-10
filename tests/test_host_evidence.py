@@ -242,3 +242,12 @@ def test_a_unit_that_is_down_has_no_identity_and_does_not_break_analyze():
     report, _ = host_evidence.collect(profile, digest, 30, 2, START, 120, prom=prom)
     json.dumps(report, allow_nan=False)
     assert {row["service"] for row in report["services"]} >= {"frontend-host", "backend-host"}
+
+
+def test_slo_limits_reach_the_analysis_and_an_unset_slo_keeps_the_digest():
+    _, before = system_profiles.from_host_profile(plan12_host())
+    profile, after = system_profiles.from_host_profile(plan12_host(slo_latency_p95_ms=None, slo_errors_per_minute=None))
+    assert before == after and profile.impact.slo() == {}
+    profile, changed = system_profiles.from_host_profile(plan12_host(slo_latency_p95_ms=500, slo_errors_per_minute=3))
+    assert changed != before
+    assert profile.impact.slo() == {"latency_p95": 0.5, "error_rate": pytest.approx(0.05)}

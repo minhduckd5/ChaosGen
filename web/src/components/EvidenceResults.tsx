@@ -252,7 +252,7 @@ function ServiceDetail({ row, title, review, start, end, scope, onDrafted }: {
                 longest {deviation.longest_episode_minutes} min</>}
           </li>)}
           {triage.corroborating_impact?.map(window => <li key={`${window.service}-${window.signal}-${window.first_minute_end}`}>
-            {window.service} {label(window.signal)}: {window.minutes} min above its limit from {clock(window.first_minute_end - 60)}, peak {impactPeak(window.signal, window.peak)}
+            {window.service} {label(window.signal)}: {window.minutes} min above its {window.limit_source === 'slo' ? 'SLO' : 'limit'} from {clock(window.first_minute_end - 60)}, peak {impactPeak(window.signal, window.peak)}
           </li>)}
           {triage.isolated_excursions?.map(item => <li key={`iso-${item.signal}`}>
             {label(item.signal)}: isolated excursion, {item.outside_minutes} min above threshold
@@ -386,6 +386,9 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
         ? 'Historical ranges are descriptive. Workload matching is unverified.' : 'No historical baseline supplied.'}
         {!!report.user_impact?.baseline_screen?.excluded_minutes &&
           ` ${report.user_impact.baseline_screen.excluded_minutes} baseline minutes left out: the entry point served errors above the material floor.`}
+        {report.user_impact?.baseline_over_slo?.map(b => <span key={`${b.service}-${b.signal}`} className="text-recovered" data-testid="baseline-over-slo">
+          {` The baseline itself broke the SLO: ${b.service} ${label(b.signal)} above ${impactPeak(b.signal, b.slo)} in ${b.minutes} of ${b.of} minutes, so a comparison with it understates trouble that never stops.`}
+        </span>)}
         {!!report.baseline_experiments?.minutes && <span data-testid="baseline-experiments">
           {` ${report.baseline_experiments.minutes} baseline minutes left out: audited experiments `}
           {report.baseline_experiments.runs.map(run => run.run_id.slice(0, 8)).join(', ')} and 5 min of recovery after each.

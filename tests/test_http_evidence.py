@@ -298,3 +298,24 @@ def test_a_deviation_whose_user_impact_recurs_is_chronic(tmp_path):
     assert (row["verdict"], row["reason"]) == ("chronic", "deviation_with_recurring_user_impact")
     assert row["experiment_eligible"] is True
     assert report["eligible_ranking"][0]["incidents"] == 2
+
+
+def test_a_system_slow_all_the_time_is_impact_against_its_slo_though_its_baseline_is_as_slow():
+    slow = http_evidence.load(evidence(OBS_START, 10, latency=0.8))
+    past = [http_evidence.load(evidence(BASE_START, 60, latency=0.8))]
+    assert http_evidence.evaluate(slow, past)["windows"] == []          # relative to its own slow normal: nothing
+    result = http_evidence.evaluate(slow, past, slo={"latency_p95": 0.5})
+    [window] = result["windows"]
+    assert (window["signal"], window["limit_source"], window["material_limit"]) == ("latency_p95", "slo", 0.5)
+    assert result["baseline_over_slo"] == [{"service": "frontend", "signal": "latency_p95", "minutes": 60, "of": 60,
+                                            "slo": 0.5}]
+
+
+def test_a_signal_with_an_slo_is_judged_without_a_baseline_and_a_looser_slo_changes_nothing():
+    observed = http_evidence.load(evidence(OBS_START, 10, latency=0.8))
+    result = http_evidence.evaluate(observed, [], slo={"latency_p95": 0.5})
+    assert result["status"] == "evaluated" and result["windows"][0]["baseline_p95"] is None
+    fast = http_evidence.load(evidence(OBS_START, 10, latency=0.3))
+    past = [http_evidence.load(evidence(BASE_START, 60, latency=0.05))]
+    [window] = http_evidence.evaluate(fast, past, slo={"latency_p95": 2.0})["windows"]
+    assert window["limit_source"] == "baseline"                          # the baseline limit is the stricter one

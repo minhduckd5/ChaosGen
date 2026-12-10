@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProfileTelemetryForm, type HostTelemetryUnit } from './ProfileTelemetryForm';
 
@@ -100,4 +100,17 @@ it('says a Kubernetes profile on the pinned Boutique source needs no setup, and 
   rerender(<QueryClientProvider client={client}><ProfileTelemetryForm profileId="2efacf687ddc" driver="kubernetes"
     status={{ id: '2efacf687ddc', status: 'ready' }} onChange={() => {}} /></QueryClientProvider>);
   expect(screen.queryByTestId('host-telemetry-linked-2efacf687ddc')).toBeNull();
+});
+
+it('takes optional SLO limits, and an emptied field turns the limit off', () => {
+  const onChange = view('host', unit);
+  fireEvent.change(screen.getByLabelText('SLO latency p95 (ms)'), { target: { value: '500' } });
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ slo_latency_p95_ms: 500 }));
+  cleanup();
+  const later = vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ProfileTelemetryForm profileId="p1" driver="host" onChange={later} value={{ enabled: true, units: [unit], slo_errors_per_minute: 3 }} />
+  </QueryClientProvider>);
+  fireEvent.change(screen.getByLabelText('SLO errors (per min)'), { target: { value: '' } });
+  expect(later).toHaveBeenLastCalledWith(expect.objectContaining({ slo_errors_per_minute: null }));
 });

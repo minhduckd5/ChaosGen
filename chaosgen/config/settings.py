@@ -718,6 +718,10 @@ class HostTelemetrySettings(BaseModel):
     retention_days: int = 7
     baseline_hours: int = 2
     error_floor_per_minute: float = 0.5
+    # Fixed SLO limits on the entry points, applied whatever the baseline says: a system that is unstable all the
+    # time has an unstable baseline too, so relative limits alone would call its normal state "no impact". None: off.
+    slo_latency_p95_ms: float | None = Field(default=None, gt=0, le=60000)
+    slo_errors_per_minute: float | None = Field(default=None, gt=0, le=6000)
     units: list[HostTelemetryUnit] = Field(default_factory=list, max_length=16)
     entry_points: list[HostTelemetryEntryPoint] = Field(default_factory=list, max_length=4)
     access_logs: list[HostTelemetryAccessLog] = Field(default_factory=list, max_length=4)

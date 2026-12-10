@@ -81,7 +81,8 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
     report: { observation_start: 3960, observation_end: 4260, baseline_capture_sha256: ['baseline'],
       unavailable_inputs: ['logs', 'traces'],
       user_impact: { status: 'evaluated', evaluated_signals: ['frontend:error_rate'], unobserved_signals: [],
-        windows: [window], workload: { status: 'comparable' } },
+        windows: [window], workload: { status: 'comparable' },
+        baseline_over_slo: [{ service: 'frontend', signal: 'latency_p95', minutes: 50, of: 60, slo: 0.5 }] },
       services: [{ namespace: 'default', service: 'adservice', triage: {
         verdict: 'real', reason: 'deviation_with_user_impact', baseline_pod_binding: 'same_pod',
         workload_match: 'comparable', impact: 'observed', experiment_eligible: true,
@@ -97,6 +98,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
   await screen.findByText(/Entry-point server errors \(5xx\), client errors \(4xx\) and latency were compared with the reference\. Workload: comparable\./);
   expect(screen.getAllByText('Real, eligible to draft')).toHaveLength(2);
+  expect(screen.getByTestId('baseline-over-slo').textContent).toContain('The baseline itself broke the SLO: frontend');
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();
   expect(screen.getByText(/frontend error rate: 2 min above its limit from 01:07 UTC, peak 0.6/)).toBeVisible();

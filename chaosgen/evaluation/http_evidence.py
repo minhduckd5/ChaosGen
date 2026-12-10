@@ -121,10 +121,13 @@ def screen_experiments(experiments: Sequence[dict], spans: Sequence[tuple[int, i
 
 
 def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | None = None,
-             experiments: Sequence[dict] = ()) -> dict:
+             experiments: Sequence[dict] = (), slo: dict[str, float] | None = None) -> dict:
     """Return impact windows and a workload comparison. Statuses never imply a verdict.
 
     error_floor overrides the errors/second floor (5xx and 4xx) for a low-traffic system profile.
+    slo holds fixed limits per impact signal (seconds, errors/second). A signal above its SLO is impact even where the
+    baseline was as bad, and it is judged even without a baseline; baseline minutes over the SLO are reported, since
+    they mean the "normal" the relative limit compares against was itself failing.
     Only 5xx minutes screen the baseline: steady 4xx (bots, stale links) is ordinary traffic, not an incident.
     """
     floors = MATERIAL_FLOOR if error_floor is None else {**MATERIAL_FLOOR, "error_rate": error_floor,
@@ -136,7 +139,8 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
     screened = unhealthy_baseline_minutes(baselines, floors["error_rate"])
     from_runs, runs = screen_experiments(experiments, [(b["start"], b["end"]) for b in baselines])
     excluded = sorted(set(screened) | from_runs)
-    windows, evaluated, sparse = [], [], []
+    slo = slo or {}
+    windows, evaluated, sparse, baseline_over_slo = [], [], [], []
     for service, signals in sorted(observation["series"].items()):
         for signal in IMPACT_SIGNALS:
             if signal not in signals:
@@ -144,15 +148,23 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
             past = pd.concat([b["series"][service][signal] for b in baselines
                               if signal in b["series"].get(service, {})]) if baselines else pd.Series(dtype=float)
             past = past.drop(index=excluded, errors="ignore")
-            if len(past) < MIN_BASELINE_SAMPLES:
+            fixed = slo.get(signal)
+            if fixed is not None and len(past):
+                over = int((past > fixed).sum())
+                if over:
+                    baseline_over_slo.append({"service": service, "signal": signal, "minutes": over, "of": len(past),
+                                              "slo": fixed})
+            if len(past) < MIN_BASELINE_SAMPLES and fixed is None:
                 continue
-            high = float(past.quantile(.95))
+            high = float(past.quantile(.95)) if len(past) >= MIN_BASELINE_SAMPLES else None
             current = signals[signal].reindex(window)
             # A silent or mostly missing window is unknown, never "no impact".
             if current.notna().sum() < MIN_OBSERVED_FRACTION * len(window):
                 sparse.append(f"{service}:{signal}")
                 continue
-            limit = max(high * MATERIAL_RATIO, high + floors[signal])
+            relative = None if high is None else max(high * MATERIAL_RATIO, high + floors[signal])
+            limit = min(x for x in (relative, fixed) if x is not None)
+            source = "slo" if relative is None or (fixed is not None and fixed < relative) else "baseline"
             outside = [int(t) for t, v in current.items() if pd.notna(v) and v > limit]
             evaluated.append(f"{service}:{signal}")
             for first, last in _runs(outside):
@@ -161,7 +173,7 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
                     windows.append({"service": service, "signal": signal, "first_minute_end": first,
                                     "last_minute_end": last, "minutes": minutes,
                                     "peak": float(current.loc[first:last].max()), "baseline_p95": high,
-                                    "material_limit": limit})
+                                    "material_limit": limit, "limit_source": source})
     if evaluated:
         status = "evaluated"
     else:
@@ -172,7 +184,7 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
               "experiment_minutes": len(from_runs), "experiment_runs": runs[:20]}
     return {"status": status, "evaluated_signals": evaluated, "unobserved_signals": sparse,
             "windows": windows, "workload": _workload(observation, baselines, window, excluded),
-            "baseline_screen": screen}
+            "baseline_screen": screen, "slo": slo, "baseline_over_slo": baseline_over_slo}
 
 
 def mean_rate(series: pd.Series) -> float:

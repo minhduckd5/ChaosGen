@@ -477,7 +477,7 @@ def build_report(profile: Profile, digest: str, observation: dict, baseline: dic
         past = [http_evidence.load(row) for row in http_baseline]
         if observed["provenance"] != windows[0][2] or (observed["start"], observed["end"]) != windows[0][:2]:
             raise ValueError("HTTP evidence must share the capture source and observation window")
-        impact = http_evidence.evaluate(observed, past, floor, experiments)
+        impact = http_evidence.evaluate(observed, past, floor, experiments, slo=profile.impact.slo())
         excluded = http_evidence.unhealthy_baseline_minutes(past, floor)
     scope = "host" if profile.identity == "host" else "pod"
     report = telemetry_evidence._report_from_windows(

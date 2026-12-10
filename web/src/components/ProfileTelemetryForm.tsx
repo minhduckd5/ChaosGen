@@ -29,6 +29,8 @@ export interface HostTelemetry {
   retention_days: number;
   baseline_hours: number;
   error_floor_per_minute: number;
+  slo_latency_p95_ms?: number | null;
+  slo_errors_per_minute?: number | null;
   units: HostTelemetryUnit[];
   entry_points: HostTelemetryEntry[];
   access_logs: HostTelemetryAccessLog[];
@@ -51,6 +53,17 @@ function Num({ label, value, onChange, step = 1 }: { label: string; value: numbe
   return (
     <label className="block text-zinc-400">{label}
       <input type="number" step={step} value={Number.isFinite(value) ? value : ''} onChange={e => onChange(Number(e.target.value))} className={input} />
+    </label>
+  );
+}
+
+/** A number the operator may leave empty: empty is sent as null, meaning off. */
+function Optional({ label, value, onChange, step = 1, title }: { label: string; value?: number | null;
+  onChange: (v: number | null) => void; step?: number; title?: string }) {
+  return (
+    <label className="block text-zinc-400" title={title}>{label}
+      <input type="number" step={step} min={0} value={value ?? ''} placeholder="off"
+        onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))} className={input} />
     </label>
   );
 }
@@ -125,6 +138,10 @@ export const ProfileTelemetryForm: React.FC<{
           <Num label="Retention (days)" value={t.retention_days} onChange={v => set({ retention_days: v })} />
           <Num label="Baseline (hours)" value={t.baseline_hours} onChange={v => set({ baseline_hours: v })} />
           <Num label="Error floor (per min)" value={t.error_floor_per_minute} step={0.1} onChange={v => set({ error_floor_per_minute: v })} />
+          <Optional label="SLO latency p95 (ms)" value={t.slo_latency_p95_ms} onChange={v => set({ slo_latency_p95_ms: v })}
+            title="Fixed limit, used whatever the baseline says. Empty: off." />
+          <Optional label="SLO errors (per min)" value={t.slo_errors_per_minute} step={0.1} onChange={v => set({ slo_errors_per_minute: v })}
+            title="Fixed limit on 5xx, used whatever the baseline says. Empty: off." />
         </div>
 
         <div className="flex items-center justify-between text-zinc-300">

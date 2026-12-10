@@ -151,6 +151,14 @@ class AccessLog(_Strict):
 
 class Impact(_Strict):
     error_floor_per_second: float = Field(gt=0, le=10)
+    # Fixed SLO limits (seconds, errors/second); absent when the operator set none, so older digests are unchanged.
+    slo_latency_p95_seconds: float | None = Field(default=None, gt=0, le=60)
+    slo_error_rate_per_second: float | None = Field(default=None, gt=0, le=100)
+
+    def slo(self) -> dict[str, float]:
+        """{impact signal: fixed limit} for http_evidence.evaluate."""
+        return {signal: value for signal, value in (("latency_p95", self.slo_latency_p95_seconds),
+                                                    ("error_rate", self.slo_error_rate_per_second)) if value}
 
 
 class Profile(_Strict):
@@ -265,7 +273,8 @@ def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile,
         "calibration": "provisional", "identity": "host" if host else "kubernetes_pod",
         "units": [_unit(u, host) for u in telemetry.get("units") or []],
         "entry_points": [_entry_point(e) for e in telemetry.get("entry_points") or []],
-        "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None},
+        "impact": {"error_floor_per_second": floor / 60 if isinstance(floor, (int, float)) else None,
+                   **_slo(telemetry)},
         "blind_spots": [line for line in telemetry.get("blind_spots") or [] if line.strip()],
     }
     access = [{"name": a.get("name"), "status_field": a.get("status_field") or "status",
@@ -282,6 +291,17 @@ def from_connect_profile(driver: str, profile: dict[str, Any]) -> tuple[Profile,
                               "tls_server_name": (profile.get("loki_tls_server_name") or "").strip() or None}
     built = Profile.model_validate(data)
     return built, hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _slo(telemetry: dict[str, Any]) -> dict[str, float]:
+    """Only the SLO limits the operator set, converted to the units the analysis uses."""
+    latency, errors = telemetry.get("slo_latency_p95_ms"), telemetry.get("slo_errors_per_minute")
+    out = {}
+    if isinstance(latency, (int, float)) and not isinstance(latency, bool):
+        out["slo_latency_p95_seconds"] = latency / 1000
+    if isinstance(errors, (int, float)) and not isinstance(errors, bool):
+        out["slo_error_rate_per_second"] = errors / 60
+    return out
 
 
 def from_host_profile(host: dict[str, Any]) -> tuple[Profile, str]:

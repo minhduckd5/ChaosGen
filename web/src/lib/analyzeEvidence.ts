@@ -18,7 +18,7 @@ type SignalSummary = {
 
 type Service = { namespace: string; service: string };
 type ImpactWindow = { service: string; signal: string; first_minute_end: number; last_minute_end: number;
-  minutes: number; peak: number; baseline_p95: number; material_limit: number };
+  minutes: number; peak: number; baseline_p95: number | null; material_limit: number; limit_source?: 'baseline' | 'slo' };
 export type UserImpact = {
   status: 'evaluated' | 'no_baseline' | 'no_observations';
   evaluated_signals: string[];
@@ -26,6 +26,8 @@ export type UserImpact = {
   windows: ImpactWindow[];
   workload: { status: 'comparable' | 'different' | 'unknown' };
   baseline_screen?: { rule: string; error_floor: number; excluded_minutes: number; experiment_minutes?: number };
+  // Baseline minutes that already broke the profile's fixed SLO: the "normal" was itself failing.
+  baseline_over_slo?: { service: string; signal: string; minutes: number; of: number; slo: number }[];
 };
 export type BaselineExperiments = { minutes: number; runs: { run_id: string; start: number; end: number; closed: boolean }[] };
 export type PodEvent = { kind: 'restart' | 'replacement'; minute_end: number; pod: string; count?: number };
