@@ -319,3 +319,14 @@ def test_a_signal_with_an_slo_is_judged_without_a_baseline_and_a_looser_slo_chan
     past = [http_evidence.load(evidence(BASE_START, 60, latency=0.05))]
     [window] = http_evidence.evaluate(fast, past, slo={"latency_p95": 2.0})["windows"]
     assert window["limit_source"] == "baseline"                          # the baseline limit is the stricter one
+
+
+def test_an_entry_point_that_was_down_for_the_whole_baseline_has_no_baseline_instead_of_crashing():
+    """plan12 2026-12-10: petclinic came back after two days down, so the baseline held no backend-api series at all."""
+    observed = http_evidence.load(evidence(OBS_START, 10, latency=0.8))
+    past = http_evidence.load(evidence(BASE_START, 60))
+    past["series"] = {"other-entry": past["series"]["frontend"]}
+    result = http_evidence.evaluate(observed, [past])
+    assert result["windows"] == [] and "frontend:latency_p95" not in result.get("evaluated", [])
+    [window] = http_evidence.evaluate(observed, [past], slo={"latency_p95": 0.5})["windows"]
+    assert (window["limit_source"], window["baseline_p95"]) == ("slo", None)

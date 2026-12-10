@@ -145,8 +145,9 @@ def evaluate(observation: dict, baselines: Sequence[dict], error_floor: float | 
         for signal in IMPACT_SIGNALS:
             if signal not in signals:
                 continue
-            past = pd.concat([b["series"][service][signal] for b in baselines
-                              if signal in b["series"].get(service, {})]) if baselines else pd.Series(dtype=float)
+            # A unit that was down for the whole baseline has no series there: that is no baseline, not an error.
+            parts = [b["series"][service][signal] for b in baselines if signal in b["series"].get(service, {})]
+            past = pd.concat(parts) if parts else pd.Series(dtype=float)
             past = past.drop(index=excluded, errors="ignore")
             fixed = slo.get(signal)
             if fixed is not None and len(past):
