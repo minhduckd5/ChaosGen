@@ -222,3 +222,23 @@ def test_entry_points_saved_before_kinds_keep_their_digest():
 def test_nginx_entry_point_refuses_a_uri_filter():
     with pytest.raises(ValueError, match="no URI label"):
         system_profiles.EntryPoint(name="web", kind="nginx_alloy", selector={"job": "alloy"}, exclude_uri="/x")
+
+
+def test_a_unit_that_is_down_has_no_identity_and_does_not_break_analyze():
+    """plan12 2026-12-10: backend-jvm down, so its process start time had no points and Analyze raised IndexError."""
+    profile, digest = system_profiles.from_host_profile(plan12_host())
+    prom = FakePrometheus()
+    real = prom.get
+
+    def jvm_down(path, params, cap=None):
+        if 'job="petclinic"' in params["query"]:
+            return {"status": "success", "data": {"resultType": "matrix", "result": []}}
+        return real(path, params, cap)
+
+    prom.get = jvm_down
+    lifecycle = host_evidence.collect_lifecycle(prom, profile, START, START + 1800)
+    assert lifecycle["services"]["backend-jvm"] == {"pods": [], "restarts": []}
+    assert lifecycle["services"]["frontend-host"]["pods"][0]["pod"] == "10.50.1.230:9100"
+    report, _ = host_evidence.collect(profile, digest, 30, 2, START, 120, prom=prom)
+    json.dumps(report, allow_nan=False)
+    assert {row["service"] for row in report["services"]} >= {"frontend-host", "backend-host"}

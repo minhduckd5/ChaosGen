@@ -362,7 +362,8 @@ def _identities(prom: Prometheus, profile: Profile, unit: Unit, start: int, end:
     """(pod, uid, start-time points) per identity seen in (start, end]."""
     if profile.identity == "host":
         instance = unit.selector.get("instance", unit.name)
-        return [(instance, instance, _range(prom, identity_query(unit), start, end))]
+        points = _range(prom, identity_query(unit), start, end)
+        return [(instance, instance, points)] if points else []   # a unit that is down has no identity
     rows = _matrix(prom, identity_query(unit, "kubernetes_pod"), start, end)
     if len(rows) > MAX_PODS_PER_UNIT:
         raise ValueError("Too many pods for one unit in this window")
