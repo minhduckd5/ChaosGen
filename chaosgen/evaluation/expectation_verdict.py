@@ -103,9 +103,9 @@ class ExpectationVerdictReport(BaseModel):
         if self.metadata.get("run_outcome") == "ABORTED":
             return "ABORTED"
         mapping = {
-            ExperimentVerdict.PASS: "PASSED",
-            ExperimentVerdict.PARTIAL: "NEEDS ATTENTION",
-            ExperimentVerdict.FAIL: "FAILED — IMPROVE",
+            ExperimentVerdict.PASS: "PASS",
+            ExperimentVerdict.PARTIAL: "PARTIAL",
+            ExperimentVerdict.FAIL: "FAIL",
         }
         return mapping.get(self.verdict, self.verdict.value.upper())
 

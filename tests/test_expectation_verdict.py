@@ -125,7 +125,7 @@ class TestExpectationVerdictEngine:
             ],
         )
         assert "did not meet" in report.stakeholder_headline().lower()
-        assert "IMPROVE" in report.stakeholder_status_label()
+        assert report.stakeholder_status_label() == "FAIL"
         notes = report.improvement_notes()
         assert notes
         assert any("autoscaling" in n.lower() or "capacity" in n.lower() for n in notes)
@@ -175,7 +175,7 @@ def test_a_pass_where_users_were_affected_does_not_read_as_no_gaps():
     notes = report.improvement_notes()
     assert len(notes) == 1 and "No blocking gaps" not in notes[0]
     assert "frontend error_rate; 2 impact minute(s)" in notes[0] and "add a check" in notes[0]
-    assert report.stakeholder_status_label() == "PASSED"  # the checks did pass; the class says what users felt
+    assert report.stakeholder_status_label() == "PASS"  # the checks did pass; the class says what users felt
 
 
 def test_a_pass_that_collapsed_says_fix_recovery_first():

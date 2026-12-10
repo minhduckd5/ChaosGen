@@ -154,7 +154,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     await waitFor(() => {
       expect(screen.getByTestId('kpi-pass').textContent).toBe('1');
       expect(screen.getByTestId('kpi-fail').textContent).toBe('0');
-      expect(screen.getByTestId('kpi-halt').textContent).toBe('1');
+      expect(screen.getByTestId('kpi-aborted').textContent).toBe('1');
       expect(screen.getByTestId('kpi-pending').textContent).toBe('1');
     });
     expect(screen.getByText('k8s-pass')).toBeInTheDocument();
@@ -166,7 +166,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
   it('merges the operational verdict and retains outbound-only observability links', async () => {
     renderDash();
     await waitFor(() => {
-      expect(screen.getByTestId('verdict-status')).toHaveTextContent(/PASSED/i);
+      expect(screen.getByTestId('verdict-status')).toHaveTextContent(/PASS/i);
     });
     const links = await screen.findByTestId('outbound-obs-links');
     const prom = links.querySelector('a[href="http://prom.example:9090"]');
@@ -200,7 +200,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'fail' });
     renderDash();
     const line = await screen.findByTestId('verdict-status');
-    await waitFor(() => expect(line).toHaveTextContent('FAILED — IMPROVE'));
+    await waitFor(() => expect(line).toHaveTextContent('FAIL'));
     expect(line).toHaveAttribute('data-role', 'collapsed');
   });
 
@@ -222,7 +222,7 @@ describe('DashboardPage MS-D1 honesty + MS-D2 scope', () => {
     const text = (kpis.textContent || '').toLowerCase();
     expect(kpis.querySelector('[data-testid="kpi-pass"]')).toBeTruthy();
     expect(kpis.querySelector('[data-testid="kpi-fail"]')).toBeTruthy();
-    expect(kpis.querySelector('[data-testid="kpi-halt"]')).toBeTruthy();
+    expect(kpis.querySelector('[data-testid="kpi-aborted"]')).toBeTruthy();
     expect(kpis.querySelector('[data-testid="kpi-pending"]')).toBeTruthy();
     // Locked closed: idle-too-long must not re-enter as a KPI label
     expect(text).not.toMatch(/idle/);
@@ -288,14 +288,14 @@ describe('DashboardPage outcome colors and newer-run notice', () => {
     const spark = await screen.findByTestId('ops-sparkline');
     await waitFor(() => expect(spark.querySelector('[title="s2a: error"]')).toBeTruthy());
     expect(spark.querySelector('[title="s2a: error"]')).toHaveAttribute('data-role', 'neutral');
-    expect(spark.querySelector('[title="h1: halted"]')).toHaveAttribute('data-role', 'recovered');
+    expect(spark.querySelector('[title="h1: aborted"]')).toHaveAttribute('data-role', 'recovered');
     expect(spark.querySelector('[title="s1a: pass"]')).toHaveAttribute('data-role', 'survived');
-    expect(spark).toHaveTextContent('h1: HALTED'); // the screen-reader label, so no outcome is colour-only
+    expect(spark).toHaveTextContent('h1: ABORTED'); // the screen-reader label, so no outcome is colour-only
     expect(spark).toHaveTextContent('Last 3 runs in scope');
     const legend = screen.getByTestId('ops-sparkline-legend');
     expect(legend).toHaveTextContent('pass (1)');
     expect(legend).toHaveTextContent('error (1)');
-    expect(legend).toHaveTextContent('halted (1)');
+    expect(legend).toHaveTextContent('aborted (1)');
     expect(screen.getByTestId('kpi-error')).toHaveTextContent('1');
     expect(screen.getByTestId('kpi-partial')).toHaveTextContent('0');
   });

@@ -141,7 +141,7 @@ def test_the_run_verdict_route_rebuilds_a_bare_metal_verdict_from_its_receipt(tm
     client = TestClient(app)
     body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
     assert body["metadata"]["resilience"] == "resilient"
-    assert body["presentation"]["status_label"] == "PASSED"
+    assert body["presentation"]["status_label"] == "PASS"
     assert client.get("/v1/verdict/run/fedcba9876543210").status_code == 404
     assert load_receipt(folder, PLAN["run_id"])["run_id"] == PLAN["run_id"]
     with pytest.raises(ValueError):
@@ -307,7 +307,7 @@ def test_the_route_reports_pending_before_the_window_settles_and_survives_a_fail
     client, folder = _route(tmp_path, monkeypatch)
     body = client.get(f"/v1/verdict/run/{PLAN['run_id']}").json()
     assert body["metadata"]["effect"]["status"] == "not_measured"
-    assert body["presentation"]["status_label"] == "PASSED"
+    assert body["presentation"]["status_label"] == "PASS"
     assert not (folder / f"host-fault-run-window-{PLAN['run_id']}.json").exists()  # retried on the next request
 
 

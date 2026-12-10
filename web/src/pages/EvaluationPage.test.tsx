@@ -18,7 +18,7 @@ const failure = {
   evaluated_at: '2026-09-24T01:00:00Z',
   checks: [{ id: 'http_health', check_type: 'http_health', passed: false, required: true, message: 'health endpoint failed' }],
   presentation: {
-    status_label: 'FAILED — IMPROVE',
+    status_label: 'FAIL',
     headline: 'System did not meet the resilience claim',
     improvement_notes: ['Confirm the customer-facing endpoint stays available.'],
   },
@@ -31,7 +31,7 @@ describe('EvaluationPage operational verdict', () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue(failure);
     renderPage();
     const status = await screen.findByTestId('verdict-status');
-    expect(status).toHaveTextContent('FAILED — IMPROVE');
+    expect(status).toHaveTextContent('FAIL');
     expect(status).toHaveAttribute('data-role', 'collapsed');
     expect(screen.getByText('Checkout recovers after latency')).toBeInTheDocument();
     expect(screen.getByText('Required health check failed')).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe('EvaluationPage operational verdict', () => {
     renderPage();
     expect(await screen.findByText(/No chaos outcome yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Refresh outcome/i }));
-    await waitFor(() => expect(screen.getByTestId('verdict-status')).toHaveTextContent('FAILED — IMPROVE'));
+    await waitFor(() => expect(screen.getByTestId('verdict-status')).toHaveTextContent('FAIL'));
   });
 });
 
@@ -90,7 +90,7 @@ it('retains the last verdict under an explicit stale banner after refresh failur
 
 describe('EvaluationPage Bare Metal verdicts', () => {
   const hostVerdict = { ...failure, verdict: 'fail', experiment_name: 'Bare Metal stop on backend-jvm for 10s',
-    presentation: { ...failure.presentation, status_label: 'FAILED — IMPROVE' },
+    presentation: { ...failure.presentation, status_label: 'FAIL' },
     metadata: { run_id: 'fb4756e57e6b4f44', resilience: 'recovered', run_outcome: 'FAIL' } };
   beforeEach(() => { vi.resetAllMocks(); window.history.replaceState(null, '', '/evaluation'); });
 
@@ -155,7 +155,7 @@ describe('EvaluationPage Bare Metal verdicts', () => {
   it('rates a Chaos Mesh run from run_window and keeps its injection effect apart', async () => {
     window.history.replaceState(null, '', '/evaluation?run=k8s-run-1');
     vi.mocked(api.getRunVerdict).mockResolvedValue({ ...failure, verdict: 'pass',
-      presentation: { status_label: 'PASSED', headline: 'Every check passed, but users were affected: the system recovered, it did not survive', improvement_notes: [] }, metadata: {
+      presentation: { status_label: 'PASS', headline: 'Every check passed, but users were affected: the system recovered, it did not survive', improvement_notes: [] }, metadata: {
       run_id: 'k8s-run-1', resilience: 'recovered',
       resilience_reason: 'Users were affected (frontend error_rate; 2 impact minute(s)) and it ended before the run window closed.',
       effect: { status: 'observed', detail: 'Chaos Mesh killed default/productcatalogservice-x' },

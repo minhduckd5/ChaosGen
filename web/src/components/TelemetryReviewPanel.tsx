@@ -627,7 +627,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               <option value="known">Known</option>
             </select>
             <span className="text-zinc-600 text-[10px]">
-              Promote to catalog remains CLI / Catalog path (web promote API not wired).
+              A scenario becomes KNOWN from a run's verdict: Mark KNOWN, or Add to Catalog.
             </span>
           </div>
 

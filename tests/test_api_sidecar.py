@@ -499,7 +499,7 @@ class TestApiAuditVerdict:
         assert failure.status_code == 200
         assert failure.json()["verdict"] == "fail"
         assert failure.json()["checks"][0]["id"] == "http_health"
-        assert failure.json()["presentation"]["status_label"] == "FAILED — IMPROVE"
+        assert failure.json()["presentation"]["status_label"] == "FAIL"
         assert failure.json()["presentation"]["improvement_notes"]
 
         report.verdict = ExperimentVerdict.PARTIAL

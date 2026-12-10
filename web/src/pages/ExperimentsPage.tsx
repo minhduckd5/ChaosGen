@@ -372,7 +372,7 @@ export const ExperimentsPage: React.FC = () => {
             { id: 'fail', label: 'FAIL', count: counts.fail },
             { id: 'partial', label: 'PARTIAL', count: counts.partial },
             { id: 'inconclusive', label: 'INCONCLUSIVE', count: counts.inconclusive },
-            { id: 'halted', label: 'HALTED', count: counts.halted },
+            { id: 'aborted', label: 'ABORTED', count: counts.aborted },
             { id: 'unjudged', label: 'NOT JUDGED', count: counts.unjudged },
             { id: 'error', label: 'ERROR', count: counts.error },
             { id: 'running', label: 'RUNNING', count: counts.running },

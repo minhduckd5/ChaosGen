@@ -42,13 +42,13 @@ export function verdictDisplay(report: VerdictReport): { label: string; tone: Ve
     if (!report.checks?.length) {
       return { label: 'UNVERIFIED', tone: 'warning' };
     }
-    return { label: report.presentation?.status_label || 'PASSED', tone: 'success' };
+    return { label: report.presentation?.status_label || 'PASS', tone: 'success' };
   }
   if (verdict === 'PARTIAL') {
-    return { label: report.presentation?.status_label || 'NEEDS ATTENTION', tone: 'warning' };
+    return { label: report.presentation?.status_label || 'PARTIAL', tone: 'warning' };
   }
   if (verdict === 'FAIL') {
-    return { label: report.presentation?.status_label || 'FAILED — IMPROVE', tone: 'danger' };
+    return { label: report.presentation?.status_label || 'FAIL', tone: 'danger' };
   }
   return { label: 'UNKNOWN', tone: 'neutral' };
 }
