@@ -407,6 +407,9 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
         a["reproducible"] = reproducible(a, profile)
     view = {"topology": topology(profile), "anomalies": found, "candidate_groups": candidate_groups}
     given = {k: v for k, v in (hints or {}).items() if v}
+    rejection_ids = [r["id"] for r in given.get("recent_rejections", []) if r.get("id")]
+    if "recent_rejections" in given:   # proposal ids are for the record, not the model
+        given["recent_rejections"] = [{k: v for k, v in r.items() if k != "id"} for r in given["recent_rejections"]]
     source, note = "fallback", None
     reply, provider = None, None
     if provider_factory is not None:
@@ -436,4 +439,5 @@ def generate(report: dict[str, Any], profile: Any, *, mode: str = "mix", max_par
             "source": source, "note": note,
             "retried": retried, "scenarios": accepted, "rejected": rejected,
             "hints": {"entries": [h["name"] for h in given.get("catalog_hints", [])],
-                      "rejections": len(given.get("recent_rejections", []))} if source == "model" and given else None}
+                      "rejections": len(given.get("recent_rejections", [])),
+                      "rejection_ids": rejection_ids} if source == "model" and given else None}

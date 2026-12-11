@@ -166,12 +166,15 @@ def test_hints_reach_the_model_only_and_the_result_says_which_were_given():
     from tests.test_host_scenario import two_hosts
     from chaosgen.evaluation import host_scenario_generator as gen
 
-    given = {"catalog_hints": [{"name": "part-0", "stages": []}], "recent_rejections": [{"name": "x", "reason": "too wide"}]}
+    given = {"catalog_hints": [{"name": "part-0", "stages": []}],
+             "recent_rejections": [{"id": "rej-proposal-1", "name": "x", "reason": "too wide"}]}
     provider = FakeProvider({"scenarios": [REAL]})
     out = gen.generate(REPORT, two_hosts(), provider_factory=lambda: provider, hints=given)
     sent = provider.calls[0][1]
     assert '"catalog_hints"' in sent and '"too wide"' in sent and "recent_rejections" in provider.calls[0][0]
-    assert out["hints"] == {"entries": ["part-0"], "rejections": 1}
+    assert "rej-proposal-1" not in sent                                  # the id is recorded, never sent
+    assert out["hints"] == {"entries": ["part-0"], "rejections": 1, "rejection_ids": ["rej-proposal-1"]}
+    assert given["recent_rejections"][0]["id"] == "rej-proposal-1"       # the caller's hints are not mutated
     rules = gen.generate(REPORT, two_hosts(), hints=given)               # no model: the rule draft gets no hints
     assert rules["source"] == "fallback" and rules["hints"] is None
     assert gen.generate(REPORT, two_hosts(), provider_factory=lambda: FakeProvider({"scenarios": [REAL]}))["hints"] is None
@@ -196,6 +199,8 @@ def test_a_reject_reason_is_kept_and_the_next_model_generation_is_told(client, m
         "observation_start": 600, "observation_minutes": 10, "baseline_end": 600, "use_model": True}).json()
     assert "crash on the database host is too wide" in provider.calls[0][1]
     assert out["hints"]["rejections"] == 2
+    assert sorted(out["hints"]["rejection_ids"]) == sorted([first["id"], second["id"]])
+    assert first["id"] not in provider.calls[0][1]
     filed = [p for p in host_proposals.load() if p["id"] in out["filed"]]
     assert filed and all(p["hints"] == out["hints"] for p in filed)
 

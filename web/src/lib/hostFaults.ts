@@ -102,7 +102,7 @@ export interface HostProposal {
   hints?: GenerationHints | null;   // what the model was given; null for a rule draft
 }
 /** Catalog entries (at most 5, closest first) and recent rejections (at most 5) the model was given as hints. */
-export interface GenerationHints { entries: string[]; rejections: number
+export interface GenerationHints { entries: string[]; rejections: number; rejection_ids?: string[]
 }
 /** Scenarios generated from one Analyze window (chaosgen/evaluation/host_scenario_generator.py). */
 export interface GeneratedScenario {

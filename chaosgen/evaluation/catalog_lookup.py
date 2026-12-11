@@ -135,6 +135,6 @@ def hints(found: dict[str, Any], profile_id: str, catalog: Optional[dict[str, An
                         "residual_risk": result.get("residual_risk")})
     rejected = sorted((p for p in host_proposals.load() if p.get("state") == "rejected" and p.get("profile_id") == profile_id),
                       key=lambda p: p.get("closed_at") or 0, reverse=True)[:limit]
-    rejections = [{"name": p["scenario"]["name"], "stages": _steps(((p.get("scenario") or {}).get("request") or {}).get("stages")),
+    rejections = [{"id": p["id"], "name": p["scenario"]["name"], "stages": _steps(((p.get("scenario") or {}).get("request") or {}).get("stages")),
                    "reason": p.get("reject_reason")} for p in rejected]
     return {"catalog_hints": entries, "recent_rejections": rejections}
