@@ -52,7 +52,7 @@ function obsUrl(settings: SettingsDoc | undefined, tool: string): string {
 
 /** MS-D2/D3a: display filter only — does not reopen G2 (serial FSM). */
 /** Legend order. Outcomes that share a role (error / inconclusive) are told apart by icon and label, not colour. */
-const OUTCOME_ORDER: RunOutcome[] = ['pass', 'fail', 'error', 'partial', 'inconclusive', 'aborted', 'running', 'unjudged', 'unknown'];
+const OUTCOME_ORDER: RunOutcome[] = ['pass', 'fail', 'error', 'inconclusive', 'aborted', 'running', 'unjudged', 'unknown'];
 
 export const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -139,7 +139,7 @@ export const DashboardPage: React.FC = () => {
     r.kind === 'scenario' ? r.plan.name! : `${r.plan.fault} on ${r.plan.unit}`), ...queue.proposals.map(p => p.scenario.name)];
 
   const outcomeCounts = countRunOutcomes(filteredRuns);
-  const { pass: passCount, fail: failCount, aborted: abortedCount, error: errorCount, partial: partialCount,
+  const { pass: passCount, fail: failCount, aborted: abortedCount, error: errorCount,
     inconclusive: inconclusiveCount } = outcomeCounts;
   const sparkSource = filteredRuns.slice(0, 12).reverse();
   const aliasedBareCount =
@@ -254,7 +254,7 @@ export const DashboardPage: React.FC = () => {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
           {([
             ['pass', passCount, 'kpi-pass'], ['fail', failCount, 'kpi-fail'], ['error', errorCount, 'kpi-error'],
-            ['partial', partialCount, 'kpi-partial'], ['inconclusive', inconclusiveCount, 'kpi-inconclusive'],
+            ['inconclusive', inconclusiveCount, 'kpi-inconclusive'],
             ['aborted', abortedCount, 'kpi-aborted'],
           ] as const).map(([outcome, count, testId]) => (
             <div key={outcome}>

@@ -63,7 +63,7 @@ def test_hypothesis_pass_with_cleanup_failure_is_inconclusive(monkeypatch):
     assert orchestrator.last_outcome == "INCONCLUSIVE"
     assert orchestrator.last_recovery_status == "inconclusive"
     persisted = load_verdict_report(default_verdict_path())
-    assert persisted.verdict == ExperimentVerdict.PARTIAL
+    assert persisted.verdict == ExperimentVerdict.INCONCLUSIVE
     assert persisted.metadata["hypothesis_outcome"] == "PASS"
     assert persisted.metadata["cleanup_status"] == "partial"
 

@@ -96,9 +96,9 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
   const runWindow = windowed(report?.metadata?.run_window) ?? windowed(report?.metadata?.effect);
   const resilienceReason = typeof report?.metadata?.resilience_reason === 'string' ? report.metadata.resilience_reason : null;
   const resiliencePending = typeof report?.metadata?.resilience_pending === 'string' ? report.metadata.resilience_pending : null;
-  // pass, fail, partial and inconclusive runs always save a verdict: if History has one the card has not
+  // pass, fail and inconclusive runs always save a verdict: if History has one the card has not
   // fetched yet, fetch it now instead of waiting for the next poll
-  const JUDGED = ['pass', 'fail', 'partial', 'inconclusive'];
+  const JUDGED = ['pass', 'fail', 'inconclusive'];
   // a host run keeps its verdict with its receipt, never as the last saved verdict: offer it instead of waiting
   const newerHost = !!newerRun && envOfInfraId(newerRun.infra_id).kind === 'host';
   const verdictPending = !!newerRun && !newerHost && JUDGED.includes(runOutcome(newerRun));

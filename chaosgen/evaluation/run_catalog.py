@@ -33,7 +33,7 @@ class RunCatalogError(ValueError):
 
 def alignment_verdict(report):
     """The verdict label alignment counts: none for a run that gave no answer, so it is excluded rather than
-    counted as PARTIAL."""
+    counted as a FAIL."""
     return report.verdict if report is not None and report.answered else None
 
 

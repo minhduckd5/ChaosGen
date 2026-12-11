@@ -1,6 +1,6 @@
 """Catalog as a knowledge base: Mark KNOWN, Add to Catalog from a finished run, and each entry's run history.
 
-An entry (template or batch) saved before any run is DESCRIBED. Only a run that gave an answer (PASS, FAIL or PARTIAL)
+An entry (template or batch) saved before any run is DESCRIBED. Only a run that gave an answer (PASS or FAIL)
 makes one KNOWN, and only when an operator confirms it:
 - Mark KNOWN: the run was filled from a Catalog entry and still holds its experiment; that entry, and the template a
   batch was filled from, get the knowledge record (signature, run result, origin).
@@ -40,8 +40,7 @@ def require_reason(outcome: str, resilience: dict[str, Any], residual_risk: Opti
     from chaosgen.evaluation import catalog_knowledge as ck
 
     if ck.needs_reason(outcome, resilience.get("class")) and not (residual_risk or "").strip():
-        why = ("some checks failed" if outcome.upper() == "PARTIAL"
-               else f"every check passed but users were affected ({resilience.get('class')})")
+        why = f"every check passed but users were affected ({resilience.get('class')})"
         raise HTTPException(422, f"This run ended {outcome.upper()}: {why}. Write the residual risk you accept before "
                                  "it becomes KNOWN.")
 
@@ -192,7 +191,7 @@ def _same_experiment(environment: str, experiment: dict[str, Any], kind: str, en
 
 @router.post("/catalog/mark-known",
              summary="Confirm a finished run of a Catalog entry: the entry becomes KNOWN (mutating, never queues)",
-             description="Only a run that gave an answer (PASS, FAIL or PARTIAL), filled from a Catalog entry and "
+             description="Only a run that gave an answer (PASS or FAIL), filled from a Catalog entry and "
                          "still holding its experiment, is accepted. A batch's source template becomes KNOWN with it "
                          "when it holds the same experiment. An entry that is KNOWN already keeps its first record; "
                          "the run is listed in its history.")
@@ -244,7 +243,7 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
 
 @router.post("/catalog/from-run",
              summary="Add a finished run to the Catalog as a KNOWN template (mutating, never queues or injects)",
-             description="Only a run that gave an answer (PASS, FAIL or PARTIAL) is accepted. Saves the experiment the "
+             description="Only a run that gave an answer (PASS or FAIL) is accepted. Saves the experiment the "
                          "operator approved, its targets as slots, with its signature, run result and origin. Filing "
                          "left empty comes from the Catalog entry the run was filled from. A name already in the "
                          "Catalog is refused (409): choose another.")

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 # a suite records several verdicts under one run: the worst one is the run's
-_VERDICT_RANK = {"PASS": 1, "PARTIAL": 2, "INCONCLUSIVE": 3, "FAIL": 4}
+_VERDICT_RANK = {"PASS": 1, "INCONCLUSIVE": 3, "FAIL": 4}
 
 
 def _infra_id_from_event(ev: AuditEvent) -> str | None:
@@ -30,7 +30,7 @@ def resolve_run_history(
     Resolve and group audit events into coherent run records.
 
     Solves the orphan `[STARTED]` bug by tracking lifecycle transitions
-    by `run_id`, associating start, execution, and terminal events (PASS/FAIL/PARTIAL/HALT)
+    by `run_id`, associating start, execution, and terminal events (PASS/FAIL/INCONCLUSIVE/HALT)
     into single unified records.
 
     PASS and FAIL come only from a ``verdict`` event. A finished injection is NOT_JUDGED,
@@ -102,6 +102,7 @@ def resolve_run_history(
             rec["halted"] = True  # a HALT after the verdict stopped nothing
         if ev_type == "verdict" and not rec["halted"] and rec["status"] != "DRY_RUN":
             result = (ev.outcome or "").upper()
+            result = "FAIL" if result == "PARTIAL" else result  # PARTIAL retired 2026-12-11
             if _VERDICT_RANK.get(result, 0) > _VERDICT_RANK.get(judged.get(run_id, ""), 0):
                 judged[run_id] = result
         if ev_type in ("inject_started", "hatch_used", "started"):
@@ -135,7 +136,7 @@ def resolve_run_history(
                 rec["finished_at"] = ev.timestamp
                 rec["status"] = "ROLLBACK"
                 rec["outcome"] = "ERROR"
-            if ev.outcome == "failure" and judged.get(run_id) in ("PASS", "PARTIAL"):
+            if ev.outcome == "failure" and judged.get(run_id) == "PASS":
                 judged[run_id] = "INCONCLUSIVE"
 
         elif ev_type == "rejected":

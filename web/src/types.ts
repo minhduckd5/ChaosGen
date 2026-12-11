@@ -7,7 +7,7 @@ export type FsmState =
   | 'rollback'
   | 'unknown';
 
-export type Outcome = 'PASS' | 'FAIL' | 'PARTIAL' | 'NO_TARGET' | 'INCONCLUSIVE';
+export type Outcome = 'PASS' | 'FAIL' | 'NO_TARGET' | 'INCONCLUSIVE';
 
 export type QueueStage = 'approval' | 'queued';
 
@@ -102,7 +102,6 @@ export interface AuditSummary {
   total: number;
   pass: number;
   fail: number;
-  partial: number;
   no_target: number;
   inconclusive: number;
   success: number;

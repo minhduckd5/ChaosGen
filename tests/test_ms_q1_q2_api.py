@@ -212,7 +212,7 @@ def test_inconclusive_verdict_names_its_reasons_in_the_card_and_the_log(tmp_path
     monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(tmp_path / "audit.jsonl"))
     monkeypatch.setattr(report_store, "LAST_VERDICT_FILE", tmp_path / "last_verdict.json")
     reason = "parallel step s2b on default/emailservice was INCONCLUSIVE (no change in callers' latency)"
-    body = {"claim": "cart ready", "verdict": "partial", "rationale": f"held; run inconclusive: {reason}", "checks": [],
+    body = {"claim": "cart ready", "verdict": "inconclusive", "rationale": f"held; run inconclusive: {reason}", "checks": [],
             "metadata": {"run_id": run_id, "run_outcome": "INCONCLUSIVE", "cleanup_status": "pass",
                          "recovery_status": "pass", "effect": {"status": "observed", "detail": "pod replaced"},
                          "inconclusive_reasons": [reason],

@@ -8,7 +8,7 @@ it.each([
   ['FAIL', 'ROLLBACK', true, 'aborted'], ['ABORTED', 'COMPLETED', false, 'aborted'],
   ['PASS', 'RUNNING', false, 'running'], [null, 'ROLLBACK', false, 'unknown'],
   ['NOT_JUDGED', 'COMPLETED', false, 'unjudged'], ['ERROR', 'INJECTION_FAILED', false, 'error'],
-  ['INCONCLUSIVE', 'COMPLETED', false, 'inconclusive'], ['WHATEVER', 'COMPLETED', false, 'unknown'], ['PARTIAL', 'COMPLETED', false, 'partial'],
+  ['INCONCLUSIVE', 'COMPLETED', false, 'inconclusive'], ['WHATEVER', 'COMPLETED', false, 'unknown'], ['PARTIAL', 'COMPLETED', false, 'fail'], // retired 2026-12-11: older records read as FAIL
 ])('classifies %s / %s without double-counting', (outcome, status, halted, expected) => {
   expect(runOutcome({ outcome, status: status as string, halted: halted as boolean })).toBe(expected);
 });
@@ -19,7 +19,7 @@ it('partitions all runs, including unknown, exactly once', () => {
     { outcome: 'INCONCLUSIVE', status: 'COMPLETED' }, { outcome: 'WHATEVER', status: 'COMPLETED' },
   ] as ExperimentRun[];
   const counts = countRunOutcomes(runs);
-  expect(counts).toEqual({ all: 4, pass: 1, fail: 0, partial: 0, inconclusive: 1, aborted: 1, running: 0, unjudged: 0,
+  expect(counts).toEqual({ all: 4, pass: 1, fail: 0, inconclusive: 1, aborted: 1, running: 0, unjudged: 0,
     error: 0, unknown: 1 });
 });
 

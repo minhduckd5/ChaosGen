@@ -149,10 +149,10 @@ def approve_script(
         "Serialized by process mutating lock. Returns honesty dict (ran/outcome/reason). "
         "Dual-inject with GUI is an operational limit.\n\n"
         "Outcome semantics:\n"
-        "- outcome='PARTIAL' indicates that injection aborted midway (e.g. missing "
-        "cluster CRD, unsupported fault type, or runner error) or that post-fault "
-        "verification measured partial resilience. To disambiguate, automated callers "
-        "should query GET /v1/audit/recent to inspect 'notes' on the inject_finished event."
+        "- outcome='PASS' or 'FAIL' is an answer: every check held, or at least one did not.\n"
+        "- outcome='INCONCLUSIVE', 'ERROR', 'BLOCKED' or 'ABORTED' means no answer (not measured, "
+        "a runner error, refused before injection, or halted); 'reason' says why when it is known. "
+        "GET /v1/audit/recent shows the 'notes' on the inject_finished event."
     ),
 )
 def arm_pending(

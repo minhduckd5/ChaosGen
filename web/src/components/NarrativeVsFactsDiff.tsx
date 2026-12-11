@@ -35,7 +35,7 @@ export interface NarrativeVsFactsDiffProps {
 function factVerdictColor(value: string): string {
   const outcome = value.toUpperCase();
   if (outcome.includes('FAIL') || outcome.includes('BREACH')) return 'text-collapsed';
-  if (outcome.includes('PARTIAL') || outcome.includes('INCONCLUSIVE') || outcome.includes('DEGRADED')) return 'text-recovered';
+  if (outcome.includes('INCONCLUSIVE') || outcome.includes('DEGRADED')) return 'text-recovered';
   if (outcome.includes('PASS') || outcome.includes('HEALTHY')) return 'text-survived';
   return 'text-zinc-300';
 }

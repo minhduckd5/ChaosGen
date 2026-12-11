@@ -7,7 +7,7 @@ import { api } from '../lib/api';
 
 vi.mock('../lib/api', () => ({ api: {
   getSettings: vi.fn(async () => ({ settings: {} })),
-  getAuditSummary: vi.fn(async () => ({ all: 0, total: 0, pass: 0, fail: 0, partial: 0, no_target: 0, inconclusive: 0, success: 0, failure: 0, aborted: 0, blocked: 0 })),
+  getAuditSummary: vi.fn(async () => ({ all: 0, total: 0, pass: 0, fail: 0, no_target: 0, inconclusive: 0, success: 0, failure: 0, aborted: 0, blocked: 0 })),
   getAuditRecent: vi.fn(async () => ({ count: 0, events: [] })),
   getHistory: vi.fn(async () => ({ count: 0, runs: [] })),
   getLastVerdict: vi.fn(async () => ({})),

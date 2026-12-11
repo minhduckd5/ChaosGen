@@ -141,12 +141,18 @@ class ScenarioKnowledgeState(str, Enum):
 class ExperimentVerdict(str, Enum):
     """Outcome of a verify run against a known scenario's acceptance criteria.
 
-    PARTIAL encodes accepted residual risk: the advisor's `100%?` -> No loop does
-    not chase a perfect score, it records the gap and routes back to design.
+    PASS: every check held. FAIL: at least one check did not. INCONCLUSIVE: the run gave no answer (a check could
+    not be measured, or nothing was injected). PARTIAL was retired 2026-12-11: a check that did not hold is FAIL.
     """
     PASS = "pass"
-    PARTIAL = "partial"
     FAIL = "fail"
+    INCONCLUSIVE = "inconclusive"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "ExperimentVerdict | None":
+        if isinstance(value, str) and value.lower() == "partial":  # records written before 2026-12-11
+            return cls.FAIL
+        return None
 
 
 class CompileStatus(str, Enum):

@@ -1163,7 +1163,7 @@ def incidents(report_path, state, run_id, chronic, since, output):
 @click.option("--experiment", required=True, help="Experiment name or numeric index in report.")
 @click.option(
     "--verdict",
-    type=click.Choice(["pass", "fail", "partial"], case_sensitive=False),
+    type=click.Choice(["pass", "fail", "inconclusive"], case_sensitive=False),
     default=None,
     help="Expectation Verdict for this run (must be pass to promote).",
 )
@@ -1365,7 +1365,7 @@ def run(dry_run, approve_all, force, config):
     help="Write ExpectationVerdictReport JSON (default: config last_verdict.json).",
 )
 def verdict_cmd(criteria_file, journal_path, prometheus_url, no_poll, experiment_name, save_path):
-    """Evaluate operational expectations or a CTK journal; print PASS/FAIL/PARTIAL."""
+    """Evaluate operational expectations or a CTK journal; print PASS/FAIL/INCONCLUSIVE."""
     import yaml
     from chaosgen.advisor.catalog_promoter import (
         evaluate_acceptance_detailed,
@@ -1426,7 +1426,7 @@ def verdict_cmd(criteria_file, journal_path, prometheus_url, no_poll, experiment
 
     color = {
         "pass": "green",
-        "partial": "yellow",
+        "inconclusive": "yellow",
         "fail": "red",
     }.get(report.verdict.value, "white")
 

@@ -63,7 +63,6 @@ export function runOutcomeStatus(outcome: RunOutcome): Status {
   switch (outcome) {
     case 'pass': return status('survived', 'PASS');
     case 'fail': return status('collapsed', 'FAIL');
-    case 'partial': return status('recovered', 'PARTIAL', CircleAlert);
     case 'aborted': return status('recovered', 'ABORTED', Hand);
     case 'running': return status('running', 'RUNNING');
     case 'unjudged': return status('pending', 'NOT JUDGED');

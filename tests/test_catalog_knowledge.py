@@ -76,7 +76,7 @@ def test_a_run_with_no_answer_cannot_make_a_known_entry(client, outcome):
     assert known() == []
 
 
-@pytest.mark.parametrize("outcome", ["PASS", "FAIL", "PARTIAL"])
+@pytest.mark.parametrize("outcome", ["PASS", "FAIL"])
 def test_an_answered_run_saves_the_approved_batch_with_its_four_part_record(client, outcome):
     ran("0123456789ab", outcome=outcome)
     host_proposals._write([{"id": "p1", "profile_id": "lab-a", "state": "approved", "kind": "kubernetes",
@@ -90,7 +90,7 @@ def test_an_answered_run_saves_the_approved_batch_with_its_four_part_record(clie
                                            "service": "frontend", "signal": "error_rate"}]}],
                           host_proposals.default_path())
     response = add(client, run_id="0123456789ab", name="cart-latency-known", architecture="microservices",
-                   residual_risk="  " if outcome != "PARTIAL" else "checkout retries are accepted")
+                   residual_risk="  ")
     assert response.status_code == 200, response.text
     [record] = known()
     assert record["name"] == "cart-latency-known" and record["environment"] == "kubernetes"
@@ -106,8 +106,7 @@ def test_an_answered_run_saves_the_approved_batch_with_its_four_part_record(clie
                                        "profile": "lab-a",
                                        "finished_at": "2026-12-09T10:00:00+00:00", "expectation_verdict": outcome,
                                        "resilience": "resilient", "resilience_reason": RESILIENT["reason"],
-                                       "residual_risk": None if outcome != "PARTIAL"
-                                       else "checkout retries are accepted"}
+                                       "residual_risk": None}
     assert knowledge["origin"]["kind"] == "model" and knowledge["origin"]["approved_by"] == "synthetic-approver"
     assert knowledge["origin"]["source_incident"] == {"profile_id": "lab-a", "window": {"start": 100, "end": 200}}
 
@@ -274,7 +273,8 @@ def test_a_catalog_filled_run_takes_its_signals_from_the_proposal_the_entry_was_
 
 
 @pytest.mark.parametrize("outcome,resilience,required", [
-    ("PARTIAL", "resilient", True), ("PASS", "recovered", True), ("PASS", "collapsed", True),
+    ("PARTIAL", "resilient", False),  # a pre-2026-12-11 PARTIAL reads as FAIL: answered, no reason needed
+    ("PASS", "recovered", True), ("PASS", "collapsed", True),
     ("PASS", "resilient", False), ("FAIL", "collapsed", False), ("FAIL", "resilient", False)])
 def test_a_reason_is_required_only_where_the_checks_and_users_disagree(client, monkeypatch, outcome, resilience, required):
     monkeypatch.setattr(batch, "cached_resilience", lambda v: {"class": resilience, "reason": "synthetic"})

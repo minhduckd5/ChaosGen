@@ -40,7 +40,7 @@ class TestExpectationVerdictEngine:
         assert "FAIL" in report.rationale
         assert report.checks[0].passed is False
 
-    def test_optional_fail_is_partial(self):
+    def test_an_optional_check_that_fails_is_fail(self):  # PARTIAL retired 2026-12-11
         engine = ExpectationVerdictEngine()
         with patch.object(engine._legacy, "_check_http", return_value=False):
             report = engine.evaluate(
@@ -57,7 +57,7 @@ class TestExpectationVerdictEngine:
                 },
                 poll=False,
             )
-        assert report.verdict == ExperimentVerdict.PARTIAL
+        assert report.verdict == ExperimentVerdict.FAIL
 
     def test_prometheus_threshold_pass(self):
         engine = ExpectationVerdictEngine(default_prometheus_url="http://prom:9090")
@@ -217,5 +217,42 @@ def test_an_unanswered_run_is_left_out_of_the_alignment_count(tmp_path):
     with _unmeasured(engine):
         report = engine.evaluate({"expectations": [{"id": "p95", "type": "prometheus_threshold"}]}, poll=False)
     assert run_catalog.alignment_verdict(report) is None
-    report.metadata["run_outcome"] = "PASS"
-    assert run_catalog.alignment_verdict(report) == report.verdict
+    report.verdict, report.metadata["run_outcome"] = ExperimentVerdict.FAIL, "FAIL"
+    assert run_catalog.alignment_verdict(report) == ExperimentVerdict.FAIL
+
+
+def _threshold(value):
+    engine = ExpectationVerdictEngine(default_prometheus_url="http://prom:9090")
+    spec = {"id": "ready", "type": "prometheus_threshold", "query": "ready", "op": ">=", "threshold": 1,
+            "window_seconds": 0}
+    with patch.object(engine, "_query_prometheus_scalar", return_value=value):
+        return engine.evaluate({"expectations": [spec]}, poll=False)
+
+
+def test_no_number_from_prometheus_is_not_measured_not_a_miss():
+    report = _threshold(None)
+    assert report.checks[0].inconclusive and report.verdict == ExperimentVerdict.INCONCLUSIVE
+    assert not report.answered
+    assert _threshold(0.0).verdict == ExperimentVerdict.FAIL   # a number below the limit is a real miss
+
+
+def test_a_missed_check_is_fail_even_when_another_could_not_be_measured():
+    from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult
+
+    engine = ExpectationVerdictEngine()
+    unmeasured = ExpectationCheckResult(id="a", check_type="prometheus_threshold", passed=False, inconclusive=True,
+                                        message="no samples")
+    missed = ExpectationCheckResult(id="b", check_type="prometheus_threshold", passed=False, required=False,
+                                    message="observed 0")
+    with patch.object(engine, "_run_check", side_effect=[unmeasured, missed]):
+        report = engine.evaluate({"expectations": [{"id": "a", "type": "prometheus_threshold"},
+                                                   {"id": "b", "type": "prometheus_threshold"}]}, poll=False)
+    assert report.verdict == ExperimentVerdict.FAIL and report.answered
+
+
+def test_a_verdict_saved_as_partial_before_its_retirement_reads_as_fail():
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    assert ExperimentVerdict("partial") is ExperimentVerdict.FAIL
+    old = ExpectationVerdictReport.model_validate({"claim": "c", "verdict": "partial", "rationale": "r"})
+    assert old.verdict == ExperimentVerdict.FAIL and old.stakeholder_status_label() == "FAIL"

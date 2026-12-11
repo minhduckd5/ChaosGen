@@ -322,7 +322,7 @@ class TestGatedInjectSafety:
             ],
         )
         orch._execute_injection()
-        assert orch.last_outcome == "FAIL"
+        assert orch.last_outcome == "BLOCKED"
 
     def test_dead_mans_switch_starts_when_check_present(self):
         orch = ChaosOrchestrator()

@@ -76,10 +76,10 @@ class TestPromoteAfterPass:
         assert desc.knowledge_state == ScenarioKnowledgeState.DESCRIBED
         assert promoter._store.load() == []
 
-    def test_partial_keeps_described(self, promoter):
+    def test_inconclusive_keeps_described(self, promoter):
         desc = _described()
         with pytest.raises(PromoteError, match="PASS"):
             promoter.promote(
-                desc, _experiment(), approved_by="op", verdict=ExperimentVerdict.PARTIAL
+                desc, _experiment(), approved_by="op", verdict=ExperimentVerdict.INCONCLUSIVE
             )
         assert desc.knowledge_state == ScenarioKnowledgeState.DESCRIBED

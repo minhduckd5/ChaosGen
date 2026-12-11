@@ -298,7 +298,7 @@ class TestPromoterGuards:
                 desc,
                 _experiment(),
                 approved_by="op",
-                verdict=ExperimentVerdict.PARTIAL,
+                verdict=ExperimentVerdict.INCONCLUSIVE,
             )
         assert desc.knowledge_state == ScenarioKnowledgeState.DESCRIBED
 

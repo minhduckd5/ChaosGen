@@ -1019,6 +1019,7 @@ class ChaosOrchestrator:
             "ran": True,
             "outcome": self.last_outcome,
             "experiment": experiment.name,
+            "reason": getattr(self, "_refusal_reason", None),
         }
 
     def _direct_run_block_reason(self, experiment: ChaosExperiment) -> Optional[str]:
@@ -1218,7 +1219,7 @@ class ChaosOrchestrator:
             for i, exp in enumerate(experiments):
                 if self._suite_abort:
                     self.logger.warning("Suite aborted before remaining targets")
-                    self.last_outcome = "PARTIAL"
+                    self.last_outcome = "ABORTED"
                     break
                 if i > 0 and delay_seconds > 0:
                     # MODIFIED: interruptible suite pause (HALT sets _suite_abort / cancel)
@@ -1246,7 +1247,7 @@ class ChaosOrchestrator:
                     if self.state not in ("idle",):
                         # Unexpected stuck state — abort suite
                         self._suite_abort = True
-                        self.last_outcome = "PARTIAL"
+                        self.last_outcome = "ERROR"
                         break
                 except Exception as exc:
                     self.logger.error("Suite member failed: %s", exc)
@@ -1254,12 +1255,12 @@ class ChaosOrchestrator:
                         {
                             "name": exp.name,
                             "target": exp.target.name,
-                            "outcome": "FAIL",
+                            "outcome": "ERROR",
                             "error": str(exc),
                         }
                     )
                     self._suite_abort = True
-                    self.last_outcome = "PARTIAL"
+                    self.last_outcome = "ERROR"
                     break
         finally:
             # Shared rollback for all suite CRs
@@ -1333,7 +1334,7 @@ class ChaosOrchestrator:
         return {"read": ExpectationVerdictEngine(session=session)._query_prometheus_scalar} if session else {}
 
     def _abort_steady_state(self) -> None:
-        """FAIL before inject: release anti-reapprove token so HITL re-review works."""
+        """Refused before inject (nothing injected): release anti-reapprove token so HITL re-review works."""
         # --- START MODIFICATION ---
         if self.current_experiment is not None:
             self._consumed_approvals.discard(self.current_experiment.name)
@@ -1347,6 +1348,7 @@ class ChaosOrchestrator:
         # a name in _consumed_approvals forever (residual gap closed in Phase 1 plan).
         entered_inject = False
         self._abort_reason = None
+        self._refusal_reason = None
         self._inject_started_at = None
         try:
             self.logger.info("Running steady-state check...")
@@ -1361,7 +1363,8 @@ class ChaosOrchestrator:
                 self.blast_radius_controller.validate_experiment(self.current_experiment)
             except ValueError as e:
                 self.logger.error("Safety Policy Violation: %s", e)
-                self.last_outcome = "FAIL"
+                self.last_outcome = "BLOCKED"
+                self._refusal_reason = f"blast radius refused, nothing injected: {e}"
                 self._abort_steady_state()
                 return
 
@@ -1390,7 +1393,9 @@ class ChaosOrchestrator:
                         self.logger.error(
                             "Blast radius: %d pods match selector (cap ~%d)", count, max_pods
                         )
-                        self.last_outcome = "FAIL"
+                        self.last_outcome = "BLOCKED"
+                        self._refusal_reason = (f"blast radius refused, nothing injected: {count} pods match the "
+                                                f"selector (cap {max_pods})")
                         self._abort_steady_state()
                         return
 
@@ -1420,7 +1425,9 @@ class ChaosOrchestrator:
                 self.check_passed()
             else:
                 self.logger.error("Steady-state check failed. Aborting.")
-                self.last_outcome = "FAIL"
+                self.last_outcome = "INCONCLUSIVE"  # nothing was injected, so the claim was not tested
+                self._refusal_reason = getattr(self, "_refusal_reason", None) or \
+                    "the steady state did not hold before injection, so nothing was injected"
                 self._abort_steady_state()
         except Exception:
             if not entered_inject and self.current_experiment is not None:
@@ -1453,10 +1460,12 @@ class ChaosOrchestrator:
         errors = abort_if_errors(spec)
         if errors:
             self.logger.error("Invalid abort_if, nothing injected: %s", "; ".join(errors))
+            self._refusal_reason = f"invalid abort rule, nothing injected: {'; '.join(errors)}"
             return False
         guard = AbortGuard(spec, **self._abort_read())
         if guard.breached():
             self.logger.error("Abort condition already met, nothing injected: %s", guard.reason)
+            self._refusal_reason = f"the abort rule was already met before injection, nothing injected: {guard.reason}"
             return False
         return True
 
@@ -1474,10 +1483,17 @@ class ChaosOrchestrator:
             url, session = self._run_prometheus()
         except ValueError as exc:
             self.logger.error("Baseline cannot be measured, nothing injected: %s", exc)
+            self._refusal_reason = f"the steady state could not be measured before injection, nothing injected: {exc}"
             return False
         report = evaluate_acceptance_detailed(check, poll=False, prometheus_url=url, session=session)
         if report.verdict.value == "fail":
             self.logger.error("Baseline does not hold, nothing injected: %s", report.rationale)
+            self._refusal_reason = f"the steady state did not hold before injection, nothing injected: {report.rationale}"
+            return False
+        if report.verdict.value == "inconclusive":
+            self.logger.error("Baseline cannot be measured, nothing injected: %s", report.rationale)
+            self._refusal_reason = ("the steady state could not be measured before injection, nothing injected: "
+                                    f"{report.rationale}")
             return False
         return True
 
@@ -1648,7 +1664,8 @@ class ChaosOrchestrator:
                 self.blast_radius_controller.validate_experiment(peer)
         except ValueError as e:
             self.logger.error("Safety Policy Violation at inject: %s", e)
-            self.last_outcome = "FAIL"
+            self.last_outcome = "BLOCKED"
+            self._refusal_reason = f"blast radius refused at inject, nothing injected: {e}"
             self._audit_emit(
                 "inject_started",
                 outcome="blocked",
@@ -1668,7 +1685,8 @@ class ChaosOrchestrator:
                 "Inject rejected: target cluster context unresolvable "
                 "(no kube context/namespace, docker host, or environment hint)"
             )
-            self.last_outcome = "FAIL"
+            self.last_outcome = "BLOCKED"
+            self._refusal_reason = "the target cluster context could not be resolved, nothing injected"
             self._audit_emit(
                 "inject_started",
                 outcome="blocked",
@@ -1691,7 +1709,8 @@ class ChaosOrchestrator:
                     "Set Connect → Kubernetes kubeconfig in Settings and Save."
                 )
                 self.logger.error(msg)
-                self.last_outcome = "FAIL"
+                self.last_outcome = "BLOCKED"
+                self._refusal_reason = msg
                 self._audit_emit(
                     "inject_started",
                     outcome="blocked",
@@ -1710,7 +1729,8 @@ class ChaosOrchestrator:
                         "Set Connect → Kubernetes kubeconfig in Settings and Save."
                     )
                     self.logger.error(msg)
-                    self.last_outcome = "FAIL"
+                    self.last_outcome = "BLOCKED"
+                    self._refusal_reason = msg
                     self._audit_emit(
                         "inject_started",
                         outcome="blocked",
@@ -1901,7 +1921,7 @@ class ChaosOrchestrator:
                         declared: Optional[Dict[str, Any]], context: Any, *, repeat: Optional[int] = None) -> None:
         """A step that did not take effect: record why, audit it and roll everything back."""
         self.logger.error("Injection failed: %s", result)
-        # P0: zero-pod / missing target is a false resilience claim if collapsed into PASS or vague PARTIAL.
+        # P0: zero-pod / missing target is a false resilience claim if collapsed into PASS.
         err = str(result.get("error") or "").lower()
         if result.get("no_target") or "nothing injected" in err:
             self.last_outcome = "NO_TARGET"
@@ -1975,15 +1995,11 @@ class ChaosOrchestrator:
                     return
                 self.last_verdict_report = report
                 self.last_hypothesis_outcome = report.verdict.value.upper()
-                if report.verdict.value == "partial" and any(
-                    getattr(c, "inconclusive", False) and c.required for c in getattr(report, "checks", None) or []
-                ):
-                    self.last_hypothesis_outcome = "INCONCLUSIVE"
                 self.last_outcome = self.last_hypothesis_outcome
                 if report.verdict.value == "pass":
                     self.logger.info("Verification PASS: %s", report.rationale)
-                elif report.verdict.value == "partial":
-                    self.logger.warning("Verification PARTIAL: %s", report.rationale)
+                elif report.verdict.value == "inconclusive":
+                    self.logger.warning("Verification INCONCLUSIVE: %s", report.rationale)
                 else:
                     self.logger.warning("Verification FAIL: %s", report.rationale)
             except Exception as exc:
@@ -2051,7 +2067,7 @@ class ChaosOrchestrator:
 
             report = ExpectationVerdictReport(
                 claim=self.current_experiment.description or self.current_experiment.name,
-                verdict=ExperimentVerdict.PARTIAL,
+                verdict=ExperimentVerdict.INCONCLUSIVE,
                 rationale="Target-specific verification unavailable or inconclusive",
                 experiment_name=self.current_experiment.name,
             )
@@ -2088,12 +2104,12 @@ class ChaosOrchestrator:
             reasons = _inconclusive_reasons(effect, peers, self.last_rollback_status, self.last_recovery_status)
             if hasattr(report, "metadata"):
                 report.metadata["inconclusive_reasons"] = reasons
-            report.verdict = ExperimentVerdict.PARTIAL
+            report.verdict = ExperimentVerdict.INCONCLUSIVE
             report.rationale = f"{report.rationale}; run inconclusive: {'; '.join(reasons)}"
         elif self.last_outcome == "FAIL":
             report.verdict = ExperimentVerdict.FAIL
         judged = str(self.last_outcome or "").lower()
-        if judged not in ("pass", "fail", "partial") or (judged == "pass" and not getattr(report, "checks", None)):
+        if judged not in ("pass", "fail") or (judged == "pass" and not getattr(report, "checks", None)):
             judged = "inconclusive"  # History may say PASS only for checks that were measured
         inject = getattr(self._cg_settings, "inject", None) if self._cg_settings else None
         if not getattr(inject, "dry_run", False):  # a dry run injected nothing, so it judges nothing
@@ -2161,7 +2177,7 @@ class ChaosOrchestrator:
             return
         report = ExpectationVerdictReport(
             claim=(exp.steady_state_check or {}).get("claim") or exp.description or exp.name,
-            verdict=ExperimentVerdict.PARTIAL,
+            verdict=ExperimentVerdict.INCONCLUSIVE,
             rationale=f"Run aborted ({reason}). The resilience claim was not tested.",
             experiment_name=exp.name,
             metadata={"run_id": self._run_id, "run_outcome": "ABORTED", "cleanup_status": self.last_rollback_status,
@@ -2185,9 +2201,6 @@ class ChaosOrchestrator:
             report = evaluate_acceptance_detailed(criteria, experiment_name=peer.name, poll=True,
                                                   prometheus_url=url, session=session, **timing)
             row["hypothesis"] = report.verdict.value.upper()
-            if report.verdict.value == "partial" and any(
-                    getattr(c, "inconclusive", False) and c.required for c in report.checks or []):
-                row["hypothesis"] = "INCONCLUSIVE"
             row["rationale"] = report.rationale
         except Exception as exc:
             self.logger.error("Parallel step %s verification inconclusive: %s", peer.name, exc)
@@ -2638,7 +2651,7 @@ class ChaosOrchestrator:
         status = self._rollback_manifests(best_effort=False)
         # MODIFIED: a failed cleanup invalidates any apparent run success.
         self.last_recovery_status = "inconclusive"
-        if status != "pass" and self.last_outcome in (None, "PASS", "PARTIAL"):
+        if status != "pass" and self.last_outcome in (None, "PASS"):
             self.last_outcome = "INCONCLUSIVE"
         elif status == "pass" and self.current_experiment is not None:
             criteria = self.current_experiment.steady_state_check or {}
@@ -3410,6 +3423,7 @@ class ChaosOrchestrator:
                 "experiment": self.current_experiment.name
                 if self.current_experiment
                 else None,
+                "reason": getattr(self, "_refusal_reason", None),
             }
         finally:
             if claimed and mesh_gate is not None:

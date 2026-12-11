@@ -134,7 +134,7 @@ def evaluate_acceptance(
     Prefers ExpectationVerdictEngine when ``expectations`` or ``claim`` exist.
     When a custom ``validator`` is injected and only legacy keys are present,
     use that validator (tests / SteadyState-only callers).
-    PARTIAL is returned for optional-only failures (residual risk).
+    Any check that did not hold gives FAIL; one that could not be measured gives INCONCLUSIVE.
     """
     if not criteria:
         return ExperimentVerdict.PASS
@@ -209,7 +209,7 @@ class CatalogPromoter:
         Raises PromoteError if any guard fails; nothing is written in that case.
 
         ``verdict`` must be ``ExperimentVerdict.PASS`` (Option B: Expectation Verdict
-        gates knowledge promotion; FAIL/PARTIAL stay DESCRIBED).
+        gates knowledge promotion; FAIL/INCONCLUSIVE stay DESCRIBED).
         """
         self._check_guards(description, approved_by, acceptance_criteria, name, verdict)
 

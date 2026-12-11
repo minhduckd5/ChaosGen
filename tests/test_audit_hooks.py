@@ -161,7 +161,7 @@ class TestA5RejectUnresolvableContext:
         orch._execute_injection()
 
         assert translated == []  # no inject attempted
-        assert orch.last_outcome == "FAIL"
+        assert orch.last_outcome == "BLOCKED"
         events = _sequence(orch)
         assert ("inject_started", "operator_direct", "blocked") in events
         assert not any(kind == "inject_finished" for kind, _, _ in events)
@@ -249,7 +249,7 @@ class TestInjectFailureAndRollback:
         assert orch._inject_failure["error"] == "denied"
 
     def test_no_target_delete_pod_is_fail_not_partial(self, orch: ChaosOrchestrator):
-        """P0: zero-pod inject must not surface as PASS or generic PARTIAL."""
+        """P0: zero-pod inject must not surface as PASS."""
         orch.translator.translate = lambda _exp: [self._plan("delete_pod")]
         module = orch.get_module("kubectl-chaos")
         module.execute = lambda action, params: {
@@ -299,7 +299,8 @@ class TestInjectFailureAndRollback:
         orch._execute_injection()
 
         assert translated == []
-        assert orch.last_outcome == "FAIL"
+        assert orch.last_outcome == "BLOCKED"
+        assert "nothing injected" in orch._refusal_reason
         blocked = [
             e
             for e in orch.audit_store.read_events()

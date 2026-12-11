@@ -4,13 +4,12 @@ import { BookCheck, BookmarkPlus } from 'lucide-react';
 import { api } from '../lib/api';
 
 /** Only a run that gave an answer can make a Catalog entry KNOWN (chaosgen/evaluation/catalog_knowledge.py). */
-export const ANSWERED = ['PASS', 'FAIL', 'PARTIAL'];
+export const ANSWERED = ['PASS', 'FAIL'];
 export const isAnswered = (outcome: string | null | undefined) => ANSWERED.includes(String(outcome ?? '').toUpperCase());
 
 /** Where the checks and users disagree, the residual risk must be written (catalog_knowledge.needs_reason). */
 export function reasonNeeded(outcome: string | null | undefined, resilience: string | null | undefined): string | null {
   const o = String(outcome ?? '').toUpperCase();
-  if (o === 'PARTIAL') return 'some checks failed';
   if (o === 'PASS' && (resilience === 'recovered' || resilience === 'collapsed')) return `every check passed, but users were affected (${resilience})`;
   return null;
 }

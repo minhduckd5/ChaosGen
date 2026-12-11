@@ -50,7 +50,7 @@ def test_engine_reports_the_measured_interval(monkeypatch):
     monkeypatch.setattr(measure, "__defaults__", (lambda: 60.0, lambda seconds: None))
     report = engine.evaluate({"expectations": [{"type": "prometheus_threshold", "url": "http://prometheus.invalid",
                                                 "query": "ready", "threshold": 1, "window_seconds": 40}]}, since=0.0)
-    assert report.verdict == ExperimentVerdict.PARTIAL
+    assert report.verdict == ExperimentVerdict.INCONCLUSIVE
     assert report.checks[0].inconclusive
 
 

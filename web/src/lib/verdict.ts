@@ -30,7 +30,10 @@ export type VerdictTone = 'success' | 'warning' | 'danger' | 'neutral';
 
 // MODIFIED: resolve the persisted run outcome before assigning a semantic color.
 export function verdictDisplay(report: VerdictReport): { label: string; tone: VerdictTone } {
-  if (report.metadata?.run_outcome === 'INCONCLUSIVE') {
+  if (report.metadata?.run_outcome === 'ABORTED') {
+    return { label: 'ABORTED', tone: 'warning' }; // an abort rule or the operator's HALT: no answer, never a verdict
+  }
+  if (report.metadata?.run_outcome === 'INCONCLUSIVE' || report.verdict?.toUpperCase() === 'INCONCLUSIVE') {
     // a stopped client, or a step that was measured, is already an effect: "no effect observed" would contradict it
     const measured = Array.isArray(report.metadata?.measured_steps) && report.metadata.measured_steps.length > 0;
     const effect = report.metadata?.client_stopped || measured ? undefined : verdictEffect(report)?.status;
@@ -44,10 +47,7 @@ export function verdictDisplay(report: VerdictReport): { label: string; tone: Ve
     }
     return { label: report.presentation?.status_label || 'PASS', tone: 'success' };
   }
-  if (verdict === 'PARTIAL') {
-    return { label: report.presentation?.status_label || 'PARTIAL', tone: 'warning' };
-  }
-  if (verdict === 'FAIL') {
+  if (verdict === 'FAIL' || verdict === 'PARTIAL') { // PARTIAL: records written before 2026-12-11
     return { label: report.presentation?.status_label || 'FAIL', tone: 'danger' };
   }
   return { label: 'UNKNOWN', tone: 'neutral' };

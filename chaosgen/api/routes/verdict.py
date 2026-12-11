@@ -108,7 +108,6 @@ async def _rate_kubernetes_run(report, run_id: str) -> None:
 
 def _presented(report) -> dict[str, Any]:
     # MODIFIED: expose the legacy GUI's stakeholder summary from the same report.
-    # An inconclusive run must not inherit the PARTIAL label's residual-risk claim.
     presentation = {
         "status_label": report.stakeholder_status_label(),
         "headline": report.stakeholder_headline(),

@@ -28,13 +28,13 @@ def audit_recent(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
     "/audit/summary",
     summary="Counted audit summary for filter tabs",
     description=(
-        "pass/fail/partial/inconclusive count run verdicts (event_type 'verdict') only; "
+        "pass/fail/inconclusive count run verdicts (a pre-2026-12-11 partial counts as fail) (event_type 'verdict') only; "
         "success/failure/aborted/blocked count the outcome of every other event."
     ),
 )
 def audit_summary() -> dict[str, int]:
     events = AuditStore().read_events()
-    verdicts = ("pass", "fail", "partial", "inconclusive")
+    verdicts = ("pass", "fail", "inconclusive")
     operations = ("success", "failure", "aborted", "blocked")
     counts = dict.fromkeys(verdicts + operations, 0)
     no_target = 0
@@ -42,6 +42,7 @@ def audit_summary() -> dict[str, int]:
     for ev in events:
         outcome = (ev.outcome or "").lower()
         if ev.event_type == "verdict":
+            outcome = "fail" if outcome == "partial" else outcome
             if outcome in verdicts:
                 counts[outcome] += 1
         elif outcome in operations:

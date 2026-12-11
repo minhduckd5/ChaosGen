@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 _VERDICT_RANK = {
     ExperimentVerdict.FAIL: 3,
-    ExperimentVerdict.PARTIAL: 2,
+    ExperimentVerdict.INCONCLUSIVE: 2,
     ExperimentVerdict.PASS: 1,
 }
 
@@ -62,7 +62,7 @@ def _journal_verdict(
             )
         )
         return (
-            ExperimentVerdict.PARTIAL,
+            ExperimentVerdict.INCONCLUSIVE,
             checks,
             ["Journal could not be parsed; subprocess outcome may still be informative."],
         )
@@ -165,10 +165,8 @@ def _journal_verdict(
 
     verdict = ExperimentVerdict.PASS
     for check in checks:
-        if not check.passed and check.required:
+        if not check.passed:  # a check that did not hold is FAIL, required or not
             verdict = _worst(verdict, ExperimentVerdict.FAIL)
-        elif not check.passed and not check.required:
-            verdict = _worst(verdict, ExperimentVerdict.PARTIAL)
 
     if verdict == ExperimentVerdict.PASS and not rationale_parts:
         rationale_parts.append("CTK run completed without required check failures.")
@@ -235,7 +233,7 @@ def build_verdict_from_ctk_run(
                     message=f"telemetry evaluation failed: {exc}",
                 )
             )
-            verdict = _worst(verdict, ExperimentVerdict.PARTIAL)
+            verdict = _worst(verdict, ExperimentVerdict.INCONCLUSIVE)  # telemetry not measured: no answer
 
     rationale = " ".join(rationale_parts).strip() or "CTK evaluation complete."
     metadata: Dict[str, Any] = {

@@ -44,7 +44,7 @@ describe('EvaluationPage operational verdict', () => {
   it('shows an inconclusive run without claiming residual risk was accepted', async () => {
     vi.mocked(api.getLastVerdict).mockResolvedValue({
       ...failure,
-      verdict: 'partial',
+      verdict: 'inconclusive',
       metadata: { run_outcome: 'INCONCLUSIVE', cleanup_status: 'fail' },
       presentation: {
         status_label: 'INCONCLUSIVE',

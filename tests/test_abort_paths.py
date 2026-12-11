@@ -131,14 +131,17 @@ def test_met_or_blind_abort_condition_blocks_injection(run, monkeypatch, value):
     monkeypatch.setattr(abort_guard, "AbortGuard", lambda spec: original(spec, read=lambda url, query: value))
     thread, result = start({"abort_if": SPEC})
     thread.join(5)
-    assert result["outcome"] == "FAIL" and not injected.is_set()
+    # nothing was injected, so the claim was not tested: no answer, never FAIL
+    assert result["outcome"] == "INCONCLUSIVE" and not injected.is_set()
+    assert "nothing injected" in result["reason"]
 
 
 def test_invalid_abort_condition_blocks_injection(run):
     orch, start, injected, _, _ = run
     thread, result = start({"abort_if": {"query": "x"}})
     thread.join(5)
-    assert result["outcome"] == "FAIL" and not injected.is_set()
+    assert result["outcome"] == "INCONCLUSIVE" and not injected.is_set()
+    assert result["reason"].startswith("invalid abort rule, nothing injected")
 
 
 def test_guard_needs_a_continuous_breach():
@@ -175,3 +178,18 @@ def test_no_runnable_template_uses_percent_memory():
     assert doses and all(getattr(f, "memory_percent", None) is None for f in doses)
     memory = next(e for e in runnable if e.name.startswith("Memory pressure")).build().faults[0]
     assert memory.memory_bytes == "512Mi"  # absolute, so the dose does not depend on the node's memory
+
+
+@pytest.mark.parametrize("verdict,said", [("inconclusive", "could not be measured"), ("fail", "did not hold")])
+def test_a_refused_baseline_is_inconclusive_with_its_reason_and_injects_nothing(run, monkeypatch, verdict, said):
+    """2026-12-10: a baseline with no Prometheus number was recorded FAIL although nothing was injected."""
+    orch, start, injected, _, _ = run
+    orch._baseline_expectations_hold = ChaosOrchestrator._baseline_expectations_hold.__get__(orch)
+    orch._run_prometheus = lambda: ("http://prometheus.invalid", None)
+    monkeypatch.setattr("chaosgen.advisor.catalog_promoter.evaluate_acceptance_detailed",
+                        lambda *a, **k: SimpleNamespace(verdict=SimpleNamespace(value=verdict),
+                                                        rationale="No numeric Prometheus result"))
+    thread, result = start()
+    thread.join(5)
+    assert result["outcome"] == "INCONCLUSIVE" and not injected.is_set()
+    assert said in result["reason"] and "nothing injected" in result["reason"]

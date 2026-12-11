@@ -22,7 +22,7 @@ it.each(['INCONCLUSIVE', 'ABORTED', 'ERROR', 'HALTED'])('a run that ended %s get
   expect(screen.getByTestId('add-run-to-catalog-refused').textContent).toContain('gave no answer');
 });
 
-it.each(['PASS', 'FAIL', 'PARTIAL'])('a run that ended %s can be added with a name and residual risk', async outcome => {
+it.each(['PASS', 'FAIL'])('a run that ended %s can be added with a name and residual risk', async outcome => {
   vi.mocked(api.addRunToCatalog).mockResolvedValue({ saved: true, name: 'cart-known', knowledge: {} as never });
   renderIt(outcome);
   await userEvent.click(screen.getByRole('button', { name: /Add to Catalog/ }));
@@ -55,7 +55,7 @@ it('offers no Mark KNOWN for a run not filled from a Catalog entry', () => {
   expect(screen.queryByRole('button', { name: /KNOWN/ })).toBeNull();
 });
 
-it.each([['PARTIAL', 'resilient', 'some checks failed'], ['PASS', 'recovered', 'users were affected (recovered)'],
+it.each([['PASS', 'recovered', 'users were affected (recovered)'],
   ['PASS', 'collapsed', 'users were affected (collapsed)']])('a %s run with users %s needs a written residual risk', async (outcome, resilience, why) => {
   vi.mocked(api.addRunToCatalog).mockResolvedValue({ saved: true, name: 'cart-known', knowledge: {} as never });
   render(<QueryClientProvider client={new QueryClient()}>

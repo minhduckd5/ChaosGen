@@ -115,7 +115,6 @@ export const AuditPage: React.FC = () => {
     total: 0,
     pass: 0,
     fail: 0,
-    partial: 0,
     no_target: 0,
     inconclusive: 0,
     success: 0,
@@ -227,7 +226,7 @@ export const AuditPage: React.FC = () => {
       {/* Summary chips (outcome — orthogonal to path filters) */}
       <div className="space-y-1 text-[10px] uppercase tracking-wider text-zinc-500">
         <div>
-          Run verdicts — pass {summary.pass} · fail {summary.fail} · partial {summary.partial} ·
+          Run verdicts — pass {summary.pass} · fail {summary.fail} ·
           inconclusive {summary.inconclusive}
         </div>
         <div>

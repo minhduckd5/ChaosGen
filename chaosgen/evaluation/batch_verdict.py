@@ -6,7 +6,7 @@ import time
 
 from typing import Any, Dict, List, Optional
 
-ORDER = ["ABORTED", "FAIL", "ERROR", "BLOCKED", "NO_TARGET", "PARTIAL", "INCONCLUSIVE", "PASS"]
+ORDER = ["ABORTED", "FAIL", "ERROR", "BLOCKED", "NO_TARGET", "INCONCLUSIVE", "PASS"]
 
 
 def worst(outcomes: List[Optional[str]]) -> Optional[str]:

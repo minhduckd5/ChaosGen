@@ -2,7 +2,7 @@
 P0-B — Expectation / operational verdict engine.
 
 Turns post-chaos checks into an advisor-grade verdict:
-  claim → measure SLA predicates → PASS/FAIL/PARTIAL + human rationale
+  claim → measure SLA predicates → PASS/FAIL/INCONCLUSIVE + human rationale
 
 Backward compatible with legacy acceptance criteria keys:
   http_health, prometheus
@@ -65,9 +65,9 @@ class ExpectationVerdictReport(BaseModel):
 
     @property
     def answered(self) -> bool:
-        """False when the run gave no answer. The Expectation Verdict has only PASS, FAIL and PARTIAL, so "no answer"
-        lives in metadata.run_outcome, and a reader of `verdict` must check this first."""
-        return self.metadata.get("run_outcome") not in NO_ANSWER
+        """False when the run gave no answer: verdict INCONCLUSIVE, or a run outcome such as ABORTED in
+        metadata.run_outcome. A reader of `verdict` must check this first."""
+        return self.verdict != ExperimentVerdict.INCONCLUSIVE and self.metadata.get("run_outcome") not in NO_ANSWER
 
     def to_prompt_block(self) -> str:
         lines = [
@@ -106,7 +106,6 @@ class ExpectationVerdictReport(BaseModel):
             return "Every check passed, but the system was not healthy again within the run window"
         mapping = {
             ExperimentVerdict.PASS: "System met the resilience claim",
-            ExperimentVerdict.PARTIAL: "System partly met the claim — residual risk remains",
             ExperimentVerdict.FAIL: "System did not meet the resilience claim",
         }
         return mapping.get(self.verdict, f"Outcome: {self.verdict.value}")
@@ -116,7 +115,7 @@ class ExpectationVerdictReport(BaseModel):
             return self.metadata["run_outcome"]
         mapping = {
             ExperimentVerdict.PASS: "PASS",
-            ExperimentVerdict.PARTIAL: "PARTIAL",
+            ExperimentVerdict.INCONCLUSIVE: "INCONCLUSIVE",
             ExperimentVerdict.FAIL: "FAIL",
         }
         return mapping.get(self.verdict, self.verdict.value.upper())
@@ -168,12 +167,7 @@ class ExpectationVerdictReport(BaseModel):
                     f"Check “{check.id}” did not pass — treat as a hardening item for the next release."
                 )
 
-        if self.verdict == ExperimentVerdict.PARTIAL:
-            notes.append(
-                "Required checks passed, but optional gaps remain. "
-                "Document accepted residual risk or schedule a follow-up experiment."
-            )
-        elif not notes:
+        if not notes:
             notes.append(
                 "Review the outcome summary with engineering and capture a concrete fix "
                 "before the next chaos cycle."
@@ -246,9 +240,10 @@ class ExpectationVerdictEngine:
         for spec in checks_spec:
             results.append(self._run_check(spec, poll=poll))
 
-        required_failed = [r for r in results if r.required and not r.passed]
+        # a check that did not hold is FAIL, required or not; one that could not be measured gives no answer
+        missed = [r for r in results if not r.passed and not r.inconclusive]
+        unmeasured = [r for r in results if not r.passed and r.inconclusive]
         metadata: dict[str, Any] = {}
-        optional_failed = [r for r in results if not r.required and not r.passed]
 
         if not results:
             verdict = ExperimentVerdict.PASS
@@ -256,26 +251,17 @@ class ExpectationVerdictEngine:
                 f"{claim} — no expectations defined; treated as PASS "
                 "(configure expectations for an operational verdict)."
             )
-        elif required_failed and all(r.inconclusive for r in required_failed):
-            # no answer, not accepted residual risk: PARTIAL only fills the enum, run_outcome carries the meaning
-            verdict = ExperimentVerdict.PARTIAL
-            metadata["run_outcome"] = "INCONCLUSIVE"
-            rationale = f"{claim} — INCONCLUSIVE. {required_failed[0].message}"
-        elif required_failed:
+        elif missed:
             verdict = ExperimentVerdict.FAIL
-            failed_ids = ", ".join(r.id for r in required_failed)
-            detail = required_failed[0].message
+            failed_ids = ", ".join(r.id for r in missed)
             rationale = (
-                f"{claim} — FAIL. Required expectation(s) missed ({failed_ids}). "
-                f"Primary gap: {detail}"
+                f"{claim} — FAIL. Expectation(s) missed ({failed_ids}). "
+                f"Primary gap: {missed[0].message}"
             )
-        elif optional_failed:
-            verdict = ExperimentVerdict.PARTIAL
-            failed_ids = ", ".join(r.id for r in optional_failed)
-            rationale = (
-                f"{claim} — PARTIAL (accepted residual risk). "
-                f"Required checks passed; optional gaps: {failed_ids}."
-            )
+        elif unmeasured:
+            verdict = ExperimentVerdict.INCONCLUSIVE
+            metadata["run_outcome"] = "INCONCLUSIVE"
+            rationale = f"{claim} — INCONCLUSIVE. {unmeasured[0].message}"
         else:
             verdict = ExperimentVerdict.PASS
             rationale = (
@@ -494,6 +480,7 @@ class ExpectationVerdictEngine:
             id=check_id,
             check_type="prometheus_threshold",
             passed=passed,
+            inconclusive=last_val is None,  # no number at all: not measured, so not a miss
             required=required,
             observed=last_val,
             threshold=threshold,

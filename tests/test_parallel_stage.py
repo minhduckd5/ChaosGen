@@ -102,7 +102,7 @@ def test_a_peer_whose_baseline_fails_means_nothing_is_injected(run):
     orch, start, seen = run
     orch.validator.validate = lambda check: "checkout" not in str(check)
     result = start([_step("peer-a", "checkout")])
-    assert result["outcome"] == "FAIL" and seen.executed == []
+    assert result["outcome"] == "INCONCLUSIVE" and seen.executed == []
 
 
 def test_the_abort_guard_watches_every_parallel_step(monkeypatch):

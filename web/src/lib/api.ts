@@ -285,8 +285,8 @@ export const api = {
       method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId,
         ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }),
     }),
-  // Catalog as a knowledge base. An entry saved before a run is DESCRIBED; only an answered run (PASS, FAIL or
-  // PARTIAL), confirmed by the operator, makes one KNOWN. Neither call queues or injects.
+  // Catalog as a knowledge base. An entry saved before a run is DESCRIBED; only an answered run (PASS or
+  // FAIL), confirmed by the operator, makes one KNOWN. Neither call queues or injects.
   // Add to Catalog: the run becomes a new KNOWN template (targets as slots); empty filing comes from its source entry.
   // separate: the operator saw the Catalog's twin of this experiment and keeps the run as its own entry anyway
   addRunToCatalog: (body: { environment: 'kubernetes' | 'host'; run_id: string; name?: string; hypothesis?: string;

@@ -11,18 +11,19 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-ANSWERED = ("PASS", "FAIL", "PARTIAL")   # INCONCLUSIVE, ERROR, HALTED and ABORTED mean "no answer"
+ANSWERED = ("PASS", "FAIL")   # INCONCLUSIVE, ERROR, BLOCKED, HALTED and ABORTED mean "no answer"
+LEGACY = {"PARTIAL": "FAIL"}   # PARTIAL retired 2026-12-11: a check that did not hold is FAIL
 
 
 def answered(outcome: Optional[str]) -> bool:
-    return (outcome or "").upper() in ANSWERED
+    outcome = (outcome or "").upper()
+    return LEGACY.get(outcome, outcome) in ANSWERED
 
 
 def needs_reason(outcome: Optional[str], resilience_class: Optional[str]) -> bool:
-    """A written residual risk is required where the two axes disagree: PARTIAL (some checks failed and are accepted),
-    or PASS while users were affected (recovered or collapsed). Optional otherwise; FAIL is plain from its result."""
-    outcome = (outcome or "").upper()
-    return outcome == "PARTIAL" or (outcome == "PASS" and resilience_class in ("recovered", "collapsed"))
+    """A written residual risk is required where the two axes disagree: PASS while users were affected (recovered
+    or collapsed). Optional otherwise; FAIL is plain from its result."""
+    return (outcome or "").upper() == "PASS" and resilience_class in ("recovered", "collapsed")
 
 
 def signature(environment: str, architecture: str, anomalies: list[dict[str, Any]],

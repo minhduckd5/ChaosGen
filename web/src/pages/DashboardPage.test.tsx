@@ -297,7 +297,7 @@ describe('DashboardPage outcome colors and newer-run notice', () => {
     expect(legend).toHaveTextContent('error (1)');
     expect(legend).toHaveTextContent('aborted (1)');
     expect(screen.getByTestId('kpi-error')).toHaveTextContent('1');
-    expect(screen.getByTestId('kpi-partial')).toHaveTextContent('0');
+    expect(screen.queryByTestId('kpi-partial')).toBeNull(); // PARTIAL retired 2026-12-11
   });
 
   it('says when the newest run saved no verdict and an earlier one is shown', async () => {
@@ -317,7 +317,7 @@ describe('DashboardPage during a batch and with inconclusive runs', () => {
     vi.mocked(api.getTelemetryReady).mockResolvedValue({ prometheus_configured: true, loki_configured: true, ready: true });
     vi.mocked(api.getPending).mockResolvedValue({ pending: [], count: 0, state: 'pending_approval' });
     vi.mocked(api.getHistory).mockResolvedValue({ runs: [run('s2', null, 'RUNNING'), run('s1', 'INCONCLUSIVE', 'COMPLETED')], count: 2 });
-    vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'partial', run_id: 's1', experiment_name: 's1',
+    vi.mocked(api.getLastVerdict).mockResolvedValue({ verdict: 'inconclusive', run_id: 's1', experiment_name: 's1',
       metadata: { run_id: 's1', run_outcome: 'INCONCLUSIVE', main_outcome: 'PASS', peers: [
         { name: 's1b', target: 'default/email', outcome: 'INCONCLUSIVE', recovery: 'pass', effect: { detail: 'no change in callers latency' } }] },
       checks: [{ id: 'ready', check_type: 'prometheus_threshold', passed: true, required: true, message: 'ok' }] });

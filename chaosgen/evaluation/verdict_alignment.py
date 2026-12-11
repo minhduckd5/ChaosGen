@@ -220,10 +220,8 @@ def classify_alignment(
             return AlignmentOutcome.FALSE_ALARM, "PASS verdict but IF flagged spike"
         return AlignmentOutcome.ALIGNED, "PASS verdict with quiet IF window"
 
-    if verdict == ExperimentVerdict.PARTIAL:
-        if any_spike:
-            return AlignmentOutcome.PARTIAL_MATCH, "PARTIAL verdict with IF spike (weak positive)"
-        return AlignmentOutcome.MISSED_ANOMALY, "PARTIAL verdict without IF spike"
+    if verdict == ExperimentVerdict.INCONCLUSIVE:
+        return AlignmentOutcome.EXCLUDED, "INCONCLUSIVE run: no answer to align with"
 
     return AlignmentOutcome.EXCLUDED, f"unknown verdict: {verdict}"
 
@@ -298,7 +296,7 @@ def _build_summary(runs: Sequence[RunAlignmentResult]) -> AlignmentSummary:
     fail_spike = sum(1 for r in fail_runs if r.window_score.any_spike)
     pass_runs = [r for r in evaluable if r.verdict == ExperimentVerdict.PASS.value]
     pass_quiet = sum(1 for r in pass_runs if not r.window_score.any_spike)
-    partial_runs = [r for r in evaluable if r.verdict == ExperimentVerdict.PARTIAL.value]
+    partial_runs = [r for r in evaluable if r.verdict == "partial"]  # PARTIAL retired 2026-12-11: always empty
     partial_spike = sum(1 for r in partial_runs if r.window_score.any_spike)
 
     return AlignmentSummary(

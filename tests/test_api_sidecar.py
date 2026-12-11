@@ -502,7 +502,7 @@ class TestApiAuditVerdict:
         assert failure.json()["presentation"]["status_label"] == "FAIL"
         assert failure.json()["presentation"]["improvement_notes"]
 
-        report.verdict = ExperimentVerdict.PARTIAL
+        report.verdict = ExperimentVerdict.INCONCLUSIVE
         report.metadata["run_outcome"] = "INCONCLUSIVE"
         inconclusive = client.get("/v1/verdict/last")
         assert inconclusive.status_code == 200
@@ -527,13 +527,15 @@ class TestApiAuditVerdict:
                    notes="bypass failover")
         store.emit(event_type="verdict", actor="tester", path_used="ai_hitl", outcome="pass")
         store.emit(event_type="verdict", actor="tester", path_used="ai_hitl", outcome="inconclusive")
+        store.emit(event_type="verdict", actor="tester", path_used="ai_hitl", outcome="partial")  # pre-2026-12-11
 
         monkeypatch.setenv("CHAOSGEN_AUDIT_LOG", str(path))
         resp = client.get("/v1/audit/summary")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["total"] == 7
-        assert (data["pass"], data["fail"], data["partial"], data["inconclusive"]) == (1, 0, 0, 1)
+        assert data["total"] == 8
+        assert "partial" not in data
+        assert (data["pass"], data["fail"], data["inconclusive"]) == (1, 1, 1)  # a retired partial counts as fail
         assert (data["success"], data["failure"], data["aborted"], data["blocked"]) == (2, 1, 1, 0)
 
 

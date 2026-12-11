@@ -212,7 +212,7 @@ class TestMissingKubeconfigInjectGate:
 
         ChaosOrchestrator._execute_injection(orch)
 
-        assert orch.last_outcome == "FAIL"
+        assert orch.last_outcome == "BLOCKED"
         assert any(
             ev == "inject_started"
             and fields.get("outcome") == "blocked"
