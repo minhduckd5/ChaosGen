@@ -215,3 +215,16 @@ def test_generate_route_plans_a_school_profile_from_its_own_analyze(client, monk
     assert reply.json()["kind"] == "kubernetes" and len(reply.json()["filed"]) == 1
     [proposal] = host_proposals.load()
     assert proposal["profile_id"] == "school1" and proposal["kind"] == "kubernetes"
+
+
+def test_generated_batches_are_checked_by_the_run_builders_check_on_their_pin(monkeypatch):
+    """The route Check binds the run target to the steps' pin, so a non-active school profile is checked there."""
+    from chaosgen.api.routes import batch, host_faults
+
+    seen = []
+    monkeypatch.setattr(batch, "check", lambda payload, orch: seen.append((payload, orch)) or passing(payload))
+    orch = Orch()
+    target = host_faults._profile_target(school_profile(), orch)
+    assert target.check(request([{"unit": "application", "fault": "cpu", "dose": 20, "seconds": 30}]), 3)["valid"]
+    [(payload, used)] = seen
+    assert used is orch and payload["stages"][0]["steps"][0]["pinned_infra_id"] == "connect-kubernetes:school1"

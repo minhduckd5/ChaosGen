@@ -454,14 +454,10 @@ def _profile_target(saved, orch):
 
 
 def _batch_check(orch):
+    """The Run builder's own batch Check: bound to the system the steps are pinned to, which need not be active."""
     from chaosgen.api.routes import batch
-    from chaosgen.evaluation.batch_check import check_batch
 
-    def batch_check(payload: dict[str, Any]) -> dict[str, Any]:
-        return check_batch(payload, gate=orch._direct_run_block_reason,
-                           blast=orch.blast_radius_controller.validate_experiment, limits=batch._limits(orch),
-                           containers=batch._containers(orch), translate=orch.translator.translate)
-    return batch_check
+    return lambda payload: batch.check(payload, orch)
 
 
 def _orchestrator(request: Request):
