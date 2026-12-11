@@ -59,7 +59,7 @@ def batch_verdict(*, name: str, content_id: str, outcome: str, stopped: Optional
 EFFECT_LEAD_SECONDS = 60     # same window shape as a Bare Metal run (host_fault_verdict.effect_window)
 EFFECT_TAIL_SECONDS = 300
 MIN_EFFECT_MINUTES = 5
-_UNTESTED = ("ABORTED", "BLOCKED", "NO_TARGET", "ERROR")
+_UNTESTED = ("ABORTED", "BLOCKED", "NO_TARGET", "ERROR", "INCONCLUSIVE")  # no answer: kept out of the class, as on Bare Metal
 RESILIENCE_TEXT = {
     "resilient": "Users saw no impact during the batch or after it, and every step recovered.",
     "recovered": "Users were affected, and the system came back by itself before the run window closed.",
@@ -116,7 +116,34 @@ def resilience(verdict: Dict[str, Any], effect: Optional[Dict[str, Any]]) -> Dic
     if not effect or effect.get("status") not in ("observed", "none"):
         detail = (effect or {}).get("detail")
         return {"class": "not_judged", "reason": RESILIENCE_TEXT["not_judged"] + (f" {detail}" if detail else "")}
-    return impact_class(effect) or {"class": "resilient", "reason": RESILIENCE_TEXT["resilient"]}
+    felt = impact_class(effect)
+    if felt:
+        return felt
+    crashed = crashed_unseen(effect)
+    if crashed:
+        return {"class": "untested", "reason": crashed}
+    return {"class": "resilient", "reason": RESILIENCE_TEXT["resilient"]}
+
+
+# faults that restart their target on purpose: a restart in their window is the fault, not a crash
+RESTARTING_FAULTS = frozenset({"process_kill", "node_failure", "service_failure", "pod_failure", "container_kill"})
+
+
+def crashed_unseen(effect: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Why "no user impact" cannot be claimed: a target restarted during faults that do not restart it, so it crashed,
+    and users were not seen to suffer only because too few requests came. School monolith 8ab966a46042 (2026-12-11):
+    the app was OOM-killed under a 1.5Gi memory stress, traffic over the window stayed at 0.8x (comparable), and Analyze
+    triaged the restart TRANSIENT for lack of user impact. None when no restart was recorded, when a fault was meant
+    to restart the target, or when the batch's faults are unknown (run windows read before 2026-12-11)."""
+    restarts = (effect or {}).get("target_restarts") or []
+    if not restarts or (effect or {}).get("restart_planned") is not False:
+        return None
+    where = ", ".join(sorted({f"{r['unit']} ({r['signal'].replace('_', ' ')}"
+                              + (f", {_clock(r['minute_end'] - 60)} UTC)" if r.get("minute_end") else ")")
+                              for r in restarts}))
+    return (f"The target restarted during a fault that does not restart it: {where}. It crashed, and no user impact "
+            "showed only because too few requests came to fail. A crash of a serving unit is user impact, so "
+            "resilience was not tested.")
 
 
 def impact_class(effect: Dict[str, Any]) -> Optional[Dict[str, Any]]:

@@ -179,7 +179,17 @@ def test_the_summary_keeps_what_the_verdict_needs_and_marks_the_target():
                                                 "first_minute_end": 1260, "last_minute_end": 1440, "peak": 0.098,
                                                 "minutes": 4, "baseline_p95": 0.02, "material_limit": 0.04}
     quiet = summarize_effect({"user_impact": {"windows": []}, "services": []}, {}, "backend-jvm")
-    assert quiet["status"] == "none"
+    assert quiet["status"] == "none" and quiet["traffic"] == {"status": "unknown", "ratios": {}}
+    workload = {"status": "different", "services": {"gateway": {"ratio": 0.38281, "status": "different"},
+                                                    "web": {"ratio": None, "status": "different"}}}
+    fell = summarize_effect({"user_impact": {"windows": [], "workload": workload}, "services": []}, {}, "backend-jvm")
+    assert fell["traffic"] == {"status": "different", "ratios": {"gateway": 0.38}}
+    assert fell["target_restarts"] == []
+    lifecycle = {"signal": "pod_lifecycle", "last_minute_end": 1797002280}
+    services = [{"service": "application", "triage": {"deviations": [lifecycle, {"signal": "jvm_cpu"}]}},
+                {"service": "postgres", "triage": {"deviations": [dict(lifecycle)]}}]
+    crashed = summarize_effect({"user_impact": {"windows": []}, "services": services}, {}, "application")
+    assert crashed["target_restarts"] == [{"unit": "application", "signal": "pod_lifecycle", "minute_end": 1797002280}]
 
 
 def test_the_effect_adds_an_optional_check_and_never_flips_the_verdict():

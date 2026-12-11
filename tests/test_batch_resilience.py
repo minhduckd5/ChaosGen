@@ -81,7 +81,7 @@ def test_a_failed_recovery_check_is_collapsed_without_analyze():
     assert bv.resilience(verdict(outcome="FAIL", recovery="fail"), None)["class"] == "collapsed"
 
 
-@pytest.mark.parametrize("outcome", ["ABORTED", "BLOCKED", "ERROR"])
+@pytest.mark.parametrize("outcome", ["ABORTED", "BLOCKED", "ERROR", "INCONCLUSIVE"])
 def test_a_batch_that_did_not_run_to_an_answer_is_untested(outcome):
     assert bv.resilience(verdict(outcome=outcome), effect())["class"] == "untested"
     assert bv.resilience(verdict(run_id=None), effect())["class"] == "untested"
@@ -148,6 +148,24 @@ def test_batch_verdict_route_rates_the_batch_once_and_caches_the_analyze(routes)
     assert len(calls) == 2
 
 
+def test_a_run_read_before_keeps_its_cached_evidence_and_is_not_analyzed_again(routes):
+    # 2026-12-11: new run windows keep traffic and target restarts under a new cache key; an earlier window must not
+    # be analyzed again, so a run rated before keeps the evidence and class it had
+    import hashlib
+
+    from chaosgen.advisor.report_store import batch_verdict_path, save_batch_verdict
+
+    client, calls, _ = routes
+    save_batch_verdict(verdict())
+    parts = [CONTENT, [RUN], "clean-baseline"]
+    earlier = batch_verdict_path(CONTENT).with_name(
+        f"effect-{hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]}.json")
+    earlier.parent.mkdir(parents=True, exist_ok=True)
+    earlier.write_text(json.dumps(effect()), encoding="utf-8")
+    assert client.get(f"/v1/batch/verdict/{CONTENT}").json()["resilience"]["class"] == "resilient"
+    assert calls == []
+
+
 def test_batch_on_another_system_is_not_judged_and_not_analyzed(routes, monkeypatch):
     from chaosgen.advisor.report_store import save_batch_verdict
     from chaosgen.api.routes import telemetry
@@ -205,3 +223,58 @@ def test_latest_verdict_without_a_kubernetes_run_id_is_left_unrated(routes):
         claim="c", verdict="pass", rationale="r", checks=[], experiment_name="legacy", metadata={}))
     last = client.get("/v1/verdict/last").json()["metadata"]
     assert "resilience" not in last and "resilience_pending" not in last and calls == []
+
+
+def _traffic(status, **ratios):
+    return {"status": status, "ratios": ratios}
+
+
+def test_traffic_against_the_baseline_is_shown_but_never_rated():
+    # monolith CPU runs c90abd5c0f32 / c792d81e60ce (2026-12-11): 0.42x only because the baseline was class hours
+    fell = _traffic("different", gateway=0.42)
+    assert bv.resilience(verdict(), dict(effect(), traffic=fell))["class"] == "resilient"
+    assert bv.resilience(verdict(), dict(effect(impact(720, 780)), traffic=fell))["class"] == "recovered"
+
+
+RESTART = [{"unit": "application", "signal": "pod_lifecycle", "minute_end": 1797002280}]
+
+
+def test_a_target_that_crashed_unseen_under_a_fault_that_does_not_restart_it_is_untested():
+    # school monolith 8ab966a46042 (2026-12-11): OOM-killed under memory stress, traffic 0.8x (comparable), no impact
+    quiet = dict(effect(), traffic=_traffic("comparable", gateway=0.82), target_restarts=RESTART, restart_planned=False)
+    rating = bv.resilience(verdict(), quiet)
+    assert rating["class"] == "untested"
+    assert "application (pod lifecycle, 15:17 UTC)" in rating["reason"] and "crashed" in rating["reason"]
+
+
+def test_a_planned_restart_an_unknown_batch_or_seen_impact_keep_their_class():
+    planned = dict(effect(), target_restarts=RESTART, restart_planned=True)  # a pod kill restarts its target by design
+    assert bv.resilience(verdict(), planned)["class"] == "resilient"
+    assert bv.resilience(verdict(), dict(effect(), target_restarts=RESTART))["class"] == "resilient"  # faults unknown
+    seen = dict(effect(impact(720, 780)), target_restarts=RESTART, restart_planned=False)
+    assert bv.resilience(verdict(), seen)["class"] == "recovered"
+
+
+def test_the_fault_types_that_restart_their_target_on_purpose():
+    assert {"pod_failure", "container_kill", "process_kill"} <= bv.RESTARTING_FAULTS
+    assert not {"resource_exhaustion", "network_latency", "packet_loss"} & bv.RESTARTING_FAULTS
+
+
+def test_restart_planned_reads_the_approved_batch_and_stays_unknown_without_it(monkeypatch):
+    from chaosgen.advisor import report_store
+    from chaosgen.api.routes import batch as batch_routes
+
+    def step(kind):
+        return {"faults": [{"fault_type": kind}]}
+
+    saved = {"q1": {"stages": [{"steps": [step("resource_exhaustion")]}]},
+             "q2": {"stages": [{"steps": [step("network_latency")]}, {"steps": [step("pod_failure")]}]}}
+
+    def load(queue_id, part):
+        if queue_id not in saved:
+            raise FileNotFoundError(queue_id)
+        return saved[queue_id]
+    monkeypatch.setattr(report_store, "load_batch_run", load)
+    assert batch_routes._restart_planned({"queue_id": "q1"}) is False
+    assert batch_routes._restart_planned({"queue_id": "q2"}) is True
+    assert batch_routes._restart_planned({"queue_id": "q3"}) is None and batch_routes._restart_planned({}) is None

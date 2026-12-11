@@ -275,6 +275,9 @@ def effect_window(receipt: dict[str, Any]) -> dict[str, int] | None:
     return {"observation_start": start, "observation_minutes": minutes, "baseline_end": start}
 
 
+RESTART_SIGNALS = ("pod_lifecycle", "restarts")  # Kubernetes pod events; a Bare Metal unit's restart count
+
+
 def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit: str | list[str]) -> dict[str, Any]:
     """The parts of an Analyze report a verdict needs; status observed when users or the target unit were affected."""
     impact = (report.get("user_impact") or {}).get("windows") or []
@@ -298,10 +301,21 @@ def summarize_effect(report: dict[str, Any], window: dict[str, int], target_unit
         parts.append("flagged: " + ", ".join(f"#{e['rank']} {e['unit']}" for e in eligible))
     if paths:
         parts.append("paths: " + ", ".join(f"{p['caller']}→{p['callee']} {p['status']}" for p in paths))
+    # the entry points' traffic against the baseline, shown with the evidence; not rated: a busy baseline (school
+    # class hours) makes the lab's own light load look like a drop (monolith CPU runs c90abd5c0f32, c792d81e60ce)
+    workload = (report.get("user_impact") or {}).get("workload") or {}
+    traffic = {"status": workload.get("status") or "unknown",
+               "ratios": {svc: round(row["ratio"], 2) for svc, row in (workload.get("services") or {}).items()
+                          if row.get("ratio") is not None}}
+    # a target that restarted in the window, even when Analyze triaged it as no user impact (too little traffic to show)
+    restarts = [{"unit": name, "signal": d["signal"], "minute_end": d.get("last_minute_end")}
+                for name, row in services.items() if name in targets
+                for d in ((row.get("triage") or {}).get("deviations") or []) if d.get("signal") in RESTART_SIGNALS]
     return {"status": "observed" if windows or target_flagged else "none",
             "detail": "; ".join(parts) or "Analyze saw no user impact and did not flag the target unit.",
             "window": window, "impact_windows": windows, "eligible": eligible, "network_paths": paths,
-            "target_flagged": target_flagged, "log_cross_check": report.get("log_cross_check") or []}
+            "target_flagged": target_flagged, "log_cross_check": report.get("log_cross_check") or [], "traffic": traffic,
+            "target_restarts": restarts}
 
 
 def with_effect(report: ExpectationVerdictReport, effect: dict[str, Any]) -> ExpectationVerdictReport:

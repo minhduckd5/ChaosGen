@@ -281,9 +281,14 @@ def _effect_cache(verdict: dict[str, Any], audited: list[dict] | None = None) ->
                     "detail": "Run-window Analyze needs the batch's runs on one system; they span several."}
         profile_id = next(iter(systems))
     runs = sorted(s["run_id"] for stage in verdict["stages"] for s in stage["steps"] if s.get("run_id"))
-    parts = [verdict["content_id"], runs, "clean-baseline"] + ([profile_id] if profile_id else [])
-    key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
-    return window, profile_id, batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
+    def path(*tags: str):
+        parts = [verdict["content_id"], runs, *tags] + ([profile_id] if profile_id else [])
+        key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+        return batch_verdict_path(verdict["content_id"]).with_name(f"effect-{key}.json")
+    # New windows keep the traffic and target restarts (2026-12-11). A run read before keeps the evidence it was rated
+    # on: Analyze is not run again, and without target_restarts its class cannot change.
+    current, earlier = path("clean-baseline", "traffic-restarts"), path("clean-baseline")
+    return window, profile_id, earlier if earlier.exists() and not current.exists() else current
 
 
 def cached_resilience(verdict: dict[str, Any]) -> dict[str, Any]:
@@ -336,10 +341,26 @@ async def _run_window_evidence(verdict: dict[str, Any]) -> dict[str, Any] | None
             report = await analyze(window["observation_minutes"], window["observation_start"], window["baseline_end"])
         except HTTPException as exc:  # busy, unreachable or retention: shown, retried on the next request
             return {"status": "not_measured", "detail": f"Analyze over the run window failed: {exc.detail}", "window": window}
-        effect = {**summarize_effect(report, window, bv.targets(verdict)), "baseline": baseline}
+        effect = {**summarize_effect(report, window, bv.targets(verdict)), "baseline": baseline,
+                  "restart_planned": _restart_planned(verdict)}
         cached.parent.mkdir(parents=True, exist_ok=True)
         cached.write_text(json.dumps(effect, indent=2), encoding="utf-8")
         return effect
+
+
+def _restart_planned(verdict: dict[str, Any]) -> bool | None:
+    """Whether the batch's own faults restart their target (a pod kill), from the batch its run approved; None when
+    that batch was not recorded, so a restart is never called a crash without knowing what was injected."""
+    from chaosgen.advisor.report_store import load_batch_run
+    from chaosgen.evaluation import batch_verdict as bv
+
+    try:
+        batch = load_batch_run(verdict["queue_id"], "batch")
+    except (KeyError, FileNotFoundError):
+        return None
+    kinds = {f.get("fault_type") for stage in batch.get("stages") or [] for step in stage.get("steps") or []
+             for f in step.get("faults") or []}
+    return bool(kinds & bv.RESTARTING_FAULTS)
 
 
 @router.get("/batch/templates", summary="Batch templates saved to the Catalog (read-only)")
