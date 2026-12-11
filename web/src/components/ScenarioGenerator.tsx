@@ -35,16 +35,6 @@ function Card({ s, anomalies, onLoad }: { s: GeneratedScenario; anomalies: Gener
 
 const TITLE = 'Generate chaos scenarios from these anomalies';
 
-/** The same panel where the generator cannot plan this environment's faults yet, so it never moves or disappears. */
-export function ScenarioGeneratorUnavailable({ envName }: { envName: string }) {
-  return <section className="ui-panel mt-4 space-y-2 text-xs" data-testid="scenario-generator" aria-labelledby="generator-title">
-    <h3 id="generator-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-      <Sparkles className="h-4 w-4 text-cyan-400" aria-hidden /> {TITLE}</h3>
-    <p className="text-zinc-400" data-testid="generator-unavailable">Not available for {envName} yet: the generator plans faults
-      for Bare Metal profiles and the Boutique lab. Use Draft fault on an eligible service to test one finding.</p>
-  </section>;
-}
-
 /** Track A: chaos scenarios generated from the anomalies this Analyze window caught. Proposals only: loading one
  *  fills the Run builder, where Check, Send to queue and Arm stay with the operator. */
 export function ScenarioGenerator({ profileId, window: w, model, onLoaded, auto }: {

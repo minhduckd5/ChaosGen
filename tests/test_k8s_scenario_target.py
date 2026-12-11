@@ -152,3 +152,66 @@ def test_automatic_generation_after_a_boutique_analyze_files_kubernetes_proposal
     assert asyncio.run(run())["status"] == "started"
     [proposal] = host_proposals.load()
     assert proposal["kind"] == "kubernetes" and proposal["trigger"] == "auto" and proposal["scenario"]["batch"]
+
+
+SCHOOL_REPORT = {"user_impact": {"windows": []}, "network_paths": [], "services": [
+    {"service": "application", "triage": {"experiment_eligible": True, "corroborating_impact": [],
+                                          "deviations": [{"signal": "jvm_cpu", "outside_minutes": 9}]}}]}
+
+
+def school_profile(*, container=False):
+    from chaosgen.config.settings import KubernetesConnectProfile
+
+    units = [{"name": "application", "resources": "jvm_actuator", "namespace": "lab-monolith"}]
+    if container:
+        units.append({"name": "app-container", "resources": "container", "namespace": "lab-monolith",
+                      "workload": "application"})
+    return KubernetesConnectProfile(profile_id="school1", name="school monolith", default_namespace="lab-monolith",
+                                    telemetry={"enabled": True, "units": units})
+
+
+def test_a_profile_without_container_metrics_offers_only_what_its_scrape_can_measure():
+    assert k8s.profile_faults(school_profile()) == ("kill", "cpu", "latency")
+    assert "memory" in k8s.profile_faults(school_profile(container=True))
+
+
+def test_check_refuses_a_fault_the_unit_does_not_allow_without_calling_batch_check():
+    calls = []
+    target = k8s.target("school1", "lab-monolith", ["application"], lambda b: calls.append(b) or passing(b),
+                        faults=k8s.SCRAPE_ONLY_FAULTS)
+    refused = target.check(request([{"unit": "application", "fault": "memory", "dose": 512, "seconds": 60}]), 3)
+    assert not refused["valid"] and "does not allow memory" in refused["checks"][0]["detail"] and calls == []
+    assert target.check(request([{"unit": "application", "fault": "cpu", "dose": 20, "seconds": 30}]), 3)["valid"]
+
+
+def test_a_school_profile_becomes_a_target_on_its_own_namespace_and_pin(monkeypatch):
+    from chaosgen.api.routes import host_faults
+
+    monkeypatch.setattr(host_faults, "_batch_check", lambda orch: passing)
+    target = host_faults._profile_target(school_profile(), Orch())
+    assert target.namespace == "lab-monolith" and target.infra_id == "connect-kubernetes:school1"
+    assert [(u.name, u.role, u.allowed_faults) for u in target.telemetry.units] == [
+        ("application", "target", ("kill", "cpu", "latency"))]
+    generated = generate(SCHOOL_REPORT, target, max_parallel=3)
+    assert generated["kind"] == "kubernetes" and generated["scenarios"]
+    step = generated["scenarios"][0]["batch"]["stages"][0]["steps"][0]
+    assert step["target"] == {"type": "service", "name": "application", "namespace": "lab-monolith"}
+    assert step["pinned_infra_id"] == "connect-kubernetes:school1"
+
+
+def test_generate_route_plans_a_school_profile_from_its_own_analyze(client, monkeypatch):
+    from chaosgen.api.routes import host_faults, telemetry
+
+    monkeypatch.setattr(host_faults, "_kubernetes_profile", lambda system: school_profile() if system == "school1" else None)
+    monkeypatch.setattr(host_faults, "_batch_check", lambda orch: passing)
+
+    async def analyze(system, minutes, hours, start, inspect, baseline_end):
+        assert system == "school1"
+        return {"report": SCHOOL_REPORT, "live_window": {"observation_start": start}}
+    monkeypatch.setattr(telemetry, "_analyze_system_live", analyze)
+    reply = client.post("/v1/telemetry/systems/school1/generate-scenarios", headers=H,
+                        json={"observation_start": 600, "observation_minutes": 10})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["kind"] == "kubernetes" and len(reply.json()["filed"]) == 1
+    [proposal] = host_proposals.load()
+    assert proposal["profile_id"] == "school1" and proposal["kind"] == "kubernetes"

@@ -14,6 +14,10 @@ from typing import Any, Callable, Optional
 FAULTS = ("kill", "cpu", "memory", "latency", "loss")
 # The traffic source must keep running: it is how impact is measured (Track A lesson: the client is in the blast radius).
 PROTECTED = ("loadgenerator",)
+# What a profile observer with only the app's own scrape can see (the school observers: no kube-state-metrics, no
+# cAdvisor): a kill as pods missing the scrape, CPU as the JVM's process CPU, latency as the scrape's own time. Memory
+# needs a container (cAdvisor) unit; without one only a crash shows, so a stress the app survives has no answer.
+SCRAPE_ONLY_FAULTS = ("kill", "cpu", "latency")
 NAME = re.compile(r"[^a-z0-9-]+")
 
 
@@ -53,9 +57,13 @@ class KubernetesTarget:
     def check(self, request: dict[str, Any], max_parallel: int) -> dict[str, Any]:
         """The batch Check on the Chaos Mesh form of ``request``; the batch rides along for Approve."""
         batch = to_batch(request, self.namespace, self.infra_id)
+        units = {u.name: u for u in self.telemetry.units}
         unknown = [f"stage {s} step {i}: {st['fault']} is not a Kubernetes fault the generator can plan"
                    for s, stage in enumerate(request["stages"], 1) for i, st in enumerate(stage["steps"], 1)
                    if st["fault"] not in FAULTS]
+        unknown += [f"stage {s} step {i}: {st['unit']} does not allow {st['fault']} on this system"
+                    for s, stage in enumerate(request["stages"], 1) for i, st in enumerate(stage["steps"], 1)
+                    if st["fault"] in FAULTS and st["fault"] not in getattr(units.get(st["unit"]), "allowed_faults", ())]
         crowded = [f"stage {s}: {len(stage['steps'])} steps, more than {max_parallel} in parallel"
                    for s, stage in enumerate(request["stages"], 1) if len(stage["steps"]) > max_parallel]
         if unknown or crowded:
@@ -67,12 +75,18 @@ class KubernetesTarget:
 
 def target(profile_id: str, namespace: str, services: list[str], batch_check: Callable[[dict[str, Any]], dict[str, Any]],
            *, entry_points: tuple[str, ...] = (), max_fault_seconds: int = 120,
-           infra_id: Optional[str] = None) -> KubernetesTarget:
+           infra_id: Optional[str] = None, faults: tuple[str, ...] = FAULTS) -> KubernetesTarget:
     units = tuple(Unit(name=s, role="protected" if s in PROTECTED else "target",
-                       allowed_faults=() if s in PROTECTED else FAULTS, service=s) for s in services)
+                       allowed_faults=() if s in PROTECTED else faults, service=s) for s in services)
     return KubernetesTarget(profile_id=profile_id, namespace=namespace, infra_id=infra_id, batch_check=batch_check,
                             telemetry=Telemetry(units=units, entry_points=tuple(EntryPoint(e) for e in entry_points),
                                                 max_fault_seconds=max_fault_seconds))
+
+
+def profile_faults(saved: Any) -> tuple[str, ...]:
+    """The faults a saved Kubernetes profile can measure: memory only with a container (cAdvisor) unit."""
+    units = getattr(getattr(saved, "telemetry", None), "units", None) or []
+    return SCRAPE_ONLY_FAULTS + (("memory",) if any(u.resources == "container" for u in units) else ())
 
 
 def _fault(step: dict[str, Any]) -> dict[str, Any]:

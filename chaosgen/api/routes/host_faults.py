@@ -371,7 +371,8 @@ async def generate_host_scenarios(system: str, body: GenerateRequest, request: R
         result = await telemetry._analyze_boutique_live(body.observation_minutes, body.baseline_hours,
                                                         body.observation_start, False, body.baseline_end)
     else:
-        saved = _host_profile(system)
+        kube = _kubernetes_profile(system)
+        saved = _profile_target(kube, _orchestrator(request)) if kube is not None else _host_profile(system)
         result = await telemetry._analyze_system_live(system, body.observation_minutes, body.baseline_hours,
                                                        body.observation_start, False, body.baseline_end)
     found = _catalog_lookup(system, result["report"], "manual", body.use_model, body.generate_anyway)
@@ -413,7 +414,7 @@ def _catalog_lookup(system: str, report: dict[str, Any], trigger: str, model_req
     from chaosgen.evaluation.host_scenario_generator import anomalies
     from chaosgen.storage import catalog_lookups
 
-    environment = "kubernetes" if _is_boutique(system) else "host"
+    environment = "kubernetes" if _is_boutique(system) or _kubernetes_profile(system) is not None else "host"
     found = catalog_lookup.lookup(environment, anomalies(report), _profiles_of(system))
     if found["signals"]:
         catalog_lookups.append(system=system, environment=environment, trigger=trigger, lookup=found,
@@ -429,6 +430,40 @@ def _is_boutique(system: str) -> bool:
     return system == BOUTIQUE.id or system in {p.profile_id for p in _boutique_linked_profiles()}
 
 
+def _kubernetes_profile(system: str):
+    """A saved Kubernetes Connect profile with its own analysis set up (the school monolith and modulith), or None.
+    Profiles linked to the Boutique source go through the Boutique target instead."""
+    from chaosgen.config.settings import load_settings
+
+    if _is_boutique(system):
+        return None
+    return next((p for p in load_settings().connect.kubernetes_profiles
+                 if p.profile_id == system and p.telemetry.enabled), None)
+
+
+def _profile_target(saved, orch):
+    """A Kubernetes profile as a generator target: its own namespace and units, steps pinned to it (Check runs a pinned
+    step on its own profile, active or not), and only the faults its observer can measure."""
+    from chaosgen.config.infra_id import profile_infra_id
+    from chaosgen.evaluation import k8s_scenario_target
+
+    units = list(dict.fromkeys(u.name for u in saved.telemetry.units if u.name))
+    return k8s_scenario_target.target(saved.profile_id, saved.default_namespace, units, _batch_check(orch),
+                                      infra_id=profile_infra_id("kubernetes", saved.profile_id),
+                                      faults=k8s_scenario_target.profile_faults(saved))
+
+
+def _batch_check(orch):
+    from chaosgen.api.routes import batch
+    from chaosgen.evaluation.batch_check import check_batch
+
+    def batch_check(payload: dict[str, Any]) -> dict[str, Any]:
+        return check_batch(payload, gate=orch._direct_run_block_reason,
+                           blast=orch.blast_radius_controller.validate_experiment, limits=batch._limits(orch),
+                           containers=batch._containers(orch), translate=orch.translator.translate)
+    return batch_check
+
+
 def _orchestrator(request: Request):
     orch = getattr(request.app.state, "orchestrator", None)
     if orch is None:
@@ -440,22 +475,14 @@ def _kubernetes_target(system: str, orch):
     """The Boutique lab as a generator target: its roster as units, scenarios checked by the Run builder's batch Check
     (read-only). Steps are pinned to the linked Kubernetes profile, so Check refuses them unless that profile is the
     active one: the operator makes it active, never the generator."""
-    from chaosgen.api.routes import batch
     from chaosgen.api.routes.telemetry import _boutique_linked_profiles
     from chaosgen.config.infra_id import profile_infra_id
     from chaosgen.evaluation import k8s_scenario_target
-    from chaosgen.evaluation.batch_check import check_batch
     from chaosgen.ingestion.live_evidence import BOUTIQUE
 
     linked = [p.profile_id for p in _boutique_linked_profiles()]
     pin = system if system in linked else (linked[0] if linked else None)
-
-    def batch_check(payload: dict[str, Any]) -> dict[str, Any]:
-        return check_batch(payload, gate=orch._direct_run_block_reason,
-                           blast=orch.blast_radius_controller.validate_experiment, limits=batch._limits(orch),
-                           containers=batch._containers(orch), translate=orch.translator.translate)
-
-    return k8s_scenario_target.target(system, BOUTIQUE.namespace, list(BOUTIQUE.roster), batch_check,
+    return k8s_scenario_target.target(system, BOUTIQUE.namespace, list(BOUTIQUE.roster), _batch_check(orch),
                                       infra_id=profile_infra_id("kubernetes", pin) if pin else None)
 
 
@@ -488,10 +515,14 @@ def auto_generate(system: str, result: dict[str, Any], operator: str, orch=None)
     from chaosgen.storage import host_proposals
 
     saved = next((p for p in load_settings().connect.host_profiles if p.profile_id == system), None)
-    if saved is None and orch is not None and _is_boutique(system):
-        saved = _kubernetes_target(system, orch)
+    if saved is None and orch is not None:
+        kube = _kubernetes_profile(system)
+        if _is_boutique(system):
+            saved = _kubernetes_target(system, orch)
+        elif kube is not None:
+            saved = _profile_target(kube, orch)
     if saved is None:
-        return {"status": "not_available", "reason": "The generator plans Bare Metal and Boutique lab faults only."}
+        return {"status": "not_available", "reason": "The generator plans Bare Metal and Kubernetes profile faults only."}
     found = anomalies(result["report"])
     if not found:
         return {"status": "skipped", "reason": "No real anomaly in this window."}

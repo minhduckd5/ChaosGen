@@ -858,9 +858,9 @@ it('analyzes a bare-metal system profile with its baseline and without model rev
   expect(screen.getByLabelText('Also send flagged services to the configured model for review.')).toBeDisabled();
   await user.click(screen.getByTestId('analyze-live-evidence-btn'));
   expect(vi.mocked(api.analyzeLiveEvidence).mock.calls[0]).toEqual(
-    [15, false, { system: 'client-server-plan12', baselineHours: 2, autoGenerate: false }]);
-  // the profile has no host driver: automatic generation is shown, disabled, with the reason
-  expect(screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.')).toBeDisabled();
+    [15, false, { system: 'client-server-plan12', baselineHours: 2, autoGenerate: true }]);
+  // a Kubernetes profile generates too (Chaos Mesh batches on its own namespace)
+  expect(screen.getByLabelText('Generate chaos scenarios automatically when a real anomaly is found.')).toBeEnabled();
   expect(screen.getByTestId('test-model-btn')).toBeVisible();
 });
 
