@@ -52,7 +52,8 @@ def _write(rows: list[dict[str, Any]], path: Path) -> None:
 
 def file(profile_id: str, generated: dict[str, Any], window: dict[str, Any], *, created_by: str, trigger: str,
          path: Path | None = None) -> list[dict[str, Any]]:
-    """Store every valid scenario of one generation. A scenario already open with the same content is skipped."""
+    """Store every valid scenario of one generation. A scenario already open with the same content is skipped.
+    Each keeps the anomalies it explains and the whole incident it was generated for (the lookup's key)."""
     path = path or default_path()
     labels = {a["id"]: a for a in generated.get("anomalies", [])}
     with LOCK:
@@ -67,7 +68,8 @@ def file(profile_id: str, generated: dict[str, Any], window: dict[str, Any], *, 
                           "created_at": int(time.time()), "created_by": created_by, "trigger": trigger,
                           "source": generated.get("source"), "model": generated.get("model"), "window": window,
                           "hints": generated.get("hints"),
-                          "scenario": scenario, "anomalies": [labels[e] for e in scenario["explains"] if e in labels]})
+                          "scenario": scenario, "anomalies": [labels[e] for e in scenario["explains"] if e in labels],
+                          "incident_anomalies": list(labels.values())})
             open_content.add((profile_id, scenario["content_id"]))
         rows += added
         proposed = [r for r in rows if r["state"] == "proposed"]

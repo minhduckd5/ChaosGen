@@ -544,11 +544,12 @@ def list_host_proposals() -> dict[str, Any]:
     from chaosgen.storage import host_proposals
 
     from chaosgen.evaluation import catalog_lookup
+    from chaosgen.evaluation.catalog_knowledge import incident_anomalies
 
     catalog = catalog_lookup.index()
     # Known or new is rebuilt on every read: an entry added, deleted or re-saved since generation changes the label
     return {"items": [{**r, "catalog": catalog_lookup.lookup(
-        "kubernetes" if r.get("kind") == "kubernetes" else "host", r.get("anomalies") or [],
+        "kubernetes" if r.get("kind") == "kubernetes" else "host", incident_anomalies(r),
         _profiles_of(r["profile_id"]) if r.get("kind") == "kubernetes" else {r["profile_id"]},
         catalog)} for r in host_proposals.load() if r["state"] == "proposed"]}
 

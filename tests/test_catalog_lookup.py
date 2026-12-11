@@ -108,7 +108,7 @@ def test_pending_approvals_label_each_proposal_on_read(client):
     items = client.get("/v1/host-proposals").json()["items"]
     assert {p["catalog"]["state"] for p in items} == {"new"}
     first = items[0]
-    _, row = known("added-later", first["anomalies"])
+    _, row = known("added-later", first["incident_anomalies"])
     fault_templates.save("added-later", fault_templates.from_host_scenario(first["scenario"]["request"]),
                          environment="host", saved_by="o", knowledge=row["knowledge"])
     relabelled = {p["id"]: p["catalog"] for p in client.get("/v1/host-proposals").json()["items"]}
@@ -198,3 +198,21 @@ def test_a_reject_reason_is_kept_and_the_next_model_generation_is_told(client, m
     assert out["hints"]["rejections"] == 2
     filed = [p for p in host_proposals.load() if p["id"] in out["filed"]]
     assert filed and all(p["hints"] == out["hints"] for p in filed)
+
+
+def test_an_experiment_that_explains_part_of_its_incident_is_keyed_on_the_whole_incident():
+    incident = LATENCY + ERRORS + CPU
+    filed = host_proposals.file(SYSTEM, {"anomalies": incident, "scenarios": [
+        {"content_id": "c" * 64, "explains": [CPU[0]["id"]], "name": "cpu-only"}]}, {}, created_by="o", trigger="manual")[0]
+    assert [a["id"] for a in filed["anomalies"]] == [CPU[0]["id"]]
+    assert ck.incident_anomalies(filed) == incident
+    sig = ck.signature("host", "unknown", ck.incident_anomalies(filed), [], explained=filed["anomalies"])
+    assert sig["signals"] == sorted(catalog_lookup.signals_of(incident)) and sig["explained_ids"] == [CPU[0]["id"]]
+    kind, row = known("cpu-only", incident)
+    row["knowledge"]["signature"] = sig
+    assert look(incident, (kind, row))["state"] == "known"          # the same incident recurring is reused
+    assert look(CPU, (kind, row))["state"] == "new"                 # the explained part alone is another incident
+
+
+def test_a_proposal_filed_before_the_incident_was_kept_falls_back_to_what_it_explains():
+    assert ck.incident_anomalies({"anomalies": CPU}) == CPU and ck.incident_anomalies(None) == []

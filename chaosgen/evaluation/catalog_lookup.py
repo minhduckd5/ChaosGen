@@ -33,7 +33,7 @@ def index() -> dict[str, Any]:
         name = p.get("template") or p.get("batch")
         if name and p.get("state") in ("templated", "batched"):
             saved_from[name] = {"environment": "kubernetes" if p.get("kind") == "kubernetes" else "host",
-                                "signals": signals_of(p.get("anomalies") or [])}
+                                "signals": signals_of(ck.incident_anomalies(p))}
     entries = [("template", r) for r in fault_templates.load_all()] + [("batch", r) for r in batch_templates.load()]
     return {"entries": entries, "saved_from": saved_from}
 

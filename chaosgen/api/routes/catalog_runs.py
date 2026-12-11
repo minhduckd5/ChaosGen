@@ -68,6 +68,13 @@ def _incident_of(proposal: Optional[dict[str, Any]], source: Optional[str]) -> O
                  and source in (r.get("template"), r.get("batch"))), None)
 
 
+def _signature(environment: str, architecture: str, incident: Optional[dict[str, Any]], units: list[str]):
+    from chaosgen.evaluation import catalog_knowledge as ck
+
+    return ck.signature(environment, architecture, ck.incident_anomalies(incident), units,
+                        explained=(incident or {}).get("anomalies") or [])
+
+
 def _profile_of(infra_id: Optional[str]) -> Optional[str]:
     from chaosgen.config.infra_id import parse_infra_id
 
@@ -223,8 +230,7 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
                                      "Use Add to Catalog to keep it as a new entry.")
         architecture = entry.get("architecture") or "unknown"
         knowledge = ck.record(
-            ck.signature(body.environment, architecture, (_incident_of(proposal, source) or {}).get("anomalies") or [],
-                         units),
+            _signature(body.environment, architecture, _incident_of(proposal, source), units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
             ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))
@@ -274,8 +280,7 @@ def add_from_run(body: FromRunRequest, lock: MutatingLockDep = None, operator: O
         if architecture not in {a.value for a in ArchitectureType}:
             raise HTTPException(422, f"Unknown architecture {architecture!r}.")
         knowledge = ck.record(
-            ck.signature(body.environment, architecture, (_incident_of(proposal, source) or {}).get("anomalies") or [],
-                         units),
+            _signature(body.environment, architecture, _incident_of(proposal, source), units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
             ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))

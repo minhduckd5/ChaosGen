@@ -26,10 +26,19 @@ def needs_reason(outcome: Optional[str], resilience_class: Optional[str]) -> boo
     return (outcome or "").upper() == "PASS" and resilience_class in ("recovered", "collapsed")
 
 
+def incident_anomalies(proposal: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The whole incident a proposal was generated for: the anomalies the Catalog lookup keys on. A proposal filed
+    before this was kept holds only the anomalies its scenario explains."""
+    proposal = proposal or {}
+    return proposal.get("incident_anomalies") or proposal.get("anomalies") or []
+
+
 def signature(environment: str, architecture: str, anomalies: list[dict[str, Any]],
-              units: list[str]) -> dict[str, Any]:
-    """What the experiment answers: kind and signal of each explained anomaly. ``units`` are the targets it ran on;
-    they name one system and stay beside the signals, never inside them, so a lookup can match another profile."""
+              units: list[str], explained: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
+    """What the experiment answers: kind and signal of each anomaly of the incident it was generated for, the key
+    the Catalog lookup matches. ``explained`` are the anomalies its faults explain (all of them when omitted).
+    ``units`` are the targets it ran on; they name one system and stay beside the signals, never inside them, so a
+    lookup can match another profile."""
     signals = set()
     for a in anomalies:
         if a.get("kind") == "network_path":
@@ -37,7 +46,9 @@ def signature(environment: str, architecture: str, anomalies: list[dict[str, Any
         elif a.get("signal"):
             signals.add(f"{a.get('kind')}:{a['signal']}")
     return {"environment": environment, "architecture": architecture or "unknown", "signals": sorted(signals),
-            "anomaly_ids": [a["id"] for a in anomalies if a.get("id")], "units": sorted(set(u for u in units if u)),
+            "anomaly_ids": [a["id"] for a in anomalies if a.get("id")],
+            "explained_ids": [a["id"] for a in (anomalies if explained is None else explained) if a.get("id")],
+            "units": sorted(set(u for u in units if u)),
             "recorded": bool(anomalies)}
 
 

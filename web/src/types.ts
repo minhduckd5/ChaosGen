@@ -214,7 +214,7 @@ export interface BatchVerdict {
 /** What makes a Catalog entry KNOWN: an answered run the operator confirmed (chaosgen/evaluation/catalog_knowledge.py). */
 export interface CatalogKnowledge {
   state: 'KNOWN';
-  signature: { environment: string; architecture: string; signals: string[]; anomaly_ids: string[]; units: string[]; recorded: boolean };
+  signature: { environment: string; architecture: string; signals: string[]; anomaly_ids: string[]; explained_ids?: string[]; units: string[]; recorded: boolean };
   run_result: { run_id: string; content_id?: string | null; environment: string; profile: string | null; finished_at: string | null;
     expectation_verdict: string; resilience: string | null; resilience_reason: string | null; residual_risk: string | null };
   origin: { kind: 'model' | 'rules' | 'operator'; model?: string | null; approved_by: string | null; added_by: string;

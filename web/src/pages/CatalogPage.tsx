@@ -362,7 +362,9 @@ const KnowledgeSummary: React.FC<{ knowledge: CatalogKnowledge }> = ({ knowledge
   return <div className="mt-2 rounded border border-industrial-800 bg-industrial-950 p-2 text-[11px] text-zinc-400 space-y-1"
     data-testid="knowledge-summary">
     <p><span className="text-zinc-500">Answers: </span>{signature.recorded && signature.signals.length
-      ? signature.signals.join(', ') : 'no anomalies recorded (built by hand in the Run builder)'}</p>
+      ? signature.signals.join(', ') : 'no anomalies recorded (built by hand in the Run builder)'}
+      {signature.explained_ids && signature.explained_ids.length < signature.anomaly_ids.length
+        && ` (its faults explain ${signature.explained_ids.length} of the incident's ${signature.anomaly_ids.length} anomalies)`}</p>
     <p className="flex flex-wrap items-center gap-1.5"><span className="text-zinc-500">Known from run</span>
       <span className="font-mono">{run.run_id}</span>
       <StatusIndicator variant="compact" status={resilienceStatus(run.resilience)} />
