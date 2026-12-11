@@ -260,6 +260,29 @@ def measure_peer_failures(url: str, target: str, other: str, since: float, until
     return None
 
 
+def container_restarts(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any] | None:
+    """Containers of the injected pods that restarted during the step, from the Kubernetes API (no Prometheus needed:
+    the school observers have no kube-state-metrics). School monolith 8ab966a46042 (2026-12-11): a memory stress
+    OOM-killed the app, and no Prometheus signal of the step could show it. None when nothing restarted."""
+    found = []
+    for pod, containers in sorted(before.items()):
+        now = after.get(pod)
+        if containers is None:
+            continue
+        if now is None:
+            found.append(f"pod {pod} was replaced")
+            continue
+        for name, was in sorted(containers.items()):
+            state = now.get(name)
+            if state and state["restarts"] > was["restarts"]:
+                why = f" ({state['reason']}, exit {state['exit_code']})" if state.get("reason") else ""
+                found.append(f"container {name} in {pod} restarted {was['restarts']} -> {state['restarts']}{why}")
+    if not found:
+        return None
+    return {"status": "observed", "measured": ["container_status"],
+            "detail": "the target crashed: " + "; ".join(found)}
+
+
 def _owns(name: str, pod: str) -> bool:
     return bool(re.fullmatch(rf"{re.escape(name)}-([a-z0-9]+-[a-z0-9]{{5}}|[0-9]+)", pod))
 

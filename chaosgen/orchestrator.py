@@ -1752,6 +1752,7 @@ class ChaosOrchestrator:
         finished_emitted = False
         planning = True  # every step is planned before the first action: a planning error injected nothing
         self._confirmed_pods: Dict[str, List[str]] = {}  # per step: the pods Chaos Mesh confirmed it injected
+        self._containers_before: Dict[str, Dict[str, Any]] = {}  # per step: those pods' containers at injection
         self._inject_failure: Optional[Dict[str, str]] = None  # which step failed to inject, and why
         try:
             steps = [self.current_experiment] + list(self._parallel_peers)
@@ -1913,6 +1914,7 @@ class ChaosOrchestrator:
                     result = self._await_chaos_injected(tracked)
                     if result.get("success"):
                         self._confirmed_pods.setdefault(exp.name, []).extend(result.get("injected_pods") or [])
+                        self._snapshot_containers(exp)
             elif result.get("success") and not (inject and inject.dry_run):
                 result = {"success": False, "error": "Chaos Mesh CR ownership or UID could not be verified"}
         return result, declared
@@ -2229,6 +2231,45 @@ class ChaosOrchestrator:
         if row["effect"]["status"] != "observed" and row["outcome"] == "PASS":
             row["outcome"] = "INCONCLUSIVE"
 
+    def _container_states(self, exp: ChaosExperiment) -> Optional[Dict[str, Any]]:
+        """The step's injected pods and their containers, read from the Kubernetes API; None when unreadable."""
+        pods = sorted(set(getattr(self, "_confirmed_pods", {}).get(exp.name) or []))
+        namespace = exp.target.namespace or "default"
+        names = [pod.split("/", 1)[1] for pod in pods if pod.startswith(f"{namespace}/")]
+        kube = self.get_module("kubectl-chaos")
+        if not names or kube is None:
+            return None
+        try:
+            native = getattr(kube, "_native", None) or kube._native_backend()
+            return native.container_states(namespace, names)
+        except Exception as exc:
+            self.logger.warning("Container status read failed for %s: %s", exp.name, exc)
+            return None
+
+    def _snapshot_containers(self, exp: ChaosExperiment) -> None:
+        from chaosgen.evaluation.batch_verdict import RESTARTING_FAULTS
+
+        if not {fault.fault_type.value for fault in exp.faults} & RESTARTING_FAULTS:
+            states = self._container_states(exp)
+            if states is not None:
+                self._containers_before[exp.name] = states
+
+    def _crash_effect(self, exp: ChaosExperiment, effect: Dict[str, Any]) -> Dict[str, Any]:
+        """A target container that restarted during a fault that does not restart it crashed: that is an effect,
+        listed first, whatever Prometheus saw."""
+        before = getattr(self, "_containers_before", {}).get(exp.name)
+        after = self._container_states(exp) if before is not None else None
+        if after is None:
+            return effect
+        from chaosgen.evaluation.observed_effect import container_restarts
+
+        crash = container_restarts(before, after)
+        if crash is None:
+            return effect
+        rest = effect.get("detail") if effect.get("status") == "observed" else None
+        return {**crash, "measured": crash["measured"] + list(effect.get("measured") or []),
+                "detail": crash["detail"] + (f"; {rest}" if rest else "")}
+
     def _observed_effect(self, since: float, exp: Optional[ChaosExperiment] = None) -> Dict[str, Any]:
         settings = self._cg_settings
         inject = getattr(settings, "inject", None)
@@ -2244,7 +2285,8 @@ class ChaosOrchestrator:
             namespace, faults = exp.target.namespace or "default", [fault.fault_type.value for fault in exp.faults]
             url, session = self._run_prometheus()
             until, read = time.time(), partial(_read_range, session=session)
-            effect = measure_effect(url, namespace, exp.target.name, faults, since, until, read=read)
+            effect = self._crash_effect(exp, measure_effect(url, namespace, exp.target.name, faults, since, until,
+                                                            read=read))
             far = [f.partition_target for f in exp.faults if getattr(f, "partition_target", None)]
             if far and effect.get("status") != "observed":
                 # a partition cuts both sides: the far side's traffic can show it when the target's does not

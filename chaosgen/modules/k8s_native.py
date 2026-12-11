@@ -706,6 +706,26 @@ class NativeK8sBackend:
         ).items
         return self._ok(count=len(items or []))
 
+    def container_states(self, namespace: str, pods: List[str]) -> Dict[str, Optional[Dict[str, Dict[str, Any]]]]:
+        """Read-only: each named pod's containers with their restart count and last termination reason. None for a
+        pod that is gone (replaced). Needs only list on pods, as count_pods does."""
+        from kubernetes import client
+
+        v1 = client.CoreV1Api(self._client())
+        out: Dict[str, Optional[Dict[str, Dict[str, Any]]]] = {}
+        for pod in pods:
+            items = v1.list_namespaced_pod(namespace, field_selector=f"metadata.name={pod}",
+                                           _request_timeout=self._timeout()).items or []
+            if not items:
+                out[pod] = None
+                continue
+            out[pod] = {}
+            for c in items[0].status.container_statuses or []:
+                last = c.last_state.terminated if c.last_state and c.last_state.terminated else None
+                out[pod][c.name] = {"restarts": int(c.restart_count or 0), "reason": last.reason if last else None,
+                                    "exit_code": last.exit_code if last else None}
+        return out
+
     def list_ephemeral(self, params: Dict[str, Any]) -> Dict[str, Any]:
         items, skipped = self._list_chaos(params)
         return self._ok(
