@@ -186,6 +186,7 @@ def set_up_target(
                     "threshold": body.min_ready,
                     "window_seconds": body.within_seconds,
                     "sample_interval_seconds": 5,
+                    "lookback_delta": "5m",  # the floor in _ready_query needs it: a dropped target ends by staleness
                 }],
                 "abort_if": {
                     "url": prometheus,

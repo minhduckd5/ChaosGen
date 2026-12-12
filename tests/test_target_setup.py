@@ -75,6 +75,8 @@ def test_scrape_fallbacks_read_zero_while_the_observer_still_scrapes(setup):
     check = settings.evaluation.criteria_for(namespace="default", name="cart")
     assert check["expectations"][0]["query"].endswith(" or 0 * count(up)")
     assert check["abort_if"]["query"].endswith(" or 0 * count(up)")
+    # With the range reader's 1 s lookback the floor read 0 wherever another target was scraped (false FAIL, 12-12).
+    assert check["expectations"][0]["lookback_delta"] == "5m"
     assert has_target_verification(check, "cart")
 
 

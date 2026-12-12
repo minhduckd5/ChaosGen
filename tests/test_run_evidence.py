@@ -54,6 +54,32 @@ def test_engine_reports_the_measured_interval(monkeypatch):
     assert report.checks[0].inconclusive
 
 
+@pytest.mark.parametrize("given, sent", [(None, "1s"), ("5m", "5m"), ("1s; drop", "1s"), ("0s", "1s")])
+def test_range_reader_uses_the_checks_own_lookback(monkeypatch, given, sent):
+    seen = []
+    engine = ExpectationVerdictEngine()
+    engine._query_prometheus_samples = lambda url, query, start, end, lookback: seen.append(lookback) or E5
+    monkeypatch.setattr(measure, "__defaults__", (lambda: 60.0, lambda seconds: None))
+    spec = {"type": "prometheus_threshold", "url": "http://prometheus.invalid", "query": "ready", "threshold": 1,
+            "window_seconds": 60, **({"lookback_delta": given} if given else {})}
+    engine.evaluate({"expectations": [spec]}, since=0.0)
+    assert seen and set(seen) == {sent}
+
+
+def test_range_reader_sends_the_lookback_to_prometheus():
+    sent = {}
+
+    class Session:
+        def get(self, url, params, timeout):
+            sent.update(params)
+            return SimpleNamespace(raise_for_status=lambda: None,
+                                   json=lambda: {"data": {"result": [{"values": [[1, "1"]]}]}})
+
+    engine = ExpectationVerdictEngine(session=Session())
+    assert engine._query_prometheus_samples("http://p.invalid", "q", 0, 10, "5m") == [(1.0, 1.0)]
+    assert sent["lookback_delta"] == "5m"
+
+
 def _effect(series, faults=("resource_exhaustion",)):
     network = set(faults) <= observed_effect.NETWORK_FAULTS
     wanted = (observed_effect.network_queries("default", "cart", list(faults)) if network

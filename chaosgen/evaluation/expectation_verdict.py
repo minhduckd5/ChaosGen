@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import operator
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -402,6 +403,11 @@ class ExpectationVerdictEngine:
         threshold = float(spec.get("threshold", 0))
         window = int(spec.get("window_seconds") or 0)
         interval = float(spec.get("sample_interval_seconds") or 5)
+        # Default 1 s: only the instants really scraped. A query with an absence floor ("or 0 * count(up)")
+        # needs the normal lookback instead, or it reads 0 wherever another target was scraped and this one not.
+        lookback = str(spec.get("lookback_delta") or "1s")
+        if not re.fullmatch(r"[1-9][0-9]{0,3}[smh]", lookback):
+            lookback = "1s"
 
         if not url or not query:
             return ExpectationCheckResult(
@@ -430,7 +436,7 @@ class ExpectationVerdictEngine:
         since = getattr(self, "_since", None)
         if since is not None and poll and window > 0:
             result = measure(
-                lambda start, end: self._query_prometheus_samples(str(url), str(query), start, end),
+                lambda start, end: self._query_prometheus_samples(str(url), str(query), start, end, lookback),
                 lambda value: _OPS[op_s](value, threshold),
                 since, window, interval, stop=stop,
             )
@@ -489,13 +495,13 @@ class ExpectationVerdictEngine:
         )
 
     def _query_prometheus_samples(
-        self, base_url: str, query: str, start: float, end: float
+        self, base_url: str, query: str, start: float, end: float, lookback: str = "1s"
     ) -> list[tuple[float, float]]:
         try:
             resp = self._session.get(
                 f"{base_url.rstrip('/')}/api/v1/query_range",
                 # a 1 s lookback returns only the instants that were really scraped
-                params={"query": query, "start": start, "end": end, "step": 1, "lookback_delta": "1s"},
+                params={"query": query, "start": start, "end": end, "step": 1, "lookback_delta": lookback},
                 timeout=self.http_timeout,
             )
             resp.raise_for_status()
