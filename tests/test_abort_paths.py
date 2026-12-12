@@ -193,3 +193,10 @@ def test_a_refused_baseline_is_inconclusive_with_its_reason_and_injects_nothing(
     thread.join(5)
     assert result["outcome"] == "INCONCLUSIVE" and not injected.is_set()
     assert said in result["reason"] and "nothing injected" in result["reason"]
+
+
+def test_stage_exclusion_keeps_every_left_out_name_and_their_pods():
+    spec = {"query": _others_unready_query("default", "cart", ("loadgen",)), "op": ">", "threshold": 0}
+    query = abort_guard.excluding_stage_targets(spec, ["cart", "redis"])["query"]
+    assert query.count('deployment!~"cart|loadgen|redis"') == 4
+    assert 'pod!~"cart-([a-z0-9]+-[a-z0-9]{5}|[0-9]+)|loadgen-' in query and "|redis-([a-z0-9]+" in query

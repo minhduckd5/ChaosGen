@@ -131,3 +131,24 @@ def test_approvals_list_both_blockers_at_once():
     experiment.readiness_reasons = ["no verified workload role"]
     reasons = _pending_summary(SimpleNamespace(get_pending_experiments=lambda: [experiment]))[0]["readiness_reasons"]
     assert len(reasons) == 2 and "criteria missing" in reasons[1]
+
+
+def test_a_traffic_source_stops_counting_as_collateral_both_ways(setup):
+    # School 12-12: the lab's load client crashes when the app is down, so every outage run was aborted.
+    call, settings, _, _ = setup
+    call(role="application")
+    call(name="loadgen", role="traffic_source")
+    later = call(name="worker", role="application")
+    for name in ("cart", "worker"):
+        query = settings.evaluation.criteria_for(namespace="default", name=name)["abort_if"]["query"]
+        assert 'deployment!="loadgen"' in query and "loadgen-([a-z0-9]+" in query
+        assert f'deployment!="{name}"' in query
+    assert later["has_abort"] is True
+
+
+def test_a_traffic_source_of_another_namespace_or_profile_is_not_left_out(setup):
+    call, settings, _, _ = setup
+    call(role="application")
+    call(name="loadgen", namespace="other", role="traffic_source")
+    call(name="loadgen", role="traffic_source", profile="connect-kubernetes:bbbbbbbbbbbb")
+    assert "loadgen" not in settings.evaluation.criteria_for(namespace="default", name="cart")["abort_if"]["query"]

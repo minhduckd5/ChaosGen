@@ -31,16 +31,22 @@ def abort_if_errors(spec: Any) -> list[str]:
 
 
 _OWN_TARGET = re.compile(r'deployment!="([a-z0-9.-]+)"')
+_OTHER_PODS = re.compile(r'pod!~"[^"]*"')
 
 
 def excluding_stage_targets(spec: dict[str, Any], targets: list[str]) -> dict[str, Any]:
     """In a parallel stage every target is expected to dip, so none of them counts as "another deployment"."""
-    match = _OWN_TARGET.search(str(spec.get("query") or ""))
-    if not match:
+    found = _OWN_TARGET.findall(str(spec.get("query") or ""))
+    if not found:
         return spec  # a hand-written query: left exactly as the operator wrote it
-    names = list(dict.fromkeys([match.group(1), *targets]))
+    names = list(dict.fromkeys([*found, *targets]))
     pattern = "|".join(name.replace(".", "\\\\.") for name in names)
-    return {**spec, "query": _OWN_TARGET.sub(lambda _: f'deployment!~"{pattern}"', spec["query"])}
+    # Repeated identical matchers are valid PromQL, so every excluded name becomes the same one.
+    query = _OWN_TARGET.sub(lambda _: f'deployment!~"{pattern}"', spec["query"])
+    # Without kube-state-metrics the scrape branch counts failing pods: leave out the stage's pods there too.
+    pods = "|".join(f"{name}-([a-z0-9]+-[a-z0-9]{{5}}|[0-9]+)" for name in names)
+    query = _OTHER_PODS.sub(lambda _: f'pod!~"{pods}"', query)
+    return {**spec, "query": query}
 
 
 def _prometheus_value(url: str, query: str) -> Optional[float]:

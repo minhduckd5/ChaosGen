@@ -115,20 +115,29 @@ def _ready_query(namespace: str, target: str) -> str:
             f'count(up{{{labels},pod=~"{_pods(target)}"}} == 1) or 0 * count(up)')
 
 
-def _others_unready_query(namespace: str, target: str) -> str:
-    """Missing replicas in the namespace, leaving out the target, which is expected to dip.
+def _others_unready_query(namespace: str, target: str, ignored: tuple[str, ...] = ()) -> str:
+    """Missing replicas in the namespace, leaving out the target, which is expected to dip, and the
+    namespace's traffic sources (``ignored``), whose clients crash or stall when the target is down.
 
     Without kube-state-metrics it counts the other pods whose scrape fails. The last term
     reads 0 while the observer still scrapes anything, so a namespace whose pods all dropped
     out of the scrape is not a breach, but a lost observer stays no data, which the abort
     guard treats as one.
     """
-    labels = f'{{namespace="{namespace}",deployment!="{target}"}}'
+    names = list(dict.fromkeys([target, *sorted(ignored)]))
+    labels = "{" + ",".join([f'namespace="{namespace}"', *(f'deployment!="{name}"' for name in names)]) + "}"
+    pods = "|".join(_pods(name) for name in names)
     by = "max by(namespace,deployment)"
     return (f"sum(clamp_min({by}(kube_deployment_spec_replicas{labels}) - on(namespace,deployment) "
             f"{by}(kube_deployment_status_replicas_ready{labels}),0)) or "
-            f'count(up{{namespace="{namespace}",pod!~"{_pods(target)}"}} == 0) or '
+            f'count(up{{namespace="{namespace}",pod!~"{pods}"}} == 0) or '
             '0 * count(up)')
+
+
+def _traffic_sources(roles: dict[str, str], profile: str, namespace: str) -> tuple[str, ...]:
+    prefix = f"{profile}|{namespace}/".lower()
+    return tuple(sorted(key.lower()[len(prefix):] for key, role in roles.items()
+                        if role == "traffic_source" and key.lower().startswith(prefix)))
 
 
 class TargetSetup(BaseModel):
@@ -190,12 +199,21 @@ def set_up_target(
                 }],
                 "abort_if": {
                     "url": prometheus,
-                    "query": _others_unready_query(body.namespace, body.name),
+                    "query": _others_unready_query(body.namespace, body.name,
+                                                   _traffic_sources(safety.target_roles, body.profile, body.namespace)),
                     "op": ">",
                     "threshold": 0,
                     "for_seconds": 15,
                 },
             }
+        if role == "traffic_source":
+            # The checked targets of this namespace stop counting this client as collateral.
+            ignored = _traffic_sources(safety.target_roles, body.profile, body.namespace)
+            for other, criteria in settings.evaluation.target_criteria.items():
+                ns, _, name = other.partition("/")
+                if (ns == body.namespace and isinstance(criteria.get("abort_if"), dict)
+                        and target_role(name, ns, safety.target_roles, body.profile) in ("application", "experiment_subject")):
+                    criteria["abort_if"]["query"] = _others_unready_query(ns, name, ignored)
         orch.set_audit_context(actor=operator, path_used="api_config")
         save_settings(settings)
         orch.reload_cg_settings()
