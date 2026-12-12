@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Layers, Play, Trash2, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Layers, Pencil, Play, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { draftFromBatch, hasDraftContent, pinOf, replaceDraft, type Draft } from '../lib/runDraft';
 import type { BatchArmResult, BatchVerdict, PendingExperiment } from '../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AddRunToCatalog } from './AddRunToCatalog';
@@ -98,6 +100,36 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
       {verdict.queue_id && <AddRunToCatalog key={verdict.queue_id} environment="kubernetes" runId={verdict.queue_id}
         outcome={verdict.outcome} defaultName={verdict.batch} sourceEntry={verdict.source_template}
         resilience={verdict.resilience?.class} />}
+      {verdict.queue_id && <EditRun key={`edit-${verdict.queue_id}`} queueId={verdict.queue_id} />}
+    </div>
+  );
+}
+
+/** Load the batch this run approved into the Run builder, on its profile, with the Catalog entry and the generated
+ *  proposal it came from: a dose raised after a run with no answer still answers the same incident. Never queues. */
+function EditRun({ queueId }: { queueId: string }) {
+  const navigate = useNavigate();
+  const [replacing, setReplacing] = useState<Draft | null>(null);
+  const open = (draft: Draft) => { replaceDraft(draft); navigate('/experiments?tab=run'); };
+  const load = useMutation({
+    mutationFn: () => api.batchRunRequest(queueId),
+    onSuccess: run => {
+      const draft = { ...draftFromBatch(run.batch), profile: run.infra_id || pinOf(run.batch),
+        source: run.source_template || undefined, proposal: run.source_proposal || undefined };
+      if (hasDraftContent()) setReplacing(draft); else open(draft);
+    },
+  });
+  return (
+    <div>
+      <button type="button" onClick={() => load.mutate()} disabled={load.isPending}
+        title="Open this run's batch in the Run builder to change a dose or a target. Check and Send stay there."
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-industrial-700 text-zinc-300 hover:text-zinc-100 disabled:opacity-50">
+        <Pencil className="w-3 h-3" /> Edit in Run builder
+      </button>
+      {load.error && <p role="alert" className="text-rose-400">{(load.error as Error).message}</p>}
+      <ConfirmDialog open={!!replacing} title="Replace the Run draft" requireArm={false} confirmLabel="Replace"
+        description="The Run builder already has a draft. Loading this run's batch replaces it. Nothing is queued."
+        onCancel={() => setReplacing(null)} onConfirm={() => { if (replacing) open(replacing); setReplacing(null); }} />
     </div>
   );
 }

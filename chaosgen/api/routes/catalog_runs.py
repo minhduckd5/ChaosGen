@@ -57,6 +57,11 @@ def _proposal(**match: Any) -> Optional[dict[str, Any]]:
     return next((r for r in host_proposals.load() if all(r.get(k) == v for k, v in match.items())), None)
 
 
+def _edited(proposal: Optional[dict[str, Any]], content_id: Optional[str]) -> bool:
+    """The run's own proposal, changed in the Run builder before it ran: what ran is not what was generated."""
+    return proposal is not None and (proposal.get("scenario") or {}).get("content_id") != content_id
+
+
 def _incident_of(proposal: Optional[dict[str, Any]], source: Optional[str]) -> Optional[dict[str, Any]]:
     """The proposal whose anomalies the run answers: its own, or, for a run filled from a Catalog entry, the proposal
     that entry was saved from. None for an experiment built by hand (its signature then records no signals)."""
@@ -233,7 +238,8 @@ def mark_known(body: MarkKnownRequest, lock: MutatingLockDep = None, operator: O
             _signature(body.environment, architecture, _incident_of(proposal, source), units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
-            ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))
+            ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source,
+                      edited=_edited(proposal, content_id)))
         marked = [target]
         if kind == "batch":
             batch_templates.set_knowledge(target, knowledge)
@@ -283,7 +289,8 @@ def add_from_run(body: FromRunRequest, lock: MutatingLockDep = None, operator: O
             _signature(body.environment, architecture, _incident_of(proposal, source), units),
             ck.run_result(run_id=body.run_id, environment=body.environment, profile=profile, finished_at=finished,
                           outcome=outcome, resilience=resilience, residual_risk=body.residual_risk, content_id=content_id),
-            ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source))
+            ck.origin(proposal, queued_by=queued_by, added_by=operator, source_template=source,
+                      edited=_edited(proposal, content_id)))
         hypothesis = (body.hypothesis or "").strip() or filed.get("hypothesis") \
             or ((proposal or {}).get("scenario") or {}).get("hypothesis")
         description = (body.description or "").strip() or experiment.get("description") or filed.get("description") \
@@ -317,7 +324,8 @@ def _kubernetes_run(queue_id: str):
         raise HTTPException(409, "The batch this run approved was not recorded, so it cannot be saved as it ran.") from exc
     return (experiment, verdict["content_id"], str(verdict.get("outcome") or "INCONCLUSIVE"), cached_resilience(verdict),
             _profile_of(verdict.get("infra_id")), verdict.get("finished_at"), verdict.get("armed_by"),
-            _proposal(queued_id=queue_id), [t for t in bv.targets(verdict) if t], verdict.get("source_template"))
+            _proposal(queued_id=queue_id) or _proposal(id=verdict.get("source_proposal") or ""),
+            [t for t in bv.targets(verdict) if t], verdict.get("source_template"))
 
 
 def _host_run(run_id: str):
@@ -327,7 +335,7 @@ def _host_run(run_id: str):
         raise HTTPException(422, "A Bare Metal scenario run is named by its 16-character run_id.")
     row = _done_scenario(run_id)
     outcome, resilience = _host_rated(row)
-    proposal_id = (row.get("origin") or {}).get("proposal_id")
+    proposal_id = (row.get("origin") or {}).get("proposal_id") or row.get("source_proposal")
     proposal = host_proposals.get(proposal_id) if proposal_id else None
     units = [step["unit"] for stage in row["request"]["stages"] for step in stage["steps"]]
     return (row["request"], row["approved_hash"], outcome, resilience, row["profile_id"], _iso(row.get("finished_at")),

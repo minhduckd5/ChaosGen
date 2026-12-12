@@ -53,15 +53,16 @@ def signature(environment: str, architecture: str, anomalies: list[dict[str, Any
 
 
 def origin(proposal: Optional[dict[str, Any]], *, queued_by: Optional[str], added_by: str,
-           source_template: Optional[str]) -> dict[str, Any]:
-    """Model or rules and why, who approved the run, the incident window it came from; or that a person built it."""
+           source_template: Optional[str], edited: bool = False) -> dict[str, Any]:
+    """Model or rules and why, who approved the run, the incident window it came from; or that a person built it.
+    edited: the operator changed the proposal in the Run builder before it ran (a dose, a target, a stage)."""
     if proposal is None:
         return {"kind": "operator", "model": None, "note": None, "approved_by": queued_by, "added_by": added_by,
-                "source_template": source_template, "proposal_id": None, "source_incident": None}
+                "source_template": source_template, "proposal_id": None, "source_incident": None, "edited": False}
     window = proposal.get("window") or {}
     return {"kind": "model" if proposal.get("source") == "model" else "rules", "model": proposal.get("model"),
             "trigger": proposal.get("trigger"), "approved_by": proposal.get("approved_by") or queued_by,
-            "added_by": added_by, "source_template": source_template, "proposal_id": proposal.get("id"),
+            "added_by": added_by, "source_template": source_template, "proposal_id": proposal.get("id"), "edited": edited,
             "source_incident": {"profile_id": proposal.get("profile_id"), "window": window} if window else None}
 
 

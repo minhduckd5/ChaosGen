@@ -106,6 +106,30 @@ class BatchQueueRequest(BaseModel):
     expected_content_id: str = Field(..., min_length=64, max_length=64, pattern="^[a-f0-9]+$")
     # the Catalog entry the Run builder was filled from; it lists this run in its history. Never changes what runs.
     source_template: Optional[str] = Field(None, min_length=1, max_length=60)
+    # the generated proposal the operator edited in the Run builder; the run keeps answering that proposal's incident
+    source_proposal: Optional[str] = Field(None, pattern=r"^[0-9a-f]{16}$")
+
+
+def _pins(batch: dict[str, Any]) -> set[Optional[str]]:
+    return {step.get("pinned_infra_id") or batch.get("pinned_infra_id")
+            for stage in batch.get("stages") or [] for step in stage.get("steps") or []}
+
+
+def linked_proposal(proposal_id: Optional[str], batch: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The Kubernetes proposal an edited batch came from, on the same system, or None when none was named."""
+    if proposal_id is None:
+        return None
+    from chaosgen.storage import host_proposals
+
+    try:
+        row = host_proposals.linked(proposal_id, kubernetes=True)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if _pins(batch) != _pins((row.get("scenario") or {}).get("batch") or {}):
+        raise HTTPException(409, f"Proposal {proposal_id} answers an incident on another system than this batch runs on.")
+    return row
 
 
 class BatchTemplateRequest(BatchQueueRequest):
@@ -132,6 +156,7 @@ def queue(
     operator: OperatorDep = None,
     _: GatewaySecretDep = None,
 ) -> dict[str, Any]:
+    proposal = linked_proposal(getattr(body, "source_proposal", None), body.batch)
     with lock, _on_target(orch, body.batch):
         orch.set_audit_context(actor=operator, path_used="api_hitl")
         gated: list = []
@@ -143,7 +168,14 @@ def queue(
             steps=[{"experiment": exp, "stage": stage, "step": step, "mode": mode}
                    for exp, (stage, step, mode) in zip(gated, positions)],
             gap_seconds=int(body.batch.get("gap_seconds", 30)), source_template=body.source_template,
+            source_proposal=proposal["id"] if proposal else None,
         )
+        if proposal is not None and proposal["state"] == "proposed":
+            from chaosgen.storage import host_proposals
+
+            # sent from the Run builder after an edit: that is its approval, so it leaves Pending approvals
+            host_proposals.close(proposal["id"], "approved", approved_by=operator, queued_id=queued["queue_id"],
+                                 edited=True)
         from chaosgen.advisor.report_store import save_batch_run_request
 
         try:  # what was approved, so a finished run can be added to the Catalog as exactly that experiment
@@ -225,6 +257,25 @@ async def verdict_by_run(queue_id: str = Path(..., min_length=12, max_length=12,
         return await _rated(load_batch_run(queue_id, "verdict"))
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/batch/runs/{queue_id}/request",
+            summary="The batch one finished run approved, to edit it in the Run builder (read-only)",
+            description="With the profile it ran on, the Catalog entry it was filled from and the generated "
+                        "proposal it answers, so a run sent again from the Run builder keeps them.")
+def request_by_run(queue_id: str = Path(..., min_length=12, max_length=12, pattern="^[a-f0-9]+$")) -> dict[str, Any]:
+    from chaosgen.advisor.report_store import load_batch_run
+    from chaosgen.storage import host_proposals
+
+    try:
+        verdict = load_batch_run(queue_id, "verdict")
+        batch = load_batch_run(queue_id, "batch")
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    proposal = next((r for r in host_proposals.load() if r.get("queued_id") == queue_id), None) \
+        or (host_proposals.get(verdict["source_proposal"]) if verdict.get("source_proposal") else None)
+    return {"queue_id": queue_id, "batch": batch, "infra_id": verdict.get("infra_id"),
+            "source_template": verdict.get("source_template"), "source_proposal": proposal["id"] if proposal else None}
 
 
 async def _verdict(content_id: str | None) -> dict[str, Any]:

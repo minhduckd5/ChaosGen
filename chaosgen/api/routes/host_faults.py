@@ -33,6 +33,8 @@ class HostScenarioQueue(BaseModel):
     content_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     # the Catalog entry the Run builder was filled from; it lists this run in its history. Never changes what runs.
     source_template: Optional[str] = Field(None, min_length=1, max_length=60)
+    # the generated proposal the operator edited in the Run builder; the run keeps answering that proposal's incident
+    source_proposal: Optional[str] = Field(None, pattern=r"^[0-9a-f]{16}$")
 
 router = APIRouter(prefix="/v1", tags=["host-faults"])
 _ACTIVE: dict[str, threading.Event] = {}   # run_id -> halt flag of the one running fault
@@ -102,12 +104,30 @@ def check_host_scenario(system: str, body: HostScenarioRequest, _: GatewaySecret
              summary="Send a checked Bare Metal scenario to the queue (approves it; never runs it)")
 def queue_host_scenario(system: str, body: HostScenarioQueue, lock: MutatingLockDep = None,
                         operator: OperatorDep = None, _: GatewaySecretDep = None) -> dict[str, Any]:
-    return _queue_checked(system, body.scenario.model_dump(), body.content_id, operator,
-                          source_template=body.source_template)
+    from chaosgen.storage import host_proposals
+
+    proposal = None
+    if body.source_proposal is not None:
+        try:
+            proposal = host_proposals.linked(body.source_proposal, kubernetes=False)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if proposal["profile_id"] != system:
+            raise HTTPException(409, f"Proposal {body.source_proposal} answers an incident on another system.")
+    queued = _queue_checked(system, body.scenario.model_dump(), body.content_id, operator,
+                            source_template=body.source_template, source_proposal=body.source_proposal)
+    if proposal is not None and proposal["state"] == "proposed":
+        # sent from the Run builder after an edit: that is its approval, so it leaves Pending approvals
+        host_proposals.close(proposal["id"], "approved", approved_by=operator,
+                             queued_run_id=queued["plan"]["run_id"], edited=True)
+    return queued
 
 
 def _queue_checked(system: str, request: dict[str, Any], content_id: str, operator: str,
-                   origin: dict[str, Any] | None = None, source_template: str | None = None) -> dict[str, Any]:
+                   origin: dict[str, Any] | None = None, source_template: str | None = None,
+                   source_proposal: str | None = None) -> dict[str, Any]:
     """Check the scenario again on the saved profile and queue exactly that plan, bound to the content id seen.
     origin names a generated proposal it came from; without it the row came from the Run builder."""
     from chaosgen.evaluation.host_scenario import check_scenario
@@ -125,6 +145,8 @@ def _queue_checked(system: str, request: dict[str, Any], content_id: str, operat
         row["origin"] = origin
     if source_template is not None:
         row["source_template"] = source_template
+    if source_proposal is not None:
+        row["source_proposal"] = source_proposal
     with q.LOCK:
         rows = q.load()
         rows.append(row)

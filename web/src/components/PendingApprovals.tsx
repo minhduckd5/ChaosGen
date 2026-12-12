@@ -662,7 +662,7 @@ export function PendingApprovals({ stage }: { stage: QueueStage }) {
                 })}
                 {proposals.map(proposal => <ProposalRow key={proposal.id} proposal={proposal}
                   profileLabel={labelForInfraId(connectedTargets, proposalInfraId(proposal))}
-                  onEdit={() => { loadGenerated(proposal.profile_id, proposal.scenario); navigate('/experiments?tab=run'); }}
+                  onEdit={() => { loadGenerated(proposal.profile_id, proposal.scenario, proposal.id); navigate('/experiments?tab=run'); }}
                   onDone={message => { setNotice(message); queryClient.invalidateQueries({ queryKey: ['host-proposals'] });
                     queryClient.invalidateQueries({ queryKey: ['pending'] });
                     queryClient.invalidateQueries({ queryKey: ['host-faults'] }); queryClient.invalidateQueries({ queryKey: ['batch-templates'] });

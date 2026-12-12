@@ -443,3 +443,22 @@ def test_each_run_keeps_its_own_verdict_and_names_the_catalog_entry_it_was_fille
     assert {v["queue_id"]: v["outcome"] for v in report_store.batch_run_verdicts()} == {sent[0]: "FAIL", sent[1]: "PASS"}
     assert report_store.load_batch_run(sent[0], "batch") == THREE              # what the operator approved
     assert client.get(f"/v1/batch/runs/{sent[0]}/verdict").json()["outcome"] == "FAIL"
+
+
+def test_a_proposal_edited_in_the_run_builder_is_approved_by_the_send_and_its_run_keeps_the_link(orch, client):
+    from chaosgen.storage import host_proposals
+
+    [proposal] = host_proposals.file("lab-a", {"kind": "kubernetes", "anomalies": [], "scenarios": [
+        {"name": "chain", "content_id": "b" * 64, "explains": [], "batch": THREE}]}, {}, created_by="o", trigger="manual")
+    edited = _batch([("a", "cart")], [("b", "checkout")])            # the operator dropped a stage
+    content_id = client.post("/v1/batch/check", json=edited).json()["content_id"]
+    send = lambda pid: client.post("/v1/batch/queue", json={"batch": edited, "expected_content_id": content_id,
+                                                           "source_proposal": pid})
+    assert send("0" * 16).status_code == 404 and orch.pending_experiments == []
+    queued = send(proposal["id"]).json()
+    closed = host_proposals.get(proposal["id"])
+    assert closed["state"] == "approved" and closed["edited"] is True and closed["queued_id"] == queued["queue_id"]
+    verdict = client.post("/v1/batch/arm", params={"queue_id": queued["queue_id"]}).json()["verdict"]
+    assert verdict["source_proposal"] == proposal["id"]
+    request = client.get(f"/v1/batch/runs/{queued['queue_id']}/request").json()
+    assert request["batch"] == edited and request["source_proposal"] == proposal["id"]

@@ -38,7 +38,9 @@ export function tagList(text: string): string[] {
 export interface Draft { name: string; description: string; gap: number; profile: string; stages: Stage[]; pristine?: boolean;
   filing?: Filing;
   /** the one Catalog entry this draft was filled from; a run sent from it is listed in that entry's run history */
-  source?: string }
+  source?: string;
+  /** the generated proposal this draft was loaded from; a run sent from it keeps answering that proposal's incident */
+  proposal?: string }
 /** From ArchitectureType in chaosgen/schemas/discovery.py, through the generated file. */
 export const ARCHITECTURES: string[] = UI.architectures;
 
@@ -113,6 +115,13 @@ export function draftFromBatch(batch: BatchBody, filing?: Partial<Filing> | null
 
 export const replaceDraft = (draft: Draft) => saveDraft(draft);
 
+/** The profile a generated or finished batch is pinned to, so the Run builder sends it to the same system. */
+export function pinOf(batch: BatchBody & { pinned_infra_id?: string | null }): string {
+  const pins = batch.stages.flatMap(stage => stage.steps.map(step =>
+    (step as { pinned_infra_id?: string | null }).pinned_infra_id || batch.pinned_infra_id || ''));
+  return pins.length && pins.every(pin => pin === pins[0]) ? pins[0] : '';
+}
+
 /** Rename the incoming steps' template slots to letters the existing steps do not use, so two loaded templates never
  *  share a target by accident. Steps of one incoming entry keep sharing among themselves. */
 export function freshSlots<S extends { slot?: string }>(existing: { steps: { slot?: string }[] }[],
@@ -138,7 +147,7 @@ export const draftStageCount = () => { const draft = loadDraft(); return isBlank
 export function appendDraft(incoming: Draft): { first: number; last: number } {
   const draft = loadDraft();
   if (isBlank(draft)) { saveDraft({ ...incoming, profile: draft.profile, pristine: false }); return { first: 1, last: incoming.stages.length }; }
-  saveDraft({ ...draft, pristine: false, source: undefined,
+  saveDraft({ ...draft, pristine: false, source: undefined, proposal: undefined,
     stages: [...draft.stages, ...freshSlots(draft.stages, incoming.stages)] as Stage[] });
   return { first: draft.stages.length + 1, last: draft.stages.length + incoming.stages.length };
 }

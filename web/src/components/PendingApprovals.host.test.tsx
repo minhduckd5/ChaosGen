@@ -159,6 +159,7 @@ describe('generated proposals in Pending approvals', () => {
     await waitFor(() => expect(reject).toHaveBeenCalledWith('a1b2c3d4e5f60718', 'too wide for a first run'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).stages[0].steps[0]).toMatchObject({ unit: 'backend-jvm', fault: 'kill' });
+    expect(JSON.parse(sessionStorage.getItem('chaosgen.host-scenario.p12')!).proposal).toBe('a1b2c3d4e5f60718');
     expect(takeOpenRequest()).toBe('p12');
   });
 
@@ -178,6 +179,8 @@ describe('generated proposals in Pending approvals', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
     const draft = JSON.parse(sessionStorage.getItem('chaosgen.run-draft')!);
     expect(draft.stages[0].steps[0]).toMatchObject({ target: 'productcatalogservice', fault: 'resource_exhaustion' });
+    expect(draft.proposal).toBe('0f0f0f0f0f0f0f0f');                      // a run sent from it answers this incident
+    expect(draft.profile).toBe('connect-kubernetes:boutiq01aaaa');         // on the system it was generated for
     expect(sessionStorage.getItem('chaosgen.host-scenario.boutique-lab')).toBeNull();
   });
 });

@@ -56,7 +56,7 @@ it('checks a parallel and chained scenario on the server and queues exactly what
     [['backend-jvm:cpu', 'frontend-host:cpu'], ['backend-jvm:kill']]);
   expect(await screen.findByRole('table', { name: 'Plan' })).toHaveTextContent('after stage 1 recovers, +30s');
   await userEvent.click(screen.getByRole('button', { name: /Send to queue/ }));
-  await waitFor(() => expect(queue).toHaveBeenCalledWith('p12', sent, 'c'.repeat(64), undefined));
+  await waitFor(() => expect(queue).toHaveBeenCalledWith('p12', sent, 'c'.repeat(64), undefined, undefined));
   expect(await screen.findByText(/Arm it from the Pending queue tab/)).toBeInTheDocument();
 });
 

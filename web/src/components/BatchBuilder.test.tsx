@@ -219,3 +219,17 @@ it('adds a fault drafted on the Analyze page as a stage of its Bare Metal profil
   expect(screen.getByLabelText('Stage 1 step 1 seconds')).toHaveValue(30);
   expect(sessionStorage.getItem('chaosgen.host-fault-draft')).toBeNull();
 });
+
+it('sends a draft loaded from a proposal with that proposal, and says so', async () => {
+  sessionStorage.setItem('chaosgen.run-draft', JSON.stringify({ name: 'repro-cpu', description: '', gap: 30,
+    profile: '', pristine: false, proposal: 'a1b2c3d4e5f60718',
+    stages: [{ id: 1, steps: [{ id: 2, target: 'application', namespace: 'lab-monolith', fault: 'resource_exhaustion',
+      duration: '60s', cpu: '50' }] }] }));
+  vi.mocked(api.checkBatch).mockResolvedValue({ valid: true, content_id: 'c'.repeat(64), checks: [], plan: [], estimated_seconds: 60 });
+  vi.mocked(api.queueBatch).mockResolvedValue({ queued: true, injected: false, content_id: 'c'.repeat(64), names: ['repro-cpu-s1'] });
+  renderBuilder();
+  expect(await screen.findByTestId('draft-proposal')).toHaveTextContent('a1b2c3d4');
+  await userEvent.click(screen.getByRole('button', { name: /^Check$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Send to queue/ }));
+  await waitFor(() => expect(api.queueBatch).toHaveBeenCalledWith(expect.anything(), 'c'.repeat(64), undefined, 'a1b2c3d4e5f60718'));
+});

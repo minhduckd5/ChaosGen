@@ -291,3 +291,79 @@ def test_a_reason_is_required_only_where_the_checks_and_users_disagree(client, m
     written = mark(client, run_id="0123456789ab", residual_risk="users saw 2.4 s p95; accepted, it recovered")
     assert written.status_code == 200
     assert known()[0]["knowledge"]["run_result"]["residual_risk"].startswith("users saw")
+
+
+CPU = {"id": "deviation:application:jvm_cpu", "kind": "deviation", "unit": "application", "signal": "jvm_cpu"}
+SURGE = {"id": "impact:gateway:client_error_rate:1", "kind": "user_impact", "service": "gateway",
+         "signal": "client_error_rate"}
+
+
+def k8s_proposal(content=CONTENT, scenario_batch=None):
+    [row] = host_proposals.file("lab-a", {"kind": "kubernetes", "source": "model", "model": "synthetic-model",
+                                          "anomalies": [CPU, SURGE], "scenarios": [
+        {"name": "cart-latency", "content_id": content, "explains": [CPU["id"]], "batch": scenario_batch or BATCH}]},
+        {"start": 100, "end": 200}, created_by="o", trigger="manual")
+    return row
+
+
+def test_a_run_edited_from_a_proposal_keeps_its_incident_and_says_it_was_edited(client):
+    # the operator raised the dose after a run with no answer: what ran is not what was generated
+    proposal = k8s_proposal(content="b" * 64)
+    host_proposals.close(proposal["id"], "approved", queued_id="aaaaaaaaaaaa")
+    ran("0123456789ab")
+    saved = report_store.load_batch_run("0123456789ab", "verdict")
+    report_store.save_batch_verdict({**saved, "source_proposal": proposal["id"]})
+    assert add(client, run_id="0123456789ab", name="edited-known").status_code == 200
+    knowledge = known()[0]["knowledge"]
+    assert knowledge["signature"]["recorded"] is True
+    assert knowledge["signature"]["signals"] == ["deviation:jvm_cpu", "user_impact:client_error_rate"]
+    assert knowledge["signature"]["explained_ids"] == [CPU["id"]]
+    assert knowledge["origin"]["kind"] == "model" and knowledge["origin"]["proposal_id"] == proposal["id"]
+    assert knowledge["origin"]["edited"] is True
+    request = client.get("/v1/batch/runs/0123456789ab/request").json()
+    assert request["batch"] == BATCH and request["source_proposal"] == proposal["id"]
+
+
+def test_a_proposal_approved_unchanged_is_not_marked_edited(client):
+    proposal = k8s_proposal()
+    host_proposals.close(proposal["id"], "approved", queued_id="0123456789ab")
+    ran("0123456789ab")
+    assert add(client, run_id="0123456789ab", name="as-generated").status_code == 200
+    assert known()[0]["knowledge"]["origin"]["edited"] is False
+    assert client.get("/v1/batch/runs/0123456789ab/request").json()["source_proposal"] == proposal["id"]
+
+
+def test_a_batch_names_only_a_kubernetes_proposal_on_its_own_system():
+    pinned = lambda pin: {**BATCH, "stages": [{**BATCH["stages"][0], "steps": [
+        {**BATCH["stages"][0]["steps"][0], "pinned_infra_id": pin}]}]}
+    proposal = k8s_proposal(scenario_batch=pinned("connect-kubernetes:lab-a"))
+    assert batch.linked_proposal(None, BATCH) is None
+    assert batch.linked_proposal(proposal["id"], pinned("connect-kubernetes:lab-a"))["id"] == proposal["id"]
+    with pytest.raises(batch.HTTPException) as other_system:
+        batch.linked_proposal(proposal["id"], pinned("connect-kubernetes:lab-b"))
+    assert other_system.value.status_code == 409
+    with pytest.raises(batch.HTTPException) as gone:
+        batch.linked_proposal("0" * 16, BATCH)
+    assert gone.value.status_code == 404
+    [host] = host_proposals.file(PROFILE_ID, {"anomalies": [], "scenarios": [
+        {"name": "s", "content_id": "c" * 64, "explains": [], "request": SCENARIO}]}, {}, created_by="o", trigger="manual")
+    with pytest.raises(batch.HTTPException) as wrong_kind:
+        batch.linked_proposal(host["id"], BATCH)
+    assert wrong_kind.value.status_code == 409
+
+
+def test_an_open_bare_metal_proposal_sent_edited_from_the_run_builder_is_approved_and_linked(client):
+    [proposal] = host_proposals.file(PROFILE_ID, {"source": "model", "anomalies": [CPU], "scenarios": [
+        {"name": "s", "content_id": "c" * 64, "explains": [CPU["id"]], "request": SCENARIO}]}, {},
+        created_by="o", trigger="manual")
+    check = client.post(f"/v1/telemetry/systems/{PROFILE_ID}/scenario-check", json=SCENARIO).json()
+    send = lambda pid: client.post(f"/v1/telemetry/systems/{PROFILE_ID}/scenario-queue", headers=HEADERS,
+                                   json={"scenario": SCENARIO, "content_id": check["content_id"], "source_proposal": pid})
+    assert send("0" * 16).status_code == 404 and q.load() == []                 # nothing queued
+    k8s = k8s_proposal()
+    assert send(k8s["id"]).status_code == 409 and q.load() == []
+    row = send(proposal["id"]).json()
+    assert q.load()[0]["source_proposal"] == proposal["id"] and q.load()[0]["trusted"]
+    closed = host_proposals.get(proposal["id"])
+    assert closed["state"] == "approved" and closed["edited"] is True
+    assert closed["queued_run_id"] == row["plan"]["run_id"]

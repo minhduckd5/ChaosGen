@@ -226,7 +226,7 @@ it('builds chained and parallel stages, reorders them and sends only what passed
   await waitFor(() => expect(send).toBeEnabled());
   await userEvent.click(send);
   expect(await screen.findByText(/Nothing was injected/)).toBeInTheDocument();
-  expect(api.queueBatch).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[1][0], CHECKED.content_id, undefined);
+  expect(api.queueBatch).toHaveBeenCalledWith(vi.mocked(api.checkBatch).mock.calls[1][0], CHECKED.content_id, undefined, undefined);
 });
 
 it('shows every failed check and keeps Send disabled', async () => {

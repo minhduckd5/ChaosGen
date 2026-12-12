@@ -128,9 +128,12 @@ export const api = {
     request<import('./hostFaults').HostScenarioCheck>(
       `/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-check`, { method: 'POST', body: JSON.stringify(body) }),
   // sourceTemplate: the Catalog entry the builder was filled from; it lists the run in its history
-  queueHostScenario: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string, sourceTemplate?: string) =>
+  // sourceProposal: the generated proposal the draft was loaded from; the run keeps answering its incident
+  queueHostScenario: (id: string, scenario: import('./hostFaults').HostScenarioRequest, contentId: string, sourceTemplate?: string,
+    sourceProposal?: string) =>
     request<import('./hostFaults').HostFaultRow>(`/v1/telemetry/systems/${encodeURIComponent(id)}/scenario-queue`,
-      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }) }),
+      { method: 'POST', body: JSON.stringify({ scenario, content_id: contentId, ...(sourceTemplate ? { source_template: sourceTemplate } : {}),
+        ...(sourceProposal ? { source_proposal: sourceProposal } : {}) }) }),
   generateHostScenarios: (id: string, body: import('./hostFaults').GenerateRequest) =>
     request<import('./hostFaults').GenerateResult>(`/v1/telemetry/systems/${encodeURIComponent(id)}/generate-scenarios`,
       { method: 'POST', body: JSON.stringify(body) }),
@@ -280,11 +283,16 @@ export const api = {
   checkBatch: (batch: unknown) =>
     request<BatchCheckReport>('/v1/batch/check', { method: 'POST', body: JSON.stringify(batch) }),
   // Sending is the operator's script approval; it needs the content_id from a passing Check. Never injects.
-  queueBatch: (batch: unknown, expectedContentId: string, sourceTemplate?: string) =>
+  queueBatch: (batch: unknown, expectedContentId: string, sourceTemplate?: string, sourceProposal?: string) =>
     request<{ queued: boolean; injected: false; content_id: string; names: string[] }>('/v1/batch/queue', {
       method: 'POST', body: JSON.stringify({ batch, expected_content_id: expectedContentId,
-        ...(sourceTemplate ? { source_template: sourceTemplate } : {}) }),
+        ...(sourceTemplate ? { source_template: sourceTemplate } : {}),
+        ...(sourceProposal ? { source_proposal: sourceProposal } : {}) }),
     }),
+  // read-only: the batch one finished run approved, its profile, Catalog entry and proposal, to edit it in the Run builder
+  batchRunRequest: (queueId: string) =>
+    request<{ queue_id: string; batch: import('./runDraft').BatchBody; infra_id: string | null;
+      source_template: string | null; source_proposal: string | null }>(`/v1/batch/runs/${encodeURIComponent(queueId)}/request`),
   // Catalog as a knowledge base. An entry saved before a run is DESCRIBED; only an answered run (PASS or
   // FAIL), confirmed by the operator, makes one KNOWN. Neither call queues or injects.
   // Add to Catalog: the run becomes a new KNOWN template (targets as slots); empty filing comes from its source entry.

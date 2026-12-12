@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckFindings, CheckSendBar, DraftExtras, FilingPanel, LinkedNote, PlanTable, StageEditor } from './StageEditor';
-import { draftFromBatch, freshSlots, noFiling, saveDraft, type Filing } from '../lib/runDraft';
+import { draftFromBatch, freshSlots, noFiling, pinOf, saveDraft, type Filing } from '../lib/runDraft';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ENVIRONMENTS } from '../lib/environments';
 import { api } from '../lib/api';
@@ -25,7 +25,9 @@ type Draft = { name: string; gap: number; stages: Stage[]; description?: string;
   /** only the builder's own blank stage: a Catalog load replaces it instead of adding after it */
   pristine?: boolean;
   /** the one Catalog entry this draft was filled from; a run sent from it is listed in that entry's run history */
-  source?: string };
+  source?: string;
+  /** the generated proposal this draft was loaded from; a run sent from it keeps answering that proposal's incident */
+  proposal?: string };
 
 let next = Date.now();
 const newId = () => ++next;
@@ -56,18 +58,18 @@ export function openInBuilder(profile: string): void {
 /** Put a scenario (generated, or a Catalog batch with its description and filing) into this profile's builder draft
  *  and ask the Run builder to open on the profile. */
 export function loadIntoBuilder(profile: string, request: HostScenarioRequest & { stages: { steps: { slot?: string }[] }[] },
-  meta: { description?: string | null; filing?: Filing; source?: string } = {}): void {
+  meta: { description?: string | null; filing?: Filing; source?: string; proposal?: string } = {}): void {
   const draft: Draft = { name: request.name, gap: request.gap_seconds, description: meta.description || '', filing: meta.filing,
-    source: meta.source,
+    source: meta.source, proposal: meta.proposal,
     stages: request.stages.map(stage => ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) })) };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(draft)); sessionStorage.setItem(OPEN, profile); } catch { /* optional */ }
 }
 
 /** Fill the Run builder with a generated scenario: a Kubernetes batch replaces the Kubernetes draft, a Bare Metal one the
  *  profile's draft. Check, Send to queue and Arm stay in the Run builder. */
-export function loadGenerated(profileId: string, s: GeneratedScenario): void {
-  if (s.batch) { saveDraft(draftFromBatch(s.batch)); return; }
-  loadIntoBuilder(profileId, s.request);
+export function loadGenerated(profileId: string, s: GeneratedScenario, proposal?: string): void {
+  if (s.batch) { saveDraft({ ...draftFromBatch(s.batch), profile: pinOf(s.batch), proposal }); return; }
+  loadIntoBuilder(profileId, s.request, { proposal });
 }
 
 /** Stages already in this profile's draft; an untouched draft counts as empty. */
@@ -84,7 +86,7 @@ export function appendToBuilder(profile: string, request: HostScenarioRequest & 
   }
   const added = freshSlots(existing.stages, request.stages as { steps: (HostFaultRequest & { slot?: string })[] }[]).map(stage =>
     ({ id: newId(), steps: stage.steps.map(step => ({ id: newId(), ...step })) }));
-  const next: Draft = { ...existing, pristine: false, source: undefined, stages: [...existing.stages, ...added] };
+  const next: Draft = { ...existing, pristine: false, source: undefined, proposal: undefined, stages: [...existing.stages, ...added] };
   try { sessionStorage.setItem(KEY(profile), JSON.stringify(next)); } catch { /* optional */ }
   openInBuilder(profile);
   return { first: existing.stages.length + 1, last: existing.stages.length + request.stages.length };
@@ -144,7 +146,7 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
   const current = report?.json === json && report.result.valid ? report.result : null;
   const check = useMutation({ mutationFn: () => api.checkHostScenario(profileId, body),
     onMutate: () => setMessage(null), onSuccess: result => setReport({ json, result }) });
-  const send = useMutation({ mutationFn: () => api.queueHostScenario(profileId, body, current!.content_id!, draft.source),
+  const send = useMutation({ mutationFn: () => api.queueHostScenario(profileId, body, current!.content_id!, draft.source, draft.proposal),
     onSuccess: row => {
       setMessage(`Queued ${row.plan.name}. Nothing was injected. Arm it from the Pending queue tab.`);
       client.invalidateQueries({ queryKey: ['host-faults'] });
@@ -258,6 +260,8 @@ export function HostScenarioBuilder({ profileId }: { profileId: string }) {
       onSaveTemplate={() => saveAsTemplate.mutate()} onCancel={() => setFilingOpen(false)} />}
     <ConfirmDialog open={clearing} title="Clear the Run draft" requireArm={false} confirmLabel="Clear"
       description="Stages, name, description and filing are emptied. Nothing queued or saved in the Catalog is changed." onCancel={() => setClearing(false)} onConfirm={clearDraft} />
+    {draft.proposal && <p data-testid="draft-proposal" className="text-zinc-400">Loaded from proposal {draft.proposal.slice(0, 8)}: a run
+      sent from here still answers that proposal's incident, and the Catalog records that it was edited.</p>}
     {error && <p role="alert" className="text-rose-400">{error.message}</p>}
     {message && <p role="status" className="text-emerald-300">{message}</p>}
     {moveError && <p role="alert" className="text-rose-400">{moveError}</p>}

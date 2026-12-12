@@ -84,6 +84,17 @@ def get(proposal_id: str, path: Path | None = None) -> dict[str, Any] | None:
     return next((r for r in load(path or default_path()) if r["id"] == proposal_id), None)
 
 
+def linked(proposal_id: str, kubernetes: bool, path: Path | None = None) -> dict[str, Any]:
+    """The proposal a run edited in the Run builder answers. LookupError when it is gone, ValueError when it is
+    for the other environment. Any state: an approved proposal whose run gave no answer can be edited and sent again."""
+    row = get(proposal_id, path)
+    if row is None:
+        raise LookupError(f"No proposal {proposal_id}.")
+    if (row.get("kind") == "kubernetes") != kubernetes:
+        raise ValueError(f"Proposal {proposal_id} is for {'a Bare Metal profile' if kubernetes else 'Kubernetes'}.")
+    return row
+
+
 def close(proposal_id: str, state: str, path: Path | None = None, **changes: Any) -> dict[str, Any] | None:
     """Move an open proposal to approved, rejected, batched or templated. Returns None when it is not open any more."""
     if state not in STATES[1:]:
