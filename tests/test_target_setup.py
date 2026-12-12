@@ -63,8 +63,19 @@ def test_checks_fall_back_to_scrape_health_without_kube_state_metrics(setup):
     check = settings.evaluation.criteria_for(namespace="default", name="cart")
     ready, others = check["expectations"][0]["query"], check["abort_if"]["query"]
     assert ready.startswith("max(kube_deployment_status_replicas_ready")
-    assert ready.endswith('count(up{namespace="default",pod=~"cart-([a-z0-9]+-[a-z0-9]{5}|[0-9]+)"} == 1)')
-    assert 'pod!~"cart-' in others and others.endswith('0 * count(up{namespace="default"})')
+    assert 'count(up{namespace="default",pod=~"cart-([a-z0-9]+-[a-z0-9]{5}|[0-9]+)"} == 1)' in ready
+    assert 'pod!~"cart-' in others
+
+
+def test_scrape_fallbacks_read_zero_while_the_observer_still_scrapes(setup):
+    # An unready pod drops out of the scrape: without the observer-wide floor a down target read as no data,
+    # so the readiness check could not fail and the abort guard went blind (school, 2026-12-12).
+    call, settings, _, _ = setup
+    call(role="application")
+    check = settings.evaluation.criteria_for(namespace="default", name="cart")
+    assert check["expectations"][0]["query"].endswith(" or 0 * count(up)")
+    assert check["abort_if"]["query"].endswith(" or 0 * count(up)")
+    assert has_target_verification(check, "cart")
 
 
 def test_protective_role_gets_no_check(setup):

@@ -103,26 +103,32 @@ def _pods(name: str) -> str:
 
 
 def _ready_query(namespace: str, target: str) -> str:
-    """Ready replicas from kube-state-metrics; where the observer has none, the target's pods that answer a scrape."""
+    """Ready replicas from kube-state-metrics; where the observer has none, the target's pods that answer a scrape.
+
+    An unready pod drops out of the scrape, so its series vanishes instead of reading 0. The last term
+    reads 0 while the observer still scrapes anything, so a target that is down counts as 0 ready and
+    the check can fail; a lost observer stays no data, which is never read as a breach.
+    """
     labels = f'namespace="{namespace}"'
     return (f'max(kube_deployment_status_replicas_ready{{{labels},deployment="{target}"}} or '
             f'kube_statefulset_status_replicas_ready{{{labels},statefulset="{target}"}}) or '
-            f'count(up{{{labels},pod=~"{_pods(target)}"}} == 1)')
+            f'count(up{{{labels},pod=~"{_pods(target)}"}} == 1) or 0 * count(up)')
 
 
 def _others_unready_query(namespace: str, target: str) -> str:
     """Missing replicas in the namespace, leaving out the target, which is expected to dip.
 
     Without kube-state-metrics it counts the other pods whose scrape fails. The last term
-    reads 0 while the observer still sees the namespace, so an empty namespace is not a
-    breach, but a lost observer stays no data, which the abort guard treats as one.
+    reads 0 while the observer still scrapes anything, so a namespace whose pods all dropped
+    out of the scrape is not a breach, but a lost observer stays no data, which the abort
+    guard treats as one.
     """
     labels = f'{{namespace="{namespace}",deployment!="{target}"}}'
     by = "max by(namespace,deployment)"
     return (f"sum(clamp_min({by}(kube_deployment_spec_replicas{labels}) - on(namespace,deployment) "
             f"{by}(kube_deployment_status_replicas_ready{labels}),0)) or "
             f'count(up{{namespace="{namespace}",pod!~"{_pods(target)}"}} == 0) or '
-            f'0 * count(up{{namespace="{namespace}"}})')
+            '0 * count(up)')
 
 
 class TargetSetup(BaseModel):
