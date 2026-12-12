@@ -26,7 +26,7 @@ class ChaosAdvisor:
         self,
         collector: TelemetryCollector,
         model_name: str = "llama3.2:3b",
-        ollama_url: str = "http://100.65.164.88:11434",
+        ollama_url: str = "http://localhost:11434",
         safety_policy: Optional[SafetyPolicy] = None,
         confidence_threshold: float = 0.6,
         output_dir: str = "./generated_scenarios",
