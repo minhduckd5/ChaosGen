@@ -56,7 +56,8 @@ class KubernetesTarget:
 
     def check(self, request: dict[str, Any], max_parallel: int) -> dict[str, Any]:
         """The batch Check on the Chaos Mesh form of ``request``; the batch rides along for Approve."""
-        batch = to_batch(request, self.namespace, self.infra_id)
+        batch = to_batch(request, self.namespace, self.infra_id,
+                         {u.name: u.service for u in self.telemetry.units if u.service})
         units = {u.name: u for u in self.telemetry.units}
         unknown = [f"stage {s} step {i}: {st['fault']} is not a Kubernetes fault the generator can plan"
                    for s, stage in enumerate(request["stages"], 1) for i, st in enumerate(stage["steps"], 1)
@@ -75,9 +76,13 @@ class KubernetesTarget:
 
 def target(profile_id: str, namespace: str, services: list[str], batch_check: Callable[[dict[str, Any]], dict[str, Any]],
            *, entry_points: tuple[str, ...] = (), max_fault_seconds: int = 120,
-           infra_id: Optional[str] = None, faults: tuple[str, ...] = FAULTS) -> KubernetesTarget:
+           infra_id: Optional[str] = None, faults: tuple[str, ...] = FAULTS,
+           workloads: Optional[dict[str, str]] = None) -> KubernetesTarget:
+    """services: the unit names. workloads: a unit's Kubernetes service when it differs from its name (a container
+    unit 'app-container' reads the cAdvisor series of workload 'application')."""
+    workloads = workloads or {}
     units = tuple(Unit(name=s, role="protected" if s in PROTECTED else "target",
-                       allowed_faults=() if s in PROTECTED else faults, service=s) for s in services)
+                       allowed_faults=() if s in PROTECTED else faults, service=workloads.get(s, s)) for s in services)
     return KubernetesTarget(profile_id=profile_id, namespace=namespace, infra_id=infra_id, batch_check=batch_check,
                             telemetry=Telemetry(units=units, entry_points=tuple(EntryPoint(e) for e in entry_points),
                                                 max_fault_seconds=max_fault_seconds))
@@ -104,8 +109,11 @@ def _fault(step: dict[str, Any]) -> dict[str, Any]:
     return {"fault_type": step["fault"], "duration": seconds}  # refused by check(); kept so the batch still renders
 
 
-def to_batch(request: dict[str, Any], namespace: str, infra_id: Optional[str] = None) -> dict[str, Any]:
-    """The Chaos Mesh batch for a generated scenario, step names as the Run builder makes them."""
+def to_batch(request: dict[str, Any], namespace: str, infra_id: Optional[str] = None,
+             services: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    """The Chaos Mesh batch for a generated scenario, step names as the Run builder makes them. services maps a unit to
+    the Kubernetes service it runs as, when the names differ."""
+    services = services or {}
     # Cut, then strip: a cut can end on a dash ("productcatalogservice-restart-impact"[:30]), which Check refuses.
     name = NAME.sub("-", request["name"].lower())[:30].strip("-") or "generated"
     stages = []
@@ -113,7 +121,7 @@ def to_batch(request: dict[str, Any], namespace: str, infra_id: Optional[str] = 
         many = len(stage["steps"]) > 1
         stages.append({"steps": [{
             "name": f"{name}-s{s}{chr(97 + i) if many else ''}"[:40],
-            "target": {"type": "service", "name": st["unit"], "namespace": namespace},
+            "target": {"type": "service", "name": services.get(st["unit"], st["unit"]), "namespace": namespace},
             "faults": [_fault(st)], "rollback": True,
             **({"pinned_infra_id": infra_id} if infra_id else {}),
         } for i, st in enumerate(stage["steps"])]})

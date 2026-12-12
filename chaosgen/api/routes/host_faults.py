@@ -448,9 +448,11 @@ def _profile_target(saved, orch):
     from chaosgen.evaluation import k8s_scenario_target
 
     units = list(dict.fromkeys(u.name for u in saved.telemetry.units if u.name))
+    # a container unit runs as its workload's service; an app unit's name is its service
+    workloads = {u.name: u.workload for u in saved.telemetry.units if u.name and u.resources == "container" and u.workload}
     return k8s_scenario_target.target(saved.profile_id, saved.default_namespace, units, _batch_check(orch),
                                       infra_id=profile_infra_id("kubernetes", saved.profile_id),
-                                      faults=k8s_scenario_target.profile_faults(saved))
+                                      faults=k8s_scenario_target.profile_faults(saved), workloads=workloads)
 
 
 def _batch_check(orch):

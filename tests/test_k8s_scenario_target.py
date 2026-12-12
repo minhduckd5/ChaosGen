@@ -228,3 +228,18 @@ def test_generated_batches_are_checked_by_the_run_builders_check_on_their_pin(mo
     assert target.check(request([{"unit": "application", "fault": "cpu", "dose": 20, "seconds": 30}]), 3)["valid"]
     [(payload, used)] = seen
     assert used is orch and payload["stages"][0]["steps"][0]["pinned_infra_id"] == "connect-kubernetes:school1"
+
+
+def test_a_container_unit_runs_its_fault_on_its_workload_service(monkeypatch):
+    from chaosgen.api.routes import host_faults
+
+    monkeypatch.setattr(host_faults, "_batch_check", lambda orch: passing)
+    target = host_faults._profile_target(school_profile(container=True), Orch())
+    assert {u.name: (u.service, "memory" in u.allowed_faults) for u in target.telemetry.units} == {
+        "application": ("application", True), "app-container": ("application", True)}
+    report = {"user_impact": {"windows": []}, "network_paths": [], "services": [
+        {"service": "app-container", "triage": {"experiment_eligible": True, "corroborating_impact": [],
+                                                "deviations": [{"signal": "container_memory", "outside_minutes": 9}]}}]}
+    generated = generate(report, target, max_parallel=3)
+    step = generated["scenarios"][0]["batch"]["stages"][0]["steps"][0]
+    assert step["target"]["name"] == "application" and "memory_bytes" in step["faults"][0]
