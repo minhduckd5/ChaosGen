@@ -291,7 +291,9 @@ async def _verdict(content_id: str | None) -> dict[str, Any]:
 async def _rated(verdict: dict[str, Any]) -> dict[str, Any]:
     from chaosgen.evaluation import batch_verdict as bv
 
-    effect = await _run_effect(verdict) if bv.resilience(verdict, None)["class"] == "not_judged" else None
+    # the window is evidence even when the steps decide the class (a failed recovery), as on Bare Metal; the class is
+    # still the steps' answer. Nothing to read when nothing ran (untested).
+    effect = await _run_effect(verdict) if bv.resilience(verdict, None)["class"] != "untested" else None
     verdict["resilience"] = {**bv.resilience(verdict, effect), "effect": effect}
     return verdict
 

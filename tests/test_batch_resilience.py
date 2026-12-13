@@ -307,3 +307,31 @@ def test_a_step_of_a_batch_is_rated_as_its_batch_on_the_run_verdict(routes, monk
     assert batch["class"] == meta["resilience"] == "untested"
     assert meta["resilience_reason"].startswith("The target restarted during a fault that does not restart it")
     assert len(calls) == 2  # the step reuses the batch's cached window: no second Analyze
+
+
+def test_a_failed_recovery_keeps_its_class_and_still_shows_its_run_window(routes):
+    """School pod-failure run 878289919e5d (2026-12-12): FAIL on a failed recovery check. The class comes from the
+    steps, but the run window is evidence too, as on Bare Metal; it was never read, so the page had no timeline."""
+    from chaosgen.advisor.report_store import save_batch_verdict, save_verdict_report
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    client, calls, _ = routes
+    save_batch_verdict({**verdict(outcome="FAIL", recovery="fail"), "queue_id": "0123456789ab"})
+    body = client.get(f"/v1/batch/verdict/{CONTENT}").json()["resilience"]
+    assert body["class"] == "collapsed" and body["reason"].endswith("failed the recovery check.")
+    assert body["effect"]["window"] == {"observation_start": 900, "observation_minutes": 8, "baseline_end": 900}
+    save_verdict_report(ExpectationVerdictReport(
+        claim="c", verdict="fail", rationale="r", checks=[], experiment_name="b-s1",
+        metadata={"run_id": RUN, "run_outcome": "FAIL", "recovery_status": "fail", "cleanup_status": "pass"}))
+    meta = client.get(f"/v1/verdict/run/{RUN}").json()["metadata"]
+    assert meta["resilience"] == "collapsed" and meta["run_window"]["impact_windows"]
+    assert len(calls) == 2  # one cached Analyze serves both views
+
+
+def test_a_run_with_no_answer_reads_no_window(routes):
+    from chaosgen.advisor.report_store import save_batch_verdict
+
+    client, calls, _ = routes
+    save_batch_verdict(verdict(outcome="ABORTED"))
+    body = client.get(f"/v1/batch/verdict/{CONTENT}").json()["resilience"]
+    assert body["class"] == "untested" and body["effect"] is None and calls == []

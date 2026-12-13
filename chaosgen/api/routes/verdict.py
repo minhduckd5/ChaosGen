@@ -105,7 +105,8 @@ async def _rate_kubernetes_run(report, run_id: str) -> None:
     # A step of a batch is rated as its batch, from the batch's cached window. Rated alone it knew neither the
     # batch's faults nor its restarts: modulith OOM run d8298eb0207c read untested in its batch, resilient (shown "unaffected") here.
     one = _batch_of(run_id) or single_run(report, run_id)
-    effect = await _run_effect(one) if bv.resilience(one, None)["class"] == "not_judged" else None
+    # the window is evidence even when the steps decide the class (a failed recovery): read it unless nothing ran
+    effect = await _run_effect(one) if bv.resilience(one, None)["class"] != "untested" else None
     if effect is not None and effect.get("status") == "not_applicable":
         return  # another Kubernetes system: keep the page's "not rated" instead of a class it cannot back
     rating = bv.resilience(one, effect)

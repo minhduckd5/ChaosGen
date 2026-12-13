@@ -189,6 +189,7 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             : !summary && <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
               Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
                 : resiliencePending ? resiliencePending
+                : resilience ? 'not read for this run. Open Analyze with Specific window over the run\'s time to see it.'
                 : `not available for ${shownEnv.name} runs yet. Open Analyze with Specific window over the run's time to see it.`}</p>}
           {summary && peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
