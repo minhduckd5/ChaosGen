@@ -84,6 +84,15 @@ def single_run(report, run_id: str) -> dict[str, Any]:
                                    "recovery": meta.get("recovery_status")}]}]}
 
 
+def _batch_of(run_id: str) -> dict[str, Any] | None:
+    """The saved batch run verdict that holds this Chaos Mesh run as a step, newest first; None for a run on its own."""
+    from chaosgen.advisor.report_store import batch_run_verdicts
+
+    found = [v for v in batch_run_verdicts()
+             if any(s.get("run_id") == run_id for stage in v.get("stages") or [] for s in stage.get("steps") or [])]
+    return max(found, key=lambda v: str(v.get("finished_at") or "")) if found else None
+
+
 async def _rate_kubernetes_run(report, run_id: str) -> None:
     """A Chaos Mesh run on the Boutique lab gets the same resilience class as a Bare Metal run, from its own
     recovery check and Analyze over its window (run_window, not effect: effect is what the injection did)."""
@@ -93,7 +102,9 @@ async def _rate_kubernetes_run(report, run_id: str) -> None:
     meta = report.metadata
     if meta.get("run_id") != run_id or "resilience" in meta:
         return
-    one = single_run(report, run_id)
+    # A step of a batch is rated as its batch, from the batch's cached window. Rated alone it knew neither the
+    # batch's faults nor its restarts: modulith OOM run d8298eb0207c read untested in its batch, survived here.
+    one = _batch_of(run_id) or single_run(report, run_id)
     effect = await _run_effect(one) if bv.resilience(one, None)["class"] == "not_judged" else None
     if effect is not None and effect.get("status") == "not_applicable":
         return  # another Kubernetes system: keep the page's "not rated" instead of a class it cannot back

@@ -278,3 +278,32 @@ def test_restart_planned_reads_the_approved_batch_and_stays_unknown_without_it(m
     assert batch_routes._restart_planned({"queue_id": "q1"}) is False
     assert batch_routes._restart_planned({"queue_id": "q2"}) is True
     assert batch_routes._restart_planned({"queue_id": "q3"}) is None and batch_routes._restart_planned({}) is None
+
+
+def test_a_step_of_a_batch_is_rated_as_its_batch_on_the_run_verdict(routes, monkeypatch):
+    """Modulith OOM run d8298eb0207c (2026-12-12): its batch read untested (a crash nobody saw), while the same step
+    opened on the Verdict page was rated alone, without the batch's faults, and read survived."""
+    from chaosgen.advisor.report_store import save_batch_run_request, save_batch_verdict, save_verdict_report
+    from chaosgen.api.routes import telemetry
+    from chaosgen.evaluation.expectation_verdict import ExpectationVerdictReport
+
+    client, calls, _ = routes
+    restart = {"unit": "productcatalogservice", "signal": "pod_lifecycle", "minute_end": 1080}
+
+    async def analyze(minutes, hours, start, inspect, baseline_end):
+        calls.append(minutes)
+        return {"report": {"user_impact": {"windows": []}, "eligible_ranking": [], "services": []}}
+    monkeypatch.setattr(telemetry, "_analyze_boutique_live", analyze)
+    monkeypatch.setattr("chaosgen.evaluation.host_fault_verdict.summarize_effect",
+                        lambda report, window, targets: {"status": "none", "window": window, "impact_windows": [],
+                                                         "target_restarts": [restart]})
+    save_batch_run_request("0123456789ab", {"stages": [{"steps": [{"faults": [{"fault_type": "memory_stress"}]}]}]})
+    save_batch_verdict({**verdict(), "queue_id": "0123456789ab", "finished_at": "2026-12-12T16:30:00Z"})
+    save_verdict_report(ExpectationVerdictReport(
+        claim="c", verdict="pass", rationale="r", checks=[], experiment_name="b-s1",
+        metadata={"run_id": RUN, "run_outcome": "PASS", "recovery_status": "pass", "cleanup_status": "pass"}))
+    batch = client.get(f"/v1/batch/verdict/{CONTENT}").json()["resilience"]
+    meta = client.get(f"/v1/verdict/run/{RUN}").json()["metadata"]
+    assert batch["class"] == meta["resilience"] == "untested"
+    assert meta["resilience_reason"].startswith("The target restarted during a fault that does not restart it")
+    assert len(calls) == 2  # the step reuses the batch's cached window: no second Analyze
