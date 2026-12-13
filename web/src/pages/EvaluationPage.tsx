@@ -23,7 +23,8 @@ const RESILIENCE_TEXT: Record<string, string> = {
 
 const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
 const peakText = (signal: string, peak: number) =>
-  signal.startsWith('latency') ? `${Number((peak * 1000).toFixed(1))} ms` : `${Number(peak.toFixed(3))}/s`;
+  !signal.startsWith('latency') ? `${Number(peak.toFixed(3))}/s`
+    : peak >= 1 ? `${peak.toFixed(2)} s` : `${Number((peak * 1000).toFixed(1))} ms`;
 
 /** What Analyze saw over a run's own window: evidence for the verdict, with the exact window to re-run it. */
 function RunWindowEvidence({ effect }: { effect: RunWindow }) {
@@ -164,91 +165,32 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
               Showing the last saved verdict, from {detail(report.experiment_name)} (earlier).
             </p>
           )}
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              {/* what users felt leads; whether the checks held is the second answer */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-zinc-500">Users</span>
-                <StatusIndicator status={resilienceStatus(resilience ?? (resiliencePending ? 'not_judged' : null))} testId="verdict-resilience"
-                  title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
-                    : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`} />
-                <span className="text-xs text-zinc-500">System checks</span>
-                <StatusIndicator status={verdictStatus(report)} variant="compact" testId="verdict-status" className="text-xs" />
-              </div>
-              {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
-              <h2 className="mt-3 text-lg font-semibold text-zinc-100">
-                {/* the API words a pass that users felt (recovered / collapsed): ExpectationVerdictReport.stakeholder_headline */}
-                {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
-              </h2>
-            </div>
-            <div className="space-y-1 text-xs text-zinc-400">
-              <div>Experiment: {detail(report.experiment_name)}</div>
-              <div>Evaluated: {detail(report.evaluated_at)}</div>
-              <div>Checks: {passed} passed / {checks.length - passed} missed</div>
-              <div>run_id: {runId || 'unavailable'}</div>
-            </div>
-          </div>
-
-          {summary && runWindow && <RunTimeline effect={runWindow} resilience={resilience} />}
-          {!summary && <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
-              <h3 className="text-xs font-semibold text-zinc-400">What we claimed</h3>
-              <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-100">{detail(report.claim)}</p>
-            </div>
-            <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
-              <h3 className="text-xs font-semibold text-zinc-400">Why this outcome</h3>
-              <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-100">{detail(report.rationale)}</p>
-            </div>
-          </div>
-
-          <div className="rounded border border-industrial-800 bg-industrial-950 p-4">
-            <h3 className="text-xs font-semibold text-zinc-400">Where to improve</h3>
-            {report.presentation?.improvement_notes?.length ? (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-zinc-200">
-                {report.presentation.improvement_notes.map((note) => <li key={note}>{note}</li>)}
-              </ul>
-            ) : (
-              <p className="mt-2 text-xs text-zinc-500">No improvement guidance was saved with this verdict.</p>
-            )}
-          </div>
-
+          {/* 1. The answer: two axes, then one sentence. Said once; the long reason is in the evidence below. */}
           <div>
-            <h3 className="mb-2 text-xs font-semibold text-zinc-400">Verification checks</h3>
-            {checks.length ? (
-              <ul className="space-y-2">
-                {checks.map((check, index) => (
-                  <li key={`${check.id}-${index}`} className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusIndicator variant="compact" className="font-bold"
-                        status={runOutcomeStatus(check.passed ? 'pass' : check.inconclusive ? 'inconclusive' : 'fail')} />
-                      <span className="text-zinc-100">{check.id}</span>
-                      <span className="text-zinc-500">{check.required ? 'required' : 'optional'} · {check.check_type}</span>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap text-zinc-300">{check.message}</p>
-                    {(check.observed != null || check.threshold != null) && (
-                      <p className="mt-1 text-zinc-500">
-                        observed {detail(check.observed)} · target {detail(check.op)} {detail(check.threshold)}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-recovered">No verification checks were recorded for this outcome.</p>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-zinc-500">Users</span>
+              <StatusIndicator status={resilienceStatus(resilience ?? (resiliencePending ? 'not_judged' : null))} testId="verdict-resilience"
+                title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
+                  : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`} />
+              <span className="ml-2 text-xs text-zinc-500">System checks</span>
+              <StatusIndicator status={verdictStatus(report)} variant="compact" testId="verdict-status" className="text-xs" />
+            </div>
+            <h2 className="mt-3 text-lg font-semibold text-zinc-100">
+              {/* the API words a pass that users felt (recovered / collapsed): ExpectationVerdictReport.stakeholder_headline */}
+              {report.presentation?.headline || (display.label === 'INCONCLUSIVE' ? 'Run outcome could not be verified' : display.label === 'UNVERIFIED' ? 'No verification checks were recorded' : display.label === 'UNKNOWN' ? 'Outcome is unavailable' : detail(report.verdict))}
+            </h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              {detail(report.experiment_name)}{report.evaluated_at ? ` · judged ${String(report.evaluated_at).slice(0, 16).replace('T', ' ')} UTC` : ''}
+            </p>
           </div>
 
-          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-300" data-testid="verdict-effect">
-            Observed fault effect: {effect ? `${effect.status.replace('_', ' ')}. ${effect.detail}` : 'not recorded for this run'}
-          </p>
-          {runWindow ? <><RunTimeline effect={runWindow} resilience={resilience} /><RunWindowEvidence effect={runWindow} /></>
-            : <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
+          {/* 2. What happened: the timeline, then one line per fact */}
+          {runWindow ? <RunTimeline effect={runWindow} resilience={resilience} />
+            : !summary && <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-500" data-testid="verdict-run-window-unavailable">
               Analyze over this run's window: {resilience === 'untested' ? 'not run, because the fault did not run to a usable answer.'
                 : resiliencePending ? resiliencePending
                 : `not available for ${shownEnv.name} runs yet. Open Analyze with Specific window over the run's time to see it.`}</p>}
-          </>}
-          {peers.length > 0 && (
+          {summary && peers.length > 0 && (
             <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
               <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>
               <p className="mt-1 text-zinc-500">
@@ -267,12 +209,52 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             </div>
           )}
           {!summary && <>
-          <div className="grid gap-3 text-xs text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
-            <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
-            <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>
-            <div>Cleanup: {detail(report.metadata?.cleanup_status)}</div>
-            <div>Recovery: {detail(report.metadata?.recovery_status)}</div>
-          </div>
+          <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-xs">
+            {(runWindow?.impact_windows ?? []).length > 0 && <>
+              <dt className="text-zinc-500">User impact</dt>
+              <dd className="space-y-0.5 text-zinc-200" data-testid="verdict-impact">
+                {runWindow!.impact_windows!.map(i => <div key={`${i.service}-${i.signal}-${i.first_minute_end}`}>
+                  {i.service} {i.signal.replace(/_/g, ' ')} · {hhmm(i.first_minute_end - 60)}–{hhmm(i.last_minute_end)} · peak {peakText(i.signal, i.peak)}
+                  {i.baseline_p95 != null && <span className="text-zinc-500"> (normal {peakText(i.signal, i.baseline_p95)})</span>}
+                </div>)}
+              </dd>
+            </>}
+            <dt className="text-zinc-500">Fault effect</dt>
+            <dd className="text-zinc-200" data-testid="verdict-effect">
+              {effect ? `${effect.status.replace('_', ' ')} · ${effect.detail}` : 'not recorded for this run'}
+            </dd>
+            <dt className="text-zinc-500">Checks</dt>
+            <dd className="space-y-1">
+              {checks.length ? checks.map((check, index) => (
+                <div key={`${check.id}-${index}`} className="flex flex-wrap items-center gap-2">
+                  <StatusIndicator variant="compact" className="font-bold"
+                    status={runOutcomeStatus(check.passed ? 'pass' : check.inconclusive ? 'inconclusive' : 'fail')} />
+                  <span className="text-zinc-100">{check.id}</span>
+                  {check.observed != null || check.threshold != null
+                    ? <span className="text-zinc-500">observed {detail(check.observed)} · target {detail(check.op)} {detail(check.threshold)}</span>
+                    : <span className="text-zinc-400">{check.message}</span>}
+                </div>
+              )) : <span className="text-recovered">No verification checks were recorded for this outcome.</span>}
+            </dd>
+          </dl>
+          {peers.length > 0 && (
+            <div className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs" data-testid="verdict-peers">
+              <h3 className="font-semibold text-zinc-400">Parallel steps in this run</h3>
+              <p className="mt-1 text-zinc-500">
+                Main step ({detail(report.experiment_name)}): {detail(report.metadata?.main_outcome)}. The run is only as
+                good as its worst step.
+              </p>
+              <ul className="mt-2 space-y-1 text-zinc-300">
+                {peers.map((peer) => (
+                  <li key={peer.name}>
+                    <span className="font-semibold">{detail(peer.outcome)}</span> · {peer.name} on {peer.target}
+                    {peer.effect?.detail ? ` · ${peer.effect.detail}` : ''}
+                    {peer.recovery ? ` · recovery ${peer.recovery}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {/* an answered Bare Metal scenario run marks its Catalog entry KNOWN or is added as a new one; a Kubernetes batch
               does it from its batch verdict */}
           {report.metadata?.source === 'host_scenario' && typeof report.metadata?.run_id === 'string' && (
@@ -282,19 +264,60 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
               sourceEntry={typeof report.metadata?.source_template === 'string' ? report.metadata.source_template : null}
               resilience={resilience} />
           )}
-          {report.metadata?.journal_path != null && (
-            <p className="break-all text-xs text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
-          )}
 
-          <p className="rounded border border-industrial-800 bg-industrial-950 p-3 text-xs text-zinc-400">
-            AI anomaly alignment is not included in this verdict record. Historical alignment artifacts are not paired to this run without matching run evidence.
-          </p>
-
-          <details className="text-xs text-zinc-400">
-            <summary className="cursor-pointer">Raw verdict record</summary>
-            <pre className="mt-2 max-h-96 overflow-auto rounded border border-industrial-800 bg-industrial-950 p-4 text-zinc-300">
-              {JSON.stringify(report, null, 2)}
-            </pre>
+          {/* 3. Everything behind the answer, for questions: nothing here is dropped, only folded */}
+          <details className="rounded border border-industrial-800 bg-industrial-950 text-xs text-zinc-300" data-testid="verdict-details">
+            <summary className="cursor-pointer px-3 py-2 font-semibold text-zinc-400">Details and evidence</summary>
+            <div className="space-y-4 border-t border-industrial-800 p-3">
+              {resilienceReason && <section>
+                <h3 className="font-semibold text-zinc-400">Why users are rated {resilienceStatus(resilience).label.toLowerCase()}</h3>
+                <p className="mt-1 text-zinc-300" data-testid="verdict-resilience-reason">{resilienceReason}</p>
+              </section>}
+              <section className="grid gap-3 sm:grid-cols-2">
+                <div><h3 className="font-semibold text-zinc-400">What we claimed</h3>
+                  <p className="mt-1 whitespace-pre-wrap text-zinc-300">{detail(report.claim)}</p></div>
+                <div><h3 className="font-semibold text-zinc-400">Why the checks {display.label === 'PASS' ? 'passed' : 'ended this way'}</h3>
+                  <p className="mt-1 whitespace-pre-wrap text-zinc-300">{detail(report.rationale)}</p></div>
+              </section>
+              <section>
+                <h3 className="font-semibold text-zinc-400">Where to improve</h3>
+                {report.presentation?.improvement_notes?.length ? (
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-300">
+                    {report.presentation.improvement_notes.map((note) => <li key={note}>{note}</li>)}
+                  </ul>
+                ) : <p className="mt-1 text-zinc-500">No improvement guidance was saved with this verdict.</p>}
+              </section>
+              {checks.some(c => c.observed != null || c.threshold != null) && <section>
+                <h3 className="font-semibold text-zinc-400">How each check was measured</h3>
+                <ul className="mt-1 space-y-2">
+                  {checks.filter(c => c.observed != null || c.threshold != null).map((check, index) => (
+                    <li key={`${check.id}-${index}`}>
+                      <span className="text-zinc-100">{check.id}</span>
+                      <span className="text-zinc-500"> · {check.required ? 'required' : 'optional'} · {check.check_type}</span>
+                      <p className="mt-0.5 whitespace-pre-wrap break-all text-zinc-400">{check.message}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>}
+              {runWindow && <RunWindowEvidence effect={runWindow} />}
+              <section className="grid gap-2 text-zinc-400 sm:grid-cols-2 lg:grid-cols-4">
+                <div>Run outcome: {detail(report.metadata?.run_outcome)}</div>
+                <div>Hypothesis: {detail(report.metadata?.hypothesis_outcome)}</div>
+                <div>Cleanup: {detail(report.metadata?.cleanup_status)}</div>
+                <div>Recovery: {detail(report.metadata?.recovery_status)}</div>
+                <div>Checks: {passed} passed / {checks.length - passed} missed</div>
+                <div className="break-all sm:col-span-2 lg:col-span-3">run_id: {runId || 'unavailable'}</div>
+              </section>
+              {report.metadata?.journal_path != null && (
+                <p className="break-all text-zinc-500">Journal: {detail(report.metadata.journal_path)}</p>
+              )}
+              <details>
+                <summary className="cursor-pointer text-zinc-400">Raw verdict record</summary>
+                <pre className="mt-2 max-h-96 overflow-auto rounded border border-industrial-800 bg-industrial-900 p-4 text-zinc-300">
+                  {JSON.stringify(report, null, 2)}
+                </pre>
+              </details>
+            </div>
           </details>
           </>}
         </section>

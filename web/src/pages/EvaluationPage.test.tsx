@@ -118,7 +118,7 @@ describe('EvaluationPage Bare Metal verdicts', () => {
     expect(screen.getByTestId('run-timeline')).toHaveAccessibleName(/16:05–16:10 UTC: 0 fault\(s\), 1 user-impact window/);
     expect(block).toHaveTextContent('Flagged #1: backend-jvm (restarts)');
     expect(block).toHaveTextContent('Path frontend-nginx → backend-api: callee unknown');
-    expect(screen.getByTestId('verdict-effect')).toHaveTextContent('Observed fault effect: observed. 1 user-impact window(s)');
+    expect(screen.getByTestId('verdict-effect')).toHaveTextContent('observed · 1 user-impact window(s)');
   });
 
   const runs = [
