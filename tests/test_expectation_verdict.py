@@ -192,6 +192,14 @@ def test_a_pass_that_survived_or_was_not_rated_keeps_the_plain_pass_text():
         assert report.improvement_notes()[0].startswith("No blocking gaps")
 
 
+def test_a_pass_whose_target_crashed_unseen_does_not_read_as_met():
+    # modulith OOM run d8298eb0207c (2026-12-12): PASS, untested for a crash nobody saw, headline said "met"
+    report = _passed(resilience="untested", resilience_reason="The target restarted during a fault that does not restart it.")
+    assert report.stakeholder_headline() == "Every check passed, but the resilience claim was not tested"
+    assert report.improvement_notes()[0].startswith("Every check passed, but resilience was not tested (The target restarted")
+    assert report.stakeholder_status_label() == "PASS"
+
+
 def _unmeasured(engine):
     from chaosgen.evaluation.expectation_verdict import ExpectationCheckResult
 

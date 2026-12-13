@@ -87,10 +87,11 @@ class ExpectationVerdictReport(BaseModel):
     # --- END MODIFICATION ---
 
     def _passed_but(self) -> Optional[str]:
-        """'recovered' or 'collapsed' when every check passed but users felt it (the resilience class is set
-        from the run window, after the checks), else None: then a PASS must not read as 'no gaps'."""
+        """'recovered' or 'collapsed' when every check passed but users felt it, 'untested' when it passed but the
+        resilience claim was not tested (a crash nobody saw); the class is set from the run window, after the
+        checks. Else None: then a PASS must not read as 'no gaps'."""
         resilience = self.metadata.get("resilience")
-        if self.verdict == ExperimentVerdict.PASS and resilience in ("recovered", "collapsed"):
+        if self.verdict == ExperimentVerdict.PASS and resilience in ("recovered", "collapsed", "untested"):
             return resilience
         return None
 
@@ -105,6 +106,8 @@ class ExpectationVerdictReport(BaseModel):
             return "Every check passed, but users were affected: the system recovered, it did not survive"
         if passed_but == "collapsed":
             return "Every check passed, but the system was not healthy again within the run window"
+        if passed_but == "untested":
+            return "Every check passed, but the resilience claim was not tested"
         mapping = {
             ExperimentVerdict.PASS: "System met the resilience claim",
             ExperimentVerdict.FAIL: "System did not meet the resilience claim",
@@ -132,6 +135,9 @@ class ExpectationVerdictReport(BaseModel):
         if passed_but:
             reason = str(self.metadata.get("resilience_reason") or "").rstrip(".")
             felt = f" ({reason})" if reason else ""
+            if passed_but == "untested":
+                return [f"Every check passed, but resilience was not tested{felt}. Fix what the run window shows, "
+                        "or send enough traffic to see it, then run it again."]
             if passed_but == "recovered":
                 return [f"Users were affected although every check passed{felt}. Find what they hit in the run-window "
                         "evidence and fix it, then add a check for it so availability alone cannot pass the next run."]
