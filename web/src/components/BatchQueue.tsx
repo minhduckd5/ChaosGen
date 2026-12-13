@@ -73,6 +73,7 @@ export function BatchVerdictView({ verdict, title, onClear }: { verdict: BatchVe
       {verdict.save_error && <p className="text-amber-300">The verdict could not be saved: {verdict.save_error}</p>}
       {verdict.resilience && (
         <p data-testid="batch-resilience" className="text-zinc-300">
+          <span className="text-zinc-500">Users</span>{' '}
           <StatusIndicator status={resilienceStatus(verdict.resilience.class)} />
           {' · '}{verdict.resilience.reason}
         </p>

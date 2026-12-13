@@ -1,7 +1,8 @@
 """Operational verdict of one Bare Metal fault, derived from its receipt (chaosgen/lab/host_fault_executor.py).
 
 The receipt is the only record, so the verdict is rebuilt from it on request instead of being stored twice.
-Resilience (the thesis question "did it handle the fault, recover, or collapse"):
+Resilience (the thesis question "what did users feel"; the values below are stored, and shown as unaffected /
+recovered / still affected for resilient / recovered / collapsed since 2026-12-13, logic unchanged):
   resilient  - no abort, and every recovery poll after the revert was healthy
   recovered  - it broke (an abort, or unhealthy polls after the revert) and came back within the recovery window
   collapsed  - it was not healthy again within the recovery window

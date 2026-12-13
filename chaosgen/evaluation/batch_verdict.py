@@ -53,7 +53,8 @@ def batch_verdict(*, name: str, content_id: str, outcome: str, stopped: Optional
             "stopped": stopped, "stages": ordered, "services": list(services.values())}
 
 
-# --- the thesis question for a Kubernetes batch: did the system survive, recover or collapse ---
+# --- the thesis question for a Kubernetes batch: what did users feel? Stored values resilient / recovered / collapsed
+# are shown as unaffected / recovered / still affected (renamed for display 2026-12-13; values and logic unchanged) ---
 # Step outcomes say whether the fault did what it should and was cleaned up. They do not say what users felt:
 # Track B (2026-12-04) killed the only productcatalogservice pod, every step PASSed, and frontend errors ran for 2 min.
 EFFECT_LEAD_SECONDS = 60     # same window shape as a Bare Metal run (host_fault_verdict.effect_window)
@@ -63,8 +64,7 @@ _UNTESTED = ("ABORTED", "BLOCKED", "NO_TARGET", "ERROR", "INCONCLUSIVE")  # no a
 RESILIENCE_TEXT = {
     "resilient": "Users saw no impact during the batch or after it, and every step recovered.",
     "recovered": "Users were affected, and the system came back by itself before the run window closed.",
-    "collapsed": "The system did not come back: a step failed its recovery check, or users were still affected when "
-                 "the run window closed.",
+    "collapsed": "Users were still affected when the run window closed, or a step failed its recovery check.",
     "untested": "The batch did not run to a usable answer, so resilience was not tested.",
     "not_judged": "The run-window evidence is not available yet, so resilience is not judged.",
 }

@@ -180,7 +180,7 @@ def test_a_pass_where_users_were_affected_does_not_read_as_no_gaps():
 
 def test_a_pass_that_collapsed_says_fix_recovery_first():
     report = _passed(resilience="collapsed")
-    assert "not healthy again" in report.stakeholder_headline()
+    assert "still affected when the run window closed" in report.stakeholder_headline()
     assert report.improvement_notes()[0].startswith(
         "The system did not recover within the run window although every check passed.")
 

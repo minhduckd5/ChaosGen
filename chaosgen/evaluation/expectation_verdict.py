@@ -87,7 +87,7 @@ class ExpectationVerdictReport(BaseModel):
     # --- END MODIFICATION ---
 
     def _passed_but(self) -> Optional[str]:
-        """'recovered' or 'collapsed' when every check passed but users felt it, 'untested' when it passed but the
+        """'recovered' or 'collapsed' (shown as "still affected") when every check passed but users felt it, 'untested' when it passed but the
         resilience claim was not tested (a crash nobody saw); the class is set from the run window, after the
         checks. Else None: then a PASS must not read as 'no gaps'."""
         resilience = self.metadata.get("resilience")
@@ -103,9 +103,9 @@ class ExpectationVerdictReport(BaseModel):
             return "The checks could not be measured, so the claim was not tested"
         passed_but = self._passed_but()
         if passed_but == "recovered":
-            return "Every check passed, but users were affected: the system recovered, it did not survive"
+            return "Every check passed, but users were affected before the impact ended"
         if passed_but == "collapsed":
-            return "Every check passed, but the system was not healthy again within the run window"
+            return "Every check passed, but users were still affected when the run window closed"
         if passed_but == "untested":
             return "Every check passed, but the resilience claim was not tested"
         mapping = {

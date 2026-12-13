@@ -46,19 +46,20 @@ export const ROLE_TEXT: Record<StatusRole, string> = {
 
 const status = (role: StatusRole, label: string, icon: LucideIcon = ROLE_ICON[role]): Status => ({ role, icon, label });
 
-/** Resilience class from the backend (resilient / recovered / collapsed / untested / not_judged). */
+/** Resilience class from the backend, shown as what users felt. The stored values and role token names are kept
+ *  (resilient -> UNAFFECTED, collapsed -> STILL AFFECTED; renamed for display on 2026-12-13, logic unchanged). */
 export function resilienceStatus(cls: string | null | undefined): Status {
   switch (cls) {
-    case 'resilient': return status('survived', 'SURVIVED');
+    case 'resilient': return status('survived', 'UNAFFECTED');
     case 'recovered': return status('recovered', 'RECOVERED');
-    case 'collapsed': return status('collapsed', 'COLLAPSED');
+    case 'collapsed': return status('collapsed', 'STILL AFFECTED');
     case 'untested': return status('neutral', 'UNTESTED');
     case 'not_judged': return status('pending', 'RESILIENCE PENDING');
     default: return status('neutral', 'RESILIENCE NOT RATED');
   }
 }
 
-/** A run's outcome: did the fault run and the checks hold. Not the same as survived (see resilienceStatus). */
+/** A run's outcome: did the fault run and the checks hold. Not the same as users unaffected (see resilienceStatus). */
 export function runOutcomeStatus(outcome: RunOutcome): Status {
   switch (outcome) {
     case 'pass': return status('survived', 'PASS');

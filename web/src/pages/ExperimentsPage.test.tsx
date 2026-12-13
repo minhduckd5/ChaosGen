@@ -123,14 +123,14 @@ it('shows what users felt apart from the checks, and filters each axis on its ow
   ] });
   setup('history');
   const users = await screen.findAllByTestId('history-users');
-  expect(users.map(u => u.textContent)).toEqual(['COLLAPSED', 'SURVIVED', 'RESILIENCE NOT RATED']);
+  expect(users.map(u => u.textContent)).toEqual(['STILL AFFECTED', 'UNAFFECTED', 'RESILIENCE NOT RATED']);
   expect(users[0]).toHaveAttribute('title', expect.stringContaining('still affected'));
   expect(screen.getAllByTestId('history-checks').map(c => c.textContent)).toEqual(['PASS', 'PASS', 'FAIL']);
   expect(screen.getAllByText('checks passed, users affected')).toHaveLength(1);
 
-  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by Users' })).getByRole('button', { name: /COLLAPSED/ }));
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by Users' })).getByRole('button', { name: /STILL AFFECTED/ }));
   expect(screen.getAllByTestId('history-checks')).toHaveLength(1);
-  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by Checks' })).getByRole('button', { name: /FAIL/ }));
+  await userEvent.click(within(screen.getByRole('group', { name: 'Filter by System checks' })).getByRole('button', { name: /FAIL/ }));
   expect(screen.getByText('No experiment runs match these filters.')).toBeInTheDocument();
 });
 

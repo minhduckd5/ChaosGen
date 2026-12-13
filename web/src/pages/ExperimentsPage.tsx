@@ -359,14 +359,14 @@ export const ExperimentsPage: React.FC = () => {
         <div className="p-3 border-b border-industrial-800 bg-industrial-950/80 flex flex-col gap-2 text-xs">
           {filterTabs('Users', filterUsers, setFilterUsers, [
             { id: 'all', label: 'All', count: userCounts.all },
-            { id: 'resilient', label: 'SURVIVED', count: userCounts.resilient },
+            { id: 'resilient', label: 'UNAFFECTED', count: userCounts.resilient },
             { id: 'recovered', label: 'RECOVERED', count: userCounts.recovered },
-            { id: 'collapsed', label: 'COLLAPSED', count: userCounts.collapsed },
+            { id: 'collapsed', label: 'STILL AFFECTED', count: userCounts.collapsed },
             { id: 'untested', label: 'UNTESTED', count: userCounts.untested },
             { id: 'not_judged', label: 'PENDING', count: userCounts.not_judged },
             { id: 'not_rated', label: 'NOT RATED', count: userCounts.not_rated },
           ])}
-          {filterTabs('Checks', filterOutcome, setFilterOutcome, [
+          {filterTabs('System checks', filterOutcome, setFilterOutcome, [
             { id: 'all', label: 'All', count: counts.all },
             { id: 'pass', label: 'PASS', count: counts.pass },
             { id: 'fail', label: 'FAIL', count: counts.fail },
@@ -396,8 +396,8 @@ export const ExperimentsPage: React.FC = () => {
                   <th className="py-3 px-4 font-medium">Run ID & Name</th>
                   <th className="py-3 px-4 font-medium">Actor & Path</th>
                   <th className="py-3 px-4 font-medium">Timing / Duration</th>
-                  <th className="py-3 px-4 font-medium" title="What users felt over the run window: survived, recovered or collapsed">Users</th>
-                  <th className="py-3 px-4 font-medium" title="Expectation Verdict: did the steady-state checks hold">Checks</th>
+                  <th className="py-3 px-4 font-medium" title="What users felt over the run window: unaffected, recovered or still affected">Users</th>
+                  <th className="py-3 px-4 font-medium" title="Expectation Verdict: did the steady-state checks hold">System checks</th>
                   <th className="py-3 px-4 font-medium">Notes</th>
                 </tr>
               </thead>

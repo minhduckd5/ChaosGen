@@ -13,12 +13,12 @@ import { envOfInfraId } from '../lib/environments';
 import { RunTimeline, type RunWindow } from '../components/RunTimeline';
 import { AddRunToCatalog } from '../components/AddRunToCatalog';
 
-// Resilience class (chaosgen/evaluation/host_fault_verdict.py): did the system handle it, recover, or collapse.
+// Resilience class, worded as what users felt; keys are the stored values (resilient = unaffected, collapsed = still affected).
 const RESILIENCE_TEXT: Record<string, string> = {
-  resilient: 'Kept serving and was healthy right after the revert',
-  recovered: 'Degraded, then came back by itself within the recovery window',
-  collapsed: 'Not healthy again within the recovery window',
-  untested: 'The fault did not run to a usable answer',
+  resilient: 'Users saw no impact over the run window',
+  recovered: 'Users were affected, and the impact ended inside the run window',
+  collapsed: 'Users were still affected when the run window closed, or a recovery check failed',
+  untested: 'The run could not tell what users felt',
 };
 
 const hhmm = (epoch: number) => `${new Date(epoch * 1000).toISOString().slice(11, 16)} UTC`;
@@ -118,7 +118,7 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             <Scale className="h-5 w-5 text-cyan-400" /> {summary ? 'Latest verdict' : 'Operational verdict'}
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            After a chaos test: did the system meet its resilience claim, and where should it improve?
+            Two questions: did the system checks pass, and what did users feel?
           </p>
         </div>
         {summary && report && <Link to="/evaluation" className="ml-auto text-xs text-cyan-400 hover:text-cyan-300" data-testid="verdict-full-link">
@@ -168,10 +168,11 @@ export const EvaluationPage: React.FC<{ summary?: boolean }> = ({ summary = fals
             <div>
               {/* what users felt leads; whether the checks held is the second answer */}
               <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-zinc-500">Users</span>
                 <StatusIndicator status={resilienceStatus(resilience ?? (resiliencePending ? 'not_judged' : null))} testId="verdict-resilience"
                   title={resilience ? resilienceReason ?? RESILIENCE_TEXT[resilience]
                     : resiliencePending ?? `Not available for ${shownEnv.name} runs yet: their verdict records pass/fail checks, not a resilience class.`} />
-                <span className="text-xs text-zinc-500">Checks</span>
+                <span className="text-xs text-zinc-500">System checks</span>
                 <StatusIndicator status={verdictStatus(report)} variant="compact" testId="verdict-status" className="text-xs" />
               </div>
               {resilienceReason && <p className="mt-2 text-xs text-zinc-400" data-testid="verdict-resilience-reason">{resilienceReason}</p>}
