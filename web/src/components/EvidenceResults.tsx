@@ -53,15 +53,15 @@ export function networkPathText(f: NetworkPathFinding): string {
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const keyOf = (row: { namespace: string; service: string }) => `${row.namespace}/${row.service}`;
 
-// term is the triage verdict as stored in the evidence JSON, shown so the page and the file use one word.
+// The gatekeeper class leads in the thesis's words (NOISE, TRANSIENT, REAL, CHRONIC); term marks a legacy stored value.
 const verdicts: Record<Verdict | 'none', { label: string; term?: string; tone: string; rank: number; count: (n: number) => string }> = {
-  chronic: { label: 'Chronic, eligible to draft', tone: 'attention', rank: 0, count: n => `${n} chronic (recurring), eligible to draft` },
-  real: { label: 'Real, eligible to draft', tone: 'attention', rank: 0, count: n => `${n} real, eligible to draft` },
-  eligible: { label: 'Real, eligible to draft', term: 'eligible, saved before 2026-12-10', tone: 'attention', rank: 0,
+  chronic: { label: 'CHRONIC · recurring, eligible to draft', tone: 'attention', rank: 0, count: n => `${n} chronic (recurring), eligible to draft` },
+  real: { label: 'REAL · eligible to draft', tone: 'attention', rank: 0, count: n => `${n} real, eligible to draft` },
+  eligible: { label: 'REAL · eligible to draft', term: 'eligible, saved before 2026-12-10', tone: 'attention', rank: 0,
     count: n => `${n} eligible to draft (saved earlier)` },
-  transient: { label: 'Needs review', term: 'transient', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
+  transient: { label: 'TRANSIENT · needs review', tone: 'warning', rank: 1, count: n => `${n} need${n === 1 ? 's' : ''} review` },
   unknown: { label: 'Incomplete', term: 'unknown', tone: 'neutral', rank: 2, count: n => `${n} incomplete` },
-  noise: { label: 'Within range', term: 'noise', tone: 'quiet', rank: 3, count: n => `${n} within range` },
+  noise: { label: 'NOISE · within range', tone: 'quiet', rank: 3, count: n => `${n} within range` },
   none: { label: 'Not triaged', tone: 'neutral', rank: 4, count: n => `${n} not triaged` },
 };
 const verdictOf = (row: ServiceRow) => verdicts[row.triage?.verdict ?? 'none'];
@@ -93,7 +93,7 @@ const impactLabel = {
 const impactCell = { observed: 'Observed', none_observed: 'None observed', unknown: 'Unknown' };
 // Impact is only compared for a service that deviated, so an in-range row was never checked rather than unknown.
 const impactOf = (row: ServiceRow) => !row.triage ? '—'
-  : row.triage.impact === 'unknown' && !row.triage.deviations.length ? 'Not checked' : impactCell[row.triage.impact];
+  : row.triage.impact === 'unknown' && !row.triage.deviations.length ? 'No deviation' : impactCell[row.triage.impact];
 
 const HEAD = {
   impact: 'Whether a user-facing error or latency window at the entry point overlapped this service’s deviation. Checked only for services that deviated.',
@@ -352,7 +352,7 @@ export function EvidenceResults({ result, onDrafted }: { result: EvidenceResult;
       <table className="evidence-table evidence-overview">
         <caption>{namespace ? `Services in ${namespace}` : 'Services'}, most urgent first; eligible services by recurrence, then severity. Select one to see its signals.</caption>
         <thead><tr>
-          <th scope="col">Service</th><th scope="col">Verdict</th><th scope="col" title={HEAD.impact}>User impact</th>
+          <th scope="col">Service</th><th scope="col">Gatekeeper</th><th scope="col" title={HEAD.impact}>User impact</th>
           <th scope="col" title={HEAD.signals}>Unusual signals</th><th scope="col" title={HEAD.above}>Time above threshold</th>
           <th scope="col" title={HEAD.longest}>Longest stretch</th>
           {inspection && <th scope="col">Model</th>}

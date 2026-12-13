@@ -48,7 +48,7 @@ it('requires synthetic provenance and displays the baseline deviation beside rej
   await screen.findByText(/^Model inspection was partial\. See each service for its status\. 1 model calls, 4,608 tokens reserved\.$/);
   expect(analyze).toHaveBeenCalledWith([observed], [baseline], true);
   const row = screen.getByRole('button', { name: 'adservice' }).closest('tr')!;
-  expect(row).toHaveTextContent('Needs review');
+  expect(row).toHaveTextContent('TRANSIENT · needs review');
   expect(row).toHaveTextContent('memory working set');
   expect(row).toHaveTextContent('Assessment rejected');
   expect(screen.getByText('1 needs review.')).toBeVisible();
@@ -97,7 +97,7 @@ it('shows an eligible verdict with its overlapping impact and the approval remin
   fireEvent.click(screen.getByLabelText('These files contain synthetic lab aggregates only.'));
   fireEvent.click(screen.getByRole('button', { name: 'Analyze evidence' }));
   await screen.findByText(/Entry-point server errors \(5xx\), client errors \(4xx\) and latency were compared with the reference\. Workload: comparable\./);
-  expect(screen.getAllByText('Real, eligible to draft')).toHaveLength(2);
+  expect(screen.getAllByText('REAL · eligible to draft')).toHaveLength(2);
   expect(screen.getByTestId('baseline-over-slo').textContent).toContain('The baseline itself broke the SLO: frontend');
   expect(screen.getByText(/Eligible to draft only/)).toBeVisible();
   expect(screen.getByText(/Overlap in time only/)).toBeVisible();

@@ -546,7 +546,7 @@ export const TelemetryReviewPanel: React.FC<Props> = ({
               <thead className="bg-industrial-950 text-[10px] uppercase text-zinc-500">
                 <tr>
                   <th className="px-2 py-1.5">Cluster</th>
-                  <th className="px-2 py-1.5">Verdict</th>
+                  <th className="px-2 py-1.5">Gatekeeper</th>
                   <th className="px-2 py-1.5">Freq/h</th>
                   <th className="px-2 py-1.5">Severity</th>
                   <th className="px-2 py-1.5">Log evidence</th>
