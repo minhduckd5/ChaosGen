@@ -511,12 +511,12 @@ export const DashboardPage: React.FC = () => {
         description={
           (showActive && active?.target
             ? `Abort the single active run against ${active.target} (${(active.fault_types || []).join(', ') || 'fault'}). `
-            : 'Abort the single active injection and trigger rollback. ') +
+            : 'Abort the single active injection and revert its fault. ') +
           'Scope choices below are audit intent labels only — FSM is serial (G2=A); one active run is halted regardless of view filter. path_used=api_halt.'
         }
         confirmLabel="EXECUTE HALT"
         requireArm
-        armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
+        armLabel="I understand this aborts the active chaos run and reverts its fault immediately."
         scopeOptions={[
           {
             value: 'global',

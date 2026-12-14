@@ -477,11 +477,11 @@ export const ExperimentsPage: React.FC = () => {
         open={haltDialogOpen}
         mode="danger"
         title="Emergency HALT"
-        description="Abort the single active injection and trigger rollback. Scope choices are audit intent labels only — FSM is serial (G2=A). path_used=api_halt."
+        description="Abort the single active injection and revert its fault. Scope choices are audit intent labels only — FSM is serial (G2=A). path_used=api_halt."
         confirmLabel="EXECUTE HALT"
         cancelLabel="Abort / Cancel"
         requireArm
-        armLabel="I understand this aborts the active chaos run and triggers rollback immediately."
+        armLabel="I understand this aborts the active chaos run and reverts its fault immediately."
         scopeOptions={[
           {
             value: 'global',
@@ -499,7 +499,7 @@ export const ExperimentsPage: React.FC = () => {
       />
 
       <ConfirmDialog open={pendingDirect !== null} mode="danger" title="Confirm direct execution" confirmLabel="Confirm & run" requireArm
-        armLabel="I reviewed the execution profile, target, blast radius and rollback settings."
+        armLabel="I reviewed the execution profile, target, blast radius and revert settings."
         description={hatchError || 'Direct execution skips the approval queue. The server still checks role, readiness, success check and selector. Confirm only after checking this payload and the selected execution profile.'}
         confirmDisabled={directRunMutation.isPending} onCancel={() => setPendingDirect(null)}
         onConfirm={async () => {

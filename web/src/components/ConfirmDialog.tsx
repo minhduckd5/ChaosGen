@@ -29,7 +29,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmLabel,
   cancelLabel = 'Cancel',
   requireArm = mode === 'primary',
-  armLabel = 'I verify blast radius, target namespace, and rollback readiness.',
+  armLabel = 'I verify blast radius, target namespace, and revert readiness.',
   scopeOptions,
   defaultScope,
   confirmDisabled = false,

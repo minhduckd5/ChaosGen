@@ -150,10 +150,10 @@ export const CatalogPage: React.FC<{ onOpenRun?: () => void }> = ({ onOpenRun })
         <div>
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-cyan-400" />
-            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Scenario catalog</h1>
+            <h1 className="text-lg font-bold text-zinc-100 tracking-tight">Catalog</h1>
           </div>
           <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-            A knowledge base of experiments. Templates keep a fault configuration (faults, doses, durations, stages)
+            A knowledge base of scenarios (each one an experiment). Templates keep a fault configuration (faults, doses, durations, stages)
             without targets; batches are the same with every target filled for one profile. An entry is DESCRIBED until a
             run of it gives an answer and you mark it KNOWN on the verdict. Known describes the experiment, not the system:
             its run history shows how each later run went. The Run builder fills the targets, checks and queues.
