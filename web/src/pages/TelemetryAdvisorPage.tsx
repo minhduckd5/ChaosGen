@@ -155,7 +155,7 @@ export const TelemetryAdvisorPage: React.FC = () => {
   // A profiled system has its own retention, and its baseline must fit inside it too.
   const maxAgeSeconds = selectedProfile
     ? (selectedProfile.retention_seconds || 0) - (selectedProfile.baseline_hours || 0) * 3600
-    : LIVE_MAX_AGE_SECONDS;
+    : LIVE_MAX_AGE_SECONDS - (baselineEndLocal ? 0 : 2 * 3600);   // the lab's 2 h baseline sits before the window
   const validWindowStart = windowKind === 'lookback' || (startEpoch !== null && Number.isFinite(startEpoch)
     && startEpoch + observationMinutes * 60 <= nowEpoch - LIVE_SETTLE_SECONDS
     && startEpoch >= nowEpoch - maxAgeSeconds);

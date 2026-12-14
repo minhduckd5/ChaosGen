@@ -430,6 +430,9 @@ async def _analyze_boutique_live(observation_minutes: int, baseline_hours: int, 
             raise HTTPException(422, "The window must end at least two minutes ago. Choose an earlier start or a shorter window.")
         if observation_start < now - LIVE_MAX_AGE_SECONDS:
             raise HTTPException(422, "That window is older than the lab telemetry retention (about 13 days).")
+        if baseline_end is None and observation_start - baseline_hours * 3600 < now - LIVE_MAX_AGE_SECONDS:
+            raise HTTPException(422, "The baseline before that window reaches past the lab telemetry retention (about "
+                                     "13 days). Choose a later window or a shorter baseline.")
     if not _CAPTURE_UPLOAD_LOCK.acquire(blocking=False):
         raise HTTPException(429, "Another analysis is running; try again after it finishes")
     try:

@@ -111,6 +111,13 @@ def test_specific_window_is_validated_before_any_collection(client, monkeypatch)
     assert client.post(URL + "?observation_start=-5", headers=HEADERS).status_code == 422
 
 
+def test_a_past_window_whose_baseline_leaves_retention_is_refused(client, monkeypatch):
+    monkeypatch.setattr(telemetry, "_collect_live_payload", lambda *_, **__: pytest.fail("must not collect"))
+    start = (int(time.time()) - telemetry.LIVE_MAX_AGE_SECONDS + 3600) // 60 * 60   # window inside, 2 h baseline not
+    response = client.post(URL + f"?observation_minutes=15&observation_start={start}", headers=HEADERS)
+    assert response.status_code == 422 and "baseline" in response.json()["detail"]
+
+
 
 @pytest.fixture
 def saved_host(monkeypatch):
