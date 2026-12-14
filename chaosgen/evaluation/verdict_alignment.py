@@ -96,8 +96,6 @@ class AlignmentSummary(BaseModel):
     pass_runs: int = 0
     pass_without_spike: int = 0
     pass_specificity: float = 0.0
-    partial_runs: int = 0
-    partial_with_spike: int = 0
 
 
 class AlignmentReport(BaseModel):
@@ -296,8 +294,6 @@ def _build_summary(runs: Sequence[RunAlignmentResult]) -> AlignmentSummary:
     fail_spike = sum(1 for r in fail_runs if r.window_score.any_spike)
     pass_runs = [r for r in evaluable if r.verdict == ExperimentVerdict.PASS.value]
     pass_quiet = sum(1 for r in pass_runs if not r.window_score.any_spike)
-    partial_runs = [r for r in evaluable if r.verdict == "partial"]  # PARTIAL retired 2026-12-11: always empty
-    partial_spike = sum(1 for r in partial_runs if r.window_score.any_spike)
 
     return AlignmentSummary(
         evaluable_runs=len(evaluable),
@@ -310,8 +306,6 @@ def _build_summary(runs: Sequence[RunAlignmentResult]) -> AlignmentSummary:
         pass_runs=len(pass_runs),
         pass_without_spike=pass_quiet,
         pass_specificity=round(pass_quiet / len(pass_runs), 4) if pass_runs else 0.0,
-        partial_runs=len(partial_runs),
-        partial_with_spike=partial_spike,
     )
 
 
@@ -405,8 +399,6 @@ def render_alignment_markdown(report: AlignmentReport) -> str:
         f"| PASS runs | {report.summary.pass_runs} |",
         f"| PASS without spike | {report.summary.pass_without_spike} |",
         f"| PASS specificity | {report.summary.pass_specificity:.2%} |",
-        f"| PARTIAL runs | {report.summary.partial_runs} |",
-        f"| PARTIAL with spike | {report.summary.partial_with_spike} |",
         "",
         "## Confusion-style matrix (Verdict × IF spike)",
         "",
@@ -456,10 +448,6 @@ def _cell_interpretation(verdict: str, if_spike: bool) -> str:
         return "correct quiet window"
     if v == "pass" and if_spike:
         return "false alarm"
-    if v == "partial" and if_spike:
-        return "weak positive"
-    if v == "partial" and not if_spike:
-        return "residual risk, no spike"
     return "—"
 
 
